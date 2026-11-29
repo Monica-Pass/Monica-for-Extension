@@ -102,6 +102,6 @@ test('real stable files can be overwritten and relocated without resetting the v
     const resolved = await realpath(fixture);
     assert.equal(path.dirname(resolved).toLowerCase(), (await realpath(root)).toLowerCase(), 'Unexpected fixture parent');
     assert(path.basename(resolved).startsWith('unpacked-update-'), 'Unexpected fixture name');
-    await rm(resolved, { recursive: true, force: true, maxRetries: 3 });
+    if (process.env.MONICA_E2E_RETAIN_FIXTURES !== '1') await rm(resolved, { recursive: true, force: true, maxRetries: 3 });
   }
 });

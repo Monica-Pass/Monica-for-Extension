@@ -18,7 +18,7 @@ const passes = [
 
 test('new menu groups barcode under security and creates all wallet passes with persistent fields', async ({}, info) => {
   test.setTimeout(180000);
-  const extension = path.resolve('dist');
+  const extension = path.resolve(process.env.MONICA_UX_EXTENSION || 'dist');
   const options = { locale: 'zh-CN', reducedMotion: 'reduce' as const, viewport: { width: 1200, height: 950 },
     args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`] };
   let context = await launchEdgeContext(info.outputPath('profile'), options);
@@ -71,6 +71,7 @@ test('new menu groups barcode under security and creates all wallet passes with 
     await chooseOption(dialogContent(page).getByRole('combobox', { name: '卡包类型', exact: true }), 'REWARDS');
     await expect(dialogContent(page, { name: '添加积分卡', exact: true }).getByLabel('积分余额', { exact: true })).toBeVisible();
     await page.keyboard.press('Escape');
+    await page.locator('[data-discard-dialog]').getByRole('button', { name: '放弃修改', exact: true }).click();
     await expect(dialogContent(page)).toHaveCount(0);
     await page.getByRole('button', { name: '选择新建类型', exact: true }).click();
     await page.getByRole('menuitem', { name: '证件', exact: true }).click();
@@ -107,7 +108,7 @@ test('new menu groups barcode under security and creates all wallet passes with 
 });
 
 test('fallback full chooser shares categories and opens selected wallet template', async ({}, info) => {
-  const extension = path.resolve('dist');
+  const extension = path.resolve(process.env.MONICA_UX_EXTENSION || 'dist');
   const context = await launchEdgeContext(info.outputPath('profile'), { locale: 'zh-CN', reducedMotion: 'reduce',
     args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`] });
   try {

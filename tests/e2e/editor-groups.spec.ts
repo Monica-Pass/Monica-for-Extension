@@ -21,7 +21,7 @@ async function create(page: Page, label: string) {
 }
 test('new wallet stays in its group, card subtypes persist and standalone editors cannot switch groups', async ({}, info) => {
   test.setTimeout(150000);
-  const extension = path.resolve('dist');
+  const extension = path.resolve(process.env.MONICA_UX_EXTENSION || 'dist');
   const context = await launchEdgeContext(info.outputPath('profile'), { locale: 'zh-CN', reducedMotion: 'reduce', viewport: { width: 1200, height: 950 }, args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`] });
   try {
     const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
@@ -84,7 +84,7 @@ test('new wallet stays in its group, card subtypes persist and standalone editor
 
 test('credential group includes native API token with reversible separate drafts and resets after cancel', async ({}, info) => {
   test.setTimeout(120000);
-  const extension = path.resolve('dist');
+  const extension = path.resolve(process.env.MONICA_UX_EXTENSION || 'dist');
   const context = await launchEdgeContext(info.outputPath('profile'), { locale: 'zh-CN', reducedMotion: 'reduce', args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`] });
   try {
     const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
@@ -117,14 +117,16 @@ test('credential group includes native API token with reversible separate drafts
     editor = await create(page, 'API Token');
     await expect(editor.getByLabel('API 密钥 *', { exact: true })).toHaveValue('');
     await editor.getByLabel('API 密钥 *', { exact: true }).fill('cancelled-token');
-    await page.keyboard.press('Escape'); await expect(editor).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await page.locator('[data-discard-dialog]').getByRole('button', { name: '放弃修改', exact: true }).click();
+    await expect(editor).toHaveCount(0);
     editor = await create(page, 'API Token');
     await expect(editor.getByLabel('API 密钥 *', { exact: true })).toHaveValue('');
   } finally { await context.close(); }
 });
 
 test('legacy payment accounts remain editable while filtered primary create cannot create another payment account', async ({}, info) => {
-  const extension = path.resolve('dist');
+  const extension = path.resolve(process.env.MONICA_UX_EXTENSION || 'dist');
   const context = await launchEdgeContext(info.outputPath('profile'), { locale: 'zh-CN', reducedMotion: 'reduce', viewport: { width: 1200, height: 950 }, args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`] });
   try {
     const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');

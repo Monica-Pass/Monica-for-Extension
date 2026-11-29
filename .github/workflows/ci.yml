@@ -108,6 +108,12 @@ jobs:
           name: monica-mdbx2-host-windows-x64
           path: release/monica-mdbx2-host-windows-x64-*
           if-no-files-found: error
+      - name: Retain verified Host build receipt for complete extension assembly
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: monica-mdbx2-host-build-receipt
+          path: native/mdbx2-host/target/release/monica-mdbx2-host.exe.build.json
+          if-no-files-found: error
 
   publish-preview:
     name: Publish rolling Preview

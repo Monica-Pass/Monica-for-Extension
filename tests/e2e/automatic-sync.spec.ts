@@ -129,7 +129,7 @@ async function send(page: Page, request: object): Promise<any> {
 }
 async function openFixture(testInfo: TestInfo) {
   const mock = await bitwardenServer();
-  const extensionPath = path.resolve("dist");
+  const extensionPath = path.resolve(process.env.MONICA_UX_EXTENSION || 'dist');
   const context = await launchTestContext(testInfo.outputPath("profile"), { channel: "chromium", headless: true, locale: "zh-CN", args: [`--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`] });
   try {
     const worker = context.serviceWorkers()[0] || await context.waitForEvent("serviceworker");
@@ -191,6 +191,8 @@ test("remote edits preserve an open draft and a normal local save uploads automa
     await expect(editor.getByText("此项目已被其他设备或窗口修改。你的草稿仍然保留，请重新打开最新项目后再保存。", { exact: true })).toBeVisible();
     expect(f.mock.count("PUT", "/api/ciphers/cipher-0")).toBe(0);
     await editor.getByRole("button", { name: "取消", exact: true }).click();
+    await f.manager.locator('[data-discard-dialog]').getByRole('button', { name: '放弃修改', exact: true }).click();
+    await expect(editor).toHaveCount(0);
     await f.manager.getByRole("button", { name: "查看New phone title详情", exact: true }).click();
     await dialogContent(f.manager).getByRole("button", { name: "编辑", exact: true }).click();
     await editor.getByLabel("用户名", { exact: true }).fill("saved-on-browser");

@@ -4,7 +4,7 @@ import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import path from "node:path";
 
 async function start(testInfo: TestInfo) {
-  const extension = path.resolve("dist");
+  const extension = path.resolve(process.env.MONICA_UX_EXTENSION || 'dist');
   const context = await launchTestContext(testInfo.outputPath("profile"), {
     channel: "chromium", headless: true, locale: "zh-CN", colorScheme: "light",
     viewport: { width: 1280, height: 900 },
@@ -128,6 +128,7 @@ test("collapsing optional fields retains API and wallet editor drafts", async ({
       await expect(editor).toBeVisible();
       await expect(name).toHaveValue(`Synthetic ${kind} draft`);
       await editor.getByRole("button", { name: "取消", exact: true }).click();
+      await page.locator('[data-discard-dialog]').getByRole('button', { name: '放弃修改', exact: true }).click();
       await expect(editor).toHaveCount(0);
     }
   } finally { await context.close(); }

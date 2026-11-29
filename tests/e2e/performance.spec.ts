@@ -4,7 +4,7 @@ import { launchTestContext } from './fixtures/edge';
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-const extension = path.resolve("dist");
+const extension = path.resolve(process.env.MONICA_UX_EXTENSION || 'dist');
 
 test("large lists remain searchable, pageable and usable for filling", async ({}, testInfo) => {
   const context = await launchTestContext(testInfo.outputPath("profile"), {
@@ -110,6 +110,14 @@ test("removed website components do not retain shadow trees or capture listeners
     context.on("request", request => { if (request.url().includes('/locales/ui-')) requestedCatalogs.push(request.url()); });
     const site = await context.newPage();
     await site.goto("https://churn.example.test/");
+    // Stale-page Passkey advice must survive extension reload. The content
+    // context intentionally caches its selected local language once at startup;
+    // DOM churn must not cause additional catalog loads.
+    await expect.poll(() => requestedCatalogs.length).toBeGreaterThan(0);
+    await site.waitForLoadState('networkidle');
+    const startupCatalogs = [...requestedCatalogs];
+    expect(startupCatalogs.every(url => new URL(url).pathname === '/locales/ui-de.json')).toBe(true);
+    expect(startupCatalogs.length).toBeLessThanOrEqual(2); // dynamic resource URL may redirect to the extension ID
     const cdp = await context.newCDPSession(site);
     await cdp.send("HeapProfiler.collectGarbage");
     const before = await cdp.send("Memory.getDOMCounters");
@@ -131,7 +139,7 @@ test("removed website components do not retain shadow trees or capture listeners
     const after = await cdp.send("Memory.getDOMCounters");
     expect(after.nodes).toBeLessThanOrEqual(before.nodes + 10);
     expect(after.jsEventListeners).toBeLessThanOrEqual(before.jsEventListeners + 3);
-    expect(requestedCatalogs).toEqual([]);
+    expect(requestedCatalogs).toEqual(startupCatalogs);
     await cdp.detach();
   } finally { await context.close(); }
 });

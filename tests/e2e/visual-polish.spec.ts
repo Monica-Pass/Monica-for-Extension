@@ -535,7 +535,7 @@ test("MDBX2 conflict manager is flat explicit and usable at 375px with large tex
       let conflictResolved = false;
       Object.defineProperty(chrome.runtime, "sendMessage", {
         configurable: true,
-        value: async (message: { type?: string; choice?: "local-wins" | "incoming-wins" }) => {
+        value: async (message: { type?: string; decision?: { choice: string; token: string } }) => {
           if (message.type === "PROVIDER_LIST") {
             const response = await originalSend(message);
             if (!response.ok || !Array.isArray(response.data)) return response;
@@ -550,9 +550,14 @@ test("MDBX2 conflict manager is flat explicit and usable at 375px with large tex
           } };
           if (message.type === "MDBX2_SYNC_STATUS") return { ok: true, data: { configured: true, registered: true, initialized: true, hasLocalChanges: conflictResolved, pendingBootstrap: false, pendingSegment: false, pendingRemoteAcknowledgement: false, remoteStreamCount: 2, blockedStreamCount: 0, blobTransferCount: 0, verifiedRemoteBlobCount: 3 } };
           if (message.type === "MDBX2_CONFLICT_LIST") return { ok: true, data: { items: conflictResolved ? [] : [{ conflictId: "22222222-2222-4222-8222-222222222222", objectType: "entry", objectId: "33333333-3333-4333-8333-333333333333", displayTitle: "工作账号", contentType: "login", conflictingFields: ["title_ct", "payload", "project_id"], createdAt: "2026-08-02T00:00:00Z" }] } };
-          if (message.type === "MDBX2_CONFLICT_RESOLVE") {
+          if (message.type === "MDBX2_CONFLICT_REVIEW") return { ok: true, data: {
+            version: 1, conflictId: '22222222-2222-4222-8222-222222222222', objectId: '33333333-3333-4333-8333-333333333333', token: 'synthetic-reviewed-revision', canMerge: true, canKeepBoth: true,
+            fields: [{ id: 'title', localJson: '"Local title"', incomingJson: '"Incoming title"', mergeable: true }, { id: 'payload:content', localJson: '"Local secret"', incomingJson: '"Incoming secret"', mergeable: true }, { id: 'collection', localJson: '"Local folder"', incomingJson: '"Incoming folder"', mergeable: true }]
+          } };
+          if (message.type === "MDBX2_CONFLICT_REVIEW_RESOLVE") {
+            if (message.decision?.token !== 'synthetic-reviewed-revision' || message.decision.choice !== 'incoming-wins') return { ok: false, error: 'Unexpected test decision' };
             conflictResolved = true;
-            return { ok: true, data: { resolved: true, alreadyResolved: false, conflictId: "22222222-2222-4222-8222-222222222222", objectType: "entry", objectId: "33333333-3333-4333-8333-333333333333", choice: message.choice, resolvedAt: "2026-08-02T00:01:00Z" } };
+            return { ok: true, data: { resolved: true, alreadyResolved: false, conflictId: "22222222-2222-4222-8222-222222222222", duplicateObjectId: null } };
           }
           return originalSend(message);
         }
@@ -583,13 +588,15 @@ test("MDBX2 conflict manager is flat explicit and usable at 375px with large tex
     const conflictRow = dialog.getByRole("button", { name: /工作账号/ });
     await conflictRow.scrollIntoViewIfNeeded();
     await conflictRow.click();
-    await expect(dialog.getByText("标题", { exact: true })).toBeVisible();
-    await expect(dialog.getByText("内容", { exact: true })).toBeVisible();
-    await expect(dialog.getByText("位置", { exact: true })).toBeVisible();
+    await dialog.getByRole('button', { name: '授权读取双方内容', exact: true }).click();
+    const review = dialog.locator('[data-conflict-review]');
+    for (const label of ['标题', '内容', '位置']) await expect(review.getByText(label, { exact: true })).toBeVisible();
+    await expect(review).not.toContainText('Local secret');
+    await expect(review).not.toContainText('Incoming secret');
     await dialog.getByRole("button", { name: "采用传入版本" }).click();
-    const confirm = dialog.getByRole("button", { name: "确认采用传入版本" });
-    await expect(confirm).toBeFocused();
-    await expect(dialog.getByText("当前浏览器中的并发修改会被替换", { exact: false })).toBeVisible();
+    const confirm = review.getByRole("button", { name: "确认保存", exact: true });
+    await expect(confirm).toBeEnabled();
+    await expect(review.getByText("所选版本会成为新的同步变更。保存时重新核对双方版本，变化时停止。", { exact: true })).toBeVisible();
     await expectNoHorizontalOverflow(dialog);
     // Preserve the narrow dialog viewport before confirming the mutation.
     await page.screenshot({ path: testInfo.outputPath("mdbx2-conflict-manager.png") });

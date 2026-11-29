@@ -1,6 +1,6 @@
 # Monica Extension 文档索引
 
-`docs/` 全部 340 篇文档的分类索引。常青参考是维护与发版随时查阅的入口；编号过程记录（316–321 等阶段标记）按主题归组，保留原始决策与验证细节；历史开发记录（`RELEASE-0.1.36`–`0.1.45`）与验证记录（`VALIDATION-0.1.24`–`0.1.45`）已分别归档至 `releases/` 与 `verification/`。
+`docs/` 全部 341 篇文档的分类索引。常青参考是维护与发版随时查阅的入口；编号过程记录（316–321 等阶段标记）按主题归组，保留原始决策与验证细节；历史开发记录（`RELEASE-0.1.36`–`0.1.45`）与验证记录（`VALIDATION-0.1.24`–`0.1.45`）已分别归档至 `releases/` 与 `verification/`。
 
 > 机器可检索的解决方案库位于 `docs/solutions/`（YAML frontmatter：`module`、`tags`、`problem_type`）；共享领域词汇见仓库根 `CONCEPTS.md`。
 >
@@ -276,7 +276,7 @@ docs/design/ 的 M3E 布局草图与设计证据。
 - [RELEASE-navigation-20260914.md](development/RELEASE-navigation-20260914.md) — 0.1.37导航与编辑改版说明：直开全部项目、新增API密钥类型
 - [VALIDATION-navigation-20260914.md](development/VALIDATION-navigation-20260914.md) — 0.1.37密码库导航与编辑改版的本地开发验证记录
 
-## 发布与阶段记录（22）
+## 发布与阶段记录（23）
 
 docs/releases/ 的发行说明、changelog 与历史阶段记录。
 
@@ -290,6 +290,7 @@ docs/releases/ 的发行说明、changelog 与历史阶段记录。
 - [Monica-Extension-1.0.102.md](releases/Monica-Extension-1.0.102.md) — 1.0.102 正式版发行说明
 - [Monica-Extension-1.0.103.md](releases/Monica-Extension-1.0.103.md) — 1.0.103 正式版发行说明
 - [Monica-Extension-1.0.104.md](releases/Monica-Extension-1.0.104.md) — 1.0.104 正式版发行说明
+- [Monica-Extension-1.0.106.md](releases/Monica-Extension-1.0.106.md) — 1.0.106 Hanekawa Tsubasa 中英文发行说明
 - [Monica-Extension-1.0.105.md](releases/Monica-Extension-1.0.105.md) — 1.0.105 中英文发行说明及大库实测
 - [Monica-Extension-next-changelog.md](releases/Monica-Extension-next-changelog.md) — 下一版未发布改动记录（changelog）
 - [RELEASE-0.1.36.md](releases/RELEASE-0.1.36.md) — 0.1.36 发行说明：概览、自动填充、多语言

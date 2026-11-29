@@ -1,6 +1,6 @@
 # Monica Extension 开发记录 / Development changelog
 
-> 1.0.105 开发期间的改动记录 / Changes recorded during 1.0.105 development
+> 1.0.106 开发期间的改动记录（保留此前开发背景） / Changes recorded for 1.0.106 (including earlier development context)
 
 ## 中文
 
