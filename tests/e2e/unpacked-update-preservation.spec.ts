@@ -56,6 +56,9 @@ test('real stable files can be overwritten and relocated without resetting the v
     } }).developerPrivate.updateProfileConfiguration({ inDeveloperMode: true }));
     const page = await context.newPage(); await page.goto(`${base}/index.html`);
     await send(page, { type: 'VAULT_RESTORE_ENCRYPTED', backup, backupPassword: password });
+    // The stable version restores a v1 envelope and migrates it on its first
+    // authenticated read. Finish that initialization before freezing the hash.
+    expect(await send(page, { type: 'VAULT_LIST_ITEMS' })).toEqual(state.items);
     const before = await fingerprint(page), oldRuntime = await send(page, { type: 'RUNTIME_INFO' });
     // Deliberately leave the already-running old worker alive during file replacement.
     await cp(path.resolve('dist'), original, { recursive: true, force: true });
