@@ -701,6 +701,8 @@ impl HostRuntime {
             "snapshot.restore" => self.snapshot_restore(params),
             "conflict.list" => self.conflict_list(params),
             "conflict.resolve" => self.conflict_resolve(params),
+            "conflict.review" => self.conflict_review(params),
+            "conflict.resolveReviewed" => self.conflict_resolve_reviewed(params),
             "attachment.list" => self.attachment_list(params),
             "attachment.read.begin" => self.attachment_read_begin(params),
             "attachment.read.chunk" => self.attachment_read_chunk(params),
@@ -785,6 +787,7 @@ impl HostRuntime {
             "maxConflictPageSize": MAX_CONFLICT_PAGE_SIZE,
             "maxConflictResultBytes": MAX_CONFLICT_RESULT_BYTES,
             "supportsConflictResolution": true,
+            "conflictReviewVersion": 1,
             "maxAttachmentBytes": MAX_ATTACHMENT_BYTES,
             "maxAttachmentPageSize": MAX_ATTACHMENT_PAGE_SIZE,
             "maxAttachmentSessions": MAX_ATTACHMENT_SESSIONS,
@@ -2791,6 +2794,27 @@ impl HostRuntime {
             .map_err(|_| {
                 RpcFailure::storage("MDBX2 snapshot operation state could not be persisted.")
             })
+    }
+
+    fn conflict_review(&self, params: Value) -> Result<Value, RpcFailure> {
+        let mut params = take_object(params, "conflict.review params must be an object.")?;
+        let handle = take_uuid(&mut params, "vaultHandle")?;
+        let conflict = take_uuid(&mut params, "conflictId")?;
+        reject_unknown(params)?;
+        let value = self.require_open_vault(&handle)?.review_entry_conflict(conflict)
+            .map_err(|_| RpcFailure::new("conflict-review-unavailable", "Conflict versions cannot be safely disclosed in this session.", false))?;
+        if value.len() > 512 * 1024 { return Err(RpcFailure::invalid("Conflict review exceeds its disclosure limit.")); }
+        serde_json::from_str(&value).map_err(|_| RpcFailure::storage("Conflict review response is invalid."))
+    }
+
+    fn conflict_resolve_reviewed(&self, params: Value) -> Result<Value, RpcFailure> {
+        let mut params = take_object(params, "conflict.resolveReviewed params must be an object.")?;
+        let handle = take_uuid(&mut params, "vaultHandle")?;
+        let decision = params.remove("decision").ok_or_else(|| RpcFailure::invalid("Conflict decision is required."))?;
+        reject_unknown(params)?;
+        let result = self.require_open_vault(&handle)?.resolve_reviewed_entry_conflict(decision.to_string())
+            .map_err(|_| RpcFailure::new("conflict-review-changed", "Conflict decision was not applied. Reopen the comparison or retry the same operation.", false))?;
+        serde_json::from_str(&result).map_err(|_| RpcFailure::storage("Conflict decision response is invalid."))
     }
 
     fn conflict_list(&self, params: Value) -> Result<Value, RpcFailure> {

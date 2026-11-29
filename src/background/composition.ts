@@ -254,6 +254,8 @@ export function startBackground() {
         stringAccountConfig: mdbxRuntime.stringAccountConfig,
     });
     const mdbxObjectRuntime = createMdbxObjectRuntime({
+        service,
+        conflictVaultStatus: handle => mdbxRuntime.mdbx2NativeClient.vaultStatus(handle),
         mdbx2NativeClient: mdbxRuntime.mdbx2NativeClient,
         requireMdbx2VaultHandle: mdbxRuntime.requireMdbx2VaultHandle,
     });

@@ -169,6 +169,8 @@ export type Mdbx2NativeMethod =
   | "snapshot.restore"
   | "conflict.list"
   | "conflict.resolve"
+  | "conflict.review"
+  | "conflict.resolveReviewed"
   | "attachment.list"
   | "attachment.read.begin"
   | "attachment.read.chunk"
@@ -924,6 +926,29 @@ export interface Mdbx2SnapshotRestoreResult {
 }
 
 export type Mdbx2ConflictResolutionChoice = "local-wins" | "incoming-wins";
+
+export interface Mdbx2ConflictReview {
+  version: 1;
+  conflictId: string;
+  objectId: string;
+  token: string;
+  fields: { id: string; localJson: string | null; incomingJson: string | null; mergeable: boolean }[];
+  canMerge: boolean;
+  canKeepBoth: boolean;
+}
+export interface Mdbx2ConflictDecision {
+  operationId: string;
+  conflictId: string;
+  token: string;
+  choice: Mdbx2ConflictResolutionChoice | 'merge' | 'keep-both';
+  incomingFields: string[];
+}
+export interface Mdbx2ReviewedConflictResult {
+  resolved: true;
+  alreadyResolved: boolean;
+  conflictId: string;
+  duplicateObjectId: string | null;
+}
 
 export interface Mdbx2ConflictSummary {
   conflictId: string;

@@ -38,7 +38,7 @@ const METADATA_METHODS = new Set([
   'object.list', 'object.reveal', 'object.upsert', 'object.restore', 'object.restoreBatch', 'object.delete', 'object.batch',
   'object.localBatch', 'object.localQuery', 'object.localStop', 'object.localCapabilities', 'object.localAcknowledge',
   'object.operation.status', 'object.operation.resolve', 'history.list', 'history.diff',
-  'snapshot.list', 'snapshot.structure', 'conflict.list', 'attachment.list', 'attachment.delete',
+  'snapshot.list', 'snapshot.structure', 'conflict.list', 'conflict.review', 'conflict.resolveReviewed', 'attachment.list', 'attachment.delete',
   'attachment.upload.begin', 'content.metadata.list', 'content.metadata.read', 'content.attachments.list', 'content.write.anchor'
 ]);
 const MEMORY_METHODS = new Set(['host.hello', 'vault.create', 'attachment.upload.chunk', 'attachment.upload.abort',

@@ -105,6 +105,46 @@ pub fn default_conflict_summary_limits() -> MdbxConflictSummaryLimits {
 
 #[uniffi::export]
 impl MdbxVault {
+    /// Extension adapter v1: explicit active-session disclosure, bounded before
+    /// decryption, with the same Entry policy for both historical versions.
+    pub fn review_entry_conflict(&self, conflict_id: String) -> Result<String, MdbxFfiError> {
+        let mut conn = self.conn.lock().map_err(|_| MdbxFfiError::LockPoisoned)?;
+        let device = super::conservative_ffi_device_context().into_core(&self.device_id);
+        let now = super::unix_now();
+        let review = mdbx_storage::repo::conflict::review::compare_active(
+            &mut conn,
+            &conflict_id,
+            &device,
+            now,
+        )?;
+        Ok(serde_json::to_string(&review)?)
+    }
+
+    /// The immutable decision and atomic operation receipt live in the existing
+    /// commit operation machinery; no sidecar or new disk schema is introduced.
+    pub fn resolve_reviewed_entry_conflict(
+        &self,
+        decision_json: String,
+    ) -> Result<String, MdbxFfiError> {
+        if decision_json.len() > 80 * 1024 {
+            return Err(
+                StorageError::Validation("conflict decision exceeds limit".to_string()).into(),
+            );
+        }
+        let decision = serde_json::from_str(&decision_json)?;
+        let mut conn = self.conn.lock().map_err(|_| MdbxFfiError::LockPoisoned)?;
+        let device = super::conservative_ffi_device_context().into_core(&self.device_id);
+        let now = super::unix_now();
+        let result = mdbx_storage::repo::conflict::review::resolve_active(
+            &mut conn,
+            &CommitContext::new(self.device_id.clone()),
+            &decision,
+            &device,
+            now,
+        )?;
+        Ok(serde_json::to_string(&result)?)
+    }
+
     pub fn list_unresolved_conflicts(&self) -> Result<Vec<MdbxConflictRecord>, MdbxFfiError> {
         let conn = self.conn.lock().map_err(|_| MdbxFfiError::LockPoisoned)?;
         Ok(ConflictRepo::list_unresolved(&conn)?

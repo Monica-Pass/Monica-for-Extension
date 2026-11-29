@@ -3,7 +3,7 @@ import { mdbxDirectWriteProvider } from './mdbx-direct-write';
 import type { ExtensionRequest } from '../runtime/messages';
 
 it.each(['MDBX2_HEALTH_REPAIR_APPLY','MDBX2_OBJECT_UPSERT','MDBX2_OBJECT_DELETE','MDBX2_COLLECTION_MOVE',
-  'MDBX2_HISTORY_REVERT','MDBX2_SNAPSHOT_RESTORE','MDBX2_SNAPSHOT_PRUNE_EXECUTE','MDBX2_CONFLICT_RESOLVE',
+  'MDBX2_HISTORY_REVERT','MDBX2_SNAPSHOT_RESTORE','MDBX2_SNAPSHOT_PRUNE_EXECUTE','MDBX2_CONFLICT_RESOLVE','MDBX2_CONFLICT_REVIEW_RESOLVE',
   'PROVIDER_ATTACHMENT_UPLOAD_BEGIN','PROVIDER_ATTACHMENT_UPLOAD_FINISH','PROVIDER_ATTACHMENT_DELETE'])(
   'protects the direct native %s write route', type => {
     expect(mdbxDirectWriteProvider({ type, providerId: 'native-source' } as ExtensionRequest)).toBe('native-source');

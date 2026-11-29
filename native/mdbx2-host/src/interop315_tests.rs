@@ -4,6 +4,57 @@ use super::*;
 const PASSWORD: &str = "synthetic-android-315-only";
 
 #[test]
+fn conflict_review_production_contract_and_export_fixture() {
+    let (root, mut runtime, handle, collection) = fixture();
+    let vault = runtime.require_open_vault(&handle).unwrap();
+    let sql = rusqlite::Connection::open(root.path().join("vaults").join(&handle).join("vault.mdbx")).unwrap();
+    let mut conflicts = Vec::new();
+    for title in ["Synthetic merge", "Synthetic copy", "Synthetic stale"] {
+        let object = vault.create_object(collection.clone(), "login".into(), title.into(),
+            json!({"monica_entry_id":fresh_uuid(),"username":"remote-user","password_plain":"remote-secret"}).to_string(), 1).unwrap();
+        let incoming = read(&mut runtime, &handle, &object.object_id)["headCommitId"].as_str().unwrap().to_string();
+        let mut payload: Value = serde_json::from_str(&object.payload_json).unwrap();
+        payload["username"] = json!("local-user"); payload["password_plain"] = json!("local-secret");
+        vault.update_object(collection.clone(), object.object_id.clone(), "login".into(), title.into(), payload.to_string(), 1).unwrap();
+        let local = read(&mut runtime, &handle, &object.object_id)["headCommitId"].as_str().unwrap().to_string();
+        let id = fresh_uuid();
+        // Synthetic conflict metadata between two actual encrypted snapshots.
+        // This does not claim a remote-device conflict detector acceptance.
+        sql.execute("INSERT INTO conflicts (conflict_id,object_type,object_id,base_commit_id,local_commit_id,incoming_commit_id,conflicting_fields,resolution,created_at)
+            VALUES (?1,'entry',?2,?3,?4,?3,'[\"payload\"]','unresolved','2026-11-29T00:00:00Z')",
+            rusqlite::params![id,object.object_id,incoming,local]).unwrap();
+        conflicts.push(json!({"conflictId":id,"objectId":object.object_id,"title":title}));
+    }
+    drop(sql);
+    if let Ok(directory) = std::env::var("MONICA_CONFLICT_FIXTURE_DIR") {
+        let destination = PathBuf::from(directory); fs::create_dir_all(&destination).unwrap();
+        let prepared = runtime.handle("vault.export.begin", json!({"vaultHandle":handle})).unwrap();
+        let mut bytes=Vec::new();
+        loop {
+            let chunk=runtime.handle("vault.export.read",json!({"vaultHandle":handle,"fileHandle":prepared["fileHandle"],"offset":bytes.len(),"maxBytes":MAX_BINARY_CHUNK_BYTES})).unwrap();
+            bytes.extend(BASE64.decode(chunk["dataBase64"].as_str().unwrap()).unwrap());
+            if chunk["eof"]==true {break;}
+        }
+        assert_eq!(sha256_hex(&bytes),prepared["sha256"].as_str().unwrap());
+        fs::write(destination.join("synthetic-conflicts.zip"),bytes).unwrap();
+        fs::write(destination.join("fixture.json"),json!({"password":PASSWORD,"conflicts":conflicts,"sha256":prepared["sha256"]}).to_string()).unwrap();
+    }
+    let id=conflicts[0]["conflictId"].as_str().unwrap();
+    let review=runtime.handle("conflict.review",json!({"vaultHandle":handle,"conflictId":id})).unwrap();
+    assert_eq!(review["canMerge"],true); assert_eq!(review["canKeepBoth"],true);
+    let decision=json!({"operationId":fresh_uuid(),"conflictId":id,"token":review["token"],"choice":"merge","incomingFields":["payload:password_plain"]});
+    let request=json!({"vaultHandle":handle,"decision":decision});
+    assert_eq!(runtime.handle("conflict.resolveReviewed",request.clone()).unwrap()["alreadyResolved"],false);
+    assert_eq!(runtime.handle("conflict.resolveReviewed",request.clone()).unwrap()["alreadyResolved"],true);
+    runtime.handle("vault.lock",json!({"vaultHandle":handle})).unwrap();
+    assert!(runtime.handle("conflict.review",json!({"vaultHandle":handle,"conflictId":conflicts[1]["conflictId"]})).is_err());
+    drop(vault);drop(runtime);
+    let mut cold=HostRuntime::new(root.path().to_path_buf()).unwrap();
+    cold.handle("vault.open",json!({"source":{"kind":"vault","handle":handle},"credential":{"method":"password","password":PASSWORD}})).unwrap();
+    assert_eq!(cold.handle("conflict.resolveReviewed",request).unwrap()["alreadyResolved"],true);
+}
+
+#[test]
 fn complete_backup_archive_restores_active_deleted_and_chunked_content_without_live_reads() {
     let (root, mut runtime, handle, collection) = fixture();
     let vault = runtime.require_open_vault(&handle).unwrap();

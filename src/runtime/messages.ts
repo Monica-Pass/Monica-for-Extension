@@ -18,6 +18,7 @@ import type { AndroidGeneratorHistoryEntry } from "../providers/webdav/android-b
 import type { SteamInventoryOverview, SteamInventoryPage, SteamMarketListingsPage, SteamMarketQuote, SteamMarketSellBatchResult, SteamMarketSellEntry, SteamMiniProfileBackground } from "../providers/steam/steam-market";
 import type { SteamAuthorizedDevice } from "../providers/steam/steam-network";
 import type { EncryptedVaultBackup, VaultLifecycleStatus } from "../security/secure-vault-service";
+import type { Mdbx2ConflictDecision } from '../providers/mdbx2/native-contract';
 import type { AutofillSitePolicy } from "../autofill/site-policy";
 import type { AutofillCredentialIdentity } from "../autofill/credential-identity";
 
@@ -495,6 +496,8 @@ export type ExtensionRequest =
   | { type: "MDBX2_SNAPSHOT_DELETE"; providerId: string; operationId: string; snapshotId: string }
   | { type: "MDBX2_SNAPSHOT_RESTORE"; providerId: string; operationId: string; snapshotId: string }
   | { type: "MDBX2_CONFLICT_LIST"; providerId: string; pageSize?: number; cursor?: string }
+  | { type: 'MDBX2_CONFLICT_REVIEW'; providerId: string; conflictId: string }
+  | { type: 'MDBX2_CONFLICT_REVIEW_RESOLVE'; providerId: string; decision: Mdbx2ConflictDecision }
   | { type: "MDBX2_CONFLICT_RESOLVE"; providerId: string; operationId: string; conflictId: string; choice: Mdbx2ConflictResolutionChoice }
   | ({ type: "PROVIDER_ATTACHMENT_TRANSFER" } & ProviderAttachmentTransferRequest)
   | { type: "PROVIDER_ATTACHMENT_LIST"; providerId: string; itemId: string; pageSize?: number; cursor?: string }

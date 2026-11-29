@@ -1,3 +1,5 @@
+import { readConflictReview, readReviewedConflictResult, snapshotConflictDecision } from './conflict-review';
+import type { Mdbx2ConflictDecision } from './native-contract';
 import {
   type Mdbx2LocalBatchResult,
   type Mdbx2LocalQueryResult,
@@ -850,6 +852,16 @@ export class Mdbx2NativeClient {
       pageSize: conflictPageSizeValue(input.pageSize),
       cursor: input.cursor || null
     }, timeoutMs));
+  }
+
+  async reviewConflict(vaultHandle: string, conflictId: string) {
+    const id = opaqueHandle(conflictId, '冲突');
+    return readConflictReview(await this.request('conflict.review', { vaultHandle:opaqueHandle(vaultHandle, '保险库'), conflictId:id }), id);
+  }
+
+  async resolveReviewedConflict(vaultHandle: string, input: Mdbx2ConflictDecision) {
+    const decision = snapshotConflictDecision(input);
+    return readReviewedConflictResult(await this.request('conflict.resolveReviewed', { vaultHandle:opaqueHandle(vaultHandle, '保险库'), decision }), decision);
   }
 
   async resolveConflict(

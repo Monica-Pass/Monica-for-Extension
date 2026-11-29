@@ -391,6 +391,20 @@
         "crates/mdbx-ffi/src/history_facade.rs": "5523c899af359e52d09fb5f6c4a0d9e588790df662e17eecf37a949ebb6175fc",
         "crates/mdbx-storage/src/repo/commit_history.rs": "783966f2ca427a9df861310c4314ddf97280b73b9edfa22d8b998cec487265e2"
       }
+    },
+    {
+      "id": "conflict-review-v1",
+      "patch": "runtime-patches/extension-conflict-review.patch",
+      "patch_sha256": "c44fa695947b0cd0cf25749255f74efa21ce3cd6d40e0bfbbfcd8fe1f6d7ed05",
+      "description": "Extension adapter v1: authorized bounded two-version entry comparison, exact snapshot token, atomic scalar merge or independent copy for supported unlinked entries, and durable exact decision replay. Existing disk schema, KDF and non-entry resolution are unchanged.",
+      "base_files": {
+        "crates/mdbx-storage/src/repo/conflict.rs": "eca704379eb84f45b9e81920dd5b23ee4d765b5301a8277bf6b247a54ad64a94",
+        "crates/mdbx-ffi/src/conflict_facade.rs": "50649f8ae2a757ff5584531589e68812b5dc3fbf33b3ad7392fffe421d6cc271"
+      },
+      "files": {
+        "crates/mdbx-storage/src/repo/conflict.rs": "c1ecd32893ce77ecb2b9c8d19b0f2b6f87bcf0ce5bdb6768bb259116a7595448",
+        "crates/mdbx-ffi/src/conflict_facade.rs": "84dc386a4df95db5d5f5c011936a8e76e726c4eb97466ef460d1d0239fc166a4"
+      }
     }
   ]
 }

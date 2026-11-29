@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import MdbxConflictReview from './MdbxConflictReview.vue';
 import { materialSelectTag, materialOptionTag } from "../lib/material-controls";
 import { tr, locale } from '../i18n';
 
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import type { ProviderAccount } from "../core/model";
 import {
   MDBX2_MAX_COLLECTION_TITLE_BYTES,
@@ -117,6 +118,12 @@ const activeProvider = ref<ProviderAccount | undefined>(props.provider);
 const providerId = ref(props.provider?.id || "");
 const hostStatus = ref<Mdbx2HostStatus | null>(props.hostStatus || null);
 const runtimeStatus = ref<Mdbx2VaultRuntimeStatus | undefined>(props.runtimeStatus);
+watch(() => props.runtimeStatus, status => {
+  if (status && status.vaultHandle === runtimeStatus.value?.vaultHandle) {
+    runtimeStatus.value = status;
+    if (!status.open) clearConflicts();
+  }
+});
 const syncStatus = ref<Mdbx2ManagerSyncStatus | undefined>(props.syncStatus);
 const vaultDiagnostics = ref<Mdbx2VaultDiagnosticsReport | undefined>();
 const diagnosticsBusy = ref(false);
@@ -174,7 +181,7 @@ const confirmHistoryRevertButton = ref<HTMLElement | null>(null);
 const conflictItems = ref<Mdbx2ConflictSummary[]>([]);
 const conflictCursor = ref<string | undefined>();
 const conflictLoaded = ref(false);
-const conflictBusy = ref<"" | "list" | "resolve">("");
+const conflictBusy = ref<"" | "list" | "review" | "resolve">("");
 const conflictError = ref("");
 const selectedConflictId = ref("");
 const pendingConflictResolution = ref<PendingConflictResolution | undefined>();
@@ -995,6 +1002,15 @@ function selectConflict(item: Mdbx2ConflictSummary) {
   selectedConflictId.value = selectedConflictId.value === item.conflictId ? "" : item.conflictId;
   pendingConflictResolution.value = undefined;
   conflictError.value = "";
+}
+
+async function reviewedConflictResolved(label: string) {
+  conflictItems.value = conflictItems.value.filter(item => item.conflictId !== selectedConflictId.value);
+  selectedConflictId.value = '';
+  conflictBusy.value = '';
+  emit('changed');
+  emit('notice', tr('{0}；此决定将在下次增量同步时发布。', { 0:label }));
+  await loadVaultDiagnostics();
 }
 
 async function requestConflictResolution(item: Mdbx2ConflictSummary, choice: Mdbx2ConflictResolutionChoice) {
@@ -2330,7 +2346,7 @@ function conflictErrorMessage(cause: unknown): string {
           <div class="mdbx2-conflict-header">
             <div>
               <strong id="mdbx2-conflict-title">{{ tr('同步冲突') }}</strong>
-              <small>{{ tr('{0}；这里只显示字段名称和本机标题，不显示 payload 或 Commit ID。', { 0: conflictLoaded ? tr('{0}{1} 项待处理', { 0: conflictItems.length, 1: conflictCursor ? '+' : '' }) : tr('检查多个设备同时修改的项目') }) }}</small>
+              <small>{{ tr('{0}；列表只显示摘要，选择项目后可授权比较双方内容。', { 0: conflictLoaded ? tr('{0}{1} 项待处理', { 0: conflictItems.length, 1: conflictCursor ? '+' : '' }) : tr('检查多个设备同时修改的项目') }) }}</small>
             </div>
             <m3e-button variant="tonal" type="button" :disabled="Boolean(conflictBusy) || snapshotMutating" @click="loadConflicts(true)"><m3e-icon slot="icon" name="sync_problem"></m3e-icon>{{ conflictLoaded ? tr('刷新') : tr('检查冲突') }}</m3e-button>
           </div>
@@ -2362,7 +2378,9 @@ function conflictErrorMessage(cause: unknown): string {
             <ul v-if="presentMdbx2Conflict(selectedConflict).fieldLabels.length" class="mdbx2-conflict-fields" :aria-label="tr('发生冲突的字段')">
               <li v-for="field in presentMdbx2Conflict(selectedConflict).fieldLabels" :key="field">{{ field }}</li>
             </ul>
-            <div v-if="!pendingConflictResolution" class="mdbx2-conflict-actions">
+            <MdbxConflictReview v-if="selectedConflict.objectType === 'entry'" :key="selectedConflict.conflictId" :provider-id="providerId" :conflict-id="selectedConflict.conflictId" :disabled="snapshotMutating"
+              @busy="conflictBusy = $event" @resolved="reviewedConflictResolved" />
+            <div v-else-if="!pendingConflictResolution" class="mdbx2-conflict-actions">
               <m3e-button variant="tonal" type="button" :disabled="Boolean(conflictBusy) || snapshotMutating" @click="requestConflictResolution(selectedConflict, 'local-wins')">{{ tr('保留本机版本') }}</m3e-button>
               <m3e-button variant="filled" type="button" :disabled="Boolean(conflictBusy) || snapshotMutating" @click="requestConflictResolution(selectedConflict, 'incoming-wins')">{{ tr('采用传入版本') }}</m3e-button>
             </div>

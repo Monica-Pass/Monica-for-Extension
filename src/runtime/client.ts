@@ -1,4 +1,5 @@
 import { translateRuntimeError } from "../i18n/runtime";
+import type { Mdbx2ConflictDecision, Mdbx2ConflictReview, Mdbx2ReviewedConflictResult } from '../providers/mdbx2/native-contract';
 import type { BitwardenPendingTransfer } from '../core/bitwarden-batch-transfer';
 import type { Mdbx2FileExportBegin, Mdbx2FileExportChunk } from "./messages";
 import { UNSUPPORTED_COMMAND_ERROR } from "./messages";
@@ -336,6 +337,8 @@ export const vaultClient = {
   deleteMdbx2Snapshot: (providerId: string, operationId: string, snapshotId: string) => send<Mdbx2SnapshotDeleteResult>({ type: "MDBX2_SNAPSHOT_DELETE", providerId, operationId, snapshotId }),
   restoreMdbx2Snapshot: (providerId: string, operationId: string, snapshotId: string) => send<Mdbx2SnapshotRestoreResult>({ type: "MDBX2_SNAPSHOT_RESTORE", providerId, operationId, snapshotId }),
   listMdbx2Conflicts: (providerId: string, input: { pageSize?: number; cursor?: string } = {}) => send<Mdbx2ConflictSummaryPage>({ type: "MDBX2_CONFLICT_LIST", providerId, ...input }),
+  reviewMdbx2Conflict: (providerId: string, conflictId: string) => send<Mdbx2ConflictReview>({ type:'MDBX2_CONFLICT_REVIEW', providerId, conflictId }),
+  resolveReviewedMdbx2Conflict: (providerId: string, decision: Mdbx2ConflictDecision) => send<Mdbx2ReviewedConflictResult>({ type:'MDBX2_CONFLICT_REVIEW_RESOLVE', providerId, decision }),
   resolveMdbx2Conflict: (providerId: string, operationId: string, conflictId: string, choice: Mdbx2ConflictResolutionChoice) => send<Mdbx2ConflictResolutionResult>({ type: "MDBX2_CONFLICT_RESOLVE", providerId, operationId, conflictId, choice }),
   transferProviderAttachment: (input: ProviderAttachmentTransferRequest) => send<ProviderAttachmentTransferResult>({ type: "PROVIDER_ATTACHMENT_TRANSFER", ...input }),
   listProviderAttachments: (providerId: string, itemId: string, input: { pageSize?: number; cursor?: string } = {}) => send<ProviderAttachmentPage>({ type: "PROVIDER_ATTACHMENT_LIST", providerId, itemId, ...input }),

@@ -3,14 +3,37 @@ import type { MdbxRuntime } from './mdbx-runtime';
 import type { CommandHandlers } from './command-router';
 import type { ExtensionRequest } from '../runtime/messages';
 interface Dependencies {
-    mdbx2NativeClient: Pick<MdbxRuntime["mdbx2NativeClient"], "createCollection" | "createSnapshot" | "deleteCollection" | "deleteObject" | "deleteSnapshot" | "listCollections" | "listCommitDiff" | "listCommitHistory" | "listConflicts" | "listObjects" | "listSnapshotStructure" | "listSnapshots" | "moveCollection" | "planAutomaticSnapshotPrune" | "pruneAutomaticSnapshots" | "renameCollection" | "resolveConflict" | "restoreCollection" | "restoreSnapshot" | "revealObject" | "revertCommit" | "upsertObject">;
+    service: Pick<import('../security/secure-vault-service').SecureVaultService, 'passkeySessionId'>;
+    mdbx2NativeClient: Pick<MdbxRuntime["mdbx2NativeClient"], "createCollection" | "createSnapshot" | "deleteCollection" | "deleteObject" | "deleteSnapshot" | "listCollections" | "listCommitDiff" | "listCommitHistory" | "listConflicts" | "listObjects" | "listSnapshotStructure" | "listSnapshots" | "moveCollection" | "planAutomaticSnapshotPrune" | "pruneAutomaticSnapshots" | "renameCollection" | "resolveConflict" | "reviewConflict" | "resolveReviewedConflict" | "restoreCollection" | "restoreSnapshot" | "revealObject" | "revertCommit" | "upsertObject">;
     requireMdbx2VaultHandle: MdbxRuntime["requireMdbx2VaultHandle"];
+    conflictVaultStatus: (handle: string) => Promise<{ open: boolean }>;
 }
 export type MdbxObjectRuntimeRequest = Extract<ExtensionRequest, {
-    type: "MDBX2_COLLECTION_LIST" | "MDBX2_COLLECTION_CREATE" | "MDBX2_COLLECTION_RENAME" | "MDBX2_COLLECTION_MOVE" | "MDBX2_COLLECTION_DELETE" | "MDBX2_COLLECTION_RESTORE" | "MDBX2_OBJECT_LIST" | "MDBX2_OBJECT_REVEAL" | "MDBX2_OBJECT_UPSERT" | "MDBX2_OBJECT_DELETE" | "MDBX2_HISTORY_LIST" | "MDBX2_HISTORY_DIFF" | "MDBX2_HISTORY_REVERT" | "MDBX2_SNAPSHOT_LIST" | "MDBX2_SNAPSHOT_STRUCTURE" | "MDBX2_SNAPSHOT_PRUNE_PLAN" | "MDBX2_SNAPSHOT_PRUNE_EXECUTE" | "MDBX2_SNAPSHOT_CREATE" | "MDBX2_SNAPSHOT_DELETE" | "MDBX2_SNAPSHOT_RESTORE" | "MDBX2_CONFLICT_LIST" | "MDBX2_CONFLICT_RESOLVE";
+    type: "MDBX2_COLLECTION_LIST" | "MDBX2_COLLECTION_CREATE" | "MDBX2_COLLECTION_RENAME" | "MDBX2_COLLECTION_MOVE" | "MDBX2_COLLECTION_DELETE" | "MDBX2_COLLECTION_RESTORE" | "MDBX2_OBJECT_LIST" | "MDBX2_OBJECT_REVEAL" | "MDBX2_OBJECT_UPSERT" | "MDBX2_OBJECT_DELETE" | "MDBX2_HISTORY_LIST" | "MDBX2_HISTORY_DIFF" | "MDBX2_HISTORY_REVERT" | "MDBX2_SNAPSHOT_LIST" | "MDBX2_SNAPSHOT_STRUCTURE" | "MDBX2_SNAPSHOT_PRUNE_PLAN" | "MDBX2_SNAPSHOT_PRUNE_EXECUTE" | "MDBX2_SNAPSHOT_CREATE" | "MDBX2_SNAPSHOT_DELETE" | "MDBX2_SNAPSHOT_RESTORE" | "MDBX2_CONFLICT_LIST" | "MDBX2_CONFLICT_RESOLVE" | "MDBX2_CONFLICT_REVIEW" | "MDBX2_CONFLICT_REVIEW_RESOLVE";
 }>;
 export function createMdbxObjectRuntime(deps: Dependencies) {
+    async function reviewed<T>(providerId: string, action: (handle: string) => Promise<T>): Promise<T> {
+        const session = await deps.service.passkeySessionId();
+        if (!session) throw new Error('Conflict review requires an unlocked session.');
+        const active = async () => { if (await deps.service.passkeySessionId() !== session) throw new Error('Conflict session changed.'); };
+        const handle = await deps.requireMdbx2VaultHandle(providerId);
+        await active();
+        const result = await action(handle);
+        await active();
+        if (await deps.requireMdbx2VaultHandle(providerId) !== handle) throw new Error('Conflict source changed.');
+        if (!(await deps.conflictVaultStatus(handle)).open) throw new Error('Conflict source locked.');
+        await active();
+        return result;
+    }
     const handlers: CommandHandlers<MdbxObjectRuntimeRequest> = {
+        'MDBX2_CONFLICT_REVIEW': async (request, sender) => {
+            assertManagerPage(sender);
+            return reviewed(request.providerId, handle => deps.mdbx2NativeClient.reviewConflict(handle, request.conflictId));
+        },
+        'MDBX2_CONFLICT_REVIEW_RESOLVE': async (request, sender) => {
+            assertManagerPage(sender);
+            return reviewed(request.providerId, handle => deps.mdbx2NativeClient.resolveReviewedConflict(handle, request.decision));
+        },
         "MDBX2_COLLECTION_LIST": async (request, sender) => {
             assertManagerPage(sender);
             const vaultHandle = await deps.requireMdbx2VaultHandle(request.providerId);

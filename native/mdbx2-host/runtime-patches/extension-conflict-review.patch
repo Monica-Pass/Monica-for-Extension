@@ -1,0 +1,808 @@
+diff --git a/native/mdbx2-host/vendor/mdbx/crates/mdbx-ffi/src/conflict_facade.rs b/native/mdbx2-host/vendor/mdbx/crates/mdbx-ffi/src/conflict_facade.rs
+index f8c93e1..b2fa61b 100644
+--- a/native/mdbx2-host/vendor/mdbx/crates/mdbx-ffi/src/conflict_facade.rs
++++ b/native/mdbx2-host/vendor/mdbx/crates/mdbx-ffi/src/conflict_facade.rs
+@@ -105,6 +105,46 @@ pub fn default_conflict_summary_limits() -> MdbxConflictSummaryLimits {
+ 
+ #[uniffi::export]
+ impl MdbxVault {
++    /// Extension adapter v1: explicit active-session disclosure, bounded before
++    /// decryption, with the same Entry policy for both historical versions.
++    pub fn review_entry_conflict(&self, conflict_id: String) -> Result<String, MdbxFfiError> {
++        let mut conn = self.conn.lock().map_err(|_| MdbxFfiError::LockPoisoned)?;
++        let device = super::conservative_ffi_device_context().into_core(&self.device_id);
++        let now = super::unix_now();
++        let review = mdbx_storage::repo::conflict::review::compare_active(
++            &mut conn,
++            &conflict_id,
++            &device,
++            now,
++        )?;
++        Ok(serde_json::to_string(&review)?)
++    }
++
++    /// The immutable decision and atomic operation receipt live in the existing
++    /// commit operation machinery; no sidecar or new disk schema is introduced.
++    pub fn resolve_reviewed_entry_conflict(
++        &self,
++        decision_json: String,
++    ) -> Result<String, MdbxFfiError> {
++        if decision_json.len() > 80 * 1024 {
++            return Err(
++                StorageError::Validation("conflict decision exceeds limit".to_string()).into(),
++            );
++        }
++        let decision = serde_json::from_str(&decision_json)?;
++        let mut conn = self.conn.lock().map_err(|_| MdbxFfiError::LockPoisoned)?;
++        let device = super::conservative_ffi_device_context().into_core(&self.device_id);
++        let now = super::unix_now();
++        let result = mdbx_storage::repo::conflict::review::resolve_active(
++            &mut conn,
++            &CommitContext::new(self.device_id.clone()),
++            &decision,
++            &device,
++            now,
++        )?;
++        Ok(serde_json::to_string(&result)?)
++    }
++
+     pub fn list_unresolved_conflicts(&self) -> Result<Vec<MdbxConflictRecord>, MdbxFfiError> {
+         let conn = self.conn.lock().map_err(|_| MdbxFfiError::LockPoisoned)?;
+         Ok(ConflictRepo::list_unresolved(&conn)?
+diff --git a/native/mdbx2-host/vendor/mdbx/crates/mdbx-storage/src/repo/conflict.rs b/native/mdbx2-host/vendor/mdbx/crates/mdbx-storage/src/repo/conflict.rs
+index d947b3a..3eb660a 100644
+--- a/native/mdbx2-host/vendor/mdbx/crates/mdbx-storage/src/repo/conflict.rs
++++ b/native/mdbx2-host/vendor/mdbx/crates/mdbx-storage/src/repo/conflict.rs
+@@ -27,6 +27,752 @@ use crate::sync_state::{
+ /// 后续供 UI 层查询并交由用户手动解决。
+ pub struct ConflictRepo;
+ 
++/// Version-bound, policy-authorized comparison. Plaintext is returned only to
++/// the explicit review operation; no payload is added to the conflict queue.
++pub mod review {
++    use super::*;
++    use crate::repo::{CommitChange, CommitOperation, EntryCreateRequest, OperationExecution};
++    use crate::tiga::TigaService;
++    use crate::tiga_policy::TigaAuthorizationContext;
++    use mdbx_core::tiga::{TigaOperation, TigaScope};
++    use serde::{Deserialize, Serialize};
++    use serde_json::{json, Value};
++    use sha2::{Digest, Sha256};
++    use std::collections::BTreeSet;
++
++    const MAX_PAYLOAD: usize = 128 * 1024;
++    const MAX_SNAPSHOT: usize = 1024 * 1024;
++    const SCALARS: &[&str] = &[
++        "username",
++        "username_plain",
++        "password",
++        "password_plain",
++        "url",
++        "website",
++        "notes",
++        "notes_plain",
++        "content",
++        "content_plain",
++        "email",
++    ];
++
++    #[derive(Debug, Serialize, Deserialize)]
++    #[serde(rename_all = "camelCase")]
++    pub struct Field {
++        pub id: String,
++        pub local_json: Option<String>,
++        pub incoming_json: Option<String>,
++        pub mergeable: bool,
++    }
++    #[derive(Debug, Serialize, Deserialize)]
++    #[serde(rename_all = "camelCase")]
++    pub struct Review {
++        pub version: u32,
++        pub conflict_id: String,
++        pub object_id: String,
++        pub token: String,
++        pub fields: Vec<Field>,
++        pub can_merge: bool,
++        pub can_keep_both: bool,
++    }
++    #[derive(Debug, Serialize, Deserialize)]
++    #[serde(rename_all = "camelCase", deny_unknown_fields)]
++    pub struct Decision {
++        pub operation_id: String,
++        pub conflict_id: String,
++        pub token: String,
++        pub choice: String,
++        pub incoming_fields: Vec<String>,
++    }
++    #[derive(Debug, Serialize, Deserialize)]
++    #[serde(rename_all = "camelCase")]
++    pub struct Resolution {
++        pub resolved: bool,
++        pub already_resolved: bool,
++        pub conflict_id: String,
++        pub duplicate_object_id: Option<String>,
++    }
++    fn invalid() -> StorageError {
++        StorageError::ConstraintViolation(
++            "conflict review is unavailable or has changed".to_string(),
++        )
++    }
++    fn hash(value: &impl Serialize) -> StorageResult<String> {
++        let bytes = serde_json::to_vec(value).map_err(|_| invalid())?;
++        Ok(format!("{:x}", Sha256::digest(bytes)))
++    }
++    fn metadata(conn: &VaultConnection, id: &str) -> StorageResult<Conflict> {
++        Uuid::parse_str(id).map_err(|_| invalid())?;
++        let (kind, bytes): (String, i64) = conn.inner().query_row(
++            "SELECT object_type, length(conflicting_fields) FROM conflicts WHERE conflict_id = ?1",
++            params![id],
++            |row| Ok((row.get(0)?, row.get(1)?)),
++        )?;
++        if kind != "entry" || !(0..=16384).contains(&bytes) {
++            return Err(invalid());
++        }
++        ConflictRepo::get_by_id(conn, id)?.ok_or_else(invalid)
++    }
++    fn rows(conn: &VaultConnection, id: &str) -> StorageResult<(Conflict, EntryRow, EntryRow)> {
++        let conflict = metadata(conn, id)?;
++        if conflict.object_type != ConflictObjectType::Entry {
++            return Err(invalid());
++        }
++        // Bound allocations before selecting serialized snapshots/ciphertext.
++        let current_size: i64 = conn.inner().query_row(
++            "SELECT length(payload_ct) + coalesce(length(title_ct), 0) FROM entries WHERE entry_id = ?1",
++            params![conflict.object_id], |row| row.get(0))?;
++        let incoming_size: i64 = conn.inner().query_row(
++            "SELECT length(snapshot_ct) FROM object_versions WHERE object_type = 'entry' AND object_id = ?1 AND commit_id = ?2",
++            params![conflict.object_id, conflict.incoming_commit_id], |row| row.get(0))?;
++        if current_size < 0
++            || current_size as usize > MAX_PAYLOAD * 2
++            || incoming_size < 0
++            || incoming_size as usize > MAX_SNAPSHOT
++        {
++            return Err(invalid());
++        }
++        let local = ObjectVersionRepo::current_entry_row(conn, &conflict.object_id)?;
++        let incoming =
++            ObjectVersionRepo::get_entry(conn, &conflict.object_id, &conflict.incoming_commit_id)?
++                .ok_or_else(invalid)?;
++        if local.entry_id != conflict.object_id
++            || incoming.entry_id != conflict.object_id
++            || local.project_id != incoming.project_id
++            || local.tiga_mode_override != incoming.tiga_mode_override
++        {
++            // A historical snapshot must never borrow a weaker current policy.
++            return Err(invalid());
++        }
++        Ok((conflict, local, incoming))
++    }
++    fn payload(conn: &VaultConnection, row: &EntryRow) -> StorageResult<Value> {
++        let bytes = zeroize::Zeroizing::new(EntryRepo::decrypt_payload_blob(
++            conn,
++            &row.entry_id,
++            &row.payload_ct,
++        )?);
++        if bytes.len() > MAX_PAYLOAD {
++            return Err(invalid());
++        }
++        serde_json::from_slice(&bytes).map_err(|_| invalid())
++    }
++    fn title(conn: &VaultConnection, row: &EntryRow) -> StorageResult<Option<String>> {
++        row.title_ct
++            .as_ref()
++            .map(|bytes| {
++                let plain = EntryRepo::decrypt_metadata(conn, &row.entry_id, "title", bytes)?;
++                if plain.len() > 16 * 1024 {
++                    return Err(invalid());
++                }
++                String::from_utf8(plain).map_err(|_| invalid())
++            })
++            .transpose()
++    }
++    fn linked(conn: &VaultConnection, id: &str) -> StorageResult<bool> {
++        conn.inner().query_row(
++            "SELECT EXISTS(SELECT 1 FROM attachments WHERE entry_id = ?1)
++             OR EXISTS(SELECT 1 FROM object_relations WHERE source_object_id = ?1 OR target_object_id = ?1)
++             OR EXISTS(SELECT 1 FROM object_label_assignments WHERE object_id = ?1)",
++            params![id], |row| row.get(0)).map_err(StorageError::Database)
++    }
++    fn scalar(value: Option<&Value>) -> bool {
++        value.is_none_or(|v| !v.is_array() && !v.is_object())
++    }
++    pub fn compare_active(
++        conn: &mut VaultConnection,
++        id: &str,
++        device: &mdbx_core::tiga::DeviceContext,
++        now: i64,
++    ) -> StorageResult<Review> {
++        let session = conn.active_session().cloned();
++        let result = compare(
++            conn,
++            id,
++            TigaAuthorizationContext {
++                session: session.as_ref(),
++                device,
++                now_unix_secs: now,
++            },
++        )?;
++        conn.touch_active_session(now);
++        Ok(result)
++    }
++    pub fn resolve_active(
++        conn: &mut VaultConnection,
++        ctx: &CommitContext,
++        decision: &Decision,
++        device: &mdbx_core::tiga::DeviceContext,
++        now: i64,
++    ) -> StorageResult<Resolution> {
++        let session = conn.active_session().cloned();
++        let result = resolve(
++            conn,
++            ctx,
++            decision,
++            TigaAuthorizationContext {
++                session: session.as_ref(),
++                device,
++                now_unix_secs: now,
++            },
++        )?;
++        conn.touch_active_session(now);
++        Ok(result)
++    }
++    fn build(
++        conn: &VaultConnection,
++        conflict: &Conflict,
++        local: &EntryRow,
++        incoming: &EntryRow,
++    ) -> StorageResult<Review> {
++        if conflict.resolution != ConflictResolution::Unresolved {
++            return Err(invalid());
++        }
++        let left = payload(conn, local)?;
++        let right = payload(conn, incoming)?;
++        let linked = linked(conn, &local.entry_id)?;
++        let simple = matches!(local.entry_type.as_str(), "login" | "password" | "note")
++            && local.entry_type == incoming.entry_type
++            && local.project_id == incoming.project_id
++            && local.payload_schema_version == incoming.payload_schema_version
++            && local.payload_schema_version == 1
++            && !local.deleted
++            && !incoming.deleted
++            && !linked
++            && local.tiga_mode_override.is_none();
++        let maps = left.as_object().zip(right.as_object());
++        let merge_safe = simple
++            && maps.is_some_and(|(a, b)| {
++                a.keys().chain(b.keys()).all(|key| {
++                    SCALARS.contains(&key.as_str()) && scalar(a.get(key)) && scalar(b.get(key))
++                        || a.get(key) == b.get(key)
++                })
++            });
++        let copy_safe = merge_safe
++            && maps.is_some_and(|(a, b)| {
++                a.keys()
++                    .chain(b.keys())
++                    .all(|key| SCALARS.contains(&key.as_str()) || key == "monica_entry_id")
++                    && a.get("monica_entry_id").is_none_or(Value::is_string)
++                    && b.get("monica_entry_id").is_none_or(Value::is_string)
++            });
++        let mut fields = vec![Field {
++            id: "title".into(),
++            local_json: Some(serde_json::to_string(&title(conn, local)?).map_err(|_| invalid())?),
++            incoming_json: Some(
++                serde_json::to_string(&title(conn, incoming)?).map_err(|_| invalid())?,
++            ),
++            mergeable: merge_safe,
++        }];
++        for (key, a, b) in [
++            ("type", json!(local.entry_type), json!(incoming.entry_type)),
++            (
++                "collection",
++                json!(local.project_id),
++                json!(incoming.project_id),
++            ),
++            ("deleted", json!(local.deleted), json!(incoming.deleted)),
++            (
++                "schema",
++                json!(local.payload_schema_version),
++                json!(incoming.payload_schema_version),
++            ),
++        ] {
++            fields.push(Field {
++                id: key.into(),
++                local_json: Some(a.to_string()),
++                incoming_json: Some(b.to_string()),
++                mergeable: false,
++            });
++        }
++        if let Some((a, b)) = maps {
++            let keys: BTreeSet<_> = a.keys().chain(b.keys()).collect();
++            if keys.len() > 128 || keys.iter().any(|k| k.len() > 512) {
++                return Err(invalid());
++            }
++            for key in keys {
++                fields.push(Field {
++                    id: format!("payload:{key}"),
++                    local_json: a.get(key).map(Value::to_string),
++                    incoming_json: b.get(key).map(Value::to_string),
++                    mergeable: merge_safe
++                        && SCALARS.contains(&key.as_str())
++                        && scalar(a.get(key))
++                        && scalar(b.get(key)),
++                });
++            }
++        } else {
++            fields.push(Field {
++                id: "payload".into(),
++                local_json: Some(left.to_string()),
++                incoming_json: Some(right.to_string()),
++                mergeable: false,
++            });
++        }
++        Ok(Review {
++            version: 1,
++            conflict_id: conflict.conflict_id.clone(),
++            object_id: local.entry_id.clone(),
++            token: hash(&(conflict, local, incoming, linked))?,
++            fields,
++            can_merge: merge_safe,
++            can_keep_both: copy_safe,
++        })
++    }
++    pub fn compare(
++        conn: &VaultConnection,
++        id: &str,
++        auth: TigaAuthorizationContext<'_>,
++    ) -> StorageResult<Review> {
++        let conflict = metadata(conn, id)?;
++        if conflict.object_type != ConflictObjectType::Entry {
++            return Err(invalid());
++        }
++        let scope = TigaScope::Entry {
++            entry_id: conflict.object_id,
++        };
++        TigaService::execute_authorized(conn, &scope, TigaOperation::RevealSecret, auth, || {
++            let (conflict, local, incoming) = rows(conn, id)?;
++            build(conn, &conflict, &local, &incoming)
++        })
++        .map(|(review, _)| review)
++    }
++    pub fn resolve(
++        conn: &VaultConnection,
++        ctx: &CommitContext,
++        decision: &Decision,
++        auth: TigaAuthorizationContext<'_>,
++    ) -> StorageResult<Resolution> {
++        Uuid::parse_str(&decision.operation_id).map_err(|_| invalid())?;
++        if decision.token.len() != 64
++            || !decision.token.bytes().all(|b| b.is_ascii_hexdigit())
++            || decision.incoming_fields.len() > 129
++            || decision.incoming_fields.iter().any(|f| f.len() > 520)
++            || !matches!(
++                decision.choice.as_str(),
++                "local-wins" | "incoming-wins" | "merge" | "keep-both"
++            )
++            || decision.choice != "merge" && !decision.incoming_fields.is_empty()
++        {
++            return Err(invalid());
++        }
++        let conflict = metadata(conn, &decision.conflict_id)?;
++        if conflict.object_type != ConflictObjectType::Entry {
++            return Err(invalid());
++        }
++        let scope = TigaScope::Entry {
++            entry_id: conflict.object_id.clone(),
++        };
++        let operation = CommitOperation::new(
++            &decision.operation_id,
++            "conflict-reviewed-v1",
++            "main",
++            if decision.choice == "keep-both" {
++                "multi"
++            } else {
++                "merge"
++            },
++            "entry",
++            vec![CommitChange {
++                object_type: "entry".into(),
++                object_id: conflict.object_id.clone(),
++                action: "update".into(),
++                fields: vec![],
++            }],
++        )
++        .with_intent_hash(
++            Sha256::digest(serde_json::to_vec(decision).map_err(|_| invalid())?).to_vec(),
++        );
++        let (outcome, _) = TigaService::execute_authorized(
++            conn,
++            &scope,
++            TigaOperation::RevealSecret,
++            auth,
++            || {
++                ctx.run_operation_in_transaction(conn, operation, |ctx| {
++                    let (conflict, local, incoming) = rows(conn, &decision.conflict_id)?;
++                    let review = build(conn, &conflict, &local, &incoming)?;
++                    if review.token != decision.token {
++                        return Err(invalid());
++                    }
++                    match decision.choice.as_str() {
++                        "local-wins" | "incoming-wins" => {
++                            ConflictRepo::resolve_entry(
++                                conn,
++                                ctx,
++                                &decision.conflict_id,
++                                if decision.choice == "local-wins" {
++                                    ConflictResolution::LocalWins
++                                } else {
++                                    ConflictResolution::IncomingWins
++                                },
++                            )?;
++                        }
++                        "merge" => {
++                            if !review.can_merge {
++                                return Err(invalid());
++                            }
++                            let mut selected = BTreeSet::new();
++                            let mut merged = payload(conn, &local)?;
++                            let other = payload(conn, &incoming)?;
++                            let mut row = local.clone();
++                            for field in &decision.incoming_fields {
++                                if !selected.insert(field)
++                                    || !review.fields.iter().any(|f| f.id == *field && f.mergeable)
++                                {
++                                    return Err(invalid());
++                                }
++                                if field == "title" {
++                                    row.title_ct = incoming.title_ct.clone();
++                                } else if let Some(key) = field.strip_prefix("payload:") {
++                                    let map = merged.as_object_mut().ok_or_else(invalid)?;
++                                    if let Some(value) = other.get(key) {
++                                        map.insert(key.to_string(), value.clone());
++                                    } else {
++                                        map.remove(key);
++                                    }
++                                }
++                            }
++                            row.payload_ct = EntryRepo::encrypt_payload_blob(
++                                conn,
++                                &row.entry_id,
++                                &serde_json::to_vec(&merged).map_err(|_| invalid())?,
++                            )?;
++                            let commit = ConflictRepo::create_resolution_commit(
++                                conn,
++                                ctx,
++                                &conflict,
++                                &local.head_commit_id,
++                            )?;
++                            ConflictRepo::apply_entry_row_for_resolution(
++                                conn,
++                                ctx,
++                                &row,
++                                &commit,
++                                &bump_object_clock(&local.object_clock),
++                            )?;
++                            ObjectVersionRepo::record_entry_current(conn, &commit, &row.entry_id)?;
++                            ConflictRepo::mark_resolved(
++                                conn,
++                                &decision.conflict_id,
++                                ConflictResolution::Custom,
++                            )?;
++                        }
++                        "keep-both" => {
++                            if !review.can_keep_both {
++                                return Err(invalid());
++                            }
++                            let mut copied = payload(conn, &incoming)?;
++                            copied.as_object_mut().ok_or_else(invalid)?.insert(
++                                "monica_entry_id".into(),
++                                Value::String(decision.operation_id.clone()),
++                            );
++                            let incoming_title = title(conn, &incoming)?;
++                            EntryRepo::create_with_request(
++                                conn,
++                                ctx,
++                                EntryCreateRequest {
++                                    entry_id: &decision.operation_id,
++                                    project_id: &incoming.project_id,
++                                    entry_type: incoming
++                                        .entry_type
++                                        .parse()
++                                        .map_err(|_| invalid())?,
++                                    title: incoming_title.as_deref(),
++                                    payload: &copied,
++                                    payload_schema_version: incoming.payload_schema_version,
++                                },
++                            )?;
++                            ConflictRepo::resolve_entry(
++                                conn,
++                                ctx,
++                                &decision.conflict_id,
++                                ConflictResolution::LocalWins,
++                            )?;
++                        }
++                        _ => return Err(invalid()),
++                    }
++                    Ok(())
++                })
++            },
++        )?;
++        Ok(Resolution {
++            resolved: true,
++            already_resolved: matches!(outcome, OperationExecution::AlreadyCommitted { .. }),
++            conflict_id: decision.conflict_id.clone(),
++            duplicate_object_id: (decision.choice == "keep-both")
++                .then(|| decision.operation_id.clone()),
++        })
++    }
++
++    #[cfg(test)]
++    mod tests {
++        use super::*;
++        use crate::init::{initialize_vault, VaultInitParams};
++        use mdbx_core::model::{EntryType, UnlockMethodType, VaultSession};
++        use mdbx_core::tiga::{DeviceAssurance, DeviceContext, SessionAssurance};
++        use mdbx_crypto::keyring::Keyring;
++
++        fn device() -> DeviceContext {
++            DeviceContext {
++                device_id: Some("review-device".into()),
++                assurance: DeviceAssurance::Standard,
++                secure_clipboard_available: false,
++                screen_capture_protection_available: false,
++                secure_temp_files_available: true,
++            }
++        }
++        fn fixture() -> (VaultConnection, CommitContext, String, String) {
++            let mut conn = VaultConnection::open_in_memory().unwrap();
++            initialize_vault(&conn, &VaultInitParams::default()).unwrap();
++            conn.attach_keyring(
++                Keyring::from_vault_key(&[19; 32], b"conflict-review-test").unwrap(),
++            );
++            conn.attach_session(VaultSession {
++                session_id: "review-session".into(),
++                unlock_method: UnlockMethodType::Password,
++                created_at: chrono::DateTime::from_timestamp(1000, 0)
++                    .unwrap()
++                    .to_rfc3339(),
++                assurance: SessionAssurance::from_unlock_method(UnlockMethodType::Password, 1000),
++            });
++            let ctx = CommitContext::new("review-device".into());
++            let project = ProjectRepo::create(&conn, &ctx, "Synthetic", None, None).unwrap();
++            let mut entry = EntryRepo::create(&conn,&ctx,&project.project_id,EntryType::Login,Some("Incoming"),
++                &json!({"monica_entry_id":"synthetic-entry", "username":"remote-user", "password_plain":"remote-secret"})).unwrap();
++            let incoming = entry.head_commit_id.clone();
++            entry.title_ct = Some(b"Local".to_vec());
++            entry.payload_ct = serde_json::to_vec(&json!({"monica_entry_id":"synthetic-entry", "username":"local-user", "password_plain":"local-secret"})).unwrap();
++            entry = EntryRepo::update(&conn, &ctx, &entry).unwrap();
++            let conflict = ConflictRepo::create_with_request(
++                &conn,
++                &ctx,
++                ConflictCreateRequest {
++                    object_type: ConflictObjectType::Entry,
++                    object_id: &entry.entry_id,
++                    base_commit_id: &incoming,
++                    local_commit_id: &entry.head_commit_id,
++                    incoming_commit_id: &incoming,
++                    conflicting_fields: &["payload".into()],
++                },
++            )
++            .unwrap();
++            (conn, ctx, conflict.conflict_id, entry.entry_id)
++        }
++        fn decision(conn: &mut VaultConnection, id: &str, choice: &str) -> Decision {
++            Decision {
++                operation_id: Uuid::new_v4().to_string(),
++                conflict_id: id.into(),
++                token: compare_active(conn, id, &device(), 1001).unwrap().token,
++                choice: choice.into(),
++                incoming_fields: vec![],
++            }
++        }
++        #[test]
++        fn selected_fields_merge_atomically_and_exact_retry_does_not_reapply() {
++            let (mut conn, ctx, id, object) = fixture();
++            let mut choice = decision(&mut conn, &id, "merge");
++            choice.incoming_fields = vec!["payload:password_plain".into()];
++            assert!(
++                !resolve_active(&mut conn, &ctx, &choice, &device(), 1002)
++                    .unwrap()
++                    .already_resolved
++            );
++            let after = EntryRepo::get_by_id(&conn, &object).unwrap().unwrap();
++            let content: Value = serde_json::from_slice(&after.payload_ct).unwrap();
++            assert_eq!(content["username"], "local-user");
++            assert_eq!(content["password_plain"], "remote-secret");
++            assert_eq!(after.title_ct.as_deref(), Some(b"Local".as_slice()));
++            assert!(
++                resolve_active(&mut conn, &ctx, &choice, &device(), 1003)
++                    .unwrap()
++                    .already_resolved
++            );
++            choice.incoming_fields.push("payload:username".into());
++            assert!(resolve_active(&mut conn, &ctx, &choice, &device(), 1004).is_err());
++            assert_eq!(
++                EntryRepo::get_by_id(&conn, &object)
++                    .unwrap()
++                    .unwrap()
++                    .head_commit_id,
++                after.head_commit_id
++            );
++        }
++        #[test]
++        fn keep_both_creates_one_new_identity_and_preserves_original() {
++            let (mut conn, ctx, id, object) = fixture();
++            let choice = decision(&mut conn, &id, "keep-both");
++            let result = resolve_active(&mut conn, &ctx, &choice, &device(), 1002).unwrap();
++            assert_eq!(
++                result.duplicate_object_id.as_deref(),
++                Some(choice.operation_id.as_str())
++            );
++            let copy = EntryRepo::get_by_id(&conn, &choice.operation_id)
++                .unwrap()
++                .unwrap();
++            let content: Value = serde_json::from_slice(&copy.payload_ct).unwrap();
++            assert_eq!(content["monica_entry_id"], choice.operation_id);
++            assert_eq!(content["password_plain"], "remote-secret");
++            let original = EntryRepo::get_by_id(&conn, &object).unwrap().unwrap();
++            assert_eq!(
++                serde_json::from_slice::<Value>(&original.payload_ct).unwrap()["password_plain"],
++                "local-secret"
++            );
++            assert!(
++                resolve_active(&mut conn, &ctx, &choice, &device(), 1003)
++                    .unwrap()
++                    .already_resolved
++            );
++            let count: i64 = conn
++                .inner()
++                .query_row("SELECT count(*) FROM entries", [], |r| r.get(0))
++                .unwrap();
++            assert_eq!(count, 2);
++        }
++        #[test]
++        fn stale_comparison_rejects_without_overwriting_new_edit() {
++            let (mut conn, ctx, id, object) = fixture();
++            let choice = decision(&mut conn, &id, "incoming-wins");
++            let mut item = EntryRepo::get_by_id(&conn, &object).unwrap().unwrap();
++            item.title_ct = Some(b"Later edit".to_vec());
++            let later = EntryRepo::update(&conn, &ctx, &item).unwrap();
++            assert!(resolve_active(&mut conn, &ctx, &choice, &device(), 1002).is_err());
++            assert_eq!(
++                EntryRepo::get_by_id(&conn, &object)
++                    .unwrap()
++                    .unwrap()
++                    .head_commit_id,
++                later.head_commit_id
++            );
++            assert_eq!(
++                ConflictRepo::get_by_id(&conn, &id)
++                    .unwrap()
++                    .unwrap()
++                    .resolution,
++                ConflictResolution::Unresolved
++            );
++        }
++        #[test]
++        fn failure_after_copy_rolls_back_copy_and_operation_receipt() {
++            let (mut conn, ctx, id, object) = fixture();
++            let choice = decision(&mut conn, &id, "keep-both");
++            let before = EntryRepo::get_by_id(&conn, &object)
++                .unwrap()
++                .unwrap()
++                .head_commit_id;
++            conn.inner().execute_batch("CREATE TEMP TRIGGER fail_review BEFORE UPDATE ON conflicts BEGIN SELECT RAISE(ABORT, 'synthetic abort'); END;").unwrap();
++            assert!(resolve_active(&mut conn, &ctx, &choice, &device(), 1002).is_err());
++            assert!(EntryRepo::get_by_id(&conn, &choice.operation_id)
++                .unwrap()
++                .is_none());
++            assert_eq!(
++                EntryRepo::get_by_id(&conn, &object)
++                    .unwrap()
++                    .unwrap()
++                    .head_commit_id,
++                before
++            );
++            conn.inner()
++                .execute_batch("DROP TRIGGER fail_review;")
++                .unwrap();
++            assert!(
++                !resolve_active(&mut conn, &ctx, &choice, &device(), 1003)
++                    .unwrap()
++                    .already_resolved
++            );
++        }
++        #[test]
++        fn denied_session_never_decrypts_corrupt_snapshot() {
++            let (mut conn, _, id, _) = fixture();
++            conn.inner()
++                .execute("UPDATE object_versions SET snapshot_ct = x'ff'", [])
++                .unwrap();
++            let error = compare(
++                &conn,
++                &id,
++                TigaAuthorizationContext {
++                    session: None,
++                    device: &device(),
++                    now_unix_secs: 1001,
++                },
++            )
++            .unwrap_err();
++            assert!(matches!(error, StorageError::Authorization(_)));
++            assert!(compare_active(&mut conn, &id, &device(), 1001).is_err());
++        }
++        #[test]
++        fn policy_mismatch_and_unknown_fields_never_enable_copy() {
++            let (mut conn, ctx, id, object) = fixture();
++            let mut item = EntryRepo::get_by_id(&conn, &object).unwrap().unwrap();
++            let mut content: Value = serde_json::from_slice(&item.payload_ct).unwrap();
++            content["unknown_reference"] = json!({"target":"synthetic"});
++            item.payload_ct = serde_json::to_vec(&content).unwrap();
++            EntryRepo::update(&conn, &ctx, &item).unwrap();
++            let review = compare_active(&mut conn, &id, &device(), 1001).unwrap();
++            assert!(!review.can_merge && !review.can_keep_both);
++            let conflict = ConflictRepo::get_by_id(&conn, &id).unwrap().unwrap();
++            let mut incoming =
++                ObjectVersionRepo::get_entry(&conn, &object, &conflict.incoming_commit_id)
++                    .unwrap()
++                    .unwrap();
++            incoming.tiga_mode_override = Some("power".into());
++            ObjectVersionRepo::record_entry_row(&conn, &conflict.incoming_commit_id, &incoming)
++                .unwrap();
++            assert!(compare_active(&mut conn, &id, &device(), 1002).is_err());
++        }
++
++        #[test]
++        fn attachments_and_relations_disable_split_and_preserve_links() {
++            use crate::repo::attachment::AttachmentCreateRequest;
++            use crate::repo::object_relation::ObjectRelationCreateRequest;
++            for with_attachment in [true, false] {
++                let (mut conn, ctx, id, object) = fixture();
++                let choice = decision(&mut conn, &id, "keep-both");
++                let entry = EntryRepo::get_by_id(&conn, &object).unwrap().unwrap();
++                if with_attachment {
++                    AttachmentRepo::add_with_request(&conn, &ctx, AttachmentCreateRequest {
++                        project_id: &entry.project_id, entry_id: Some(&object),
++                        file_name: "synthetic.bin", media_type: None,
++                        content_hash: &"a".repeat(64), original_size: 4,
++                    }).unwrap();
++                } else {
++                    let other = EntryRepo::create(&conn, &ctx, &entry.project_id,
++                        EntryType::Login, Some("Linked"), &json!({"username":"synthetic"})).unwrap();
++                    crate::repo::ObjectRelationRepo::create(&conn, &ctx,
++                        ObjectRelationCreateRequest::new(&object, &other.entry_id,
++                            RelationKindId::new("com.monica.mail.reply-to").unwrap(), json!({}))).unwrap();
++                }
++                let review = compare_active(&mut conn, &id, &device(), 1001).unwrap();
++                assert!(!review.can_merge && !review.can_keep_both);
++                assert_ne!(review.token, choice.token);
++                assert!(resolve_active(&mut conn, &ctx, &choice, &device(), 1002).is_err());
++                let mut current = decision(&mut conn, &id, "merge");
++                current.incoming_fields = vec!["payload:password_plain".into()];
++                assert!(resolve_active(&mut conn, &ctx, &current, &device(), 1002).is_err());
++                assert!(EntryRepo::get_by_id(&conn, &choice.operation_id).unwrap().is_none());
++                assert!(linked(&conn, &object).unwrap());
++                assert_eq!(EntryRepo::get_by_id(&conn, &object).unwrap().unwrap().head_commit_id,
++                    entry.head_commit_id);
++            }
++        }
++
++        #[test]
++        fn passkeys_and_deleted_entries_never_enable_merge_or_duplicate() {
++            for entry_type in ["passkey", "login"] {
++                let (mut conn, ctx, id, object) = fixture();
++                let choice = decision(&mut conn, &id, "keep-both");
++                conn.inner().execute("UPDATE entries SET entry_type = ?1, deleted = ?2 WHERE entry_id = ?3",
++                    params![entry_type, entry_type == "login", object]).unwrap();
++                let review = compare_active(&mut conn, &id, &device(), 1001).unwrap();
++                assert!(!review.can_merge && !review.can_keep_both);
++                assert!(resolve_active(&mut conn, &ctx, &choice, &device(), 1002).is_err());
++                assert_eq!(ConflictRepo::get_by_id(&conn, &id).unwrap().unwrap().resolution,
++                    ConflictResolution::Unresolved);
++            }
++        }
++    }
++}
++
+ #[derive(Debug, Clone)]
+ pub struct ConflictCreateRequest<'a> {
+     pub object_type: ConflictObjectType,
