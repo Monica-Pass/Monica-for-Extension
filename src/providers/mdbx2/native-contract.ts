@@ -150,6 +150,9 @@ export type Mdbx2NativeMethod =
   | "object.restoreBatch"
   | "object.delete"
   | "object.batch"
+  | "object.localCapabilities"
+  | "object.localBatch"
+  | "object.localAcknowledge"
   | "object.operation.status"
   | "object.operation.resolve"
   | "history.list"
@@ -766,6 +769,11 @@ export interface Mdbx2ObjectBatchResult {
   alreadyCommitted?: boolean;
   items: Mdbx2ObjectMutationResult[];
 }
+
+export type Mdbx2LocalBatchResult = { version: 1; vaultId: string; scope: string; operationId: string } & (
+  { outcome: 'rejected'; result?: undefined } |
+  { outcome: 'committed' | 'unchanged'; result: Mdbx2ObjectBatchResult }
+);
 
 export type Mdbx2ObjectOperationStatus =
   | { known: false; committed: false }

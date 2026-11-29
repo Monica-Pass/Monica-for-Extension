@@ -445,6 +445,8 @@ export interface ProviderConflictInput {
   reason: string;
   /** Recovery retained data that ordinary refresh must not silently discard. */
   requiresExplicitResolution?: true;
+  nativeReview?: true;
+  nativeReviewed?: true;
   local?: VaultItem;
   remote?: VaultItem;
 }
@@ -466,9 +468,11 @@ export interface ProviderConflictSummary {
   local?: { title: string };
   remote?: { title: string };
   detectedAt: string;
+  nativeReview?: true;
+  nativeReviewed?: true;
 }
 
-export type ProviderConflictResolution = "keep-local" | "use-remote";
+export type ProviderConflictResolution = "keep-local" | "use-remote" | "review-project" | "inspect-draft" | "discard-draft";
 
 export interface ProviderDiagnostic {
   at: string;
@@ -504,9 +508,13 @@ export interface ProviderDiagnosticExport {
 import type { BlockedFieldSignatureRecord } from "../autofill/field-policy";
 
 export interface VaultState {
+  /** Prepared/committed native intents, encrypted with the extension vault. */
+  mdbx2LocalWrites?: import('../providers/mdbx2/local-write-journal').Mdbx2LocalWrite[];
+  mdbx2LocalWriteAcks?: import('../providers/mdbx2/local-write-journal').Mdbx2LocalWriteAck[];
   /** Local device identity and peer trust; excluded when restoring a portable backup. */
   nearbyPreferences?: import('../nearby/preferences').NearbyPreferences;
   nearbyNativeJournal?: import('../nearby/native-journal').NearbyNativeJournal;
+  nearbyReceiveStates?: import('../nearby/receive-state').NearbyReceiveState[];
   /** Encrypted nearby application receipts; never synchronized as item fields. */
   nearbyLocalReceipts?: import('../nearby/local-adoption').NearbyLocalReceipt[];
   /** Lossless nearby folders/root metadata and their encrypted adoption receipts. */
@@ -532,7 +540,7 @@ export interface VaultState {
   localItemOrigins?: import('./local-transfer').LocalItemOrigin[];
   localAttachmentReceipts?: import('./local-attachments').LocalAttachmentReceipt[];
   magic: "MONICA_EXTENSION_VAULT";
-  schemaVersion: 2;
+  schemaVersion: 2 | 3;
   createdAt: string;
   updatedAt: string;
   items: VaultItem[];

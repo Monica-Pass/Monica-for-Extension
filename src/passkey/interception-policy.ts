@@ -1,9 +1,9 @@
 import { selectPasskeyRegistrationAlgorithm } from "./registration-policy";
 
-/** Edge's JSON parser materializes this optional boolean even when it was omitted. */
+/** Browser JSON parsers materialize these inert false defaults when omitted. */
 export function requestedPasskeyExtensionNames(extensions?: AuthenticationExtensionsClientInputs): string[] {
   return Object.entries(extensions || {})
-    .filter(([name, value]) => !(name === "enforceCredentialProtectionPolicy" && value === false))
+    .filter(([name, value]) => !(value === false && (name === "enforceCredentialProtectionPolicy" || name === "credProps")))
     .map(([name]) => name);
 }
 

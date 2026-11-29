@@ -1,4 +1,5 @@
 import {
+  type Mdbx2LocalBatchResult,
   MDBX2_BLOB_REFERENCE_PAGE_SIZE,
   MDBX2_FORMAT_VERSION,
   MDBX_IMPORTABLE_FORMAT_VERSIONS,
@@ -566,12 +567,43 @@ export class Mdbx2NativeClient {
   }
 
   async mutateObjects(vaultHandle: string, operationScope: string, mutations: Mdbx2ObjectMutationInput[], timeoutMs = 120_000, writeRevision?: Mdbx2WriteRevision): Promise<Mdbx2ObjectBatchResult> {
+    return objectBatchResult(await this.sendObjectBatch(vaultHandle, operationScope, mutations, timeoutMs, writeRevision));
+  }
+
+  async localWriteCapabilities(vaultHandle: string): Promise<{ version: 1; localEpoch: string; vaultId: string }> {
+    const value = objectResult(await this.request('object.localCapabilities', { vaultHandle: opaqueHandle(vaultHandle, '保险库') }), '原生保存能力无效。');
+    if (value.version !== 1) throw new Mdbx2NativeHostError('local-write-unsupported', '请更新本机助手后保存，原草稿已保留。', false);
+    return { version: 1, localEpoch: opaqueHandle(value.localEpoch, '写入代'), vaultId: opaqueHandle(value.vaultId, '数据库') };
+  }
+
+  async acknowledgeLocalWrite(vaultHandle: string, localEpoch: string, scope: string, operationId: string): Promise<void> {
+    const value = objectResult(await this.request('object.localAcknowledge', {
+      vaultHandle: opaqueHandle(vaultHandle, '保险库'), localEpoch: opaqueHandle(localEpoch, '写入代'),
+      scope: sha256Value(scope, '操作范围'), operationId: opaqueHandle(operationId, '操作')
+    }), '保存确认无效。');
+    if (value.retired !== true) throw new Mdbx2NativeHostError('local-write-ack-invalid', '保存确认无效，保留确认记录。', false);
+  }
+
+  async commitLocalObjects(vaultHandle: string, scope: string, mutations: Mdbx2ObjectMutationInput[], localEpoch: string, revision: Mdbx2WriteRevision): Promise<Mdbx2LocalBatchResult> {
+    const value = objectResult(await this.sendObjectBatch(vaultHandle, scope, mutations, 120_000, revision, opaqueHandle(localEpoch, '写入代')), '原生保存终态无效。');
+    const operationId = opaqueHandle(value.operationId, '操作');
+    if (value.version !== 1 || value.vaultId !== revision.vaultId || value.scope !== scope) throw new Mdbx2NativeHostError('local-write-receipt-invalid', '原生保存回执身份不符，保留原操作。', false);
+    const common = { version: 1 as const, vaultId: revision.vaultId, scope, operationId };
+    if (value.outcome === 'rejected' && value.result == null) return { ...common, outcome: 'rejected' };
+    const result = objectBatchResult(value.result);
+    if (result.operationId !== operationId || value.outcome !== 'committed' && value.outcome !== 'unchanged'
+      || (value.outcome === 'committed') !== Boolean(result.commitId) || (value.outcome === 'committed') !== result.changed)
+      throw new Mdbx2NativeHostError('local-write-receipt-invalid', '原生保存终态不一致，保留原操作。', false);
+    return { ...common, outcome: value.outcome, result };
+  }
+
+  private async sendObjectBatch(vaultHandle: string, operationScope: string, mutations: Mdbx2ObjectMutationInput[], timeoutMs: number, writeRevision?: Mdbx2WriteRevision, localEpoch?: string): Promise<unknown> {
     if (!Array.isArray(mutations) || mutations.length < 1 || mutations.length > MDBX2_MAX_OBJECT_BATCH_MUTATIONS) {
       throw new Mdbx2NativeHostError("object-batch-invalid", "MDBX2 Object 批量数量无效。", false);
     }
     const revision = writeRevision === undefined ? undefined : writeRevisionResult(writeRevision);
     if (revision) {
-      if (mutations.some(mutation => mutation.kind !== 'delete')) throw new Mdbx2NativeHostError('object-batch-invalid', '数据库提交校验当前仅支持删除操作。', false);
+      if (!localEpoch && mutations.some(mutation => mutation.kind !== 'delete')) throw new Mdbx2NativeHostError('object-batch-invalid', '数据库提交校验当前仅支持删除操作。', false);
       await this.requireWriteRevisionSupport(vaultHandle);
     }
     if (mutations.some(mutation => mutation.logicalObjectId?.startsWith("api-token:") || (mutation.kind === "upsert" && mutation.objectTypeId === "api-token"))) await this.requireApiTokenSupport(vaultHandle);
@@ -596,15 +628,16 @@ export class Mdbx2NativeClient {
     if (normalized.length > 1 && new TextEncoder().encode(JSON.stringify(normalized)).byteLength > MDBX2_MAX_OBJECT_BATCH_INTENT_BYTES) {
       throw new Mdbx2NativeHostError("object-batch-too-large", "MDBX2 Object 批量内容超过 Native Host 上限。", false);
     }
-    return objectBatchResult(await this.request("object.batch", {
+    return this.request(localEpoch ? 'object.localBatch' : 'object.batch', {
       vaultHandle: opaqueHandle(vaultHandle, "保险库"),
       operationId: null,
       operationScope: sha256Value(operationScope, "操作范围"),
       ...(revision ? { writeRevision: revision } : {}),
+      ...(localEpoch ? { localEpoch } : {}),
       mutations: normalized.map((mutation) => mutation.kind === "upsert"
         ? { ...mutation, collectionId: mutation.collectionId || null }
         : mutation)
-    }, timeoutMs));
+    }, timeoutMs);
   }
 
   async objectOperationStatus(vaultHandle: string, operationId: string, timeoutMs = 30_000): Promise<Mdbx2ObjectOperationStatus> {

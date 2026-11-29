@@ -65,7 +65,8 @@ export class PasswordProjectRestoreWorkflow {
       } catch (cause) {
         // This source queue has settled. Absence outside this boundary proves nothing.
         const records = await this.pending(request.operationId).catch(() => undefined);
-        if (records && !records.length)
+        const nativePending = await this.vault.hasMdbx2LocalWriteForItems(Object.keys(request.expected)).catch(() => true);
+        if (records && !records.length && !nativePending)
           throw new PasswordProjectRestoreNotStagedError(cause instanceof Error ? cause.message : '恢复未开始。');
         throw cause;
       } finally { this.changed(); }

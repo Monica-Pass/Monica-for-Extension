@@ -1,5 +1,7 @@
 # Passkey 跨客户端策略
 
+2026-11-29：浏览器 JSON 参数解析器可能为登录请求补入 `credProps:false` 与 `enforceCredentialProtectionPolicy:false`。接管策略忽略这两个已知关闭值；`credProps:true` 登录及其他不支持扩展仍交回原生，不能将未知参数一律忽略。注册、RP/origin、用户验证、计数和私钥格式政策不变。原用户具体站点与环境未提供，本次修复不等同于复现该用户的所有故障。
+
 2026-10-05 工作区更新：加密 Android ZIP/MDBX2 的便携密钥导入与 assertion 已补齐 RS256、PS256、Ed25519，保留 ES256。本地／KeePass／MDBX2 新建可按网站顺序协商 ES256 或 RS256；标准 Bitwarden FIDO2 写入仍限定 ES256，RSA-only 请求不提供该保存位置。已增加锁定时的独立安全窗口解锁与请求继续。真实 Edge 验签、测试边界和剩余可用性差距见 [专项审查](passkey-autofill-usability-317.md)；这不是新版本发布或 Android 真机互通完成声明。
 
 正式版 0.1.37 按项目的真实 `providerRefs` 与密码源类型选择策略。`sourceMode` 表达私钥来源，不能证明当前存在同步关系。本版包含 2026-09-14 独立审查后的历史回退保护；此前标为 0.1.39 的本地开发包没有包含该保护，其文档保留为阶段验证记录。

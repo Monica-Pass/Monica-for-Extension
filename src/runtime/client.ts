@@ -225,7 +225,8 @@ export const vaultClient = {
   listProviders: () => send<ProviderAccount[]>({ type: "PROVIDER_LIST" }),
   providerQueueStatus: () => send<Array<{ providerId: string; pending: number; failed: number; recovering?: number; maxAttempts: number; lastError?: string }>>({ type: "PROVIDER_QUEUE_STATUS" }),
   listProviderConflicts: (providerId?: string) => send<ProviderConflictSummary[]>({ type: "PROVIDER_CONFLICT_LIST", providerId }),
-  resolveProviderConflict: (conflictId: string, resolution: ProviderConflictResolution) => send<void>({ type: "PROVIDER_CONFLICT_RESOLVE", conflictId, resolution }),
+  resolveProviderConflict: (conflictId: string, resolution: ProviderConflictResolution) => send<string[] | void>({ type: "PROVIDER_CONFLICT_RESOLVE", conflictId, resolution }),
+  inspectNativeDraft: (conflictId: string) => send<VaultItem[]>({ type: "PROVIDER_CONFLICT_RESOLVE", conflictId, resolution: 'inspect-draft' }),
   exportProviderDiagnostics: () => send<ProviderDiagnosticExport>({ type: "PROVIDER_DIAGNOSTIC_EXPORT" }),
   testWebDav: (config: MonicaWebDavConfig, providerId?: string) => send<void>({ type: "WEBDAV_TEST", config, providerId }),
   saveWebDav: (name: string, config: MonicaWebDavConfig, providerId?: string, isDefaultSaveTarget = false) =>

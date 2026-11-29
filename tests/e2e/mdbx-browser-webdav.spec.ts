@@ -140,7 +140,7 @@ test('bundled MDBX WebDAV preserves projects and original Passkeys through lost 
     await sync(a, aId); evidence.phases.push('bootstrap-recovery-original-bytes-and-later-increment');
 
     let b = await launch('b'); await setup(b); await b.getByRole('button', { name: '密码源', exact: true }).click();
-    await b.locator('m3e-list-action').filter({ hasText: '连接 MDBX2 保险库' }).click();
+    await b.getByRole('button', { name: /连接 MDBX2 保险库/ }).click();
     const dialog = b.locator('.mdbx2-dialog[role="dialog"]'); await chooseOption(dialog.locator('m3e-select').first(), 'remote');
     await dialog.getByLabel('显示名称', { exact: true }).fill('Browser B'); await dialog.getByLabel('WebDAV 地址 *', { exact: true }).fill(server.baseUrl);
     await dialog.getByLabel('用户名', { exact: true }).fill('synthetic'); await dialog.getByLabel('WebDAV 密码', { exact: true }).fill('synthetic');

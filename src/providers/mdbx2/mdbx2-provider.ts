@@ -137,7 +137,10 @@ export class Mdbx2Provider implements ProviderAdapter {
     return materializeCloudResult(account, context.now, result, finalRemote, cloudReports);
   }
 
-  private async syncLocal(account: ProviderAccount, context: ProviderSyncContext): Promise<ProviderSyncResult> {
+  async syncLocal(account: ProviderAccount, context: ProviderSyncContext): Promise<ProviderSyncResult> {
+    if (readMdbx2RestoreBatchJournal(context.mdbx2RestoreBatches).some(row => row.status === 'prepared' && row.members[0].provider.id === account.id))
+      throw new Error('此密码源还有待确认的整组恢复操作，请先重试恢复。');
+    assertPasswordProjectRemovalSyncSafe(account, context);
     context.signal?.throwIfAborted();
     await this.testConnection(account);
     const remote = await this.loadRemote(account, context.signal);

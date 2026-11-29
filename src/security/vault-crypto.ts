@@ -150,7 +150,7 @@ export function validateVaultPayload(payload: unknown): VaultState {
   catch { throw new Error('Vault payload is invalid or unsupported'); }
   if (
     state.magic !== "MONICA_EXTENSION_VAULT" ||
-    state.schemaVersion !== 2 ||
+    (state.schemaVersion !== 2 && state.schemaVersion !== 3) ||
     !Array.isArray(state.items) ||
     !Array.isArray(state.providers) ||
     !Array.isArray(state.mutationQueue) ||

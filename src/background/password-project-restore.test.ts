@@ -14,12 +14,20 @@ function fixture() {
     source: { id, title: 'Synthetic project', password: 'never in summary' }, provider: { id: request.providerId, config: { password: 'never in summary' } },
   })) } as unknown as Mdbx2RestoreBatchRecord;
   const read = vi.fn(async () => structuredClone(records));
-  const service = { readMdbx2RestoreBatches: read, readKeePassProjectRestores: async () => [], readMdbx2DeletionCancellations: async()=>structuredClone(cancellations) } as unknown as SecureVaultService;
+  const nativePending = vi.fn(async () => false);
+  const service = { hasMdbx2LocalWriteForItems: nativePending, readMdbx2RestoreBatches: read, readKeePassProjectRestores: async () => [], readMdbx2DeletionCancellations: async()=>structuredClone(cancellations) } as unknown as SecureVaultService;
   const restore = { restoreProject: vi.fn(async () => { records = [{ ...record, status: 'completed' }]; return []; }),
     resume: vi.fn(async () => { records = records.map(row => ({ ...row, status: 'completed' as const })); return []; }) };
   const queue = new ProviderOperationQueue(), changed = vi.fn(), workflow = new PasswordProjectRestoreWorkflow(service, restore, queue, changed);
-  return { workflow, restore, queue, changed, read, stage: () => { records = [record]; }, cancel:()=>{records=[];cancellations=[{version:1,request,title:'Synthetic project',completedAt:request.deletedAt}];} };
+  return { workflow, restore, queue, changed, read, nativePending, stage: () => { records = [record]; }, cancel:()=>{records=[];cancellations=[{version:1,request,title:'Synthetic project',completedAt:request.deletedAt}];} };
 }
+
+it('does not report not-staged when a native intent or review exists without an old restore row', async () => {
+  const f = fixture(), cause = new Error('Native review required');
+  f.nativePending.mockResolvedValue(true); f.restore.restoreProject.mockRejectedValue(cause);
+  await expect(f.workflow.start(request)).rejects.toBe(cause);
+  expect(f.nativePending).toHaveBeenCalledWith(['one', 'two']);
+});
 
 it('exposes a completed local cancellation after a lost response without reporting it as unstaged',async()=>{
   const f=fixture(),cause=new Error('Response lost after atomic cancellation');

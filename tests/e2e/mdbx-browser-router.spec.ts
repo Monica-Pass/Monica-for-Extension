@@ -27,7 +27,7 @@ test('MDBX routes legacy Native Host and bundled browser vaults across restart w
     build({ entryPoints: ['src/providers/mdbx2/browser/engine-worker.ts'], outfile: path.join(engine, 'engine-worker.js'), bundle: true, format: 'esm', target: 'chrome130', external: ['./engine.js'] }),
     build({ entryPoints: ['tests/e2e/fixtures/mdbx-router-background.ts'], outfile: path.join(extension, 'background.js'), bundle: true, format: 'iife', target: 'chrome130' })
   ]);
-  const profile = path.join(run, 'profile'), appData = path.resolve('.tmp/router-native', randomUUID().slice(0, 18));
+  const profile = path.join(run, 'profile'), appData = path.join(run, 'appdata');
   await mkdir(appData, { recursive: true });
   let context: BrowserContext | undefined, registration: Awaited<ReturnType<typeof temporaryNativeHost>> | undefined;
   const evidence: Record<string, unknown> = { status: 'failed', managerUiAcceptance: false, realCloudAcceptance: false, androidApplicationAcceptance: false };

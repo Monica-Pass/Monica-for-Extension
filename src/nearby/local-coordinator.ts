@@ -1,5 +1,6 @@
 import { localNearbySource, type NearbySourceAdapter, type NearbySourceSnapshot } from './source-adapter';
 import type { NearbyAcknowledgement } from './native-journal';
+import { nearbyReceiveRecordProof, type NearbyReceiveState } from './receive-state';
 import { NEARBY_ENTRY_TYPES, remapNearbyReferences, type NearbyEntryType, type NearbyWireData } from './wire-shape';
 import { parseLosslessJson } from '../core/lossless-json';
 import { bytesToBase64 } from '../security/encoding';
@@ -17,7 +18,7 @@ import { parseNearbyHotspotInvitation } from './hotspot-invitation';
 import { mdbx2TransferOperationScope as hash } from '../providers/mdbx2/mdbx2-transfer-identity';
 
 type Store = Pick<SecureVaultService, 'passkeySessionId' | 'nearbySessionPreferences' | 'assertNearbySession' | 'updateNearbyPreferences'
-  | 'captureNearbyLocalRecords' | 'nearbyLocalSnapshotHash' | 'nearbySavedAcknowledgements' | 'nearbyPendingPasswordGroups' | 'adoptNearbyLocalTransaction'>;
+  | 'captureNearbyLocalRecords' | 'nearbyLocalSnapshotHash' | 'nearbySavedAcknowledgements' | 'nearbyPendingPasswordGroups' | 'adoptNearbyLocalTransaction' | 'nearbyReceiveState'>;
 export interface NearbyEndpoint { addresses: string[]; port: number }
 export interface NearbyDiscoveredPeer { deviceId: string; name: string; endpoint: NearbyEndpoint }
 export interface NearbyDiscoveryView { searching: boolean; devices: NearbyDiscoveredPeer[] }
@@ -38,6 +39,7 @@ export interface NearbyCoordinatorView {
   transport?: { stage: string; transferred: number; total: number };
   review?: NearbyPasskeyReview; applied?: number; error?: string;
   deletionReview?: { id: string; count: number; incoming?: boolean };
+  receiveReview?: { id: string; count: number; attachments: number; types: string[]; retained?: boolean };
 }
 export class NearbyCoordinatorError extends Error {
   constructor(readonly code: string) { super(`Nearby: ${code}.`); this.name = 'NearbyCoordinatorError'; }
@@ -101,6 +103,7 @@ export class NearbyLocalCoordinator {
   private snapshot?: string;
   private transfer?: string;
   private incomingReview?: { remote: Record<string, unknown>; revision: string };
+  private receiveReview?: { remote: Record<string, unknown>; digest: string; mergeAfter: boolean; policy: 'omit' | 'include'; revision?: string };
   private sourceHash?: string;
   private revision = '';
   private peer?: NearbySavedPeer;
@@ -117,6 +120,7 @@ export class NearbyLocalCoordinator {
   private discovery?: string;
   private source?: NearbySourceAdapter;
   private connectionDeadline = 0;
+  private requireReceiveConfirmation = false;
 
   constructor(private readonly store: Store, private readonly factory: () => NearbyNativeTransport, private readonly listenAddress?: string,
     private readonly assertOwner?: () => void,
@@ -124,6 +128,7 @@ export class NearbyLocalCoordinator {
   status(): NearbyCoordinatorView { return structuredClone(this.view); }
   close(): void {
     this.incomingReview = undefined;
+    this.receiveReview = undefined;
     this.generation++;
     this.abort.abort(); this.transport?.close(); this.transport = undefined;
     this.consent.reset(); this.preferences = undefined; this.peer = undefined; this.sessionId = undefined;
@@ -269,16 +274,18 @@ export class NearbyLocalCoordinator {
       this.view = { phase: 'idle' }; return { applied: receipts.length };
     });
   }
-  async prepare(peerId: string): Promise<NearbyCoordinatorView> {
+  async prepare(peerId: string, confirmReceive = false): Promise<NearbyCoordinatorView> {
     return this.run(async () => {
       await this.initialize(); this.peer = this.preferences!.peers.find(peer => peer.deviceId === peerId) ?? failure('peer-forgotten');
+      this.requireReceiveConfirmation = confirmReceive;
       this.view.peerId = this.peer.deviceId; this.view.peerName = this.peer.name;
       if (!this.replica) this.replica = token((await this.call('replica_open', {
         storage_id: this.preferences!.replicaStorageId, device_id: this.preferences!.deviceId, key: this.preferences!.replicaKey
       })).handle);
-      const recovered = await this.source!.recover(); await this.guard();
-      if (recovered.length) await this.applyAcknowledgements(recovered);
+      await this.source!.recover(); await this.guard();
       let pending = await collectNearbyPending(this.transport!, this.replica, this.abort.signal, this.source!.scope);
+      let consent = await this.store.nearbyReceiveState(this.sessionId!, undefined, this.transactionGuard());
+      if (consent && (consent.providerId !== this.preferences!.localProviderId || consent.scope !== this.source!.scope)) failure('review-stale');
       // Pending records may be left by an interrupted receive. A protected scan
       // must not shadow an actual deleted native item with that unapplied record.
       if (this.source!.native && !pending.length) {
@@ -287,9 +294,24 @@ export class NearbyLocalCoordinator {
       }
       if (pending.length) {
         const saved = await this.source!.saved(pending);
-        if (saved.length) { await this.applyAcknowledgements(saved); pending = await collectNearbyPending(this.transport!, this.replica, this.abort.signal, this.source!.scope); }
+        if (saved.length) {
+          await this.recordAppliedReceive(pending, saved);
+          await this.applyAcknowledgements(saved);
+          pending = await collectNearbyPending(this.transport!, this.replica, this.abort.signal, this.source!.scope);
+          consent = await this.store.nearbyReceiveState(this.sessionId!, undefined, this.transactionGuard());
+        }
       }
       await this.guard();
+      // An applied transport marker can only clear an already approved intent.
+      // Unknown/awaiting staging must survive even if a later merge hid its rows.
+      if (!pending.length && consent) {
+        if (consent.records.length) failure('review-stale');
+        if (consent.phase === 'staging') {
+          const revision = string((await this.call('replica_revision', { handle: this.replica })).revision);
+          if (revision !== consent.revisionBefore) failure('review-stale');
+        } else if (consent.applied.length !== consent.count || consent.phase !== 'approved') failure('review-stale');
+        await this.saveReceiveState();
+      }
       this.view.recoveryOnly = pending.length > 0;
       if (pending.length || this.preferences!.mode === 'receive_only') {
         this.sourceHash = await this.source!.snapshotHash();
@@ -408,11 +430,9 @@ export class NearbyLocalCoordinator {
       if (this.view.phase !== 'review' || !review || review.id !== reviewId || !['omit', 'include'].includes(choice)) failure('review-stale');
       if (this.incomingReview) {
         const incoming = this.incomingReview;
-        await this.adopt(choice, incoming.revision);
-        await this.finishReceive(incoming.remote);
+        await this.stageReceiveReview(incoming.remote, choice, incoming.revision);
         this.incomingReview = undefined;
         delete this.view.deletionReview;
-        this.view.phase = 'confirming';
         return this.status();
       }
       if (choice === 'include') {
@@ -434,6 +454,120 @@ export class NearbyLocalCoordinator {
       if (this.view.phase !== 'ready' || !this.peer || !this.snapshot) failure('not-ready');
       this.connectionDeadline = Date.now() + 120_000;
       return this.connectPrepared(address);
+    });
+  }
+  private async stageReceiveReview(remote: Record<string, unknown>, policy: 'omit' | 'include', revision?: string, continuedReview = false): Promise<void> {
+    await this.guard(true);
+    const previous = await this.store.nearbyReceiveState(this.sessionId!, undefined, this.transactionGuard());
+    const retained = Boolean(previous || this.view.recoveryOnly);
+    const required = this.requireReceiveConfirmation || retained || continuedReview;
+    let records = await collectNearbyPending(this.transport!, this.replica!, this.abort.signal, this.source!.scope);
+    // Review and adopt retained pending BEFORE merging a new peer snapshot. A
+    // newer record must not silently replace previously cancelled staging.
+    const mergeAfter = records.length > 0;
+    if (previous?.records.length) {
+      const proofs = new Map((await Promise.all(records.map(nearbyReceiveRecordProof))).map(row => [row.id, row.digest]));
+      if (previous.records.some(row => proofs.get(row.id) !== row.digest)) failure('review-stale');
+    }
+    const revisionBefore = string((await this.call('replica_revision', { handle: this.replica })).revision);
+    const marker: NearbyReceiveState = { version: 1, replicaStorageId: this.preferences!.replicaStorageId,
+      providerId: this.preferences!.localProviderId, scope: this.source!.scope, sourceHash: this.sourceHash!,
+      peerId: this.peer!.deviceId, pairId: this.peer!.pairId, phase: 'staging', count: records.length,
+      records: await Promise.all(records.map(nearbyReceiveRecordProof)), applied: [], revisionBefore, retained };
+    // Persist BEFORE merge. A crash at any later boundary cannot turn transport
+    // pending into implicit consent merely by changing direction or peer.
+    await this.saveReceiveState(marker);
+    // Stage into the encrypted transport replica, never the application vault.
+    // Pending records survive cancellation and must be reviewed again on retry.
+    if (!mergeAfter) await this.call('replica_merge', { handle: this.replica, session: this.transfer,
+      ...(this.transport?.supportsIncrementalSync ? { deletion_policy: policy, ...(revision ? { review_revision: revision } : {}) } : {}) });
+    records = await collectNearbyPending(this.transport!, this.replica!, this.abort.signal, this.source!.scope);
+    await this.guard(true);
+    if (!records.length) {
+      if (previous?.records.length || marker.records.length) failure('review-stale');
+      await this.saveReceiveState();
+      await this.finishReceive(remote); this.view.phase = 'confirming'; return;
+    }
+    const digest = await hash(records);
+    await this.saveReceiveState({ ...marker, phase: required ? 'awaiting' : 'approved', count: records.length, digest,
+      records: await Promise.all(records.map(nearbyReceiveRecordProof)) });
+    if (!required) {
+      await this.adoptPending(records); await this.completeReceiveState();
+      await this.finishReceive(remote); this.view.phase = 'confirming'; return;
+    }
+    const assets = new Set<string>(), types = new Set<string>();
+    for (const record of records) {
+      const data = wireObject(parseLosslessJson(record.dataJson));
+      types.add(String(data.entry_type));
+      for (const asset of (data.assets as unknown[] | undefined) ?? []) assets.add(string(wireObject(asset).id, 64));
+    }
+    this.receiveReview = { remote: structuredClone(remote), digest, mergeAfter, policy, revision };
+    this.view.receiveReview = { id: crypto.randomUUID(), count: records.length, attachments: assets.size, types: [...types].sort(), retained };
+    this.view.phase = 'review';
+  }
+  private async saveReceiveState(next?: NearbyReceiveState): Promise<void> {
+    await this.guard();
+    await this.store.nearbyReceiveState(this.sessionId!, { epoch: this.preferences!.epoch, next }, this.transactionGuard());
+    await this.guard();
+  }
+  private async recordAppliedReceive(records: readonly NearbyIncomingRecord[], acknowledgements: readonly NearbyAcknowledgement[]): Promise<void> {
+    const marker = await this.store.nearbyReceiveState(this.sessionId!, undefined, this.transactionGuard());
+    if (!marker || !acknowledgements.length) return;
+    const ids = new Set(acknowledgements.map(row => row.recordId));
+    const proofs = new Map((await Promise.all(records.filter(row => ids.has(row.id)).map(nearbyReceiveRecordProof))).map(row => [row.id, row.digest]));
+    const proven = marker.records.filter(row => proofs.get(row.id) === row.digest);
+    // Only durable source receipts can reduce the expected pending set. Persist
+    // this proof BEFORE telling the replica to remove its pending markers.
+    if (!proven.length) return;
+    const provenIds = new Set(proven.map(row => row.id));
+    await this.saveReceiveState({ ...marker, phase: 'approved', digest: marker.digest ?? await hash(marker.records),
+      records: marker.records.filter(row => !provenIds.has(row.id)), applied: [...marker.applied, ...proven.map(row => row.digest)] });
+  }
+  private async completeReceiveState(): Promise<void> {
+    const marker = await this.store.nearbyReceiveState(this.sessionId!, undefined, this.transactionGuard());
+    if (!marker || marker.phase !== 'approved' || marker.records.length || marker.applied.length !== marker.count) failure('review-stale');
+    await this.saveReceiveState();
+  }
+  async confirmReceive(reviewId: string): Promise<NearbyCoordinatorView> {
+    return this.run(async () => {
+      await this.guard(true);
+      const pending = this.receiveReview;
+      if (!pending || this.view.phase !== 'review' || this.view.receiveReview?.id !== reviewId) failure('review-stale');
+      const records = await collectNearbyPending(this.transport!, this.replica!, this.abort.signal, this.source!.scope);
+      if (await hash(records) !== pending.digest) failure('review-stale');
+      await this.guard(true);
+      const marker = await this.store.nearbyReceiveState(this.sessionId!, undefined, this.transactionGuard());
+      if (!marker || marker.phase !== 'awaiting' || marker.digest !== pending.digest || marker.sourceHash !== this.sourceHash
+        || marker.scope !== this.source!.scope || marker.peerId !== this.peer!.deviceId || marker.pairId !== this.peer!.pairId) failure('review-stale');
+      await this.saveReceiveState({ ...marker, phase: 'approved' });
+      // The reviewed transfer was already merged. Do not merge again after
+      // checking its digest: consent covers exactly the staged pending set.
+      await this.adoptPending(records);
+      await this.completeReceiveState();
+      this.receiveReview = undefined;
+      delete this.view.receiveReview;
+      if (pending.mergeAfter) {
+        let revision = pending.revision;
+        if (this.transport?.supportsIncrementalSync) {
+          // Applying retained rows changes replica bindings. Re-evaluate the
+          // current immutable transfer against that new revision; new deletions
+          // still require their own explicit decision.
+          const preview = await this.call('replica_merge_preview', { handle: this.replica, session: this.transfer });
+          const count = Number(wireInteger(preview.deletions, 100_000n));
+          revision = string(preview.review_revision, 64);
+          if (!/^[a-f0-9]{64}$/.test(revision)) failure('invalid-response');
+          if (count && this.preferences!.incrementalOnly) {
+            this.incomingReview = { remote: pending.remote, revision };
+            this.view.phase = 'review'; this.view.deletionReview = { id: crypto.randomUUID(), count, incoming: true };
+            return this.status();
+          }
+        }
+        await this.stageReceiveReview(pending.remote, pending.policy, revision, true);
+        return this.status();
+      }
+      await this.finishReceive(pending.remote);
+      this.view.phase = 'confirming';
+      return this.status();
     });
   }
   private async connectPrepared(address?: NearbyEndpoint): Promise<NearbyCoordinatorView> {
@@ -501,7 +635,7 @@ export class NearbyLocalCoordinator {
   async poll(): Promise<NearbyCoordinatorView> {
     return this.run(async () => {
       if (!this.transfer) return this.status();
-      if (this.incomingReview) { await this.guard(true); return this.status(); }
+      if (this.incomingReview || this.receiveReview) { await this.guard(true); return this.status(); }
       await this.guard(!this.enrolling && !this.acknowledged);
       const progress = await this.call('progress', { handle: this.transfer });
       if (progress.phase === 'failed' || progress.phase === 'cancelled') {
@@ -545,7 +679,8 @@ export class NearbyLocalCoordinator {
               return this.status();
             }
           }
-          await this.adopt('include', revision);
+          await this.stageReceiveReview(remote, 'include', revision);
+          return this.status();
         }
         await this.finishReceive(remote);
       }
@@ -594,14 +729,19 @@ export class NearbyLocalCoordinator {
       } catch (error) { bytes.fill(0); throw error; }
     }
   }
-  private async adopt(policy: 'omit' | 'include' = 'include', revision?: string): Promise<void> {
-    await this.guard(true); await this.call('replica_merge', { handle: this.replica, session: this.transfer,
-      ...(this.transport?.supportsIncrementalSync ? { deletion_policy: policy, ...(revision ? { review_revision: revision } : {}) } : {}) });
+  private async adoptPending(reviewed?: NearbyIncomingRecord[]): Promise<void> {
+    await this.guard(true);
+    const reviewedById = reviewed && new Map(reviewed.map(row => [row.id, row]));
     let rounds = 0;
     do {
     if (++rounds > 20_000) failure('pending-adoption-limit');
     const nativeSnapshot = this.source!.native ? await this.captureNativeBindings() : undefined;
     const pending = await collectNearbyPending(this.transport!, this.replica!, this.abort.signal, this.source!.scope);
+    if (reviewedById && pending.some(row => {
+      const approved = reviewedById.get(row.id);
+      return !approved || approved.dataJson !== row.dataJson || approved.clockJson !== row.clockJson ||
+        approved.deleted !== row.deleted || approved.localId !== row.localId || approved.scope !== row.scope;
+    })) failure('review-stale');
     if (nativeSnapshot) {
       // Native writes in an earlier batch can change guards for related rows.
       // Refresh the optimistic write guards from the verified source revision,
@@ -664,7 +804,9 @@ export class NearbyLocalCoordinator {
             type: NEARBY_ENTRY_TYPES.includes(data.entry_type as NearbyEntryType) ? data.entry_type as NearbyEntryType : 'unknown', deleted: record.deleted });
         }
       }
-      this.sourceHash = result.sourceHash; await this.guard(true); await this.applyAcknowledgements(result.acknowledgements);
+      this.sourceHash = result.sourceHash; await this.guard(true);
+      await this.recordAppliedReceive(records, result.acknowledgements);
+      await this.applyAcknowledgements(result.acknowledgements);
       this.view.applied = (this.view.applied ?? 0) + records.length;
       };
       if (nativeGroups) await adoptNearbyNativeGroups(nativeGroups, adopt);

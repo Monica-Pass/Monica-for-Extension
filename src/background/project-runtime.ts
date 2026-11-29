@@ -159,6 +159,7 @@ export function createProjectRuntime(deps: Dependencies) {
             await deps.keePassProjectRemovals.recoverProvider(account.id, signal);
         }
         if (account.kind === 'mdbx2') {
+            await deps.service.recoverMdbx2LocalWrites(account.id);
             await deps.service.assertNoBitwardenMdbxMove(account.id);
             await deps.service.assertNoNearbyNativeSequence(account.id);
             if ((await deps.service.readMdbx2MoveFinalizations()).some(row => row.status !== 'completed' && row.sourceProviderId === account.id))

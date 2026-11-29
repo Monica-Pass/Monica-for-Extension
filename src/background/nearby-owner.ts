@@ -149,8 +149,9 @@ export class NearbyManagerOwner {
       case 'discover': return coordinator.discover(request.target);
       case 'discovery-progress': return coordinator.discoveryProgress();
       case 'pair': return coordinator.pair(request.invitation);
-      case 'prepare': return coordinator.prepare(request.peerId);
+      case 'prepare': return coordinator.prepare(request.peerId, request.confirmReceive);
       case 'confirm': return coordinator.confirm(request.reviewId);
+      case 'confirm-receive': return coordinator.confirmReceive(request.reviewId);
       case 'confirm-deletions': return coordinator.confirmDeletions(request.reviewId, request.choice);
       case 'start': return coordinator.start(request.endpoint);
       case 'progress': {

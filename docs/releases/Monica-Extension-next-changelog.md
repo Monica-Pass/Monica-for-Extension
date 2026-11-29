@@ -4,6 +4,12 @@
 
 ## 中文
 
+- MDBX 普通编辑和 Passkey 新建现在等待原生持久提交及本机投影完成；云同步不阻塞本机保存。中断保留原操作和凭据，重试不重复创建；旧待写队列沿用原身份恢复。原生修订冲突保留完整加密草稿，重新审阅后再编辑，草稿页禁止生成验证码及读取当前附件，已审阅草稿可明确确认删除。保留旧后端归属、磁盘格式与 KDF；待恢复记录存在时拒绝旧扩展写入。
+- MDBX 恢复时，已确认结果对应的项目若被另一写入方永久清除，保留原草稿并进入审阅。若其他来源结果仍未知，持久停止剩余操作，重启或项目重新出现也不自动执行旧删除；提示保留原库和加密备份供核对，这类多来源未知结果目前不能自动解除。
+
+- 修复浏览器 JSON WebAuthn 参数解析补入 `credProps:false` 后，Passkey 登录被误判为不支持的问题。只忽略已知的关闭状态；未知或启用的不支持扩展仍交给浏览器原生认证器。
+- 首次使用增加「通过 Wi-Fi 导入」：先沿用本机保护设置，再进入仅接收的 Nearby 配对；显示助手安装指引、稍后处理和文件导入入口。接收预览须明确确认，锁定、取消和内容变化使旧确认失效；保留已创建库与持久接收数据。Wi-Fi 仍需要本机助手。取消或重启后切换同步方向也需重新确认旧暂存，空接收不再弹出零条确认；接收恢复依赖持久应用回执。未完成接收期间旧扩展拒绝打开新状态，便携备份不包含传输暂存。
+
 - 减少大库同步时的重复复制和比较。Bitwarden 增量同步只复制合并所需的本地数据。KeePass 按需建立字段引用索引，内容指纹完全一致时跳过重复解析指纹。原有 Bitwarden 账号和 KDBX 文件可继续使用。
 
 - Bitwarden 无变化检查通过会话、来源及本地状态核验后避免复制全库；自动同步调度只读取账号与队列路由。批次内复用不可导出的加密密钥，保留 MAC 校验与原加密/KDF；支持的浏览器使用原生 Base64，旧浏览器保留兼容路径。同步入库失败会撤销远端缓存，避免重试误报无变化。扩展本地库升级后按记录加密，单条修改和同步回执在同一事务提交；迁移先读回核对，原主密码与旧加密备份继续可用。
@@ -28,6 +34,12 @@
 - 减少无变化时的重复写盘：解锁时若锁定自动填充缓存的内容与密码库摘要都未变，跳过重写；缓存损坏或内容变化仍自动重建，摘要绑定与最小化字段投影不变。自动同步重复失败不再改写密码源记录、不追加完全相同的诊断；队列中有待写修改时的重试计数、恢复回执与成功诊断同事务提交的语义保持不变。重新加载扩展并解锁后，无改动的本地库不再产生额外写入，重复同步失败不再刷穿诊断环形缓冲。
 
 ## English
+
+- Ordinary MDBX edits and new Passkeys now wait for native durable commit and the local projection. Cloud sync does not block local saving. Interrupted work retains its original operation and credential; retries do not create duplicates. Legacy queued writes keep their identities. Revision conflicts retain the entire encrypted draft for review before a new edit. Drafts cannot generate OTP codes or read current attachments; reviewed drafts can be explicitly deleted after confirmation. Existing backends, disk format and KDF remain, with older extension writers fenced while recovery records exist.
+- During MDBX recovery, a confirmed outcome whose item was later permanently removed retains its draft for review. If other source outcomes remain unknown, remaining operations stay durably stopped; restarting or recreating the item cannot trigger an old deletion. Keep the original databases and encrypted backup for investigation. These mixed unknown outcomes cannot yet be resolved automatically.
+
+- Fix Passkey login interception when the browser WebAuthn JSON parser supplies inert `credProps:false`. Unknown or enabled unsupported extensions still use native browser authentication.
+- Add first-run Wi-Fi import: configure local protection, then pair in receive-only mode with native-helper guidance, file-import and later options. Incoming content requires explicit review; lock, cancellation or changed content invalidates consent while preserving the vault and durable received data. Wi-Fi still requires the native helper. Retained incoming content requires fresh confirmation after cancellation, restart or direction changes; empty receives finish without a zero-item review. Recovery uses durable application receipts. Older extensions reject unfinished receive state, and portable backups exclude transport staging.
 
 - Reduced copying and comparisons during large-vault syncs. Bitwarden incremental sync copies only the local data needed for merging. KeePass builds its field reference index on demand and skips re-parsing matching entry fingerprints. Existing Bitwarden accounts and KDBX files continue to work.
 

@@ -16,6 +16,7 @@ import NearbyDeletionReviewDialog from './NearbyDeletionReviewDialog.vue';
 import NearbySyncResultDialog from './NearbySyncResultDialog.vue';
 import type { NearbySyncResult } from '../nearby/local-coordinator';
 
+const props = defineProps<{ receiveOnly?: boolean }>();
 const preferences = ref<NearbyPreferencesView>(), view = ref<NearbyCoordinatorView>({ phase: 'idle' });
 const busy = ref(false), connected = ref(false), searching = ref(false), discovered = ref<NearbyDiscoveredPeer[]>([]);
 const sources = ref<{id:string;name:string;kind:string}[]>([]), qr = ref('');
@@ -48,7 +49,7 @@ let client: NearbyManagerClient | undefined, disposed = false, generation = 0, t
 let nextAutomatic = 0, automaticCursor = 0, searchStarted = 0, waitingStarted = 0, pendingEndpoint: NearbyEndpoint | undefined;
 const active = computed(() => ['pairing', 'preparing', 'review', 'ready', 'transferring', 'saving', 'confirming'].includes(view.value.phase));
 const editable = computed(() => connected.value && !busy.value && !active.value && !searching.value);
-const phaseText = computed(() => view.value.phase === 'transferring' && view.value.transport ? nearbyStageLabel(view.value.transport.stage) : tr(view.value.deletionReview && !view.value.review ? '请确认历史删除的处理方式' : view.value.phase==='completed' && view.value.kind==='pairing' ? '配对成功，尚未同步数据' : ({ idle: '准备同步', pairing: '等待配对设备', preparing: '正在准备同步', review: '请检查 Passkey 兼容性', ready: '准备完成', transferring: '正在连接或传输', saving: '正在安全保存', confirming:'等待对方确认保存', completed: '同步完成', failed: '同步未完成', cancelled: '同步已取消' })[view.value.phase]));
+const phaseText = computed(() => view.value.phase === 'transferring' && view.value.transport ? nearbyStageLabel(view.value.transport.stage) : tr(view.value.receiveReview ? '确认接收' : view.value.deletionReview && !view.value.review ? '请确认历史删除的处理方式' : view.value.phase==='completed' && view.value.kind==='pairing' ? '配对成功，尚未同步数据' : ({ idle: '准备同步', pairing: '等待配对设备', preparing: '正在准备同步', review: '请检查 Passkey 兼容性', ready: '准备完成', transferring: '正在连接或传输', saving: '正在安全保存', confirming:'等待对方确认保存', completed: '同步完成', failed: '同步未完成', cancelled: '同步已取消' })[view.value.phase]));
 function errorText(code: string): string {
   const messages: Record<string, string> = {
     'host-update-required': '请更新 Monica 本机通信组件后重试。',
@@ -133,7 +134,12 @@ async function connect() {
     }); });
     client = current; await current.ready;
     if (disposed || client !== current) { current.close(); return; }
-    connected.value = true; await loadPreferences(); sources.value = await request({type:'sources'}); await loadRecovery(); view.value = { phase: 'idle' }; deferAutomatic();
+    await loadPreferences();
+    if (props.receiveOnly && (preferences.value!.mode !== 'receive_only' || preferences.value!.enabled || preferences.value!.intervalSeconds !== 0)) {
+      preferences.value = await request<NearbyPreferencesView>({ type: 'update', epoch: preferences.value!.epoch,
+        change: { kind: 'preferences', mode: 'receive_only', enabled: false, intervalSeconds: 0 } });
+    }
+    connected.value = true; sources.value = await request({type:'sources'}); await loadRecovery(); view.value = { phase: 'idle' }; deferAutomatic();
   });
 }
 async function change(change: NearbyManagerChange) {
@@ -158,7 +164,7 @@ async function startPrepared() {
 }
 async function synchronize(peerId: string, address?: NearbyEndpoint) {
   pendingEndpoint = address;
-  view.value = await request({ type: 'prepare', peerId });
+  view.value = await request({ type: 'prepare', peerId, confirmReceive: props.receiveOnly });
   if (view.value.phase === 'ready') await startPrepared();
 }
 async function sync(peerId: string) {
@@ -175,6 +181,10 @@ async function confirmDeletions(choice: 'omit' | 'include') {
     view.value = await request({ type: 'confirm-deletions', reviewId: review.id, choice });
     if (view.value.phase === 'ready') await startPrepared();
   });
+}
+async function confirmIncoming() {
+  const review = view.value.receiveReview; if (!review) return;
+  await run(async () => { view.value = await request({ type: 'confirm-receive', reviewId: review.id }); });
 }
 function cancel() {
   generation++;
@@ -202,7 +212,7 @@ async function tick() {
         if (state.phase === 'completed') { await loadPreferences(); await loadRecovery(); deferAutomatic(); if(state.kind==='sync' && state.result) syncResult.value={result:state.result,peerName:state.peerName}; }
         else if (Date.now() - waitingStarted > 180_000) { cancel(); error.value = tr('同步等待超时，请重新连接。'); }
       });
-      else if (!active.value && !recovery.value && preferences.value?.enabled && preferences.value.intervalSeconds > 0 && preferences.value.peers.length && Date.now() >= nextAutomatic) {
+      else if (!props.receiveOnly && !active.value && !recovery.value && preferences.value?.enabled && preferences.value.intervalSeconds > 0 && preferences.value.peers.length && Date.now() >= nextAutomatic) {
         deferAutomatic();
         // No automatic consent: a Passkey review remains visible until approved.
         const peers = preferences.value.peers, peer = peers[automaticCursor++ % peers.length];
@@ -260,13 +270,13 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); window.removeEventList
         <p v-if="preferences.peers.length" class="nearby-row supporting">{{ tr('切换同步密码库前，请先移除现有配对设备。') }}</p>
         <label class="nearby-row name-row"><span>{{ tr('设备名称') }}</span><input v-model="name" maxlength="64" autocomplete="off" :disabled="!editable" :aria-label="tr('设备名称')" /><m3e-button :disabled="!editable || name === preferences.name || !name.trim()" @click="change({kind:'preferences',name:name.trim()})">{{ tr('保存') }}</m3e-button></label>
         <m3e-form-field v-field-label variant="filled" hide-subscript="always" class="nearby-row">
-          <label slot="label">{{ tr('同步方向') }}</label><component :is="materialSelectTag" :disabled="!editable" :aria-label="tr('同步方向')" @change="change({kind:'preferences',mode:value($event) as NearbySyncMode})">
+          <label slot="label">{{ tr('同步方向') }}</label><component :is="materialSelectTag" :disabled="!editable || props.receiveOnly" :aria-label="tr('同步方向')" @change="change({kind:'preferences',mode:value($event) as NearbySyncMode})">
             <component v-for="mode in ([['bidirectional','双向同步'],['send_only','仅发送'],['receive_only','仅接收']] as const)" :key="mode[0]" :is="materialOptionTag" :value="mode[0]" :selected.prop="preferences.mode === mode[0]">{{ tr(mode[1]) }}</component>
           </component>
         </m3e-form-field>
         <div class="nearby-row toggle-row"><div><strong id="nearby-incremental-label">{{ tr('只同步新增和修改') }}</strong><small>{{ tr('开启后，本机的删除和清空回收站只保留在本机，不会发送到另一端；另一端删除的内容仍会正常应用。') }}</small></div><m3e-switch :checked.prop="preferences.incrementalOnly" :disabled="!editable" aria-labelledby="nearby-incremental-label" @beforeinput.prevent="change({kind:'preferences',incrementalOnly:!preferences.incrementalOnly})" /></div>
-        <div class="nearby-row toggle-row"><div><strong id="nearby-auto-label">{{ tr('页面打开时自动同步') }}</strong><small>{{ tr('锁定密码库或离开此页面后停止。') }}</small></div><m3e-switch :checked.prop="preferences.enabled" :disabled="!editable" aria-labelledby="nearby-auto-label" @beforeinput.prevent="change({kind:'preferences',enabled:!preferences.enabled,intervalSeconds:preferences.intervalSeconds || 300})" /></div>
-        <m3e-form-field v-if="preferences.enabled" v-field-label variant="filled" hide-subscript="always" class="nearby-row"><label slot="label">{{ tr('同步间隔') }}</label><component :is="materialSelectTag" :disabled="!editable" :aria-label="tr('同步间隔')" @change="change({kind:'preferences',intervalSeconds:Number(value($event))})"><component v-for="seconds in [0,60,300,900,3600]" :key="seconds" :is="materialOptionTag" :value="String(seconds)" :selected.prop="preferences.intervalSeconds === seconds">{{ seconds ? tr('{0} 分钟',{0:seconds/60}) : tr('手动') }}</component><component v-if="![0,60,300,900,3600].includes(preferences.intervalSeconds)" :is="materialOptionTag" :value="String(preferences.intervalSeconds)" :selected.prop="true">{{ tr('{0} 秒',{0:preferences.intervalSeconds}) }}</component></component></m3e-form-field>
+        <div v-if="!props.receiveOnly" class="nearby-row toggle-row"><div><strong id="nearby-auto-label">{{ tr('页面打开时自动同步') }}</strong><small>{{ tr('锁定密码库或离开此页面后停止。') }}</small></div><m3e-switch :checked.prop="preferences.enabled" :disabled="!editable" aria-labelledby="nearby-auto-label" @beforeinput.prevent="change({kind:'preferences',enabled:!preferences.enabled,intervalSeconds:preferences.intervalSeconds || 300})" /></div>
+        <m3e-form-field v-if="preferences.enabled && !props.receiveOnly" v-field-label variant="filled" hide-subscript="always" class="nearby-row"><label slot="label">{{ tr('同步间隔') }}</label><component :is="materialSelectTag" :disabled="!editable" :aria-label="tr('同步间隔')" @change="change({kind:'preferences',intervalSeconds:Number(value($event))})"><component v-for="seconds in [0,60,300,900,3600]" :key="seconds" :is="materialOptionTag" :value="String(seconds)" :selected.prop="preferences.intervalSeconds === seconds">{{ seconds ? tr('{0} 分钟',{0:seconds/60}) : tr('手动') }}</component><component v-if="![0,60,300,900,3600].includes(preferences.intervalSeconds)" :is="materialOptionTag" :value="String(preferences.intervalSeconds)" :selected.prop="true">{{ tr('{0} 秒',{0:preferences.intervalSeconds}) }}</component></component></m3e-form-field>
       </div>
       <section class="nearby-section" aria-labelledby="nearby-peers"><h2 id="nearby-peers">{{ tr('已配对设备') }}</h2>
         <p v-if="!preferences.peers.length" class="supporting">{{ tr('先在两端完成一次配对，再同步密码库。') }}</p>
@@ -281,6 +291,15 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); window.removeEventList
       <p v-if="view.recoveryOnly" class="supporting">{{ tr('正在恢复上次未完成的接收，完成后再次同步即可发送本机修改。') }}</p>
       <template v-if="view.review"><p>{{ tr('以下 Passkey 存在跨设备限制。原始密钥、凭据 ID 和计数历史会保留。') }}</p><ul><li v-for="issue in view.review.issues" :key="issue.id"><strong>{{ issue.account }}</strong> · {{ issue.relyingParty }}<p>{{ tr(issue.skipForCounter ? '已有正计数历史，本次跳过发送，保留本机凭据。' : issue.restriction==='device-only' ? '仅本机可用，另一端只能收到凭据引用。' : issue.restriction==='backup-restricted' ? '此凭据限制备份，另一端的可用性取决于网站策略。' : '另一端可能不支持此密钥算法。') }}</p></li></ul><m3e-button variant="filled" :disabled="busy" @click="confirm">{{ tr('了解限制并继续同步') }}</m3e-button></template>
       <m3e-button v-if="active || searching || busy" variant="tonal" @click="cancel">{{ tr('取消同步') }}</m3e-button>
+    </section>
+    <section v-if="view.receiveReview" class="nearby-section" data-nearby-receive-review role="region" :aria-label="tr('确认接收')">
+      <h2>{{ tr('确认接收') }}</h2>
+      <p>{{ view.peerName }}</p>
+      <p v-if="view.receiveReview.retained">{{ tr('包含此前未确认的暂存内容，来源可能与当前设备不同。请重新核对后确认。') }}</p>
+      <p>{{ tr('将接收 {0} 条记录和 {1} 个附件。确认后才写入本机密码库；取消会保留来源和已暂存的接收内容。', { 0: view.receiveReview.count, 1: view.receiveReview.attachments }) }}</p>
+      <p>{{ tr('受限 Passkey 不保证能在此设备或网站使用。不支持的内容会阻止接收，不会静默丢弃。') }}</p>
+      <m3e-button variant="filled" :disabled="busy" @click="confirmIncoming">{{ tr('确认接收') }}</m3e-button>
+      <m3e-button variant="text" @click="cancel">{{ tr('取消') }}</m3e-button>
     </section>
     <NearbySyncResultDialog v-if="syncResult" :result="syncResult.result" :peer-name="syncResult.peerName" :mode="preferences?.mode" :incremental-only="preferences?.incrementalOnly" @close="syncResult=null" />
     <NearbyDeletionReviewDialog v-if="view.deletionReview && !view.review" :count="view.deletionReview.count" :incoming="view.deletionReview.incoming" :peer-name="view.peerName" :busy="busy" @choose="confirmDeletions" @cancel="cancel" />

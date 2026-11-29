@@ -1,5 +1,7 @@
 import type { LoginItem, LoginUriMatchType, ProviderMutationReceipt, ProviderSourceRecord, VaultState, WindowsHelloBinding } from "./model";
 import { normalizeSitePolicy } from "../autofill/site-policy";
+import { requiredVaultSchema } from './vault-schema';
+import { readMdbx2LocalWrites, readMdbx2LocalWriteAcks } from '../providers/mdbx2/local-write-journal';
 import { normalizeBlockedFieldSignatures } from "../autofill/field-policy";
 import { normalizeHomePreferences } from "./home-preferences";
 import { readBitwardenCipherCopies } from './bitwarden-transfer-journal';
@@ -9,6 +11,7 @@ import { readNearbyNativeJournal } from '../nearby/native-journal';
 import { readNearbyLocalMetadata } from '../nearby/local-metadata';
 import { readNearbyRetainedLocals } from '../nearby/local-adoption';
 import { repairPersistedTotpParameters } from '../nearby/local-totp-repair';
+import { readNearbyReceiveStates } from '../nearby/receive-state';
 
 const URI_MATCH_TYPES = new Set<LoginUriMatchType>(["default", "base-domain", "host", "domain", "starts-with", "exact", "regex", "never"]);
 const LEGACY_MDBX_MESSAGE = "此密码源使用 Monica Extension 已停用的 MDBX1 实现。请使用 Monica Android 或桌面端升级为 MDBX2 后重新连接。";
@@ -18,7 +21,12 @@ export function migrateVaultState(input: unknown): VaultState {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("Vault payload is invalid or unsupported");
   const raw = structuredClone(input) as Record<string, unknown>;
   const version = Number(raw.schemaVersion);
-  if (version !== 1 && version !== 2) throw new Error("Vault payload is invalid or unsupported");
+  if (version !== 1 && version !== 2 && version !== 3) throw new Error("Vault payload is invalid or unsupported");
+  const receiveStates = readNearbyReceiveStates(raw.nearbyReceiveStates);
+  const localWrites = readMdbx2LocalWrites(raw.mdbx2LocalWrites);
+  const localAcks = readMdbx2LocalWriteAcks(raw.mdbx2LocalWriteAcks);
+  const schema = requiredVaultSchema({ nearbyReceiveStates: receiveStates, mdbx2LocalWrites: localWrites, mdbx2LocalWriteAcks: localAcks });
+  if ((version === 3) !== (schema === 3)) throw new Error('Unsupported pending operation fence');
 
   const items = Array.isArray(raw.items) ? raw.items.map(migrateItem) : raw.items;
   let providers = Array.isArray(raw.providers) ? raw.providers.map(migrateProvider) : raw.providers;
@@ -35,13 +43,16 @@ export function migrateVaultState(input: unknown): VaultState {
 
   const state = {
     ...raw,
+    ...(raw.nearbyReceiveStates === undefined ? {} : { nearbyReceiveStates: readNearbyReceiveStates(raw.nearbyReceiveStates) }),
     ...(raw.nearbyNativeJournal === undefined ? {} : { nearbyNativeJournal: readNearbyNativeJournal(raw.nearbyNativeJournal) }),
     ...(raw.nearbyPreferences === undefined ? {} : { nearbyPreferences: readNearbyPreferences(raw.nearbyPreferences) }),
     ...(raw.nearbyLocalMetadata === undefined ? {} : { nearbyLocalMetadata: readNearbyLocalMetadata(raw.nearbyLocalMetadata) }),
     ...(raw.nearbyRetainedLocals === undefined ? {} : { nearbyRetainedLocals: readNearbyRetainedLocals(raw.nearbyRetainedLocals) }),
     ...(raw.bitwardenCipherCopies === undefined ? {} : { bitwardenCipherCopies: readBitwardenCipherCopies(raw.bitwardenCipherCopies) }),
     ...(raw.bitwardenBatchTransfers === undefined ? {} : { bitwardenBatchTransfers: readBitwardenBatches(raw.bitwardenBatchTransfers) }),
-    schemaVersion: 2,
+    ...(raw.mdbx2LocalWrites === undefined ? {} : { mdbx2LocalWrites: localWrites }),
+    ...(raw.mdbx2LocalWriteAcks === undefined ? {} : { mdbx2LocalWriteAcks: localAcks }),
+    schemaVersion: schema,
     items,
     providers,
     settings,

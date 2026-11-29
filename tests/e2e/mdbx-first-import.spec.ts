@@ -62,7 +62,7 @@ test("first-run choices stay separate from password forms and ordinary unlock", 
     const opened = await openManager(testInfo);
     context = opened.context;
     const manager = opened.manager;
-    await expect(manager.locator('.first-run-actions button')).toHaveCount(3);
+    await expect(manager.locator('.first-run-actions button')).toHaveCount(4);
     await expect(manager.locator('input[type="password"], .auth-form')).toHaveCount(0);
     await manager.screenshot({ path: testInfo.outputPath('first-run-choices.png') });
     await manager.getByRole("button", { name: "创建密码库", exact: true }).click();

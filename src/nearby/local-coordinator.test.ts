@@ -21,6 +21,176 @@ const discovered = { protocol: 'monica-lan', version: 2, session: peer.pairId, n
   address: '192.168.1.20', addresses: ['192.168.1.20', '10.0.0.7'], device_id: peer.deviceId, trusted: true, revision: 'r:0::0' };
 
 describe('authenticated incremental receive and resume lifecycle', () => {
+  it.each(['partial', 'after-application', 'after-proof', 'after-transport'] as const)('retains verified application progress across interruption: %s', async boundary => {
+    const f = await fixture();
+    const preferences = await f.service.nearbySessionPreferences(f.sessionId);
+    await f.service.updateNearbyPreferences({ kind: 'preferences', mode: 'receive_only' }, preferences.epoch, f.sessionId);
+    const count = boundary === 'partial' ? 201 : 1;
+    const incoming = await Promise.all(Array.from({ length: count }, async (_, index) => ({ id: `partial-${String(index).padStart(3, '0')}`, deleted: false, clock: { phone: 1 },
+      data: await nearbyLocalItemToWire(createLoginItem({ title: `Partial ${index}`, password: 'synthetic' }), {}) })));
+    let staged = false, interrupted = false;
+    const remaining = new Set(incoming.map(row => row.id));
+    const call = f.transport.call.getMockImplementation()!;
+    f.transport.call.mockImplementation(async (op, params) => {
+      if (op === 'progress') return { phase: 'received', peer: { device_id: peer.deviceId, name: peer.name, revision: 'partial', content_type: 'vault', vault_content_version: 2,
+        receive_content: true, send_content: false, pairing: {}, sync_request: 0, interval_seconds: 0, settings_version: 0, settings_writer: '' } };
+      if (op === 'replica_merge') { staged = true; return {}; }
+      if (op === 'replica_pending') {
+        const rows = staged ? incoming.filter(row => remaining.has(row.id)) : [];
+        return { items: rows.map(record => ({ record, local_id: null, scope: null, expected_guard: null })), total: rows.length, next_cursor: null };
+      }
+      if (op === 'replica_applied_batch') {
+        if (boundary === 'after-proof' && !interrupted) { interrupted = true; throw Error('Synthetic transport marker interruption'); }
+        for (const item of params!.items as { record_id: string }[]) remaining.delete(item.record_id);
+      }
+      return call(op, params);
+    });
+    const save = f.service.nearbyReceiveState.bind(f.service);
+    vi.spyOn(f.service, 'nearbyReceiveState').mockImplementation(async (session, input, active) => {
+      if (!interrupted && (boundary === 'after-application' && (input?.next?.applied.length ?? 0) > 0
+        || boundary === 'after-transport' && input && !input.next && !remaining.size)) {
+        interrupted = true; throw Error('Synthetic consent metadata interruption');
+      }
+      return save(session, input, active);
+    });
+    await f.coordinator.prepare(peer.deviceId, true); await f.coordinator.start();
+    const source = (f.coordinator as any).source;
+    const adopt = source.adopt.bind(source); let calls = 0;
+    source.adopt = async (batch: any) => { if (boundary === 'partial' && ++calls === 2) throw Error('Synthetic second batch interruption'); return adopt(batch); };
+    const review = await f.coordinator.poll();
+    await expect(f.coordinator.confirmReceive(review.receiveReview!.id)).rejects.toThrow();
+    const saved = await f.service.listItems();
+    expect(saved).toHaveLength(boundary === 'partial' ? 201 : 2);
+    const persisted = await save(f.sessionId);
+    expect(persisted?.phase).toBe('approved');
+    const resumed = new NearbyLocalCoordinator(new SecureVaultService(f.storage, f.sessions, Date.now, f.deviceKeys), f.factory, '127.0.0.1');
+    await resumed.prepare(peer.deviceId); await resumed.start();
+    const result = await resumed.poll();
+    if (boundary === 'partial') {
+      expect(result.receiveReview).toMatchObject({ count: 1, retained: true });
+      expect(await f.service.listItems()).toEqual(saved);
+      await resumed.confirmReceive(result.receiveReview!.id);
+    } else expect(result.receiveReview).toBeUndefined();
+    expect(await f.service.listItems()).toHaveLength(count + 1);
+    expect(await save(f.sessionId)).toBeUndefined();
+    const after = await f.service.listItems();
+    expect(after.filter(row => saved.some(previous => previous.id === row.id))).toEqual(saved);
+    resumed.close();
+  });
+  it.each(['send_only', 'bidirectional', 'restart', 'different-peer', 'merge-response-lost', 'missing-awaiting', 'missing-approved', 'missing-staging'] as const)('cancelled incoming content requires a new review after switching to %s', async mode => {
+    const f = await fixture();
+    let preferences = await f.service.nearbySessionPreferences(f.sessionId);
+    await f.service.updateNearbyPreferences({ kind: 'preferences', mode: 'receive_only' }, preferences.epoch, f.sessionId);
+    const incoming = { id: 'cancelled-incoming', deleted: false, clock: { phone: 1 },
+      data: await nearbyLocalItemToWire(createLoginItem({ title: 'Not approved', password: 'synthetic' }), {}) };
+    let staged = false, applied = false, missing = false, activePeer = peer;
+    const original = f.transport.call.getMockImplementation()!;
+    f.transport.call.mockImplementation(async (op, params) => op === 'progress' ? { phase: 'received', peer: {
+      device_id: activePeer.deviceId, name: activePeer.name, revision: 'incoming', content_type: 'vault', vault_content_version: 2,
+      receive_content: true, send_content: false, pairing: {}, sync_request: 0, interval_seconds: 0, settings_version: 0, settings_writer: ''
+    } } : op === 'replica_merge' ? (() => { const first = !staged; staged = true; if (mode === 'merge-response-lost' && first) throw Error('Synthetic merge response loss'); return {}; })()
+      : op === 'replica_pending' ? { items: staged && !applied && !missing ? [{ record: incoming, local_id: null, scope: null, expected_guard: null }] : [], total: staged && !applied && !missing ? 1 : 0, next_cursor: null }
+      : op === 'replica_revision' && missing && mode === 'missing-staging' ? { revision: 'unexplained-later-revision', pending: false }
+      : op === 'replica_applied_batch' ? (applied = true, original(op, params)) : original(op, params));
+    await f.coordinator.prepare(peer.deviceId, true); await f.coordinator.start();
+    if (mode === 'merge-response-lost') await expect(f.coordinator.poll()).rejects.toThrow();
+    else expect((await f.coordinator.poll()).receiveReview?.count).toBe(1);
+    f.coordinator.close();
+    preferences = await f.service.nearbySessionPreferences(f.sessionId);
+    await f.service.updateNearbyPreferences({ kind: 'preferences', mode: mode === 'bidirectional' ? mode : 'send_only' }, preferences.epoch, f.sessionId);
+    if (mode === 'different-peer') {
+      activePeer = { ...peer, deviceId: 'another-phone', name: 'Another synthetic phone', pairId: 'pair-two' };
+      preferences = await f.service.nearbySessionPreferences(f.sessionId);
+      await f.service.updateNearbyPreferences({ kind: 'remember', peer: activePeer, enrollment: true }, preferences.epoch, f.sessionId);
+    }
+    const resumedService = mode === 'restart' ? new SecureVaultService(f.storage, f.sessions, Date.now, f.deviceKeys) : f.service;
+    const resumed = new NearbyLocalCoordinator(resumedService, f.factory, '127.0.0.1');
+    if (mode.startsWith('missing-')) {
+      missing = true;
+      const marker = (await f.service.nearbyReceiveState(f.sessionId))!;
+      const current = await f.service.nearbySessionPreferences(f.sessionId);
+      if (mode !== 'missing-awaiting') await f.service.nearbyReceiveState(f.sessionId, { epoch: current.epoch, next: mode === 'missing-staging'
+        ? { ...marker, phase: 'staging', count: 0, records: [], applied: [], digest: undefined }
+        : { ...marker, phase: 'approved' } });
+      const frozen = await f.service.nearbyReceiveState(f.sessionId);
+      await expect(resumed.prepare(activePeer.deviceId)).rejects.toMatchObject({ code: 'review-stale' });
+      expect(await f.service.nearbyReceiveState(f.sessionId)).toEqual(frozen);
+      expect(applied).toBe(false); expect(f.operations).not.toContain('acknowledge'); return;
+    }
+    await resumed.prepare(activePeer.deviceId); await resumed.start({ addresses: ['127.0.0.1'], port: 5555 });
+    expect((await resumed.poll()).receiveReview).toMatchObject({ count: 1, retained: true });
+    expect(applied).toBe(false); expect(f.operations).not.toContain('acknowledge');
+    expect((await f.service.listItems()).map(item => item.title)).toEqual(['Original']);
+    resumed.close();
+  });
+  it.each([true, false])('empty receive finishes and permits the next round without application writes (first-run=%s)', async firstRun => {
+    const f = await fixture();
+    const preferences = await f.service.nearbySessionPreferences(f.sessionId);
+    await f.service.updateNearbyPreferences({ kind: 'preferences', mode: 'receive_only', enabled: !firstRun, intervalSeconds: 60 }, preferences.epoch, f.sessionId);
+    const original = f.transport.call.getMockImplementation()!;
+    let completed = false;
+    f.transport.call.mockImplementation(async (op, params) => {
+      if (op === 'start' || op === 'connect') completed = false;
+      if (op === 'acknowledge') completed = true;
+      return op === 'progress' ? completed ? { phase: 'completed' } : { phase: 'received', peer: {
+      device_id: peer.deviceId, name: peer.name, revision: 'empty', content_type: 'vault', vault_content_version: 2,
+      receive_content: true, send_content: false, pairing: {}, sync_request: 0, interval_seconds: 0, settings_version: 0, settings_writer: ''
+    } } : original(op, params); });
+    const adopt = vi.spyOn(f.service, 'adoptNearbyLocalTransaction');
+    for (let i = 0; i < 2; i++) {
+      await f.coordinator.prepare(peer.deviceId, firstRun); await f.coordinator.start();
+      const result = await f.coordinator.poll();
+      expect(result.receiveReview).toBeUndefined(); expect(result.phase).toBe('confirming');
+      expect((await f.coordinator.poll()).phase).toBe('completed');
+    }
+    expect(adopt).not.toHaveBeenCalled(); expect(f.operations.filter(op => op === 'acknowledge')).toHaveLength(2); f.coordinator.close();
+  });
+  it.each(['confirm', 'cancel', 'lock', 'changed', 'changed-pending', 'late-pending', 'automatic'] as const)('receive-only applies the requested consent policy and refuses stale approval (%s)', async mode => {
+    const f = await fixture();
+    const preferences = await f.service.nearbySessionPreferences(f.sessionId);
+    await f.service.updateNearbyPreferences({ kind: 'preferences', mode: 'receive_only' }, preferences.epoch, f.sessionId);
+    f.transport.supportsIncrementalSync = true;
+    await f.coordinator.prepare(peer.deviceId, mode !== 'automatic'); await f.coordinator.start();
+    expect(f.operations).not.toContain('replica_export');
+    const original = f.transport.call.getMockImplementation()!;
+    let applied = false, staged = false;
+    let reads = 0;
+    const incoming = { id: 'synthetic-incoming', deleted: false, clock: { phone: 1 },
+      data: await nearbyLocalItemToWire(createLoginItem({ title: 'Reviewed incoming login', password: 'synthetic secret' }), {}) };
+    f.transport.call.mockImplementation(async (op, params) => op === 'progress' ? { phase: 'received', peer: {
+      device_id: peer.deviceId, name: peer.name, revision: 'incoming', content_type: 'vault', vault_content_version: 2,
+      receive_content: true, send_content: false, pairing: {}, sync_request: 0, interval_seconds: 0, settings_version: 0, settings_writer: ''
+    } } : op === 'replica_merge_preview' ? { deletions: 0, review_revision: 'c'.repeat(64) }
+      : op === 'replica_merge' ? (staged = true, original(op, params))
+      : op === 'replica_pending' ? { items: applied || !staged ? [] : [{ record: mode === 'late-pending' && ++reads === 3
+        ? { ...incoming, data: { ...incoming.data, title: 'Replacement after consent check' } } : incoming,
+        local_id: null, scope: null, expected_guard: null }], total: applied || !staged ? 0 : 1, next_cursor: null }
+      : op === 'replica_applied_batch' ? (applied = true, original(op, params)) : original(op, params));
+    const adopt = vi.spyOn((f.coordinator as any).source, 'adopt');
+    const review = await f.coordinator.poll();
+    if (mode === 'automatic') {
+      expect(review.phase).toBe('confirming'); expect(review.receiveReview).toBeUndefined();
+      expect(adopt).toHaveBeenCalledOnce(); expect(f.operations).toContain('acknowledge'); f.coordinator.close(); return;
+    }
+    expect(review).toMatchObject({ phase: 'review', receiveReview: { count: 1, attachments: 0 } });
+    expect(f.operations).not.toContain('acknowledge'); expect(adopt).not.toHaveBeenCalled();
+    expect((await f.coordinator.poll()).receiveReview).toEqual(review.receiveReview);
+    if (mode === 'cancel') f.coordinator.close();
+    if (mode === 'lock') await f.service.lock();
+    if (mode === 'changed') await f.service.upsertItem(createLoginItem({ title: 'Later local edit' }));
+    if (mode === 'changed-pending') incoming.data.title = 'Unreviewed replacement';
+    const confirmation = f.coordinator.confirmReceive(review.receiveReview!.id);
+    if (mode === 'confirm') {
+      await expect(confirmation).resolves.toMatchObject({ phase: 'confirming' });
+      expect(f.operations).toContain('acknowledge');
+      expect(adopt).toHaveBeenCalledOnce();
+      expect(f.operations.filter(op => op === 'replica_merge')).toHaveLength(1);
+    } else {
+      await expect(confirmation).rejects.toThrow();
+      expect(f.operations).not.toContain('acknowledge'); expect(adopt).not.toHaveBeenCalled();
+    }
+    f.coordinator.close();
+  });
   it.each(['valid', 'corrupt', 'wrong-size', 'changed-source', 'missing', 'legacy'] as const)('validates locally retained incremental assets (%s)', async mode => {
     const f = await fixture(); f.transport.supportsIncrementalSync = mode !== 'legacy';
     await f.coordinator.prepare(peer.deviceId); await f.coordinator.start();
@@ -154,7 +324,7 @@ it('rediscovers a replaced listener before sending and never retries authenticat
 });
 async function fixture(items: VaultItem[] = [createLoginItem({ title: 'Original', password: 'synthetic password' })], saved: typeof peer = peer,
   devices: unknown[] = [discovered]) {
-  const storage = new MemoryVaultStorage(), sessions = new MemoryVaultSessionStore(), service = new SecureVaultService(storage, sessions, Date.now, new MemoryVaultDeviceKeyStore());
+  const storage = new MemoryVaultStorage(), sessions = new MemoryVaultSessionStore(), deviceKeys = new MemoryVaultDeviceKeyStore(), service = new SecureVaultService(storage, sessions, Date.now, deviceKeys);
   await service.setup('', items); const sessionId = (await service.passkeySessionId())!;
   const preferences = await service.nearbySessionPreferences(sessionId);
   await service.updateNearbyPreferences({ kind: 'remember', peer: saved, enrollment: true }, preferences.epoch, sessionId);
@@ -176,7 +346,7 @@ async function fixture(items: VaultItem[] = [createLoginItem({ title: 'Original'
     }
   }) };
   const factory = vi.fn(() => transport as unknown as NearbyNativeTransport), coordinator = new NearbyLocalCoordinator(service, factory, '127.0.0.1');
-  return { storage, service, sessionId, transport, operations, params, factory, coordinator };
+  return { storage, sessions, deviceKeys, service, sessionId, transport, operations, params, factory, coordinator };
 }
 
 describe('nearby coordinator authorization and cancellation', () => {

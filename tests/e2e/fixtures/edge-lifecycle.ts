@@ -10,7 +10,7 @@ export default async function setup() {
   // Workers inherit this PID. Manual cleanup must not race a running suite.
   process.env.MONICA_E2E_PROFILE_RUNNER_PID = String(process.pid);
   return async () => {
-    if (process.platform !== 'win32') return;
+    if (process.platform !== 'win32' || process.env.MONICA_E2E_RETAIN_PROFILES === '1') return;
     const script = fileURLToPath(new URL('../../../scripts/clean-test-profiles.ps1', import.meta.url));
     const { stdout } = await promisify(execFile)('powershell.exe', [
       '-NoProfile', '-NonInteractive', '-File', script, '-RunId', runId

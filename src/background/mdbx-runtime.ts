@@ -8,6 +8,7 @@ import { Mdbx2RestoreBatchCoordinator } from '../providers/mdbx2/mdbx2-restore-b
 import { MDBX2_MAX_BINARY_CHUNK_BYTES, type Mdbx2SyncStateStatus } from "../providers/mdbx2/native-contract";
 import { chromeMdbxImportStore } from "../providers/mdbx2/mdbx-import-coordinator";
 import { Mdbx2Provider } from "../providers/mdbx2/mdbx2-provider";
+import { Mdbx2LocalWriteCoordinator } from '../providers/mdbx2/local-write-coordinator';
 import { Mdbx2SyncCoordinator, type Mdbx2CloudSyncDraft, type Mdbx2CloudSyncInput, type Mdbx2RemoteClientFactory, type Mdbx2RemoteSyncConfig, type Mdbx2WebDavSyncConfig } from "../providers/mdbx2/mdbx2-sync-coordinator";
 import { Mdbx2WebDavClient } from "../providers/mdbx2/mdbx2-webdav-client";
 import { normalizeMdbx2RemotePath } from "../providers/mdbx2/mdbx2-sync-paths";
@@ -41,6 +42,10 @@ export function createMdbxRuntime(deps: Dependencies) {
     };
     const mdbx2SyncCoordinator = new Mdbx2SyncCoordinator(mdbx2NativeClient, undefined, mdbx2RemoteFactory);
     const mdbx2Provider = new Mdbx2Provider(mdbx2NativeClient, mdbx2SyncCoordinator);
+    deps.service.bindMdbx2LocalWriter(new Mdbx2LocalWriteCoordinator(mdbx2NativeClient), (account, state) => mdbx2Provider.syncLocal(account, {
+        now: new Date().toISOString(), localItems: structuredClone(state.items), pendingMutations: structuredClone(state.mutationQueue.filter(row => row.providerId === account.id)),
+        passwordProjectRemovals: structuredClone(state.passwordProjectRemovals), mdbx2RestoreBatches: structuredClone(state.mdbx2RestoreBatches)
+    }));
     const MDBX2_MAX_BASE64_CHUNK_LENGTH = Math.ceil(MDBX2_MAX_BINARY_CHUNK_BYTES / 3) * 4;
     function effectiveMdbx2WebDavSettings(config: Mdbx2WebDavSettingsInput, previous: Record<string, unknown> = {}): Mdbx2WebDavSyncConfig {
         return {

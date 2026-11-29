@@ -134,9 +134,11 @@ for (const mode of ["github-json", "zero-offline", "positive", "during-sync", "f
       await website.getByRole("button", { name: "Login", exact: true }).click();
       await expect(website.locator("#monica-passkey-prompt-host")).toHaveCount(1);
       await expect.poll(() => website.evaluate(() => document.activeElement?.id)).toBe("monica-passkey-prompt-host");
-      const opened = mode === 'github-json' ? context.waitForEvent('page') : undefined;
+      // The imported credential requires UV even when the RP discourages it.
+      // Exercise the real password window for every mode; never bypass it.
+      const opened = context.waitForEvent('page');
       await website.keyboard.press("Tab"); await website.keyboard.press("Tab"); await website.keyboard.press("Enter");
-      if (opened) {
+      {
         const verification = await opened;
         await verification.getByLabel('Monica 主密码', { exact: true }).fill('synthetic browser vault password');
         await verification.getByRole('button', { name: '确认', exact: true }).click();

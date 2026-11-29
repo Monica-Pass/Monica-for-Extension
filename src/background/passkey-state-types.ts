@@ -21,6 +21,8 @@ export interface PendingPasskeyRequest {
 }
 export const PASSKEY_PENDING_PREFIX = "monica.passkey.pending.v1.";
 export interface PasskeyCompletionReceipt {
+    vaultSessionId?: string;
+    requestExpiresAt?: number;
     id: string;
     tabId: number;
     frameId: number;

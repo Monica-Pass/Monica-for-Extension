@@ -41,6 +41,20 @@ struct HistoryCursor {
 pub struct CommitHistoryRepo;
 
 impl CommitHistoryRepo {
+    /// Indexed, authenticated operation lookup for the extension recovery facade.
+    pub fn find_operation(conn: &VaultConnection, operation_id: &str, operation_kind: &str) -> StorageResult<Option<CommitHistoryItem>> {
+        let id: Option<String> = conn.inner().query_row(
+            "SELECT commit_id FROM commit_operations WHERE operation_id = ?1",
+            rusqlite::params![operation_id], |row| row.get(0),
+        ).optional()?;
+        let Some(id) = id else { return Ok(None); };
+        let item = Self::get(conn, &id)?.ok_or_else(|| StorageError::Validation("operation commit is missing".to_string()))?;
+        if item.operation_id.as_deref() != Some(operation_id) || item.operation_kind.as_deref() != Some(operation_kind) {
+            return Err(StorageError::Validation("operation identity differs".to_string()));
+        }
+        Ok(Some(item))
+    }
+
     pub fn list(
         conn: &VaultConnection,
         page_size: usize,

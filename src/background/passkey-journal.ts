@@ -1,5 +1,6 @@
 import { normalizeCredentialId } from "../passkey/source-policy";
 import { VaultLockedError } from "../security/secure-vault-service";
+import { Mdbx2LocalWritePendingError } from '../providers/mdbx2/local-write-coordinator';
 import type { PasskeyRuntime } from './passkey-runtime';
 import { PendingPasskeyRequest } from './passkey-state-types';
 import { PasskeyCompletionReceipt } from './passkey-state-types';
@@ -134,7 +135,7 @@ export function createPasskeyJournal(deps: Dependencies) {
                 : "not-committed";
         }
         catch (error) {
-            if (error instanceof VaultLockedError)
+            if (error instanceof VaultLockedError || error instanceof Mdbx2LocalWritePendingError)
                 return "unknown";
             throw error;
         }

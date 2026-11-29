@@ -290,7 +290,8 @@ test("Bitwarden Passkey creates, keeps zero-counter usage local, and deletes onl
     synced = await listVaultItems(manager);
     const passkeyId = synced.find((item) => item.kind === "passkey")!.id;
     expect(await manager.evaluate(async (itemId) => chrome.runtime.sendMessage({ type: "VAULT_DELETE_ITEM", itemId }), passkeyId)).toMatchObject({ ok: true });
-    expect(await manager.evaluate(async (providerId) => chrome.runtime.sendMessage({ type: "PROVIDER_SYNC", providerId }), providerId)).toMatchObject({ ok: true, data: { conflicts: 0 } });
+    const deletionSync = await manager.evaluate(async (providerId) => chrome.runtime.sendMessage({ type: "PROVIDER_SYNC", providerId }), providerId);
+    expect(deletionSync, JSON.stringify(deletionSync)).toMatchObject({ ok: true, data: { conflicts: 0 } });
     expect(putCount).toBe(1);
     expect(deleteCount).toBe(0);
     expect((await decodeBitwardenCipher(remoteCipher!, providerId, vaultKey)).items.map((item) => item.kind)).toEqual(["login"]);

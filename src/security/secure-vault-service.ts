@@ -1,3 +1,6 @@
+import { requiredVaultSchema } from '../core/vault-schema';
+import { Mdbx2LocalWriteCoordinator, Mdbx2LocalWritePendingError, Mdbx2LocalWriteConflictError } from '../providers/mdbx2/local-write-coordinator';
+import { applyLocalWriteProjection, assertLocalWriteUnchanged, localWriteItemIds, readMdbx2LocalWrites, readMdbx2LocalWriteAcks, type Mdbx2LocalWrite } from '../providers/mdbx2/local-write-journal';
 import { createEmptyVaultState, type PasskeyItem, type PendingMutation, type ProviderAccount, type ProviderConflict, type ProviderConflictInput, type ProviderConflictResolution, type ProviderDiagnostic, type ProviderDiagnosticExport, type ProviderMutationReceipt, type ProviderReference, type ProviderSourceRecord, type VaultItem, type VaultState, type WindowsHelloBinding } from "../core/model";
 import { validAutoLockMinutes } from '../core/auto-lock';
 import { sameProviderBinding, type ProviderAcknowledgedMutation, type ProviderRequestedMutation, type ProviderSyncGuard } from "../core/provider";
@@ -140,6 +143,17 @@ export class SecureVaultService {
   private operationTail: Promise<void> = Promise.resolve();
   private mutationBase = new WeakMap<CryptoKey, { head: StoredHead; session: VaultSessionRecord; epoch: number }>();
   private recordIndex?: RecordIndex;
+  private mdbx2LocalWriter?: Mdbx2LocalWriteCoordinator;
+  private mdbx2AckDrain?: Promise<void>;
+  private mdbx2AckCursor = 0;
+  private userWriteKeys = new WeakSet<CryptoKey>();
+  private mdbx2LegacySync?: (account: ProviderAccount, state: VaultState) => Promise<import('../core/provider').ProviderSyncResult>;
+
+  /** Background composition only; never exposed through an extension message. */
+  bindMdbx2LocalWriter(writer: Mdbx2LocalWriteCoordinator, legacySync?: (account: ProviderAccount, state: VaultState) => Promise<import('../core/provider').ProviderSyncResult>): void {
+    this.mdbx2LocalWriter = writer; this.mdbx2LegacySync = legacySync;
+    void this.drainMdbx2LocalWriteAcks();
+  }
   private migrationDeferred = false;
   private decodedSnapshot?: { envelope: StoredHead; sessionId?: string; rawKey: string; state: VaultState };
   private snapshotTimer?: ReturnType<typeof setTimeout>;
@@ -570,6 +584,11 @@ export class SecureVaultService {
       const { invalidateNearbyReplayForRestore, readNearbyRetainedLocals } = await import('../nearby/local-adoption');
       const unreplicated = new Set(readNearbyRetainedLocals(restoredState.nearbyRetainedLocals).map(id => id.slice('local:'.length)));
       delete restoredState.nearbyRetainedLocals;
+      // Consent belongs to the original transport replica, which is not part of
+      // a portable projection backup. The original encrypted backup/profile is
+      // retained; the restored installation must pair and review fresh content.
+      delete restoredState.nearbyReceiveStates;
+      restoredState.schemaVersion = requiredVaultSchema(restoredState);
       if (unreplicated.size) {
         const live = new Set(restoredState.items.map(item => item.id));
         restoredState.localItemAttachments = (restoredState.localItemAttachments ?? []).filter(file => !unreplicated.has(file.itemId) || live.has(file.itemId));
@@ -712,6 +731,25 @@ export class SecureVaultService {
     });
   }
 
+  async nearbyReceiveState(sessionId: string, input?: { epoch: string; next?: import('../nearby/receive-state').NearbyReceiveState }, assertActive?: () => void): Promise<import('../nearby/receive-state').NearbyReceiveState | undefined> {
+    const change = input && structuredClone(input);
+    return this.runExclusive(async () => {
+      const active = async () => { assertActive?.(); await this.assertLocalTransferSession(sessionId); assertActive?.(); };
+      await active();
+      const { state, envelope, key } = await this.mutableContext();
+      const preferences = state.nearbyPreferences;
+      if (!preferences || change && change.epoch !== preferences.epoch) throw new Error('Nearby receive session changed');
+      const { readNearbyReceiveStates } = await import('../nearby/receive-state');
+      const rows = readNearbyReceiveStates(state.nearbyReceiveStates);
+      if (!change) return rows.find(row => row.replicaStorageId === preferences.replicaStorageId);
+      if (change.next && (change.next.replicaStorageId !== preferences.replicaStorageId || change.next.providerId !== preferences.localProviderId))
+        throw new Error('Nearby receive binding changed');
+      state.nearbyReceiveStates = readNearbyReceiveStates([...rows.filter(row => row.replicaStorageId !== preferences.replicaStorageId), ...(change.next ? [change.next] : [])]);
+      await this.persist(state, key, envelope.kdf, false, false, active);
+      return change.next;
+    });
+  }
+
   async updateNearbyPreferences(change: import('../nearby/preferences').NearbyPreferencesChange, expectedEpoch: string, sessionId: string, assertActive?: () => void): Promise<import('../nearby/preferences').NearbyPreferencesView> {
     const input = structuredClone(change);
     return this.runExclusive(async () => {
@@ -723,6 +761,7 @@ export class SecureVaultService {
       if (!previous) throw new NearbyPreferencesError('not-initialized');
       if (!state.providers.some(provider => provider.id === previous.localProviderId && ['local', 'mdbx2'].includes(provider.kind) && provider.enabled)) throw new NearbyPreferencesError('local-provider-required');
       if (input.kind === 'source') {
+        if (state.nearbyReceiveStates?.some(row => row.replicaStorageId === previous.replicaStorageId)) throw new NearbyPreferencesError('recovery-required');
         if (state.nearbyNativeJournal?.intent) throw new NearbyPreferencesError('recovery-required');
         if (!state.providers.some(p => p.id === input.providerId && p.enabled && ['local', 'mdbx2'].includes(p.kind))) throw new NearbyPreferencesError('source-unavailable');
       }
@@ -1186,7 +1225,39 @@ export class SecureVaultService {
   }
 
   async getItem(itemId: string): Promise<VaultItem | undefined> {
-    return this.readProjection(state => state.items.find((item) => item.id === itemId && !item.deletedAt));
+    return this.runExclusive(async () => {
+      const { state, key, envelope } = await this.mutableContext();
+      if (readMdbx2LocalWrites(state.mdbx2LocalWrites).some(row => row.phase !== 'reviewed' && localWriteItemIds(row).has(itemId)))
+        throw new Mdbx2LocalWritePendingError();
+      const item = state.items.find(row => row.id === itemId && !row.deletedAt);
+      if (!item || !this.mdbx2LocalWriter) return item && structuredClone(item);
+      const accounts = item.providerRefs.map(ref => state.providers.find(account => account.id === ref.providerId))
+        .filter((account): account is ProviderAccount => account?.kind === 'mdbx2');
+      if (!accounts.length) return structuredClone(item);
+      if (state.mutationQueue.some(row => row.itemId === itemId && accounts.some(account => account.id === row.providerId)))
+        throw new Mdbx2LocalWritePendingError();
+      const sessionId = this.mutationBase.get(key)!.session.id!;
+      const observed: VaultItem[] = [];
+      for (const account of accounts) {
+        if (!account.enabled) throw new Error('MDBX 密码源已停用。');
+        observed.push(await this.mdbx2LocalWriter.read(account, item));
+        await this.assertLocalTransferSession(sessionId);
+      }
+      // Multiple native bindings have no implicit primary. They must all still
+      // match their acknowledged heads before exposing the combined projection.
+      if (accounts.length > 1) {
+        if (observed.some((current, i) => current.providerRefs.find(ref => ref.providerId === accounts[i].id)?.revision
+          !== item.providerRefs.find(ref => ref.providerId === accounts[i].id)?.revision))
+          throw new Error('关联的 MDBX 来源已变化，请先同步并处理来源冲突。');
+        return structuredClone(item);
+      }
+      const current = observed[0];
+      if (JSON.stringify(current) !== JSON.stringify(item)) {
+        state.items = state.items.map(row => row.id === itemId ? current : row);
+        await this.persist(state, key, envelope.kdf, false, false, () => this.assertLocalTransferSession(sessionId));
+      }
+      return structuredClone(current);
+    });
   }
 
   async listProviders(): Promise<ProviderAccount[]> {
@@ -1213,6 +1284,8 @@ export class SecureVaultService {
   /** Ordinary native writers must call this while holding the provider queue. */
   async assertNoBitwardenMdbxMove(providerId: string): Promise<void> {
     await this.readProjection(state => {
+      if (readMdbx2LocalWrites(state.mdbx2LocalWrites).some(row => row.phase !== 'reviewed' && row.groups.some(group => group.account.id === providerId)))
+        throw new Mdbx2LocalWritePendingError();
       const account = state.providers.find(row => row.id === providerId);
       if (readBitwardenBatches(state.bitwardenBatchTransfers).some(batch => batch.status === 'writing'
         && batch.mdbxMoves?.some(group => group.account.id === providerId || account?.kind === 'mdbx2'
@@ -1338,7 +1411,11 @@ export class SecureVaultService {
     });
   }
 
-  async applyProviderSync(
+  async applyProviderSync(...args: Parameters<SecureVaultService['applyProviderSyncInside']>): Promise<{ conflicts: number }> {
+    return this.runExclusive(() => this.applyProviderSyncInside(...args));
+  }
+
+  private async applyProviderSyncInside(
     providerId: string,
     items: VaultItem[],
     accountPatch?: Partial<ProviderAccount>,
@@ -1351,7 +1428,6 @@ export class SecureVaultService {
     deferredMutationIds: string[] = [],
     guard: ProviderSyncGuard = {}
   ): Promise<{ conflicts: number }> {
-    return this.runExclusive(async () => {
     const { state, envelope, key } = await this.mutableContext(!guard.keePassTransfer && !guard.bitwardenBatchTransfer);
     const provider = state.providers.find((candidate) => candidate.id === providerId);
     if (!provider) throw new Error("密码源不存在。");
@@ -1569,7 +1645,6 @@ export class SecureVaultService {
     await this.persist(state, key, envelope.kdf, false, false, guard.bitwardenBatchTransfer
       ? () => this.assertLocalTransferSession(guard.bitwardenBatchTransfer!.sessionId) : undefined);
     return { conflicts: persistedConflicts.length };
-    });
   }
 
   async getProviderSourceRecords(providerId: string): Promise<ProviderSourceRecord[]> {
@@ -1578,9 +1653,17 @@ export class SecureVaultService {
 
   async listProviderConflicts(providerId?: string): Promise<ProviderConflict[]> {
     const state = await this.readState();
-    return state.providerConflicts.filter((conflict) => !providerId || conflict.providerId === providerId).map((conflict) => {
+    const reviews: ProviderConflict[] = readMdbx2LocalWrites(state.mdbx2LocalWrites).filter(row => row.phase).flatMap(row => row.groups.map(group => ({
+      id: `${row.id}:${group.account.id}`, providerId: group.account.id, itemId: row.items[0].after.id, nativeReview: true as const, requiresExplicitResolution: true as const,
+      ...(row.phase === 'reviewed' ? { nativeReviewed: true as const } : {}),
+      detectedAt: row.createdAt, local: row.items[0].after,
+      reason: row.phase === 'reviewed' ? '已重新读取当前项目，原草稿仍加密保留，可查看或删除草稿。'
+        : group.expired ? '旧请求已过期，原结果尚不能确定。原草稿与当前来源已保留，请重新审阅完整项目。'
+        : '完整项目未全部保存。已提交部分和原草稿已保留，后续删除不会自动继续。请重新审阅当前项目。'
+    })));
+    return [...state.providerConflicts, ...reviews].filter((conflict) => !providerId || conflict.providerId === providerId).map((conflict) => {
       const current = state.items.find((item) => item.id === conflict.itemId);
-      return structuredClone({ ...conflict, local: current || conflict.local });
+      return structuredClone({ ...conflict, local: conflict.requiresExplicitResolution ? conflict.local : current || conflict.local });
     });
   }
 
@@ -1622,9 +1705,28 @@ export class SecureVaultService {
     };
   }
 
-  async resolveProviderConflict(conflictId: string, resolution: ProviderConflictResolution): Promise<void> {
-    return this.runExclusive(async () => {
+  async resolveProviderConflict(conflictId: string, resolution: ProviderConflictResolution): Promise<string[] | VaultItem[] | void> {
+    if (resolution === 'inspect-draft') return this.readProjection(state => {
+      const journal = readMdbx2LocalWrites(state.mdbx2LocalWrites).find(row => row.phase && row.groups.some(group => `${row.id}:${group.account.id}` === conflictId));
+      if (!journal) throw new Mdbx2LocalWritePendingError();
+      const items = new Map<string, VaultItem>();
+      for (const field of journal.fields) if (field.key === 'passwordProjectRemovals')
+        for (const row of readPasswordProjectRemovalJournal(field.after)) if (row.cancellationItems?.some(item => localWriteItemIds(journal).has(item.id)))
+          for (const item of row.cancellationItems) items.set(item.id, item);
+      for (const row of journal.items) items.set(row.after.id, row.after);
+      return structuredClone([...items.values()]);
+    });
+    if (resolution === 'review-project') return this.reviewMdbx2LocalWrite(conflictId);
+    if (resolution === 'discard-draft') return this.runExclusive(async () => {
       const { state, envelope, key } = await this.mutableContext();
+      const journals = readMdbx2LocalWrites(state.mdbx2LocalWrites);
+      const journal = journals.find(row => row.groups.some(group => `${row.id}:${group.account.id}` === conflictId));
+      if (!journal || journal.phase !== 'reviewed') throw new Mdbx2LocalWritePendingError();
+      state.mdbx2LocalWrites = journals.filter(row => row.id !== journal.id);
+      await this.persistRaw(state, key, envelope.kdf);
+    });
+    return this.runExclusive(async () => {
+      const { state, envelope, key } = await this.mutableUserContext();
       const conflict = state.providerConflicts.find((candidate) => candidate.id === conflictId);
       if (!conflict) throw new Error("同步冲突不存在或已经解决。");
       const provider = state.providers.find((candidate) => candidate.id === conflict.providerId);
@@ -1632,7 +1734,7 @@ export class SecureVaultService {
       const now = new Date(this.now()).toISOString();
 
       if (resolution === "keep-local") {
-        const current = state.items.find((item) => item.id === conflict.itemId) || conflict.local;
+        const current = conflict.requiresExplicitResolution ? conflict.local : state.items.find((item) => item.id === conflict.itemId) || conflict.local;
         if (!current) throw new Error("此冲突没有可保留的本地版本。");
         const reference = current.providerRefs.find((candidate) => candidate.providerId === conflict.providerId);
         const remoteReference = conflict.remote?.providerRefs.find((candidate) => candidate.providerId === conflict.providerId);
@@ -1642,7 +1744,7 @@ export class SecureVaultService {
               ...remoteReference,
               providerId: conflict.providerId,
               remoteId: remoteReference?.remoteId || reference?.remoteId,
-              revision: conflict.remote.updatedAt,
+              revision: provider.kind === 'mdbx2' ? remoteReference?.revision : conflict.remote.updatedAt,
               etag: remoteReference?.etag
             }
           : { providerId: conflict.providerId };
@@ -1657,6 +1759,10 @@ export class SecureVaultService {
         state.mutationQueue = state.mutationQueue.map((mutation) => mutation.providerId === conflict.providerId && mutation.itemId === conflict.itemId
           ? { ...mutation, attempts: 0, lastError: undefined }
           : mutation);
+        if (provider.kind === 'mdbx2' && conflict.requiresExplicitResolution) {
+          const existingRefs = this.decodedSnapshot?.state.items.find(item => item.id === resolved.id)?.providerRefs || [];
+          resolved.providerRefs = [...existingRefs.filter(ref => ref.providerId !== provider.id), resolvedReference];
+        }
       } else if (resolution === "use-remote") {
         const current = state.items.find(item => item.id === conflict.itemId) || conflict.local;
         let remote = conflict.remote ? structuredClone(conflict.remote) : undefined;
@@ -1690,9 +1796,10 @@ export class SecureVaultService {
     });
   }
 
-  async upsertItem(item: VaultItem, allowLockedAutofill?: boolean, expectedUpdatedAt?: string): Promise<VaultItem> {
+  async upsertItem(item: VaultItem, allowLockedAutofill?: boolean, expectedUpdatedAt?: string, beforeCommit?: () => Promise<void>): Promise<VaultItem> {
+    item = structuredClone(item);
     return this.runExclusive(async () => {
-    const { state, envelope, key } = await this.mutableContext(true);
+    const { state, envelope, key } = await this.mutableUserContext(true, [item.id], item.providerRefs?.map(ref => ref.providerId));
     assertApiTokenDestination(item, state.providers);
     const existing = state.items.find((candidate) => candidate.id === item.id);
     if (item.kind === "opaque" || existing?.kind === "opaque") throw new Error("此原生类型或版本仅可读取，不能改写或转换为密码。");
@@ -1712,8 +1819,8 @@ export class SecureVaultService {
     if (allowLockedAutofill !== undefined) this.updateLockedAutofillGrant(state, normalized.id, allowLockedAutofill);
     queueProviderMutations(state, normalized, existing ? "update" : "create", now, walletContentOrderOnlyChanged(existing, normalized));
     state.updatedAt = now;
-    await this.persist(state, key, envelope.kdf, allowLockedAutofill === true, true, undefined, normalized.kind === 'login' ? normalized.id : undefined);
-    return structuredClone(normalized);
+    await this.persist(state, key, envelope.kdf, allowLockedAutofill === true, true, beforeCommit, normalized.kind === 'login' ? normalized.id : undefined);
+    return structuredClone(state.items.find(row => row.id === normalized.id)!);
     });
   }
 
@@ -1725,7 +1832,7 @@ export class SecureVaultService {
       throw new Error('HOTP 使用记录无效。');
     const usedCounter = BigInt(normalizeOtpCounter(usage.counter));
     return this.runExclusive(async () => {
-      const { state, envelope, key } = await this.mutableContext();
+      const { state, envelope, key } = await this.mutableUserContext(false, [usage.itemId]);
       const fail = () => new Error('验证码来源或计数已变化，请重新打开项目核对。');
       const source = state.items.find(item => item.id === usage.itemId);
       if (!source || source.kind !== 'login' && source.kind !== 'totp' || source.deletedAt || source.archivedAt) throw fail();
@@ -1776,13 +1883,13 @@ export class SecureVaultService {
   async savePasswordGroup(items: LoginItem[], expected: Record<string, string>, allowLockedAutofill?: boolean): Promise<LoginItem[]> {
     if (allowLockedAutofill !== undefined && typeof allowLockedAutofill !== "boolean") throw new Error("免解锁填写设置必须是布尔值。");
     return this.runExclusive(async () => {
-      const { state, envelope, key } = await this.mutableContext();
+      const { state, envelope, key } = await this.mutableUserContext(false, items.map(item => item.id), items.flatMap(item => item.providerRefs.map(ref => ref.providerId)));
       const { saved, now } = preparePasswordGroupWrite(state, items, expected, this.now());
       commitPasswordGroupWrite(state, saved, now);
       if (allowLockedAutofill !== undefined) this.updateLockedAutofillGrant(state, saved[0].id, allowLockedAutofill);
       state.updatedAt = now;
       await this.persist(state, key, envelope.kdf, allowLockedAutofill === true);
-      return saved;
+      return saved.map(item => state.items.find(row => row.id === item.id) as LoginItem);
     });
   }
 
@@ -1794,7 +1901,7 @@ export class SecureVaultService {
       throw new Error('密码项目移除操作标识无效。');
     if (input.allowLockedAutofill !== undefined && typeof input.allowLockedAutofill !== 'boolean') throw new Error('免解锁填写设置必须是布尔值。');
     return this.runExclusive(async () => {
-      const { state, envelope, key } = await this.mutableContext();
+      const { state, envelope, key } = await this.mutableUserContext(false, input.items.map(item => item.id), input.items.flatMap(item => item.providerRefs.map(ref => ref.providerId)));
       const journal = readPasswordProjectRemovalJournal(state.passwordProjectRemovals);
       const requestHash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(input))))]
         .map(byte => byte.toString(16).padStart(2, '0')).join('');
@@ -2352,7 +2459,7 @@ export class SecureVaultService {
   /** Internal compare-and-set; never exposed as a runtime command. */
   async advanceLocalPasskeyCounter(expected: PasskeyItem): Promise<PasskeyItem> {
     return this.runExclusive(async () => {
-      const { state, envelope, key } = await this.mutableContext();
+      const { state, envelope, key } = await this.mutableUserContext();
       const item = state.items.find((candidate): candidate is PasskeyItem => candidate.id === expected.id && candidate.kind === "passkey");
       if (!item || item.deletedAt || item.archivedAt || !samePasskeySigningIdentity(expected, item) || expected.signCount !== item.signCount || expected.updatedAt !== item.updatedAt) {
         throw new Error("登录期间 Passkey 已变化，请重新发起登录。");
@@ -2377,7 +2484,7 @@ export class SecureVaultService {
   /** Internal compare-and-set; never exposed as a runtime command. */
   async advanceFilePasskeyCounter(expected: PasskeyItem, expectedAccount: ProviderAccount): Promise<PasskeyItem> {
     return this.runExclusive(async () => {
-      const { state, envelope, key } = await this.mutableContext();
+      const { state, envelope, key } = await this.mutableUserContext(false, [expected.id]);
       const item = state.items.find((candidate): candidate is PasskeyItem => candidate.id === expected.id && candidate.kind === "passkey");
       if (!item || item.deletedAt || item.archivedAt || !samePasskeySigningIdentity(expected, item) || expected.signCount !== item.signCount || expected.updatedAt !== item.updatedAt) {
         throw new Error("登录期间 Passkey 已变化，请重新发起登录。");
@@ -2432,7 +2539,7 @@ export class SecureVaultService {
   async importItems(items: VaultItem[]): Promise<VaultItem[]> {
     return this.runExclusive(async () => {
       const imported = validateImportedItems(items);
-      const { state, envelope, key } = await this.mutableContext();
+      const { state, envelope, key } = await this.mutableUserContext(false, imported.map(item => item.id), imported.flatMap(item => item.providerRefs.map(ref => ref.providerId)));
       const providerIds = new Set(state.providers.map((provider) => provider.id));
       for (const item of imported) assertApiTokenDestination(item, state.providers);
       if (imported.some((item) => item.providerRefs.some((reference) => !providerIds.has(reference.providerId)))) {
@@ -2467,7 +2574,7 @@ export class SecureVaultService {
       state.mutationQueue = [...queuedByProviderItem.values()];
       state.updatedAt = now;
       await this.persist(state, key, envelope.kdf);
-      return committed;
+      return committed.map(item => state.items.find(row => row.id === item.id)!);
     });
   }
 
@@ -3700,7 +3807,7 @@ export class SecureVaultService {
     if (typeof itemId !== 'string' || !itemId || typeof expectedUpdatedAt !== 'string' || !Number.isFinite(Date.parse(expectedUpdatedAt)))
       throw new Error('项目已变化，请刷新列表后重试。');
     return this.runExclusive(async () => {
-      const { state, envelope, key } = await this.mutableContext();
+      const { state, envelope, key } = await this.mutableUserContext(false, [itemId]);
       const item = state.items.find(row => row.id === itemId);
       if (!item || item.deletedAt || item.updatedAt !== expectedUpdatedAt) throw new Error('项目已变化，请刷新列表后重试。');
       if (item.kind === 'opaque') throw new Error('此原生类型或版本仅可读取，请使用支持它的客户端管理。');
@@ -3728,7 +3835,7 @@ export class SecureVaultService {
     if (typeof itemId !== 'string' || !itemId || !Number.isSafeInteger(index) || index < 0 || typeof expectedUpdatedAt !== 'string')
       throw new Error('密码历史已变化，请重新打开项目后重试。');
     return this.runExclusive(async () => {
-      const { state, envelope, key } = await this.mutableContext();
+      const { state, envelope, key } = await this.mutableUserContext(false, [itemId]);
       const item = state.items.find(row => row.id === itemId);
       if (!item || item.kind !== 'login' || item.deletedAt || item.updatedAt !== expectedUpdatedAt || !item.passwordHistory?.[index])
         throw new Error('密码历史已变化，请重新打开项目后重试。');
@@ -3755,7 +3862,7 @@ export class SecureVaultService {
   async batchMutateItems(input: VaultBatchRequest): Promise<{ affected: number }> {
     const request = structuredClone(input);
     return this.runExclusive(async () => {
-      const { state, envelope, key } = await this.mutableContext();
+      const { state, envelope, key } = await this.mutableUserContext(false, request.anchorIds);
       const members = validateVaultBatch(request, state.items);
       const now = new Date(members.reduce((latest, item) => Math.max(latest, (Date.parse(item.updatedAt) || 0) + 1), this.now())).toISOString();
       const updates = members.filter(item => request.action === 'trash' || item.favorite !== (request.action === 'favorite'))
@@ -3772,7 +3879,7 @@ export class SecureVaultService {
 
   async deleteItem(itemId: string): Promise<void> {
     return this.runExclusive(async () => {
-    const { state, envelope, key } = await this.mutableContext();
+    const { state, envelope, key } = await this.mutableUserContext(false, [itemId]);
     const now = new Date(this.now()).toISOString();
     const item = state.items.find((candidate) => candidate.id === itemId);
     if (!item) return;
@@ -3827,7 +3934,7 @@ export class SecureVaultService {
       const { passwordDisplaySourceKey } = await import("../core/password-display-stacks");
       if (!PASSWORD_STACK_ACTIONS.includes(action) || !Array.isArray(anchorItemIds) || !anchorItemIds.length
         || anchorItemIds.length > 1000 || anchorItemIds.some(id => typeof id !== "string")) throw new Error("请选择有效的密码项目和堆叠操作。");
-      const { state, envelope, key } = await this.mutableContext();
+      const { state, envelope, key } = await this.mutableUserContext(false, anchorItemIds);
       const selected = new Map<string, LoginItem>();
       const projectKeys = new Set<string>();
       for (const id of new Set(anchorItemIds)) {
@@ -3865,7 +3972,7 @@ export class SecureVaultService {
   async setPasswordCover(anchorItemId: string, enabled: boolean, expected: Record<string, string>): Promise<LoginItem[]> {
     return this.runExclusive(async () => {
       if (typeof enabled !== "boolean") throw new Error("封面设置必须是布尔值。");
-      const { state, envelope, key } = await this.mutableContext();
+      const { state, envelope, key } = await this.mutableUserContext(false, [anchorItemId]);
       const anchor = state.items.find((item): item is LoginItem => item.id === anchorItemId && item.kind === "login" && !item.deletedAt && !item.archivedAt);
       if (!anchor) throw new Error("此项目已变化，请刷新列表后重试。");
       const { passwordCoverPeers } = await import("../core/password-display-stacks");
@@ -3890,7 +3997,7 @@ export class SecureVaultService {
   /** Delete one explicit project against the complete revision snapshot, atomically. */
   async deletePasswordGroup(anchorItemId: string, expected: Record<string, string>): Promise<void> {
     return this.runExclusive(async () => {
-      const { state, envelope, key } = await this.mutableContext();
+      const { state, envelope, key } = await this.mutableUserContext(false, [anchorItemId]);
       const anchor = state.items.find((item): item is LoginItem => item.id === anchorItemId && item.kind === "login" && !item.deletedAt);
       if (!anchor?.passwordGroupId) throw new Error("此项目不存在或不属于显式分组，请重新打开项目。");
       if (!expected || typeof expected !== "object" || Array.isArray(expected)) throw new Error("分组成员已变化，请重新打开整个项目。");
@@ -3973,6 +4080,203 @@ export class SecureVaultService {
     const result = this.operationTail.then(operation, operation);
     this.operationTail = result.then(() => undefined, () => undefined);
     return result;
+  }
+
+  /** Recovery is explicit (retry/sync), and never reports a different new edit
+   * as saved. No network transport is called while this vault queue is held. */
+  async recoverMdbx2LocalWrites(providerId?: string, itemId?: string): Promise<void> {
+    return this.runExclusive(async () => {
+      void this.drainMdbx2LocalWriteAcks(providerId ? [providerId] : []);
+      const { state } = await this.mutableContext();
+      for (const journal of readMdbx2LocalWrites(state.mdbx2LocalWrites)) {
+        if (journal.phase) continue;
+        if (providerId && !journal.groups.some(group => group.account.id === providerId)) continue;
+        if (itemId && !journal.items.some(entry => entry.after.id === itemId)) continue;
+        await this.resumeMdbx2LocalWrite(journal.id);
+      }
+    });
+  }
+
+  async assertNoMdbx2LocalWrite(providerId: string): Promise<void> {
+    await this.readProjection(state => {
+      if (readMdbx2LocalWrites(state.mdbx2LocalWrites).some(journal => journal.phase !== 'reviewed' && journal.groups.some(group => group.account.id === providerId)))
+        throw new Mdbx2LocalWritePendingError();
+    });
+  }
+
+  async hasMdbx2LocalWriteForItems(itemIds: readonly string[]): Promise<boolean> {
+    return this.readProjection(state => readMdbx2LocalWrites(state.mdbx2LocalWrites)
+      .some(journal => journal.phase !== 'reviewed' && itemIds.some(id => localWriteItemIds(journal).has(id))));
+  }
+
+  /** Explicit whole-project review only reads current native sources. It never
+   * replays old drafts, grants, attachment ownership or destructive follow-ups. */
+  private async reviewMdbx2LocalWrite(conflictId: string): Promise<string[]> {
+    return this.runExclusive(async () => {
+      const { state, envelope, key } = await this.mutableContext();
+      const journal = readMdbx2LocalWrites(state.mdbx2LocalWrites).find(row => row.phase
+        && row.groups.some(group => `${row.id}:${group.account.id}` === conflictId));
+      if (!journal || !this.mdbx2LegacySync) throw new Mdbx2LocalWritePendingError();
+      const sessionId = this.mutationBase.get(key)!.session.id!;
+      const ids = localWriteItemIds(journal);
+      const drafts = [...state.items, ...journal.items.flatMap(entry => entry.before ? [entry.before] : [])];
+      for (const item of drafts.filter(item => ids.has(item.id) && item.kind === 'login'))
+        if (item.kind === 'login') for (const member of passwordGroupMembers(item, drafts)) ids.add(member.id);
+      const sources: { providerId: string; items: VaultItem[] }[] = [];
+      for (const group of journal.groups) {
+        const account = state.providers.find(account => account.id === group.account.id && sameProviderBinding(account, group.account));
+        if (!account) throw new Mdbx2LocalWritePendingError();
+        // Empty mutation/recovery inputs make this an explicit full native read.
+        const result = await this.mdbx2LegacySync(account, { ...state, items: [], mutationQueue: [], passwordProjectRemovals: [], mdbx2RestoreBatches: [] });
+        await this.assertLocalTransferSession(sessionId);
+        if (result.conflicts.length || result.warnings.length) throw new Error('当前来源无法完整读取，原草稿和来源已保留。请先处理数据库读取问题。');
+        const remoteIds = new Set([...drafts.filter(item => ids.has(item.id)).flatMap(item => item.providerRefs.filter(ref => ref.providerId === account.id).map(ref => ref.remoteId)),
+          ...group.receipt?.items.map(item => item.objectId) || []]);
+        const selected = result.items.filter(item => ids.has(item.id) || item.providerRefs.some(ref => ref.providerId === account.id && remoteIds.has(ref.remoteId)));
+        const closure = new Map(selected.map(item => [item.id, item]));
+        for (const item of selected) if (item.kind === 'login') for (const member of passwordGroupMembers(item, result.items)) closure.set(member.id, member);
+        for (const original of drafts.filter(item => ids.has(item.id))) if (original.kind === 'login')
+          for (const member of passwordGroupMembers(original, result.items)) closure.set(member.id, member);
+        sources.push({ providerId: account.id, items: [...closure.values()] });
+      }
+      const nativeProviders = new Set(journal.groups.map(group => group.account.id));
+      // Preserve each source separately when they differ; never let the last
+      // provider overwrite another provider's acknowledged current contents.
+      const retained = state.items.flatMap(item => {
+        if (!ids.has(item.id)) return [item];
+        const refs = item.providerRefs.filter(ref => !nativeProviders.has(ref.providerId));
+        return refs.length ? [{ ...item, providerRefs: refs }] : [];
+      });
+      const used = new Set(retained.map(item => item.id)), added: VaultItem[] = [];
+      const selectedProvider = journal.groups.find(group => `${journal.id}:${group.account.id}` === conflictId)!.account.id;
+      const anchors: string[] = [];
+      for (const source of sources) for (const item of source.items) {
+        const ref = item.providerRefs.find(ref => ref.providerId === source.providerId)!;
+        const existing = state.items.find(row => row.providerRefs.some(old => old.providerId === source.providerId && old.remoteId === ref.remoteId));
+        const preferred = existing?.id || item.id;
+        const id = used.has(preferred) ? `mdbx-review:${journal.id}:${source.providerId}:${ref.remoteId}` : preferred;
+        used.add(id); added.push({ ...item, id, providerRefs: [ref] });
+        if (source.providerId === selectedProvider && !item.deletedAt && item.kind !== 'opaque') anchors.push(id);
+      }
+      state.items = [...retained, ...added];
+      state.mdbx2LocalWrites = readMdbx2LocalWrites(state.mdbx2LocalWrites).map(row => row.id === journal.id
+        ? { ...row, phase: 'reviewed', reviewItemIds: added.map(item => item.id) } : row);
+      await this.persistRaw(state, key, envelope.kdf, false, false, () => this.assertLocalTransferSession(sessionId));
+      return anchors;
+    });
+  }
+
+  private async mutableUserContext(replacesRows = false, itemIds: readonly string[] = [], providerIds: readonly string[] = []) {
+    void this.drainMdbx2LocalWriteAcks(providerIds);
+    let context = await this.mutableContext(replacesRows);
+    if (this.mdbx2LegacySync) {
+      const affected = new Set([...providerIds, ...context.state.items.filter(item => itemIds.includes(item.id))
+        .flatMap(item => item.providerRefs.map(ref => ref.providerId))]);
+      const accounts = context.state.providers.filter(account => account.kind === 'mdbx2' && affected.has(account.id)
+        && context.state.mutationQueue.some(row => row.providerId === account.id));
+      for (const account of accounts) {
+        if (readMdbx2LocalWrites(context.state.mdbx2LocalWrites).some(row => !row.phase && row.groups.some(group => group.account.id === account.id)))
+          throw new Mdbx2LocalWritePendingError();
+        const sessionId = this.mutationBase.get(context.key)!.session.id!;
+        const snapshot = structuredClone(context.state);
+        // This local-only reconciliation reuses legacy operation scopes and
+        // receipts. It is paid once for an old queue, never for a clean edit.
+        const result = await this.mdbx2LegacySync(account, snapshot);
+        await this.assertLocalTransferSession(sessionId);
+        await this.applyProviderSyncInside(account.id, result.items, result.accountPatch, result.conflicts,
+          result.sourceRecords, snapshot.items, [], [], false, [], { expectedAccount: account });
+        if (result.conflicts.length) throw new Error('旧版 MDBX 待写修改有冲突，双方和当前草稿已保留，请先处理冲突。');
+        context = await this.mutableContext(replacesRows);
+      }
+    }
+    this.userWriteKeys.add(context.key);
+    return context;
+  }
+
+  private async resumeMdbx2LocalWrite(id: string, beforeCommit?: () => Promise<void>, requireLockedAutofill = false): Promise<VaultState> {
+    if (!this.mdbx2LocalWriter) throw new Mdbx2LocalWritePendingError();
+    const initial = await this.mutableContext(), journal = readMdbx2LocalWrites(initial.state.mdbx2LocalWrites).find(row => row.id === id);
+    if (!journal) throw new Error('MDBX 原始写入意图不可用，已停止恢复。');
+    assertLocalWriteUnchanged(initial.state, journal);
+    const sessionId = this.mutationBase.get(initial.key)!.session.id!;
+    const active = async () => { await beforeCommit?.(); await this.assertLocalTransferSession(sessionId); };
+    const save = async (next: Mdbx2LocalWrite) => {
+      await active();
+      const { state, envelope, key } = await this.mutableContext();
+      assertLocalWriteUnchanged(state, journal);
+      state.mdbx2LocalWrites = readMdbx2LocalWrites(state.mdbx2LocalWrites).map(row => row.id === id ? next : row);
+      await this.persistRaw(state, key, envelope.kdf, false, false, active);
+    };
+    let conflict: Mdbx2LocalWriteConflictError | undefined;
+    let items: VaultItem[];
+    try { items = await this.mdbx2LocalWriter.commit(journal, active, save); }
+    catch (error) {
+      if (!(error instanceof Mdbx2LocalWriteConflictError)) throw error;
+      conflict = error; items = error.items;
+    }
+    await active();
+    const { state, envelope, key } = await this.mutableContext();
+    const completed = readMdbx2LocalWrites(state.mdbx2LocalWrites).find(row => row.id === id);
+    if (!completed || completed.groups.some(group => !group.receipt && !group.rejected && !group.expired)) throw new Mdbx2LocalWritePendingError();
+    const next = conflict ? structuredClone(state) : applyLocalWriteProjection(state, completed, items);
+    if (conflict) {
+      // Archive exact terminal facts and the complete original intent together.
+      // Never apply fields.after, non-native drafts or queueAfter on failure.
+      const observations = await this.mdbx2LocalWriter.observe(completed, active);
+      const review: Mdbx2LocalWrite = { ...completed, phase: 'needs-review', observations };
+      next.mdbx2LocalWrites = readMdbx2LocalWrites(state.mdbx2LocalWrites).map(row => row.id === id ? review : row);
+      for (const fact of observations) {
+        const original = state.items.find(item => item.id === fact.itemId);
+        if (original && original.providerRefs.length === 1 && original.providerRefs[0].providerId === fact.providerId) {
+          next.items = fact.current ? next.items.map(item => item.id === original.id ? fact.current! : item) : next.items.filter(item => item.id !== original.id);
+        } else if (!original && fact.current && observations.filter(row => row.itemId === fact.itemId).length === 1) next.items.push(fact.current);
+      }
+    } else next.mdbx2LocalWrites = readMdbx2LocalWrites(state.mdbx2LocalWrites).filter(row => row.id !== id);
+    next.mdbx2LocalWriteAcks = readMdbx2LocalWriteAcks([
+      ...readMdbx2LocalWriteAcks(state.mdbx2LocalWriteAcks), ...completed.groups.filter(group => group.local && !group.expired).map(group => ({
+        providerId: group.account.id, handle: String(group.account.config.vaultHandle), vaultId: group.vaultId,
+        epoch: group.local!.epoch, scope: group.scope, operationId: (group.receipt || group.rejected)!.operationId
+      }))
+    ]);
+    for (const pending of next.mdbx2LocalWrites) if (!pending.phase) assertLocalWriteUnchanged(next, pending);
+    await this.persistRaw(next, key, envelope.kdf, requireLockedAutofill, true, active);
+    void this.drainMdbx2LocalWriteAcks(completed.groups.map(group => group.account.id));
+    if (conflict) throw conflict;
+    return next;
+  }
+
+  /** At most eight acknowledgements per safe opportunity. Network/native waits
+   * never hold the editing queue. The durable outbox, not this Promise, is the
+   * recovery authority when an MV3 worker stops. */
+  drainMdbx2LocalWriteAcks(priorityProviders: readonly string[] = []): Promise<void> {
+    if (this.mdbx2AckDrain) return this.mdbx2AckDrain;
+    const writer = this.mdbx2LocalWriter;
+    if (!writer) return Promise.resolve();
+    this.mdbx2AckDrain = (async () => {
+      const batch = await this.runExclusive(async () => {
+        const { state, key } = await this.mutableContext();
+        const all = readMdbx2LocalWriteAcks(state.mdbx2LocalWriteAcks);
+        const offset = this.mdbx2AckCursor % Math.max(1, all.length);
+        const ordered = [...all.slice(offset), ...all.slice(0, offset)];
+        // Half the budget remains fair to older/unrelated providers.
+        const priority = ordered.filter(row => priorityProviders.includes(row.providerId)).slice(0, 4);
+        const selected = [...priority, ...ordered.filter(row => !priority.includes(row))].slice(0, 8);
+        this.mdbx2AckCursor += selected.length;
+        return { sessionId: this.mutationBase.get(key)!.session.id!, rows: structuredClone(selected) };
+      });
+      if (!batch.rows.length) return;
+      const outcomes = await Promise.allSettled(batch.rows.map(row => writer.acknowledge(row)));
+      const confirmed = new Set(batch.rows.filter((_, index) => outcomes[index].status === 'fulfilled').map(row => JSON.stringify(row)));
+      if (!confirmed.size) return;
+      await this.runExclusive(async () => {
+        await this.assertLocalTransferSession(batch.sessionId);
+        const { state, envelope, key } = await this.mutableContext();
+        state.mdbx2LocalWriteAcks = readMdbx2LocalWriteAcks(state.mdbx2LocalWriteAcks).filter(row => !confirmed.has(JSON.stringify(row)));
+        await this.persistRaw(state, key, envelope.kdf, false, false, () => this.assertLocalTransferSession(batch.sessionId));
+      });
+    })().catch(() => { /* Completion is durable. Keep ACKs for the next safe opportunity. */ })
+      .finally(() => { this.mdbx2AckDrain = undefined; });
+    return this.mdbx2AckDrain;
   }
 
   private async mutableContext(replacesRows = false): Promise<{ state: VaultState; envelope: StoredHead; key: CryptoKey }> {
@@ -4066,6 +4370,40 @@ export class SecureVaultService {
   }
 
   private async persist(state: VaultState, key: CryptoKey, kdf: VaultKdfParameters, requireLockedAutofill = false, activity = true, beforeCommit?: () => Promise<void>, editedLoginId?: string): Promise<void> {
+    const previous = this.decodedSnapshot?.state;
+    if (previous) for (const journal of readMdbx2LocalWrites(previous.mdbx2LocalWrites).filter(row => row.phase === 'needs-review')) {
+      const ids = localWriteItemIds(journal);
+      if (JSON.stringify(previous.items.filter(item => ids.has(item.id))) !== JSON.stringify(state.items.filter(item => ids.has(item.id)))
+        || JSON.stringify(previous.mutationQueue.filter(row => ids.has(row.itemId))) !== JSON.stringify(state.mutationQueue.filter(row => ids.has(row.itemId))))
+        throw new Error('此完整项目需要重新审阅，原草稿及已保存部分已保留。');
+    }
+    if (previous) for (const journal of readMdbx2LocalWrites(previous.mdbx2LocalWrites).filter(row => !row.phase)) {
+      if (!state.mdbx2LocalWrites?.some(row => row.id === journal.id)) throw new Mdbx2LocalWritePendingError();
+      assertLocalWriteUnchanged(state, journal);
+    }
+    if (this.userWriteKeys.has(key) && this.mdbx2LocalWriter && previous) {
+      this.userWriteKeys.delete(key);
+      // Reject malformed user fields before making any native write durable.
+      validateVaultPayload(JSON.parse(JSON.stringify(state)));
+      const base = this.mutationBase.get(key);
+      if (!base?.session.id) throw new VaultLockedError();
+      const active = async () => { await beforeCommit?.(); await this.assertLocalTransferSession(base.session.id!); };
+      const journal = await this.mdbx2LocalWriter.prepare(previous, state, active);
+      if (journal) {
+        const prepared = { ...previous, mdbx2LocalWrites: [...readMdbx2LocalWrites(previous.mdbx2LocalWrites), journal] };
+        await this.persistRaw(prepared, key, kdf, false, false, active);
+        const completed = await this.resumeMdbx2LocalWrite(journal.id, beforeCommit, requireLockedAutofill);
+        Object.assign(state, completed);
+        return;
+      }
+    }
+    await this.persistRaw(state, key, kdf, requireLockedAutofill, activity, beforeCommit, editedLoginId);
+  }
+
+  private async persistRaw(state: VaultState, key: CryptoKey, kdf: VaultKdfParameters, requireLockedAutofill = false, activity = true, beforeCommit?: () => Promise<void>, editedLoginId?: string): Promise<void> {
+    // Old extensions reject schema 3 instead of ignoring a new authorization
+    // gate and applying retained transport pending without user confirmation.
+    state.schemaVersion = requiredVaultSchema(state);
     // Once native deletion is authorized, freeze its local sources through
     // final adoption. This also covers edits through import, groups and settings.
     if (state.bitwardenBatchTransfers?.some(batch => batch.status === 'writing' && (batch.mdbxMoves?.length || batch.keepassMoves?.length))) {
@@ -4101,7 +4439,7 @@ export class SecureVaultService {
         const selected = state.items.find(row => row.id === editedLoginId);
         const partial = validateVaultPayload(JSON.parse(JSON.stringify({
           magic: state.magic, schemaVersion: state.schemaVersion, providers: state.providers, settings: state.settings,
-          items: [selected], mutationQueue: state.mutationQueue
+          items: [selected], mutationQueue: state.mutationQueue, nearbyReceiveStates: state.nearbyReceiveStates, mdbx2LocalWrites: state.mdbx2LocalWrites
         })));
         next = { ...previous, updatedAt: state.updatedAt, settings: partial.settings, mutationQueue: partial.mutationQueue,
           items: state.items.map(row => row.id === editedLoginId ? partial.items[0] : row) };
@@ -4170,6 +4508,7 @@ export class SecureVaultService {
       lastActivityAt: now,
       expiresAt: now + autoLockMinutes * 60_000
     });
+    void this.drainMdbx2LocalWriteAcks();
   }
 
   private async touchSession(autoLockMinutes: number): Promise<void> {

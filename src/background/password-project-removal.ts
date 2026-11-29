@@ -87,7 +87,8 @@ export class PasswordProjectRemovalWorkflow {
           // journal can safely return to editing. Read/transport uncertainty must
           // retain the original request; never infer this from an empty UI list.
           const records = await this.vault.readPasswordProjectRemovals().catch(() => undefined);
-          if (records && !records.some(row => row.id === input.operationId))
+          const nativePending = await this.vault.hasMdbx2LocalWriteForItems(input.items.map(row => row.id)).catch(() => true);
+          if (records && !records.some(row => row.id === input.operationId) && !nativePending)
             throw new PasswordProjectRemovalNotStagedError(cause instanceof Error ? cause.message : '保存失败，请重试。');
         }
         throw cause;

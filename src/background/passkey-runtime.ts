@@ -325,8 +325,20 @@ export function createPasskeyRuntime(deps: Dependencies) {
             if (existingReceipt) {
                 if (!deps.journal.passkeyReceiptMatchesSource(existingReceipt, source))
                     throw new Error("Passkey 请求已过期或来源不匹配。");
-                const commitState = await deps.journal.passkeyReceiptCommitState(existingReceipt);
+                let commitState = await deps.journal.passkeyReceiptCommitState(existingReceipt);
+                if (commitState === 'unknown' && existingReceipt.operation === 'create' && (await deps.service.status()) === 'unlocked') {
+                    const original = await deps.journal.loadPendingPasskeyRequest(candidateId);
+                    if (!original || existingReceipt.vaultSessionId !== await deps.service.passkeySessionId())
+                        throw new PasskeyCommitUnknownError('原 Passkey 保存仍待恢复，请在原请求和解锁会话中重试。');
+                    await assertPasskeyDocumentCurrent(original);
+                    await deps.service.recoverMdbx2LocalWrites(undefined, existingReceipt.itemId);
+                    await assertPasskeyDocumentCurrent(original);
+                    commitState = await deps.journal.passkeyReceiptCommitState(existingReceipt);
+                }
                 if (commitState === "committed") {
+                    await assertReceiptDelivery(existingReceipt);
+                    const original = await deps.journal.loadPendingPasskeyRequest(candidateId);
+                    if (original) await assertPasskeyDocumentCurrent(original);
                     await deps.journal.promotePasskeyCompletionReceipt(existingReceipt);
                     await deps.journal.deletePendingPasskeyRequest(candidateId).catch(() => undefined);
                     return existingReceipt.result;
@@ -354,6 +366,8 @@ export function createPasskeyRuntime(deps: Dependencies) {
                     throw new Error("不支持此 Passkey 签名算法。");
                 const userVerified = await deps.verification.verifyPasskeyUserIfRequired(activePending);
                 await assertPasskeyDocumentCurrent(activePending);
+                const registrationSessionId = await deps.service.passkeySessionId();
+                if (!registrationSessionId) throw new VaultLockedError();
                 // Android and Bitwarden both understand UUID credential IDs. The WebAuthn response
                 // still contains their original bytes; existing credential IDs are never rewritten.
                 const created = await createPasskey({ ...activePending.request, algorithms: [algorithm], origin: activePending.origin, rpId: activePending.rpId, userVerified,
@@ -374,6 +388,8 @@ export function createPasskeyRuntime(deps: Dependencies) {
                 const item: PasskeyItem = { id: candidateId, kind: "passkey", title: activePending.request.rpName || activePending.rpId, favorite: false, notes: "", createdAt: now, updatedAt: now, providerRefs: target.kind === "local" ? [] : [{ providerId: target.providerId }], credentialId: created.credentialId, rpId: created.rpId, rpName: activePending.request.rpName, userHandle: activePending.request.userId, userName: activePending.request.userName, userDisplayName: activePending.request.userDisplayName, algorithm: created.response.publicKeyAlgorithm, keyAlgorithm: created.response.publicKeyAlgorithm === -7 ? "ECDSA" : "RSA", publicKey: created.publicKeySpki, privateKeyPkcs8: created.privateKeyPkcs8, signCount: 0, discoverable: activePending.request.discoverable === true, userVerificationRequired: activePending.request.userVerificationRequired === true, transports: ["internal"], aaguid: "", lastUsedAt: now, useCount: 0, passkeyMode: target.kind === "keepass" ? "KEEPASS_COMPAT" : "BW_COMPAT", sourceMode: bitwarden ? "bitwarden" : "browser-local" };
                 const result: PasskeyResult = { operation: "create", id: created.credentialId, rawId: created.credentialId, response: created.response, clientExtensionResults: activePending.request.credProps ? { credProps: { rk: item.discoverable } } : {} };
                 preparedReceipt = {
+                    vaultSessionId: registrationSessionId,
+                    requestExpiresAt: activePending.expiresAt,
                     id: candidateId,
                     tabId: activePending.tabId,
                     frameId: activePending.frameId,
@@ -389,8 +405,11 @@ export function createPasskeyRuntime(deps: Dependencies) {
                 if (cancelledPasskeyRequests.has(candidateId))
                     throw new PasskeyCancelledError("Passkey 请求已取消。");
                 committingPasskeyRequests.add(candidateId);
-                await deps.service.upsertItem(item);
+                await deps.service.upsertItem(item, undefined, undefined, () => assertPasskeyDocumentCurrent(activePending));
                 commitSucceeded = true;
+                await assertPasskeyDocumentCurrent(activePending);
+                if (await deps.service.passkeySessionId() !== registrationSessionId)
+                    throw new PasskeyCancelledError('Passkey 保存期间密码库已锁定，请重新发起请求。');
                 await deps.journal.promotePasskeyCompletionReceipt(preparedReceipt);
                 deps.journal.schedulePasskeyCompletionExpiry(candidateId, preparedReceipt.expiresAt);
                 await deps.journal.deletePendingPasskeyRequest(candidateId).catch(() => undefined);
@@ -405,12 +424,19 @@ export function createPasskeyRuntime(deps: Dependencies) {
             }
             const selectedId = itemId || activePending.matches[0];
             let item = liveMatches.find((candidate) => candidate.id === selectedId);
+            if (item?.providerRefs.some(ref => liveState.providers.some(account => account.id === ref.providerId && account.kind === 'mdbx2'))) {
+                const current = await deps.service.getItem(item.id);
+                item = current?.kind === 'passkey' && samePasskeySigningIdentity(item, current)
+                    ? selectPasskeyCandidates([current], activePending.rpId, activePending.request.allowCredentialIds)[0] : undefined;
+            }
             if (!item)
                 throw new Error("所选 Passkey 不属于当前请求，或密码库内容已经变化。");
             if (passkeyAvailability(item, activePending.rpId) !== "ready" || !item.privateKeyPkcs8)
                 throw new Error("所选 Passkey 没有可用私钥或算法不受支持。");
             const userVerified = await deps.verification.verifyPasskeyUserIfRequired(activePending, item.userVerificationRequired, item.userName || item.userDisplayName);
             await assertPasskeyDocumentCurrent(activePending);
+            const assertionSessionId = await deps.service.passkeySessionId();
+            if (!assertionSessionId) throw new VaultLockedError();
             const currentContext = await deps.service.readPasskeyContext();
             const currentItem = currentContext.items.find(candidate => candidate.id === selectedId);
             if (!currentItem || currentItem.kind !== "passkey" || currentItem.deletedAt || currentItem.archivedAt || !samePasskeySigningIdentity(item, currentItem)) {
@@ -464,6 +490,8 @@ export function createPasskeyRuntime(deps: Dependencies) {
             const id = normalizeCredentialId(item.credentialId);
             const result: PasskeyResult = { operation: "get", id, rawId: id, response: assertion.response };
             preparedReceipt = {
+                vaultSessionId: assertionSessionId,
+                requestExpiresAt: activePending.expiresAt,
                 id: candidateId,
                 tabId: activePending.tabId,
                 frameId: activePending.frameId,
@@ -481,6 +509,12 @@ export function createPasskeyRuntime(deps: Dependencies) {
             committingPasskeyRequests.add(candidateId);
             await deps.service.recordPasskeyUse(item.id, new Date().toISOString(), item);
             await assertPasskeyDocumentCurrent(activePending);
+            if (ownership.kind === 'database' && ownership.account.kind === 'mdbx2') {
+                const current = await deps.service.getItem(item.id);
+                if (!current || current.kind !== 'passkey' || !samePasskeySigningIdentity(item, current) || current.signCount !== item.signCount)
+                    throw new PasskeyCancelledError('身份验证期间 Passkey 已变化，请重新发起登录。');
+            }
+            await assertReceiptDelivery(preparedReceipt);
             commitSucceeded = true;
             await deps.journal.promotePasskeyCompletionReceipt(preparedReceipt);
             deps.journal.schedulePasskeyCompletionExpiry(candidateId, preparedReceipt.expiresAt);
@@ -491,8 +525,12 @@ export function createPasskeyRuntime(deps: Dependencies) {
             passkeySyncControllers.delete(candidateId);
             if (lockedProviderId && syncController)
                 deps.providerSync.activity.release(lockedProviderId, syncController);
-            if (preparedReceipt && !commitSucceeded)
-                await deps.journal.deletePasskeyCompletionReceipt(candidateId).catch(() => undefined);
+            if (preparedReceipt && !commitSucceeded) {
+                // Unknown native outcome retains the original credential response;
+                // another attempt must not generate a replacement key pair.
+                const state = await deps.journal.passkeyReceiptCommitState(preparedReceipt).catch(() => 'unknown' as const);
+                if (state === 'not-committed') await deps.journal.deletePasskeyCompletionReceipt(candidateId).catch(() => undefined);
+            }
             processingPasskeyRequests.delete(candidateId);
             committingPasskeyRequests.delete(candidateId);
             cancelledPasskeyRequests.delete(candidateId);
@@ -516,12 +554,18 @@ export function createPasskeyRuntime(deps: Dependencies) {
             void operation.catch(() => undefined).then(() => { cleanup(); resolve(); });
         });
     }
-    async function assertPasskeyDocumentCurrent(pending: PendingPasskeyRequest): Promise<void> {
+    async function assertPasskeyDocumentCurrent(pending: Pick<PendingPasskeyRequest, 'id' | 'expiresAt' | 'tabId' | 'frameId' | 'documentId' | 'origin'>): Promise<void> {
         if (cancelledPasskeyRequests.has(pending.id) || pending.expiresAt <= Date.now())
             throw new PasskeyCancelledError("Passkey 请求已取消或过期。");
         const frame = await chrome.webNavigation.getFrame({ tabId: pending.tabId, frameId: pending.frameId });
         if (!currentFrameDocument(frame, pending.documentId, isFirefoxExtension()) || new URL(frame!.url).origin !== pending.origin)
             throw new PasskeyCancelledError("网站页面已变化，请重新发起 Passkey 登录。");
+    }
+    async function assertReceiptDelivery(receipt: PasskeyCompletionReceipt): Promise<void> {
+        await assertPasskeyDocumentCurrent({ ...receipt, expiresAt: receipt.requestExpiresAt || receipt.expiresAt });
+        const sessionId = await deps.service.passkeySessionId();
+        if (!sessionId || receipt.vaultSessionId && receipt.vaultSessionId !== sessionId)
+            throw new PasskeyCancelledError('Passkey 原解锁会话已失效，已保留保存结果。');
     }
     async function dismissPasskeyRequest(candidateId: string, sender: chrome.runtime.MessageSender): Promise<PasskeyDismissResult> {
         const source = assertWebPageSender(sender);
@@ -533,6 +577,7 @@ export function createPasskeyRuntime(deps: Dependencies) {
         if (receipt) {
             const commitState = await deps.journal.passkeyReceiptCommitState(receipt);
             if (commitState === "committed") {
+                await assertReceiptDelivery(receipt);
                 await deps.journal.promotePasskeyCompletionReceipt(receipt);
                 return { cancelled: false, result: receipt.result };
             }

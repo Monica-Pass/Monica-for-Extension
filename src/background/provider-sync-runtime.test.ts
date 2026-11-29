@@ -48,6 +48,16 @@ function fixture() {
 }
 
 describe('synchronization runtime behavior', () => {
+  it('does not hold the MDBX editing queue while cloud transport is waiting', async () => {
+    const f = fixture(), network = deferred<typeof f.result>();
+    Object.assign(f.account, { kind: 'mdbx2' }); f.sync.mockImplementationOnce(() => network.promise);
+    const synchronizing = f.runtime.synchronize('source');
+    await vi.waitFor(() => expect(f.sync).toHaveBeenCalledTimes(1));
+    let committed = false;
+    await f.dependencies.providerOperations.run('source', async () => { committed = true; });
+    expect(committed).toBe(true); expect(f.runtime.pending('source')).toBeDefined();
+    network.resolve(f.result); await synchronizing; f.runtime.stop();
+  });
   it('lets Bitwarden persist ordinary telemetry with adoption instead of writing it again', async () => {
     const f = fixture();
     Object.assign(f.account, { kind: 'bitwarden' });

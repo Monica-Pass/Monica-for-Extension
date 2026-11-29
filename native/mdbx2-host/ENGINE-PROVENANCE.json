@@ -377,6 +377,20 @@
         "crates/mdbx-storage/src/repo/operation_coordinator.rs": "30c5248d9c1efd6c597a3cffe287cb3641385620391feb6563200ae20ce1a97c",
         "crates/mdbx-ffi/src/write_facade.rs": "3c11b501ad33395612ed9ce99add8efdf7147403ada8e068fe557185984ed8e6"
       }
+    },
+    {
+      "id": "local-operation-lookup",
+      "patch": "runtime-patches/extension-local-operation-lookup.patch",
+      "patch_sha256": "006943f7824c16ba7ae603209e587775da69a50b01d0a12b1e3a155cb883b361",
+      "description": "Extension-only indexed operation lookup with existing commit and operation integrity verification and exact operation kind binding. Local-write kind binds frozen request and result metadata hashes. No storage schema or Android source change.",
+      "base_files": {
+        "crates/mdbx-ffi/src/history_facade.rs": "e8098649db747a23243a711eed50452edf6274ff61c89a761ee951f0864d93db",
+        "crates/mdbx-storage/src/repo/commit_history.rs": "373812cd2d7d3e9ed0d03b938259bd8d5c053ae1f60644d1a363c2572db7116b"
+      },
+      "files": {
+        "crates/mdbx-ffi/src/history_facade.rs": "5523c899af359e52d09fb5f6c4a0d9e588790df662e17eecf37a949ebb6175fc",
+        "crates/mdbx-storage/src/repo/commit_history.rs": "783966f2ca427a9df861310c4314ddf97280b73b9edfa22d8b998cec487265e2"
+      }
     }
   ]
 }

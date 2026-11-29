@@ -51,6 +51,8 @@ export function createProviderCommandRuntime(deps: Dependencies) {
         return {
             id: conflict.id,
             providerId: conflict.providerId,
+            ...(conflict.nativeReview ? { nativeReview: true as const } : {}),
+            ...(conflict.nativeReviewed ? { nativeReviewed: true as const } : {}),
             reason: redactProviderMessage(conflict.reason),
             ...(conflict.local ? { local: { title: conflict.local.title } } : {}),
             ...(conflict.remote ? { remote: { title: conflict.remote.title } } : {}),
@@ -81,6 +83,8 @@ export function createProviderCommandRuntime(deps: Dependencies) {
                     pending: entries.length,
                     failed: entries.filter((item) => item.lastError).length,
                     recovering: receipts.filter((receipt) => receipt.stage !== "prepared").length
+                        + (state.mdbx2LocalWrites || []).filter(journal => journal.groups.some(group => group.account.id === providerId)).length
+                        + (state.mdbx2LocalWriteAcks || []).filter(ack => ack.providerId === providerId).length
                         + preparationRecoveries.filter(record => record.providerBindings.some(binding => binding.id === providerId)).length,
                     maxAttempts: Math.max(0, ...entries.map((item) => item.attempts), ...receipts.map((receipt) => receipt.attemptCount)),
                     lastError: lastError ? redactProviderMessage(lastError) : undefined

@@ -18,7 +18,7 @@ async function send(page: Page, message: Record<string, unknown>) {
 
 test('production UI creates and reopens MDBX in the browser without an installed MDBX helper', async ({}, info) => {
   test.skip(process.platform !== 'win32', 'Installed Edge'); test.setTimeout(180000);
-  const run = path.resolve('.tmp/browser-mdbx-app', randomUUID().slice(0, 12)), extension = path.join(run, 'extension');
+  const run = path.resolve(info.outputPath('isolated')), extension = path.join(run, 'extension');
   await mkdir(run, { recursive: true }); await cp(path.resolve('dist'), extension, { recursive: true });
   const profile = path.join(run, 'profile'), appData = path.join(run, 'appdata'); await mkdir(appData, { recursive: true });
   let context: BrowserContext | undefined;

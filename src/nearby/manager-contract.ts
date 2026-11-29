@@ -10,8 +10,8 @@ export type NearbyManagerRequest = { id: number } & (
   | { type: 'discover'; target?: string }
   | { type: 'update'; epoch: string; change: NearbyManagerChange }
   | { type: 'pair'; invitation?: string }
-  | { type: 'prepare'; peerId: string }
-  | { type: 'confirm'; reviewId: string }
+  | { type: 'prepare'; peerId: string; confirmReceive?: boolean }
+  | { type: 'confirm' | 'confirm-receive'; reviewId: string }
   | { type: 'confirm-deletions'; reviewId: string; choice: 'omit' | 'include' }
   | { type: 'start'; endpoint?: NearbyEndpoint }
 );
@@ -45,8 +45,11 @@ export function readNearbyManagerRequest(value: unknown): NearbyManagerRequest {
       if (p.invitation !== undefined && (typeof p.invitation !== 'string' || p.invitation.length > 1100
         || p.invitation.length > 512 && !p.invitation.trim().startsWith('monica-hotspot:1:'))) invalid();
       break;
-    case 'prepare': fields(p, ['id', 'type', 'peerId']); text(p.peerId, identifier); break;
-    case 'confirm': fields(p, ['id', 'type', 'reviewId']); text(p.reviewId, uuid); break;
+    case 'prepare':
+      fields(p, ['id', 'type', 'peerId', 'confirmReceive']); text(p.peerId, identifier);
+      if (p.confirmReceive !== undefined && typeof p.confirmReceive !== 'boolean') invalid();
+      break;
+    case 'confirm': case 'confirm-receive': fields(p, ['id', 'type', 'reviewId']); text(p.reviewId, uuid); break;
     case 'confirm-deletions':
       fields(p, ['id', 'type', 'reviewId', 'choice']); text(p.reviewId, uuid);
       if (!['omit', 'include'].includes(p.choice as string)) invalid();

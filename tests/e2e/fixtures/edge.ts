@@ -32,7 +32,7 @@ export async function launchEdgeContext(
   await requireInstalledEdge();
   // Edge's IndexedDB backing-store paths can exceed Windows limits when the
   // profile lives under Playwright's full test title. Keep restart identity.
-  const shortProfile = profiles.get(profile) || path.resolve(".tmp/edge-audit-profiles", randomUUID().slice(0, 18));
+  const shortProfile = profiles.get(profile) || path.resolve(process.env.MONICA_E2E_PROFILE_ROOT || ".tmp/edge-audit-profiles", randomUUID().slice(0, 18));
   profiles.set(profile, shortProfile);
   await mkdir(shortProfile, { recursive: true });
   const runId = process.env.MONICA_E2E_PROFILE_RUN_ID;
@@ -41,15 +41,16 @@ export async function launchEdgeContext(
     kind: 'monica-edge-test-profile-v1', runId,
     runnerPid: Number(process.env.MONICA_E2E_PROFILE_RUNNER_PID)
   }));
+  const headless = process.env.MONICA_E2E_HEADLESS === "1";
   const context = await chromium.launchPersistentContext(shortProfile, {
-    ...options, channel: "msedge", executablePath, headless: false
+    ...options, channel: "msedge", executablePath, headless
   });
   try {
     const page = context.pages()[0] || await context.newPage();
     const userAgent = await page.evaluate(() => navigator.userAgent);
     assert.match(userAgent, /Edg\//, "Acceptance must run in Microsoft Edge");
     await mkdir(path.dirname(profile), { recursive: true });
-    await writeFile(`${profile}-browser.json`, JSON.stringify({ executablePath, userAgent, version: context.browser()?.version(), headless: false, profile: shortProfile }, null, 2));
+    await writeFile(`${profile}-browser.json`, JSON.stringify({ executablePath, userAgent, version: context.browser()?.version(), headless, profile: shortProfile }, null, 2));
     return context;
   } catch (error) {
     await context.close();

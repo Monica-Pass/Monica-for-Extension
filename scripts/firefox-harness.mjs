@@ -5,7 +5,7 @@ import { createServer } from 'node:net';
 import path from 'node:path';
 import { zipSync } from 'fflate';
 export const root = path.resolve(import.meta.dirname, '..');
-export const scratch = path.join(root, '.tmp/firefox-acceptance');
+export const scratch = path.resolve(process.env.MONICA_FIREFOX_EVIDENCE_ROOT || path.join(root, '.tmp/firefox-acceptance'));
 export async function archiveAddon(directory, filename) {
   const files = {};
   for (const entry of await readdir(directory, { recursive: true, withFileTypes: true })) {

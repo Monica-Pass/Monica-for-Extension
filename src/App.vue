@@ -210,7 +210,8 @@ const createButtonLabel = computed(() => activeSection.value === "wallet" ? tr('
 const loading = ref(true);
 const authBusy = ref(false);
 const authError = ref("");
-type FirstRunAction = "start" | "create" | "mdbx" | "restore";
+type FirstRunAction = "start" | "create" | "mdbx" | "restore" | "wifi";
+const firstRunWifi = ref(new URL(location.href).searchParams.get("onboarding") === "wifi");
 const authAction = ref<FirstRunAction>("start");
 const firstRunImportBusy = ref(false);
 const runtimeReloadRequired = ref(false);
@@ -235,6 +236,8 @@ const vaultEditorItem = ref<VaultItem | undefined>();
 const vaultEditorKind = ref<EditableVaultKind>("card");
 const vaultEditorTemplate = ref<WalletTemplate>();
 const vaultDetailItem = ref<VaultItem | undefined>();
+const nativeReviewDraft = ref<VaultItem[]>([]);
+const nativeReviewDraftItem = ref<VaultItem>();
 const steamAccountId = ref<string>();
 const editingId = ref<string | null>(null);
 const editingCredentialSnapshot = shallowRef<LoginItem>();
@@ -526,9 +529,22 @@ onMounted(() => {
     if (error instanceof ExtensionRuntimeError && error.code === "VAULT_LOCKED") clearVaultView();
   });
 });
+function finishWifiImport(files = false) {
+  firstRunWifi.value = false;
+  const url = new URL(location.href);
+  url.searchParams.delete("onboarding");
+  history.replaceState(null, "", url);
+  navigate(files ? "settings" : "vault");
+  if (files) settingsPage.value = "transfer";
+}
+
 watch(lifecycle, (status) => {
+  if (status === 'unlocked' && firstRunWifi.value) {
+    activeSection.value = 'settings';
+    settingsPage.value = 'wifi-sync';
+  }
   if (status !== 'unlocked') clearItemSelection();
-  if (status !== "unlocked") { mobileNavOpen.value = false; websiteIconCache.clear(); managerPasskeyInspector.clear(); }
+  if (status !== "unlocked") { closeNativeDraft(); mobileNavOpen.value = false; websiteIconCache.clear(); managerPasskeyInspector.clear(); }
 });
 onMounted(() => {
   navigationMedia.addEventListener("change", updateNavigationLayout);
@@ -597,7 +613,7 @@ function handleNavigationKeydown(event: KeyboardEvent) {
   }
 }
 
-const hasOpenDialog = computed(() => Boolean(pendingSelectionTrash.value) || Boolean(restoringProject.value) || createDialogOpen.value || apiTokenEditorOpen.value || filterDialogOpen.value || editorOpen.value || vaultEditorOpen.value || Boolean(vaultDetailItem.value) || Boolean(selectedSteamItem.value) || mdbx2DialogOpen.value || mdbx2BatchTransferDialogOpen.value || webDavDialogOpen.value || bitwardenDialogOpen.value || keePassDialogOpen.value || oneDriveDialogOpen.value || Boolean(bitwardenFoldersProvider.value) || Boolean(bitwardenCollectionsProvider.value) || Boolean(keePassGroupsProvider.value) || Boolean(keePassHistoryItem.value) || exportBackupDialogOpen.value || attachmentDialogOpen.value || Boolean(confirmationDialog.value));
+const hasOpenDialog = computed(() => Boolean(pendingSelectionTrash.value) || Boolean(restoringProject.value) || createDialogOpen.value || apiTokenEditorOpen.value || filterDialogOpen.value || editorOpen.value || vaultEditorOpen.value || Boolean(vaultDetailItem.value) || Boolean(nativeReviewDraftItem.value) || Boolean(selectedSteamItem.value) || mdbx2DialogOpen.value || mdbx2BatchTransferDialogOpen.value || webDavDialogOpen.value || bitwardenDialogOpen.value || keePassDialogOpen.value || oneDriveDialogOpen.value || Boolean(bitwardenFoldersProvider.value) || Boolean(bitwardenCollectionsProvider.value) || Boolean(keePassGroupsProvider.value) || Boolean(keePassHistoryItem.value) || exportBackupDialogOpen.value || attachmentDialogOpen.value || Boolean(confirmationDialog.value));
 let dialogTrigger: HTMLElement | null = null;
 let pendingPasswordDetailFocusId: string | undefined;
 
@@ -681,6 +697,7 @@ function handleDialogKeydown(event: KeyboardEvent) {
     else if (oneDriveDialogOpen.value) dialog.querySelector<HTMLElement>('[data-dialog-close]')?.click();
     else if (bitwardenDialogOpen.value) closeBitwardenDialog();
     else if (webDavDialogOpen.value) closeWebDavDialog();
+    else if (nativeReviewDraftItem.value) closeNativeDraft();
     else if (vaultDetailItem.value) vaultDetailItem.value = undefined;
     else if (createDialogOpen.value) createDialogOpen.value = false;
     else if (apiTokenEditorOpen.value) dialog.querySelector<HTMLElement>('[data-dialog-close]')?.click();
@@ -758,7 +775,7 @@ async function chooseFirstRunAction(action: FirstRunAction) {
 
 function submitAuthForm() {
   if (lifecycle.value === "uninitialized") {
-    if (authAction.value === "create") return setupVault();
+    if (authAction.value === "create" || authAction.value === "wifi") return setupVault();
     return;
   }
   return unlockVault();
@@ -766,7 +783,7 @@ function submitAuthForm() {
 
 async function setupVault() {
   authError.value = "";
-  if (authAction.value !== "create") return;
+  if (authAction.value !== "create" && authAction.value !== "wifi") return;
   if (auth.masterPassword && auth.masterPassword.length < MIN_MASTER_PASSWORD_LENGTH) {
     authError.value = tr('主密码至少需要 {0} 个字符。', { 0: MIN_MASTER_PASSWORD_LENGTH });
     return;
@@ -774,6 +791,12 @@ async function setupVault() {
   if (auth.masterPassword !== auth.confirmation) {
     authError.value = tr('两次输入的主密码不一致。');
     return;
+  }
+  if (authAction.value === "wifi") {
+    const url = new URL(location.href);
+    url.searchParams.set("onboarding", "wifi");
+    history.replaceState(null, "", url);
+    firstRunWifi.value = true;
   }
   await authenticate(() => vaultClient.setup(auth.masterPassword));
 }
@@ -1604,6 +1627,24 @@ function editFromDetail(item: VaultItem) {
   else openVaultEdit(item);
 }
 
+async function inspectNativeDraft(conflict: ProviderConflictSummary) {
+  const attempt = ++nativeDraftAttempt;
+  try {
+    const items = await vaultClient.inspectNativeDraft(conflict.id);
+    if (attempt !== nativeDraftAttempt || lifecycle.value !== 'unlocked') return;
+    nativeReviewDraft.value = items;
+    nativeReviewDraftItem.value = items[0];
+  } catch (error) { if (attempt === nativeDraftAttempt) showNotice(error instanceof Error ? error.message : String(error)); }
+}
+
+let nativeDraftAttempt = 0;
+function closeNativeDraft() {
+  nativeDraftAttempt++;
+  nativeReviewDraft.value = [];
+  nativeReviewDraftItem.value = undefined;
+}
+async function refuseDraftOtp() { throw new Error(tr('草稿中的验证码不可使用，请打开当前已保存项目。')); }
+
 async function saveVaultItem(item: VaultItem) {
   const original = item.kind === "api-token" ? apiTokenEditorItem.value : vaultEditorItem.value;
   if ('cardFace' in item && item.cardFace?.imageAttachmentName && item.cardFace.imageAttachmentName !== (original && 'cardFace' in original ? original.cardFace?.imageAttachmentName : undefined)) {
@@ -2127,16 +2168,22 @@ function resolveProviderConflict(conflict: ProviderConflictSummary, resolution: 
   const title = conflictTitle(conflict);
   const remoteLabel = providerConflictRemoteLabel(provider?.kind);
   confirmationError.value = "";
+  if (resolution === 'discard-draft') {
+    confirmationDialog.value = { kind: 'provider-conflict', providerId: conflict.providerId, conflictId: conflict.id, resolution,
+      title: tr('删除保留草稿？'), message: tr('只删除这次操作保留的草稿和审阅记录。已写入各数据库的项目保持不变。'),
+      context: tr('请先确认草稿中需要的内容已经另行保存。此操作无法撤销。'), confirmLabel: tr('删除草稿'), tone: 'danger' };
+    return;
+  }
   confirmationDialog.value = {
     kind: "provider-conflict",
     providerId: conflict.providerId,
     conflictId: conflict.id,
     resolution,
-    title: resolution === "keep-local" ? tr('保留浏览器版本？') : conflict.remote ? tr('采用{0}？', { 0: remoteLabel }) : tr('接受远端删除？'),
-    message: resolution === "keep-local" ? tr('下次同步会把浏览器版本写回“{0}”。', { 0: provider?.name || tr('远端密码源') }) : conflict.remote ? tr('此操作会丢弃当前浏览器修改，并采用{0}。', { 0: remoteLabel }) : tr('此操作会接受服务器端删除结果。'),
-    context: resolution === "keep-local" ? tr('“{0}”的{1}将在下次同步时被浏览器版本替换；未知字段仍按当前密码源的保留规则处理。', { 0: title, 1: remoteLabel }) : conflict.remote ? tr('“{0}”将使用{1}；用户名、密码、备注和自定义字段不会进入确认界面。', { 0: title, 1: remoteLabel }) : tr('“{0}”将从当前活动列表移除，删除状态继续由当前密码源的加密记录保存。', { 0: title }),
-    confirmLabel: resolution === "keep-local" ? tr('确认保留浏览器版本') : conflict.remote ? tr('确认采用{0}', { 0: remoteLabel }) : tr('确认接受远端删除'),
-    tone: resolution === "keep-local" ? "attention" : "danger"
+    title: resolution === 'review-project' ? tr('重新审阅完整项目') : resolution === "keep-local" ? tr('保留浏览器版本？') : conflict.remote ? tr('采用{0}？', { 0: remoteLabel }) : tr('接受远端删除？'),
+    message: resolution === 'review-project' ? tr('重新读取所有来源的当前项目，保留已保存部分。旧操作的后续删除和移动不会继续。') : resolution === "keep-local" ? tr('下次同步会把浏览器版本写回“{0}”。', { 0: provider?.name || tr('远端密码源') }) : conflict.remote ? tr('此操作会丢弃当前浏览器修改，并采用{0}。', { 0: remoteLabel }) : tr('此操作会接受服务器端删除结果。'),
+    context: resolution === 'review-project' ? tr('原草稿继续加密保留。不同来源分别显示；请重新编辑并确认任何删除、移动或附件归属变更。') : resolution === "keep-local" ? tr('“{0}”的{1}将在下次同步时被浏览器版本替换；未知字段仍按当前密码源的保留规则处理。', { 0: title, 1: remoteLabel }) : conflict.remote ? tr('“{0}”将使用{1}；用户名、密码、备注和自定义字段不会进入确认界面。', { 0: title, 1: remoteLabel }) : tr('“{0}”将从当前活动列表移除，删除状态继续由当前密码源的加密记录保存。', { 0: title }),
+    confirmLabel: resolution === 'review-project' ? tr('读取当前项目') : resolution === "keep-local" ? tr('确认保留浏览器版本') : conflict.remote ? tr('确认采用{0}', { 0: remoteLabel }) : tr('确认接受远端删除'),
+    tone: resolution === "keep-local" || resolution === 'review-project' ? "attention" : "danger"
   };
 }
 
@@ -2152,8 +2199,15 @@ function providerConflictRemoteLabel(kind: ProviderAccount["kind"] | undefined):
 }
 
 async function applyProviderConflictResolution(conflict: ProviderConflictSummary, resolution: ProviderConflictResolution) {
-  await vaultClient.resolveProviderConflict(conflict.id, resolution);
+  const reviewed = await vaultClient.resolveProviderConflict(conflict.id, resolution);
   await Promise.all([refreshItems(), refreshProviders()]);
+  if (resolution === 'discard-draft') { closeNativeDraft(); showNotice(tr('草稿已删除，数据库项目保持不变。')); return; }
+  if (resolution === 'review-project') {
+    const item = reviewed?.[0] && await vaultClient.getItem(reviewed[0]);
+    showNotice(tr('当前来源已重新读取，旧草稿仍加密保留。'));
+    if (item) editFromDetail(item);
+    return;
+  }
   showNotice(tr('同步冲突已原子解决。'));
 }
 
@@ -2921,13 +2975,14 @@ function errorCode(error: unknown): string | undefined {
             <div class="first-run-actions">
               <button type="button" @click="chooseFirstRunAction('create')"><m3e-icon name="add" aria-hidden="true" /><span>{{ tr('创建密码库') }}</span><m3e-icon name="chevron_right" aria-hidden="true" /></button>
               <button type="button" @click="chooseFirstRunAction('mdbx')"><m3e-icon name="folder_open" aria-hidden="true" /><span>{{ tr('打开已有的密码库') }}</span><m3e-icon name="chevron_right" aria-hidden="true" /></button>
+              <button type="button" @click="chooseFirstRunAction('wifi')"><m3e-icon name="wifi" aria-hidden="true" /><span>{{ tr('通过 Wi-Fi 导入') }}</span><m3e-icon name="chevron_right" aria-hidden="true" /></button>
               <button type="button" @click="chooseFirstRunAction('restore')"><m3e-icon name="restore" aria-hidden="true" /><span>{{ tr('恢复插件备份') }}</span><m3e-icon name="chevron_right" aria-hidden="true" /></button>
             </div>
           </section>
           <form v-else class="stack auth-form" @submit.prevent="submitAuthForm">
           <button v-if="lifecycle === 'uninitialized'" type="button" class="auth-back" :disabled="authBusy || Boolean(securityBusy) || firstRunImportBusy" @click="chooseFirstRunAction('start')"><m3e-icon name="arrow_back" aria-hidden="true" />{{ tr('返回') }}</button>
-          <div class="login-heading"><h1 class="auth-step-heading" tabindex="-1">{{ lifecycle === 'uninitialized' ? authAction === 'create' ? tr('创建加密密码库') : authAction === 'mdbx' ? tr('打开已有的密码库') : tr('恢复插件备份') : tr('解锁 Monica') }}</h1><p class="supporting">{{ lifecycle === 'uninitialized' ? (authAction === 'create' ? tr('主密码可选，也可使用设备密钥。') : authAction === 'mdbx' ? tr('打开已有的 MDBX、KDBX 或完整备份，并同时选择插件保护方式。') : tr('恢复插件状态（条目与密码源配置）。独立 MDBX 数据库需要单独的 MDBX 备份。')) : protectionMode === 'device-key' ? tr('设备密钥模式可留空解锁。') : tr('输入主密码解锁。') }}</p></div>
-          <template v-if="lifecycle !== 'uninitialized' || authAction === 'create'">
+          <div class="login-heading"><h1 class="auth-step-heading" tabindex="-1">{{ lifecycle === 'uninitialized' ? authAction === 'wifi' ? tr('通过 Wi-Fi 导入') : authAction === 'create' ? tr('创建加密密码库') : authAction === 'mdbx' ? tr('打开已有的密码库') : tr('恢复插件备份') : tr('解锁 Monica') }}</h1><p class="supporting">{{ lifecycle === 'uninitialized' ? (authAction === 'wifi' ? tr('先设置本机保护，再从另一台设备接收。Wi-Fi 导入需要本机通信组件；取消或失败会保留已创建的密码库。') : authAction === 'create' ? tr('主密码可选，也可使用设备密钥。') : authAction === 'mdbx' ? tr('打开已有的 MDBX、KDBX 或完整备份，并同时选择插件保护方式。') : tr('恢复插件状态（条目与密码源配置）。独立 MDBX 数据库需要单独的 MDBX 备份。')) : protectionMode === 'device-key' ? tr('设备密钥模式可留空解锁。') : tr('输入主密码解锁。') }}</p></div>
+          <template v-if="lifecycle !== 'uninitialized' || authAction === 'create' || authAction === 'wifi'">
           <m3e-form-field v-field-label variant="outlined" hide-required-marker class="field auth-password-field"><label slot="label">{{ lifecycle === 'uninitialized' || protectionMode === 'device-key' ? tr('主密码（可选）') : tr('主密码') }}</label><input v-model="auth.masterPassword" :aria-label="tr('主密码')" type="password" :minlength="auth.masterPassword ? MIN_MASTER_PASSWORD_LENGTH : undefined" autocomplete="current-password" autofocus /></m3e-form-field>
           <m3e-form-field v-field-label variant="outlined" hide-required-marker v-if="lifecycle === 'uninitialized'" class="field auth-password-field"><label slot="label">{{ tr('确认主密码') }}</label><input v-model="auth.confirmation" type="password" :minlength="auth.confirmation ? MIN_MASTER_PASSWORD_LENGTH : undefined" autocomplete="new-password" /></m3e-form-field>
           <p v-if="lifecycle === 'uninitialized'" class="settings-safety-note">{{ auth.masterPassword ? tr('主密码保护：每次解锁需要主密码。请保存独立加密备份，忘记密码后无法直接找回。') : tr('设备密钥保护：依赖当前浏览器与操作系统，使用此浏览器配置的人可解锁。创建后可绑定 Windows Hello；请保存独立加密备份以便迁移或恢复。') }}</p>
@@ -2940,7 +2995,7 @@ function errorCode(error: unknown): string | undefined {
           <p v-else-if="lifecycle === 'locked' && windowsHelloStatus?.vaultEnrolled && !windowsHelloStatus.native.available" class="supporting hello-status-note">{{ tr('Windows Hello 暂不可用。') }}</p>
           <p v-else-if="lifecycle === 'locked' && windowsHelloError" class="supporting hello-status-note">{{ tr('Windows Hello 状态检查失败。') }}</p>
           <p v-if="authError" class="form-error" role="alert">{{ authError }}</p>
-          <m3e-button v-if="lifecycle !== 'uninitialized' || authAction === 'create'" variant="filled" type="submit" :disabled="authBusy">{{ authBusy ? tr('处理中…') : lifecycle === 'uninitialized' ? tr('创建并解锁') : tr('解锁') }}</m3e-button>
+          <m3e-button v-if="lifecycle !== 'uninitialized' || authAction === 'create' || authAction === 'wifi'" variant="filled" type="submit" :disabled="authBusy">{{ authBusy ? tr('处理中…') : lifecycle === 'uninitialized' ? authAction === 'wifi' ? tr('继续到 Wi-Fi 接收') : tr('创建并解锁') : tr('解锁') }}</m3e-button>
           <FirstRunMdbxImport v-if="lifecycle === 'uninitialized' && authAction === 'mdbx'" @completed="finishFirstRunMdbx" @busy-change="firstRunImportBusy = $event" />
           <div v-if="lifecycle === 'uninitialized' && authAction === 'restore' || lifecycle === 'locked' && windowsHelloStatus?.vaultEnrolled" class="recovery-panel stack">
             <div><strong>{{ lifecycle === 'locked' ? tr('备份恢复') : tr('恢复插件备份') }}</strong><p class="supporting">{{ lifecycle === 'uninitialized' ? tr('恢复插件状态（条目与密码源配置）。独立 MDBX 数据库需要单独的 MDBX 备份。') : tr('选择备份文件恢复。') }}</p></div>
@@ -3166,7 +3221,7 @@ function errorCode(error: unknown): string | undefined {
               <p v-if="mdbx2SyncFor(provider.id)?.hasLocalChanges" class="supporting">{{ tr('本机存在尚未发布的 Commit 或 state delta。') }}</p>
               <p v-if="queueFor(provider.id)?.pending" class="supporting">{{ tr('同步队列：{0} 项', { 0: queueFor(provider.id)?.pending ?? 0 }) }}</p>
               <div v-if="mdbx2SyncFor(provider.id)?.blockedStreamCount" class="provider-conflict"><strong>{{ tr('远端 stream 已受阻') }}</strong><p>{{ tr('检测到序号缺口、摘要碰撞、缺失父 Commit 或 Blob 未完成。同步不会跳过该位置，也不会静默覆盖。') }}</p></div>
-              <div v-for="conflict in conflictsFor(provider.id)" :key="conflict.id" class="provider-conflict"><strong>{{ conflictTitle(conflict) }}</strong><p>{{ conflict.reason }}</p><small>{{ tr('检测于 {0}；敏感字段不在此处显示。', { 0: new Date(conflict.detectedAt).toLocaleString(locale) }) }}</small><div v-if="conflict.local || conflict.remote" class="conflict-actions"><m3e-button v-if="conflict.local" variant="tonal" :disabled="Boolean(webDavBusy)" @click="resolveProviderConflict(conflict, 'keep-local')">{{ tr('保留浏览器版本') }}</m3e-button><m3e-button variant="text" :disabled="Boolean(webDavBusy)" @click="resolveProviderConflict(conflict, 'use-remote')">{{ conflict.remote ? tr('采用 MDBX2 版本') : tr('接受远端删除') }}</m3e-button></div></div>
+              <div v-for="conflict in conflictsFor(provider.id)" :key="conflict.id" class="provider-conflict"><strong>{{ conflictTitle(conflict) }}</strong><p>{{ tr(conflict.reason) }}</p><small>{{ tr('检测于 {0}；敏感字段不在此处显示。', { 0: new Date(conflict.detectedAt).toLocaleString(locale) }) }}</small><div v-if="conflict.nativeReview" class="conflict-actions"><m3e-button variant="text" @click="inspectNativeDraft(conflict)">{{ tr('查看保留草稿') }}</m3e-button><m3e-button v-if="!conflict.nativeReviewed" variant="tonal" :disabled="Boolean(webDavBusy)" @click="resolveProviderConflict(conflict, 'review-project')">{{ tr('重新审阅完整项目') }}</m3e-button><m3e-button v-else variant="text" @click="resolveProviderConflict(conflict, 'discard-draft')">{{ tr('删除草稿') }}</m3e-button></div><div v-else-if="conflict.local || conflict.remote" class="conflict-actions"><m3e-button v-if="conflict.local" variant="tonal" :disabled="Boolean(webDavBusy)" @click="resolveProviderConflict(conflict, 'keep-local')">{{ tr('保留浏览器版本') }}</m3e-button><m3e-button variant="text" :disabled="Boolean(webDavBusy)" @click="resolveProviderConflict(conflict, 'use-remote')">{{ conflict.remote ? tr('采用 MDBX2 版本') : tr('接受远端删除') }}</m3e-button></div></div>
               <p class="provider-capability-note"><m3e-icon name="info"></m3e-icon><span>{{ tr('含外部附件时导出完整备份 ZIP，可在插件中直接打开。Android 暂不支持直接恢复此 ZIP，请保留完整备份。') }}</span></p>
               <p class="supporting">{{ provider.lastSyncAt ? tr('上次同步：{0}', { 0: new Date(provider.lastSyncAt).toLocaleString(locale) }) : mdbx2SyncFor(provider.id)?.initialized ? tr('增量同步已注册，尚未执行首次同步。') : tr('尚未发布或注册 WebDAV bootstrap。') }}</p>
               <div class="source-actions">
@@ -3186,7 +3241,7 @@ function errorCode(error: unknown): string | undefined {
               <span class="state" :class="provider.lastError || conflictsFor(provider.id).length ? 'state-attention' : 'state-healthy'">{{ conflictsFor(provider.id).length ? tr('{0} 个冲突', { 0: conflictsFor(provider.id).length }) : provider.lastError ? tr('需要处理') : provider.lastSyncAt ? tr('已同步') : tr('已连接') }}</span>
               <p v-if="provider.lastError" class="form-error">{{ provider.lastError }}</p>
               <p v-if="queueFor(provider.id)" class="supporting">{{ tr('同步队列：{0} 项', { 0: queueFor(provider.id)?.pending ?? 0 }) }}<span v-if="queueFor(provider.id)?.failed">{{ tr('· {0} 项失败 · 已尝试 {1}/5 次', { 0: queueFor(provider.id)?.failed, 1: queueFor(provider.id)?.maxAttempts }) }}</span></p>
-              <div v-for="conflict in conflictsFor(provider.id)" :key="conflict.id" class="provider-conflict"><strong>{{ conflictTitle(conflict) }}</strong><p>{{ conflict.reason }}</p><small>{{ tr('检测于 {0}；敏感字段不在此处显示。', { 0: new Date(conflict.detectedAt).toLocaleString(locale) }) }}</small><div v-if="conflict.local || conflict.remote" class="conflict-actions"><m3e-button v-if="conflict.local" variant="tonal" :disabled="Boolean(webDavBusy)" @click="resolveProviderConflict(conflict, 'keep-local')">{{ tr('保留浏览器版本') }}</m3e-button><m3e-button variant="text" :disabled="Boolean(webDavBusy)" @click="resolveProviderConflict(conflict, 'use-remote')">{{ conflict.remote ? tr('采用 Android 版本') : tr('接受远端删除') }}</m3e-button></div></div>
+              <div v-for="conflict in conflictsFor(provider.id)" :key="conflict.id" class="provider-conflict"><strong>{{ conflictTitle(conflict) }}</strong><p>{{ tr(conflict.reason) }}</p><small>{{ tr('检测于 {0}；敏感字段不在此处显示。', { 0: new Date(conflict.detectedAt).toLocaleString(locale) }) }}</small><div v-if="conflict.nativeReview" class="conflict-actions"><m3e-button variant="text" @click="inspectNativeDraft(conflict)">{{ tr('查看保留草稿') }}</m3e-button><m3e-button v-if="!conflict.nativeReviewed" variant="tonal" :disabled="Boolean(webDavBusy)" @click="resolveProviderConflict(conflict, 'review-project')">{{ tr('重新审阅完整项目') }}</m3e-button><m3e-button v-else variant="text" @click="resolveProviderConflict(conflict, 'discard-draft')">{{ tr('删除草稿') }}</m3e-button></div><div v-else-if="conflict.local || conflict.remote" class="conflict-actions"><m3e-button v-if="conflict.local" variant="tonal" :disabled="Boolean(webDavBusy)" @click="resolveProviderConflict(conflict, 'keep-local')">{{ tr('保留浏览器版本') }}</m3e-button><m3e-button variant="text" :disabled="Boolean(webDavBusy)" @click="resolveProviderConflict(conflict, 'use-remote')">{{ conflict.remote ? tr('采用 Android 版本') : tr('接受远端删除') }}</m3e-button></div></div>
               <p class="supporting">{{ provider.lastSyncAt ? tr('上次同步：{0}', { 0: new Date(provider.lastSyncAt).toLocaleString(locale) }) : tr('尚未同步；首次同步会导入最新 Android 快照。') }}</p>
               <div class="source-actions"><m3e-button v-if="activeSyncProviderId === provider.id" variant="text" @click="cancelProviderSync(provider)"><m3e-icon slot="icon" name="cancel"></m3e-icon>{{ tr('取消同步') }}</m3e-button><m3e-button v-else variant="tonal" :disabled="Boolean(webDavBusy)" @click="syncProvider(provider)"><m3e-icon slot="icon" name="sync"></m3e-icon>{{ queueFor(provider.id)?.failed ? tr('重试同步') : tr('立即同步') }}</m3e-button><m3e-icon-button :aria-label="tr('编辑 WebDAV')" @click="editWebDav(provider)"><m3e-icon name="edit"></m3e-icon></m3e-icon-button><m3e-icon-button :aria-label="tr('移除 WebDAV')" @click="removeProvider(provider)"><m3e-icon name="delete"></m3e-icon></m3e-icon-button></div>
             </div></m3e-card>
@@ -3224,7 +3279,7 @@ function errorCode(error: unknown): string | undefined {
               <ul v-if="keePassSessionFor(provider.id)?.warnings.length" class="provider-warning-list" :aria-label="tr('KeePass 兼容性提示')"><li v-for="warning in keePassSessionFor(provider.id)?.warnings" :key="warning">{{ warning }}</li></ul>
               <p v-if="keePassSessionFor(provider.id)?.skipped.length" class="supporting">{{ tr('有 {0} 个本版本无法解析的条目，已保留在 KDBX 中且不会被改写。', { 0: keePassSessionFor(provider.id)?.skipped.length }) }}</p>
               <div v-if="!isRemoteKeePass(provider) && keePassSessionFor(provider.id)?.dirty" class="provider-dirty-warning" role="status"><m3e-icon name="save"></m3e-icon><div><strong>{{ tr('有尚未导出的 KDBX 修改') }}</strong><p>{{ hasLocalKeePassWorkingCopy(provider.config) ? tr('已保存的修改会在本机加密保留。请导出并自行保存原文件；锁定或重启后仍需文件凭据才能继续。') : tr('修改只在内存中。请立即导出并手动覆盖原文件；锁库、关闭浏览器或后台重启都会丢失未导出的文件改动。') }}</p></div></div>
-              <div v-for="conflict in conflictsFor(provider.id)" :key="conflict.id" class="provider-conflict"><strong>{{ conflictTitle(conflict) }}</strong><p>{{ conflict.reason }}</p><small>{{ tr('检测于 {0}；敏感字段不在此处显示。', { 0: new Date(conflict.detectedAt).toLocaleString(locale) }) }}</small><div v-if="conflict.local || conflict.remote" class="conflict-actions"><m3e-button v-if="conflict.local" variant="tonal" :disabled="Boolean(webDavBusy)" @click="resolveProviderConflict(conflict, 'keep-local')">{{ tr('保留浏览器版本') }}</m3e-button><m3e-button variant="text" :disabled="Boolean(webDavBusy)" @click="resolveProviderConflict(conflict, 'use-remote')">{{ conflict.remote ? tr('采用 KDBX 版本') : tr('接受文件删除') }}</m3e-button></div></div>
+              <div v-for="conflict in conflictsFor(provider.id)" :key="conflict.id" class="provider-conflict"><strong>{{ conflictTitle(conflict) }}</strong><p>{{ tr(conflict.reason) }}</p><small>{{ tr('检测于 {0}；敏感字段不在此处显示。', { 0: new Date(conflict.detectedAt).toLocaleString(locale) }) }}</small><div v-if="conflict.nativeReview" class="conflict-actions"><m3e-button variant="text" @click="inspectNativeDraft(conflict)">{{ tr('查看保留草稿') }}</m3e-button><m3e-button v-if="!conflict.nativeReviewed" variant="tonal" :disabled="Boolean(webDavBusy)" @click="resolveProviderConflict(conflict, 'review-project')">{{ tr('重新审阅完整项目') }}</m3e-button><m3e-button v-else variant="text" @click="resolveProviderConflict(conflict, 'discard-draft')">{{ tr('删除草稿') }}</m3e-button></div><div v-else-if="conflict.local || conflict.remote" class="conflict-actions"><m3e-button v-if="conflict.local" variant="tonal" :disabled="Boolean(webDavBusy)" @click="resolveProviderConflict(conflict, 'keep-local')">{{ tr('保留浏览器版本') }}</m3e-button><m3e-button variant="text" :disabled="Boolean(webDavBusy)" @click="resolveProviderConflict(conflict, 'use-remote')">{{ conflict.remote ? tr('采用 KDBX 版本') : tr('接受文件删除') }}</m3e-button></div></div>
 
               <p v-if="queueFor(provider.id)" class="supporting">{{ tr('同步队列：{0} 项', { 0: queueFor(provider.id)?.pending ?? 0 }) }}<span v-if="queueFor(provider.id)?.recovering">{{ tr('· {0} 项正在恢复远端结果', { 0: queueFor(provider.id)?.recovering }) }}</span><span v-if="queueFor(provider.id)?.failed">{{ tr('· {0} 项失败 · 已尝试 {1}/5 次', { 0: queueFor(provider.id)?.failed, 1: queueFor(provider.id)?.maxAttempts }) }}</span></p>
               <div class="source-actions">
@@ -3276,7 +3331,14 @@ function errorCode(error: unknown): string | undefined {
           <template #appearance><AppearancePanel /></template>
           <template #diagnostics><RuntimeDiagnostics /></template>
           <template #updates><ExtensionUpdates /></template>
-          <template #wifi-sync><NearbySyncSettings /></template>
+          <template #wifi-sync>
+            <section v-if="firstRunWifi" class="stack" data-first-run-wifi>
+              <p>{{ tr('本地密码库已就绪。此引导仅接收，不会自动发送本机项目；可稍后在设置与备份中继续。') }}</p>
+              <m3e-button variant="text" @click="finishWifiImport()">{{ tr('稍后处理') }}</m3e-button>
+              <m3e-button variant="text" @click="finishWifiImport(true)">{{ tr('导入与导出') }}</m3e-button>
+            </section>
+            <NearbySyncSettings :receive-only="firstRunWifi" />
+          </template>
           <template #transfer><ImportExportSettings :items="vaultItems" :mode="protectionMode" :hello-available="Boolean(windowsHelloStatus?.unlockAvailable)" @imported="refreshItems" @busy="settingsChildBusy = $event" @backup="settingsPage = 'backup'" @mdbx="openMdbx2Dialog(undefined, 'local')" /></template>
           <template #exclusions><AutofillSitePolicyPage @close="settingsPage = 'home'" @saved="refreshAutofillSitePolicy" @busy="settingsChildBusy = $event" /></template>
           <template #protection><section class="settings-content" aria-labelledby="settings-protection-heading"><h2 id="settings-protection-heading">{{ tr('更改保护方式') }}</h2><p class="settings-safety-note">{{ tr('建议使用长而独立的主密码；设备密钥模式依赖浏览器与操作系统保护。') }}</p>
@@ -3333,6 +3395,10 @@ function errorCode(error: unknown): string | undefined {
     <ApiTokenEditor v-else-if="apiTokenEditorOpen" :initial-draft="apiTokenCreateDraft" @switch-type="switchCredentialCreate" :item="apiTokenEditorItem" :providers="providers" :save-item="saveVaultItem" @cancel="apiTokenEditorOpen = false; apiTokenEditorItem = undefined" />
 
     <SteamAccountDialog v-else-if="selectedSteamItem" :key="selectedSteamItem.id" :item="selectedSteamItem" @close="steamAccountId = undefined" @details="showSteamItemDetails" />
+
+    <VaultItemDetail v-else-if="nativeReviewDraftItem" :key="'draft:' + nativeReviewDraftItem.id" :item="nativeReviewDraftItem" :items="nativeReviewDraft" :providers="providers" :consume-otp="refuseDraftOtp" draft read-only @close="closeNativeDraft" @open="nativeReviewDraftItem = $event">
+      <template #notice><section class="detail-section" data-native-draft><h3>{{ tr('保留草稿（只读）') }}</h3><p>{{ tr('此处显示原草稿，不代表已完整保存。附件请从当前数据库项目查看。') }}</p><div class="conflict-actions"><m3e-button v-for="item in nativeReviewDraft" :key="item.id" variant="text" @click="nativeReviewDraftItem = item">{{ item.title }}</m3e-button></div></section></template>
+    </VaultItemDetail>
 
     <VaultItemDetail v-else-if="vaultDetailItem" :key="vaultDetailItem.id" :item="vaultDetailItem" :items="[...vaultItems, ...archivedItems]" :providers="providers" :consume-otp="advanceHotpItem" :delete-history="deletePasswordHistory" @close="vaultDetailItem = undefined" @edit="editFromDetail" @open="openVaultDetail" @detach="requestPasswordDetach" />
 

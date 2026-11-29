@@ -56,6 +56,14 @@ use super::{MdbxFfiError, MdbxVault};
 
 #[uniffi::export]
 impl MdbxVault {
+    /// Extension recovery lookup. Resolve by the durable operation index, then
+    /// authenticate the commit and operation metadata through the history repo.
+    /// This is a fact lookup, not permission to cancel an absent operation.
+    pub fn find_write_operation_commit(&self, operation_id: String, operation_kind: String) -> Result<Option<String>, MdbxFfiError> {
+        let conn = self.conn.lock().map_err(|_| MdbxFfiError::LockPoisoned)?;
+        Ok(CommitHistoryRepo::find_operation(&conn, &operation_id, &operation_kind)?.map(|item| item.commit_id))
+    }
+
     pub fn list_branches(&self) -> Result<Vec<MdbxBranchInfo>, MdbxFfiError> {
         let conn = self.conn.lock().map_err(|_| MdbxFfiError::LockPoisoned)?;
         Ok(BranchRepo::list(&conn)?

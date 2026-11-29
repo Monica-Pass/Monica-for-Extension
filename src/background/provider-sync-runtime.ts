@@ -88,7 +88,13 @@ export function createProviderSyncRuntime(dependencies: ProviderSyncDependencies
     // Automatic callers can share that snapshot; an explicit retry also survives its failure.
     if (running) return options.allowEmptyRemote || !options.automatic
       ? running.catch(() => undefined).then(() => synchronizeProvider(providerId, options)) : running;
-    const operation = providerOperations.run(providerId, () => executeProviderSync(providerId, options)).finally(() => {
+    const operation = (async () => {
+      // MDBX CAS/receipts guard local native commits. A cloud upload must not
+      // occupy the queue used by manager attachment/directory operations.
+      const account = await service.getProvider(providerId);
+      return account?.kind === 'mdbx2' ? executeProviderSync(providerId, options)
+        : providerOperations.run(providerId, () => executeProviderSync(providerId, options));
+    })().finally(() => {
       if (providerSyncPromises.get(providerId) === operation) providerSyncPromises.delete(providerId);
     });
     providerSyncPromises.set(providerId, operation);

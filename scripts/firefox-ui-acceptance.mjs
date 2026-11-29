@@ -17,7 +17,7 @@ manifest.permissions.push(...manifest.optional_permissions);delete manifest.opti
 await writeFile(path.join(directory,'synthetic-native.js'),`window.__syntheticNativeCalls=0;Object.defineProperty(navigator.credentials,'get',{configurable:true,value:async options=>{window.__syntheticNativeCalls++;window.__syntheticNativeSignal=options.signal;if(window.__syntheticNativeWait)return new Promise((resolve,reject)=>options.signal.addEventListener('abort',()=>reject(new DOMException('Synthetic cancellation','AbortError')),{once:true}));return {id:'synthetic-native-only'};}});`);
 manifest.content_scripts.find(s=>s.world==='MAIN').js.unshift('synthetic-native.js');
 await writeFile(manifestFile,JSON.stringify(manifest));
-const ff=await launchFirefox(directory),evidence={status:'failed',version:ff.browserVersion,checks:[],clipboard:'synthetic memory only; never read OS clipboard'};
+const ff=await launchFirefox(directory),evidence={status:'failed',version:ff.browserVersion,checks:[],skipped:[],clipboard:'synthetic memory only; never read OS clipboard'};
 const mark=name=>{evidence.checks.push(name);console.log('PASS',name)};
 const send=async input=>{const r=await ff.command(input);assert.equal(r?.ok,true,JSON.stringify(r));return r.data;};
 const wait=async(script,expected=true)=>{let v;for(let n=0;n<150;n++){v=await ff.evaluate(script);if(JSON.stringify(v)===JSON.stringify(expected))return v;await new Promise(r=>setTimeout(r,100))}throw Error(`Wait failed: ${script}: ${JSON.stringify(v)}`)};
@@ -63,7 +63,7 @@ try{
   mark('production clipboard alarm lifecycle clears matching synthetic text and preserves subsequent copies (no real clipboard access)');
   // Use a unique task-owned registry name; never overwrite production registrations.
   const hostName='com.monica_pass.firefox_test_'+randomUUID().replaceAll('-',''),nativeManifest=path.join(ff.profile,'native-host.json');
-  await writeFile(nativeManifest,JSON.stringify({name:hostName,description:'Synthetic Firefox native probe',path:path.join(root,'native/mdbx2-host/target/release/monica-mdbx2-host.exe'),type:'stdio',allowed_extensions:[ff.id]}));
+  await writeFile(nativeManifest,JSON.stringify({name:hostName,description:'Synthetic Firefox native probe',path:path.resolve(process.env.MONICA_E2E_NATIVE_HOST_EXECUTABLE || path.join(root,'native/mdbx2-host/target/release/monica-mdbx2-host.exe')),type:'stdio',allowed_extensions:[ff.id]}));
   nativeKey=`HKCU:\\Software\\Mozilla\\NativeMessagingHosts\\${hostName}`;
   const ps=path.join(ff.profile,'register-test-host.ps1');
   await writeFile(ps,`$ErrorActionPreference='Stop'\n$key='${nativeKey}'\nif(Test-Path -LiteralPath $key){throw 'Test registration collision'}\nNew-Item -Path $key -Force | Out-Null\nSet-Item -LiteralPath $key -Value '${nativeManifest.replaceAll("'","''")}'\n`);
@@ -72,12 +72,17 @@ try{
   mark('actual Firefox Native Messaging launches bundled Windows helper using exact add-on ID and isolated helper data');
   // Copy the CLI helper into the synthetic profile to exclude portable data
   // beside the developer's original executable as well as personal appdata.
+  if (process.env.MONICA_FIREFOX_SKIP_CLI === '1') {
+    const reason='CLI helper acceptance explicitly excluded from this extension-only run; no CLI executable available.';
+    evidence.skipped.push(reason); console.log('SKIP',reason);
+  } else {
   const cliHost=path.join(ff.profile,'monica-browser-host.exe');
-  await cp(path.join(root,'../monica-pass-cli/target/release/monica-browser-host.exe'),cliHost);
+  await cp(path.resolve(process.env.MONICA_FIREFOX_CLI_HOST || path.join(root,'../monica-pass-cli/target/release/monica-browser-host.exe')),cliHost);
   await writeFile(nativeManifest,JSON.stringify({name:hostName,description:'Synthetic Firefox CLI probe',path:cliHost,type:'stdio',allowed_extensions:[ff.id]}));
   const cliHello=await ff.asyncEval(`return await browser.runtime.sendNativeMessage(arguments[0],{id:1,protocol:2,op:'hello'});`,[hostName]);
   assert.equal(cliHello.ok,true,JSON.stringify(cliHello));assert.equal(cliHello.data.protocol,2);assert.equal(cliHello.data.unlocked,false);assert.deepEqual(cliHello.data.databases,[]);
   mark('actual Firefox launches updated CLI native helper with fixed add-on ID and empty isolated configuration');
+  }
   assert.equal(await ff.evaluate('return browser.identity.getRedirectURL("onedrive");'),'https://f8bbc9f1d8ddc2cfc3d3e3082d3d44219d7d3b9b.extensions.allizom.org/onedrive');
   mark('Firefox OneDrive identity redirect matches the exact callback allowlist');
   const web=(await ff.call('POST','/window/new',{type:'tab'})).handle;await ff.call('POST','/window',{handle:web});

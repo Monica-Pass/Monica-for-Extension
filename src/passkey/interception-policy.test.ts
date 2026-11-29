@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { requestedPasskeyExtensionNames, shouldInterceptPasskeyCreate, shouldInterceptPasskeyGet } from "./interception-policy";
 
-it("ignores only the inert credential-protection default materialized by the browser JSON parser", () => {
+it("ignores only known inert false defaults materialized by the browser JSON parser", () => {
   expect(requestedPasskeyExtensionNames()).toEqual([]);
+  expect(requestedPasskeyExtensionNames({ credProps: false, enforceCredentialProtectionPolicy: false } as AuthenticationExtensionsClientInputs)).toEqual([]);
+  expect(shouldInterceptPasskeyGet({ topLevel: true, externalOnly: false,
+    extensionNames: requestedPasskeyExtensionNames({ credProps: false } as AuthenticationExtensionsClientInputs) })).toBe(true);
+  expect(shouldInterceptPasskeyGet({ topLevel: true, externalOnly: false,
+    extensionNames: requestedPasskeyExtensionNames({ credProps: true } as AuthenticationExtensionsClientInputs) })).toBe(false);
   expect(requestedPasskeyExtensionNames({ credProps: true, enforceCredentialProtectionPolicy: false } as AuthenticationExtensionsClientInputs)).toEqual(["credProps"]);
   expect(requestedPasskeyExtensionNames({ enforceCredentialProtectionPolicy: true } as AuthenticationExtensionsClientInputs)).toEqual(["enforceCredentialProtectionPolicy"]);
   expect(requestedPasskeyExtensionNames({ enforceCredentialProtectionPolicy: false, credentialProtectionPolicy: "userVerificationRequired", unknown: false } as AuthenticationExtensionsClientInputs)).toEqual(["credentialProtectionPolicy", "unknown"]);

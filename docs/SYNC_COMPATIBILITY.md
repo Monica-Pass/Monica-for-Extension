@@ -54,3 +54,10 @@ Bitwarden 固定参考提交：`e40ce6f08ebf963db3561464e77b4defe05247e8`。本�
 本地 Android 源码核对：`BitwardenMutationSyncBridge.kt`、`BitwardenSyncWorker.kt`、`Mdbx2RemoteSyncCoordinator.kt`、`RemoteKeePassSyncService.kt`、`KeePassRemoteUploadWorker.kt` 和 `WebDavHelper.kt`。本轮没有修改 Android 生产代码或改变跨端数据格式。
 
 合成数据验证与安装包记录见 [0.1.40 验证](verification/VALIDATION-0.1.40.md)。这些结果不代表已使用真实 Bitwarden 云账户或 Android 真机进行联网验收。
+# Nearby 接收恢复与旧扩展回退
+
+首次 Wi-Fi 导入需明确确认；常规设置页的自动接收沿用用户已有选择。未确认暂存跨取消、模式变更、对端变更和重启保留，恢复时重新审阅。保存成功依据应用回执及持久完成证明，不能仅依据 transport pending 已为空。
+
+有未完成接收授权时，扩展加密载荷使用 schema 3，旧扩展会拒绝打开；处理完成后恢复 schema 2。此门控不改变 MDBX 文件、同步协议或 KDF。不要在待处理期间降级、清空 profile 或覆盖恢复。扩展便携备份只携带已保存的应用内容；恢复会撤销原设备接收授权，并要求重新配对。原 transport 暂存及其恢复材料仍在原配置，需继续保留。
+
+While receive authorization is pending, the encrypted extension payload uses schema 3 to reject older writers. Completed state returns to schema 2. Portable restoration revokes authorization tied to the original replica and requires fresh pairing; it does not transfer the transport staging database. Preserve the original profile and encrypted backup until recovery is complete.

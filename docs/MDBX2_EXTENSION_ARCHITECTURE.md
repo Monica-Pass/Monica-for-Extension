@@ -2,15 +2,29 @@
 
 ## Status
 
-Accepted for the first functional MDBX2 extension release.
+Current implementation reference, updated 2026-11-29. The current development changes remain unpublished; see the verification report for tested boundaries.
 
-MDBX2 core authority is `Monica-Pass/Mdbx` revision `974c517465e7b6cac0947d2d59875aa4211fa16b`. Monica Android behavior authority is the current `main` integration built on that release line.
+The pinned core is `Monica-Pass/Mdbx` revision `90005c8c608c952093a4522ffa507a562e2e39a4`. `native/mdbx2-host/ENGINE-PROVENANCE.json` records the exact Android-derived overlays and extension-only overlays. This work does not modify the Android or KMP repositories or adopt SDK 4.0.
 
 ## Product boundary
 
-The extension supports MDBX beginning with `MDBX-2`. `MDBX-1` and `MDBX-1-DRAFT` are rejected during read-only preflight. The extension does not invoke the core's MDBX1 automatic migration path.
+The native engine accepts MDBX2. The separate extension import flow can read supported legacy MDBX1 files; it does not silently open them as MDBX2 or invoke automatic native migration.
 
-The first implementation uses a Native Messaging Host. A self-contained WebAssembly implementation remains a separate future project because the current core has no browser build, OPFS VFS or WebAssembly SQLite integration and is coupled to `rusqlite` file-path APIs.
+New vaults default to the bundled Rust/Emscripten browser engine. Existing native vaults keep their Native Messaging backend, handle, identity and sync checkpoints. The browser worker persists changed blocks and catalog together in a strict IndexedDB transaction and waits for `oncomplete` before replying. A failed persistence owner cannot keep using its uncommitted memory. The optional native helper remains necessary for Nearby LAN transport and supported OS integrations. Ordinary browser MDBX use does not require installing it.
+
+## Ordinary local writes and recovery
+
+The encrypted extension state is a protected projection and recovery journal. `Mdbx2LocalWriteCoordinator` freezes the exact intent, backend/vault identity, baseline revision and operation scope before a native transaction. The extension first persists this journal, then calls `object.localBatch`, checks its receipt, reads the committed object and persists the projection with an ACK outbox. A successful save has crossed both the native durability boundary and the projection boundary; it does not wait for a cloud upload. These are separate transactions, not a cross-database atomic commit.
+
+An unknown response retains the same intent, object and Passkey credential. Retry queries/replays that operation without creating another credential. Native success followed by projection failure never triggers an inverse deletion. Lock/cancellation revokes future access and late UI responses; it cannot undo an already committed transaction. Native CAS, durable receipts and browser leases fence independent writers. Clean single-item edits reveal only the needed objects, while initial projection construction and old-queue recovery may still scan the source.
+
+The native local receipt store uses a checked two-slot generation and a separate identity marker. Acknowledged terminal receipts can retire after 64; prepared and unacknowledged receipts remain. An unknown request from a retired epoch is rejected. ACK draining waits outside the extension editing queue and processes at most eight entries per batch. Legacy queues keep their existing operation identities and recover locally before new intents proceed.
+
+Rejected or expired compound operations retain the original encrypted draft and per-source observations. Whole-project review rereads all current sources without publishing the old operation's remaining deletions, grants or unrelated drafts. New edits use current revisions. The draft view suppresses OTP generation and current attachment reads, including nested cards/notes. Only a reviewed draft can be explicitly deleted after confirmation; that removes its journal, not native data, other operations or the ACK outbox. `supersedes` is traceability metadata, not a recovery dependency. At 32 retained journals, new native writes stop with a recovery/review instruction; nothing is automatically discarded.
+
+Schema 3 fences older extension writers while receive-consent state, local write journals or ACKs exist. Completing one subsystem cannot downgrade another unfinished subsystem. Portable extension backups retain encrypted local write intents but do not contain a complete native database or Nearby transport staging; preserve the original profile and use the separate complete MDBX backup when needed. Reinstallation of an older build is not a supported automatic rollback.
+
+An authenticated `object-not-found` after a committed or rejected outcome records a durable stop decision, distinct from temporary read failures. Such journals use version 2 so older readers cannot ignore the decision; normal journals remain version 1. Known outcome groups are checked before unknown groups. With all outcomes confirmed, the complete draft enters review even if the missing object later reappears. With any unknown group, execution stays pending and never replays a remaining deletion automatically, including after restart. The existing native API cannot query a localBatch outcome without possible execution; safe automated recovery for this mixed case requires a future query-only capability. Preserve the original profile, databases and encrypted extension backup for maintainer investigation; deleting the journal or profile is not a recovery step.
 
 ## Components
 

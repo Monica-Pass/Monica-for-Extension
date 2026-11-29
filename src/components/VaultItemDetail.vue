@@ -37,6 +37,7 @@ const props = defineProps<{
   providers: ProviderAccount[];
   consumeOtp: (item: LoginItem | TotpItem) => Promise<void>;
   readOnly?: boolean;
+  draft?: boolean;
   attachmentOwner?: VaultItem;
   deleteHistory?: (item: LoginItem, index: number) => Promise<void>;
 }>();
@@ -370,6 +371,7 @@ const fieldSections = computed(() => {
         </header>
 
       <div class="detail-scroll">
+        <slot name="notice" />
         <div class="detail-body">
           <div class="detail-main" style="display:flex;flex-direction:column">
             <PasskeyStatus v-if="item.kind === 'passkey'" :item="item" :providers="providers" detail />
@@ -380,8 +382,8 @@ const fieldSections = computed(() => {
               <template v-if="linkedNote"><p>{{ linkedNote.title }}</p><m3e-button type="button" variant="tonal" @click="noteOpen = true"><m3e-icon slot="icon" name="note"/>{{ tr('查看关联笔记') }}</m3e-button></template>
               <p v-else>{{ tr('暂时找不到关联笔记，原有关联已保留。') }}</p>
             </section>
-            <section v-if="['card','identity','billing-address'].includes(item.kind)" class="detail-section detail-card-face" style="order:-3"><WalletCardFace :item="item" :owner="attachmentOwner"/><AttachmentPreview v-if="cardFace?.imageAttachmentName" :owner="attachmentOwner||item" :name="cardFace.imageAttachmentName" :label="tr('打开卡面图片')"/></section>
-            <PasswordContentDetail v-if="item.kind==='login'" :item="item" :items="items" :providers="providers" />
+            <section v-if="['card','identity','billing-address'].includes(item.kind)" class="detail-section detail-card-face" style="order:-3"><template v-if="!draft"><WalletCardFace :item="item" :owner="attachmentOwner"/><AttachmentPreview v-if="cardFace?.imageAttachmentName" :owner="attachmentOwner||item" :name="cardFace.imageAttachmentName" :label="tr('打开卡面图片')"/></template><p v-else-if="cardFace?.imageAttachmentName">{{ cardFace.imageAttachmentName }} · {{ tr('附件请从当前数据库项目查看。') }}</p></section>
+            <PasswordContentDetail v-if="item.kind==='login'" :item="item" :items="items" :providers="providers" :draft="draft" />
             <section v-if="item.kind==='login' &amp;&amp; item.passkeyBindings" class="detail-section" :style="{order:rank('AUTHENTICATOR')}"><h3>{{ tr('Passkey 绑定') }}</h3><PasskeyBindings :raw="item.passkeyBindings" /></section>
             <m3e-expansion-panel v-if="item.kind==='login' &amp;&amp; item.customFields.some(field=>isContentMetadata(field.name)||isCredentialMetadata(field.name))" class="detail-section" :style="{order:rank('CUSTOM_FIELDS')}"><span slot="header">{{ tr('受保护的内部字段与未来数据') }}</span><ProtectedValue :label="tr('内部字段')" :value="JSON.stringify(item.customFields.filter(field=>isContentMetadata(field.name)||isCredentialMetadata(field.name)),null,2)" secret /></m3e-expansion-panel>
             <section v-if="item.kind === 'secure-note'" class="detail-section detail-note" aria-labelledby="detail-content-title">
@@ -401,7 +403,8 @@ const fieldSections = computed(() => {
                 <div v-for="field in section.fields" :key="field.id" class="detail-row" :class="{ 'detail-row-wide': field.wide, 'detail-row-otp': field.otp }">
                   <dt>{{ field.label }}</dt>
                   <dd>
-                    <TotpCodeCell v-if="field.otp && otpSource" :item="otpSource" class="detail-otp" allow-use show-copy-icon :consume-code="item.deletedAt ? undefined : consumeOtp" />
+                    <span v-if="field.otp && draft" data-draft-otp-disabled>{{ tr('草稿中的验证码不可使用，请打开当前已保存项目。') }}</span>
+                    <TotpCodeCell v-else-if="field.otp && otpSource" :item="otpSource" class="detail-otp" allow-use show-copy-icon :consume-code="item.deletedAt ? undefined : consumeOtp" />
                     <a v-else-if="field.href && safeHref(field.href) && !isHidden(field)" class="detail-field-value" :href="field.href" target="_blank" rel="noreferrer">{{ field.value }}</a>
                     <code v-else-if="field.mono || field.secret" class="detail-field-value">{{ isHidden(field) ? maskedDisplay(field) : field.value }}</code>
                     <span v-else class="detail-field-value">{{ isHidden(field) ? maskedDisplay(field) : field.value }}</span>
@@ -442,6 +445,6 @@ const fieldSections = computed(() => {
         </div>
       </footer>
     </section>
-    <VaultItemDetail v-if="noteOpen && linkedNote" :item="linkedNote" :items="items" :providers="providers" :consume-otp="consumeOtp" read-only @close="noteOpen = false" />
+    <VaultItemDetail v-if="noteOpen && linkedNote" :item="linkedNote" :items="items" :providers="providers" :consume-otp="consumeOtp" :draft="draft" read-only @close="noteOpen = false" />
   </div>
 </template>

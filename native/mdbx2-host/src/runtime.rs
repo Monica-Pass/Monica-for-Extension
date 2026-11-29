@@ -32,6 +32,8 @@ mod content_metadata;
 mod content_attachments;
 #[path = "content_write.rs"]
 mod content_write;
+#[path = "local_commit.rs"]
+mod local_commit;
 
 #[cfg(test)]
 #[path = "interop315_tests.rs"]
@@ -680,6 +682,9 @@ impl HostRuntime {
             "object.restoreBatch" => self.object_restore_batch(params),
             "object.delete" => self.object_delete(params),
             "object.batch" => self.object_batch(params),
+            "object.localBatch" => self.object_batch_inner(params, true),
+            "object.localCapabilities" => local_commit::capabilities(self, params),
+            "object.localAcknowledge" => local_commit::acknowledge(self, params),
             "object.operation.status" => self.object_operation_status(params),
             "object.operation.resolve" => self.object_operation_resolve(params),
             "history.list" => self.history_list(params),
@@ -3831,7 +3836,12 @@ impl HostRuntime {
     }
 
     fn object_batch(&mut self, params: Value) -> Result<Value, RpcFailure> {
+        self.object_batch_inner(params, false)
+    }
+
+    fn object_batch_inner(&mut self, params: Value, local: bool) -> Result<Value, RpcFailure> {
         let mut params = take_object(params, "object.batch params must be an object.")?;
+        let local_epoch = if local { Some(take_uuid(&mut params, "localEpoch")?) } else { None };
         let vault_handle = take_uuid(&mut params, "vaultHandle")?;
         let operation_id = take_optional_uuid(&mut params, "operationId")?;
         let operation_scope = take_optional_string(&mut params, "operationScope", 128)?;
@@ -3945,7 +3955,7 @@ impl HostRuntime {
             }
         }
         let semantic_bytes = object_mutation_semantic_bytes(&parsed)?;
-        if write_revision.is_some()
+        if !local && write_revision.is_some()
             && parsed
                 .iter()
                 .any(|item| !matches!(item, ObjectMutation::Delete { .. }))
@@ -3960,6 +3970,11 @@ impl HostRuntime {
                 "MDBX2 Object batch exceeds the Native Host intent limit.",
                 false,
             ));
+        }
+        if local {
+            return local_commit::execute(self, vault_handle, local_epoch.unwrap(),
+                operation_scope.ok_or_else(|| RpcFailure::invalid("Local writes require a scope."))?,
+                parsed, write_revision.ok_or_else(|| RpcFailure::invalid("Local writes require a frozen revision."))?);
         }
         let result = self.execute_object_mutations(
             vault_handle,
@@ -4207,13 +4222,8 @@ impl HostRuntime {
                     false,
                 ));
             }
-            if receipt.commit_id.is_none() && receipt.plan_sha256 != plan.plan_sha256 {
-                return Err(RpcFailure::new(
-                    "object-operation-state-changed",
-                    "MDBX2 Object operation state changed before its durable retry completed.",
-                    false,
-                ));
-            }
+            // The operation may have committed before its local receipt was
+            // persisted. History recovery must precede comparing today's plan.
             return Ok(receipt.clone());
         }
         let mut next_state = self.object_operations.clone();
@@ -5242,7 +5252,11 @@ fn find_operation_commit(
         };
         cursor = Some(next_cursor);
     }
-    Ok(None)
+    Err(RpcFailure::new(
+        "object-operation-history-incomplete",
+        "MDBX2 operation history exceeds the bounded recovery window; the original operation is retained.",
+        false,
+    ))
 }
 
 fn prune_object_operation_receipts(

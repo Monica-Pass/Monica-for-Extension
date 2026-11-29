@@ -1,0 +1,40 @@
+--- a/crates/mdbx-ffi/src/history_facade.rs
++++ b/crates/mdbx-ffi/src/history_facade.rs
+@@ -56,6 +56,14 @@
+ 
+ #[uniffi::export]
+ impl MdbxVault {
++    /// Extension recovery lookup. Resolve by the durable operation index, then
++    /// authenticate the commit and operation metadata through the history repo.
++    /// This is a fact lookup, not permission to cancel an absent operation.
++    pub fn find_write_operation_commit(&self, operation_id: String, operation_kind: String) -> Result<Option<String>, MdbxFfiError> {
++        let conn = self.conn.lock().map_err(|_| MdbxFfiError::LockPoisoned)?;
++        Ok(CommitHistoryRepo::find_operation(&conn, &operation_id, &operation_kind)?.map(|item| item.commit_id))
++    }
++
+     pub fn list_branches(&self) -> Result<Vec<MdbxBranchInfo>, MdbxFfiError> {
+         let conn = self.conn.lock().map_err(|_| MdbxFfiError::LockPoisoned)?;
+         Ok(BranchRepo::list(&conn)?
+--- a/crates/mdbx-storage/src/repo/commit_history.rs
++++ b/crates/mdbx-storage/src/repo/commit_history.rs
+@@ -41,6 +41,20 @@
+ pub struct CommitHistoryRepo;
+ 
+ impl CommitHistoryRepo {
++    /// Indexed, authenticated operation lookup for the extension recovery facade.
++    pub fn find_operation(conn: &VaultConnection, operation_id: &str, operation_kind: &str) -> StorageResult<Option<CommitHistoryItem>> {
++        let id: Option<String> = conn.inner().query_row(
++            "SELECT commit_id FROM commit_operations WHERE operation_id = ?1",
++            rusqlite::params![operation_id], |row| row.get(0),
++        ).optional()?;
++        let Some(id) = id else { return Ok(None); };
++        let item = Self::get(conn, &id)?.ok_or_else(|| StorageError::Validation("operation commit is missing".to_string()))?;
++        if item.operation_id.as_deref() != Some(operation_id) || item.operation_kind.as_deref() != Some(operation_kind) {
++            return Err(StorageError::Validation("operation identity differs".to_string()));
++        }
++        Ok(Some(item))
++    }
++
+     pub fn list(
+         conn: &VaultConnection,
+         page_size: usize,
