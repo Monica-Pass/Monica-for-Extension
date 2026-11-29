@@ -78,7 +78,8 @@ test("first-run choices stay separate from password forms and ordinary unlock", 
     await manager.getByRole('button', { name: '返回', exact: true }).click();
     await manager.getByRole("button", { name: "恢复备份", exact: true }).click();
     await expect(manager.locator('.first-run-actions')).toHaveCount(0);
-    await expect(manager.getByText("恢复插件状态（条目与密码源配置）。独立 MDBX 数据库需要单独的 MDBX 备份。").first()).toBeVisible();
+    await expect(manager.getByText("选择备份并核对内容，再确认恢复。原文件会保留。", { exact: true })).toBeVisible();
+    await expect(manager.getByRole('button', { name: '选择备份并恢复', exact: true })).toBeVisible();
     const locked = await manager.evaluate(async () => chrome.runtime.sendMessage({
       type: "MDBX2_VAULT_OPEN",
       input: {
