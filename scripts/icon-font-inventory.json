@@ -1,6 +1,6 @@
 {
   "sourceSha256": "a0b648e4531fd6cb23b0473e47ce39461d8e49c33d4a5fc64023c424ab37fb5d",
-  "fontSha256": "e2881bdd4ab717b9063737e8a37b5e817267711fcda3185aad66d0e1f2387a8e",
+  "fontSha256": "81d7f3ad415b71bf1186ac0d44389d32f77d42fef1dd1bacab587d4f399b47f2",
   "fontTools": "4.60.2",
   "axes": {
     "FILL": [
@@ -98,6 +98,7 @@
     "error",
     "expand_less",
     "expand_more",
+    "extension",
     "favorite",
     "fax",
     "files",
@@ -171,6 +172,7 @@
     "offline_pin",
     "open_in_new",
     "outbox",
+    "output",
     "palette",
     "passkey",
     "password",

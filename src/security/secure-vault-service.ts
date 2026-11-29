@@ -113,6 +113,7 @@ export interface EncryptedVaultBackup {
 }
 
 export interface RestoreEncryptedVaultOptions {
+  independent?: boolean;
   replaceExisting?: boolean;
   currentPassword?: string;
 }
@@ -158,10 +159,12 @@ export class SecureVaultService {
   private decodedSnapshot?: { envelope: StoredHead; sessionId?: string; rawKey: string; state: VaultState };
   private snapshotTimer?: ReturnType<typeof setTimeout>;
   private snapshotEpoch = 0;
+  private readonly unifiedBackupLeases = new Map<string, { envelope: StoredHead; sessionId?: string; expiresAt: number }>();
 
   /** Session invalidation may arrive from Chrome while a read is in flight. */
   clearDecryptedState(): void {
     this.snapshotEpoch++;
+    this.unifiedBackupLeases.clear();
     this.decodedSnapshot = undefined;
     this.recordIndex = undefined;
     if (this.snapshotTimer !== undefined) clearTimeout(this.snapshotTimer);
@@ -525,10 +528,40 @@ export class SecureVaultService {
       if (input.format === 'plaintext') return { format: 'plaintext', version: 1, items: state.items.filter(item => !item.deletedAt && !item.archivedAt) };
       validateMasterPassword(input.backupPassword!);
       const backupEnvelope = await encryptVaultState(state, backupKey!.key, backupKey!.kdf);
+      let unified: import('./unified-backup').UnifiedBackupCapture | undefined;
+      if (input.unified) {
+        const { unifiedBackupScope } = await import('./unified-backup');
+        const recoveryCopies: import('./unified-backup').UnifiedBackupCapture['recoveryCopies'] = [];
+        for (const copy of await this.storage.recoveryCopies?.() ?? []) {
+          try {
+            if (JSON.stringify(copy.envelope.kdf) !== JSON.stringify(envelope.kdf)) throw new Error('foreign-key');
+            const recovered = await this.decode(copy.envelope, key);
+            recoveryCopies.push({ id: copy.id, backup: { magic: 'MONICA_EXTENSION_BACKUP', version: 1,
+              exportedAt: new Date(this.now()).toISOString(), envelope: await encryptVaultState(recovered, backupKey!.key, backupKey!.kdf) } });
+          } catch { recoveryCopies.push({ id: copy.id }); }
+        }
+        unified = { ...unifiedBackupScope(state), token: crypto.randomUUID(), recoveryCopies };
+      }
       // Lock/session cancellation may occur while the KDF yields to WebCrypto.
       const current = await this.unlockedContext();
       if (current.session.id !== captured.sessionId || !sameVaultEnvelope(current.envelope, envelope)) throw new VaultLockedError();
-      return { format: 'encrypted', backup: { magic: 'MONICA_EXTENSION_BACKUP', version: 1, exportedAt: new Date(this.now()).toISOString(), envelope: backupEnvelope } };
+      if (unified) {
+        this.unifiedBackupLeases.clear();
+        this.unifiedBackupLeases.set(unified.token, { envelope, sessionId: captured.sessionId, expiresAt: this.now() + 5 * 60_000 });
+      }
+      return { format: 'encrypted', ...(unified ? { unified } : {}), backup: { magic: 'MONICA_EXTENSION_BACKUP', version: 1, exportedAt: new Date(this.now()).toISOString(), envelope: backupEnvelope } };
+    });
+  }
+
+  async checkUnifiedBackup(token: string): Promise<true> {
+    return this.runExclusive(async () => {
+      const lease = typeof token === 'string' ? this.unifiedBackupLeases.get(token) : undefined;
+      const current = await this.unlockedContext();
+      if (!lease || lease.expiresAt <= this.now() || lease.sessionId !== current.session.id || !sameVaultEnvelope(lease.envelope, current.envelope)) {
+        this.unifiedBackupLeases.delete(token);
+        throw new Error('备份期间密码库或会话已变化，请重新生成。');
+      }
+      return true as const;
     });
   }
 
@@ -558,7 +591,7 @@ export class SecureVaultService {
     return this.runExclusive(async () => {
       const backup = validateEncryptedBackup(input);
       const existing = await this.storage.read();
-      if (existing && !options.replaceExisting) throw new Error("当前已存在密码库；替换恢复需要明确确认。");
+      if (existing && (options.independent || !options.replaceExisting)) throw new Error("当前已存在密码库；替换恢复需要明确确认。");
       const replacedDeviceKeyId = existing?.kdf.name === "DEVICE-KEY" ? existing.kdf.keyId : undefined;
 
       let restoredState: VaultState;
@@ -568,6 +601,11 @@ export class SecureVaultService {
         restoredState = await decryptVaultState(backup.envelope, backupKey);
       } catch {
         throw new VaultUnlockError();
+      }
+
+      if (options.independent) {
+        const { prepareIndependentRestore } = await import('./unified-backup');
+        prepareIndependentRestore(restoredState);
       }
 
       // New exports are always password-derived. A restored device-key vault

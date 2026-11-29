@@ -4,6 +4,8 @@
 
 ## 中文
 
+- 新增统一加密备份向导：逐来源收集扩展状态、可读恢复副本与完整 MDBX/KDBX，明确缺失和外部内容范围，最多 256 MiB。独立恢复校验全部文件，只向空配置恢复扩展状态并停用旧连接；有保留操作记录时要求回原环境核对。MDBX 可接入独立副本，中断重试复用原操作，避免重复创建。原生库仍需原解锁凭据，Wi-Fi 传输暂存和硬件密钥不包含。
+
 - MDBX 条目冲突支持主动授权读取双方内容，逐项显示，默认隐藏所有值；支持的普通条目可按字段合并或保留为独立两份。确认保存时重新核对版本，过期选择不会覆盖后续修改，重复提交不会重复创建。附件、关联、Passkey、删除状态和未知结构继续限制拆分处理；锁定或关闭比较会清除显示内容。
 
 - 浏览器 MDBX 启动改为按需加载库文件，普通元数据操作不读取附件；损坏的闭库或附件块不再阻止健康库启动和保存。锁库释放已加载文件缓冲，无变化请求跳过目录扫描，保留原目录格式、完整校验和严格事务。大附件合成负载明显改善，小库性能未统一提升；详见大库验证记录。
@@ -42,6 +44,8 @@
 - 减少无变化时的重复写盘：解锁时若锁定自动填充缓存的内容与密码库摘要都未变，跳过重写；缓存损坏或内容变化仍自动重建，摘要绑定与最小化字段投影不变。自动同步重复失败不再改写密码源记录、不追加完全相同的诊断；队列中有待写修改时的重试计数、恢复回执与成功诊断同事务提交的语义保持不变。重新加载扩展并解锁后，无改动的本地库不再产生额外写入，重复同步失败不再刷穿诊断环形缓冲。
 
 ## English
+
+- Added a unified encrypted backup wizard with per-source coverage for extension state, readable checkpoints and complete MDBX/KDBX files, bounded to 256 MiB. Independent restoration verifies every file, restores extension state only into an empty profile and disables old connections. Retained operation records require original-environment review. MDBX copies use durable import identities for interruption retries without duplicate creation. Original native unlock credentials are still required; Wi-Fi staging and hardware keys are excluded.
 
 - MDBX entry conflicts offer explicit two-version comparison with values hidden until individually revealed. Supported ordinary entries can merge selected fields or keep both as independent items. Saving rechecks the reviewed versions; stale decisions cannot overwrite later edits and exact retries do not create duplicates. Attachments, relations, Passkeys, deletion and unknown structures restrict splitting. Locking or closing the comparison clears displayed content.
 

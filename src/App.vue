@@ -10,6 +10,8 @@ import "@m3e/web/icon-button";
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, defineAsyncComponent, watch, toRaw, type ComputedRef } from "vue";
 import KeePassSourceStatus from './components/KeePassSourceStatus.vue';
 import NativeRecoveryActions from './components/NativeRecoveryActions.vue';
+const UnifiedBackupDialog = defineAsyncComponent(() => import('./components/UnifiedBackupDialog.vue'));
+const unifiedBackupDialogOpen = ref(false);
 const ImportExportSettings = defineAsyncComponent(() => import('./components/ImportExportSettings.vue'));
 import KeePassProjectConflicts from './components/KeePassProjectConflicts.vue';
 import OneDriveKeePassDialog from './components/OneDriveKeePassDialog.vue';
@@ -614,7 +616,7 @@ function handleNavigationKeydown(event: KeyboardEvent) {
   }
 }
 
-const hasOpenDialog = computed(() => Boolean(pendingSelectionTrash.value) || Boolean(restoringProject.value) || createDialogOpen.value || apiTokenEditorOpen.value || filterDialogOpen.value || editorOpen.value || vaultEditorOpen.value || Boolean(vaultDetailItem.value) || Boolean(nativeReviewDraftItem.value) || Boolean(selectedSteamItem.value) || mdbx2DialogOpen.value || mdbx2BatchTransferDialogOpen.value || webDavDialogOpen.value || bitwardenDialogOpen.value || keePassDialogOpen.value || oneDriveDialogOpen.value || Boolean(bitwardenFoldersProvider.value) || Boolean(bitwardenCollectionsProvider.value) || Boolean(keePassGroupsProvider.value) || Boolean(keePassHistoryItem.value) || exportBackupDialogOpen.value || attachmentDialogOpen.value || Boolean(confirmationDialog.value));
+const hasOpenDialog = computed(() => unifiedBackupDialogOpen.value || Boolean(pendingSelectionTrash.value) || Boolean(restoringProject.value) || createDialogOpen.value || apiTokenEditorOpen.value || filterDialogOpen.value || editorOpen.value || vaultEditorOpen.value || Boolean(vaultDetailItem.value) || Boolean(nativeReviewDraftItem.value) || Boolean(selectedSteamItem.value) || mdbx2DialogOpen.value || mdbx2BatchTransferDialogOpen.value || webDavDialogOpen.value || bitwardenDialogOpen.value || keePassDialogOpen.value || oneDriveDialogOpen.value || Boolean(bitwardenFoldersProvider.value) || Boolean(bitwardenCollectionsProvider.value) || Boolean(keePassGroupsProvider.value) || Boolean(keePassHistoryItem.value) || exportBackupDialogOpen.value || attachmentDialogOpen.value || Boolean(confirmationDialog.value));
 let dialogTrigger: HTMLElement | null = null;
 let pendingPasswordDetailFocusId: string | undefined;
 
@@ -683,7 +685,8 @@ function handleDialogKeydown(event: KeyboardEvent) {
       event.stopImmediatePropagation();
       dialog.querySelector<HTMLElement>("[data-dialog-close]")?.click(); return;
     }
-    if (restoringProject.value) dialog.querySelector<HTMLElement>('[data-dialog-close]')?.click();
+    if (unifiedBackupDialogOpen.value) unifiedBackupDialogOpen.value = false;
+    else if (restoringProject.value) dialog.querySelector<HTMLElement>('[data-dialog-close]')?.click();
     else if (filterDialogOpen.value) filterDialogOpen.value = false;
     else if (confirmationDialog.value) dialog.querySelector<HTMLElement>("[data-dialog-close]")?.click();
     else if (keePassHistoryItem.value) dialog.querySelector<HTMLElement>("[data-dialog-close]")?.click();
@@ -858,6 +861,7 @@ function clearVaultView() {
   mdbxExportAbort?.abort();
   editingCredentialFormSnapshot = "";
   vaultViewRevision++;
+  unifiedBackupDialogOpen.value = false;
   vaultItems.value = [];
   archivedItems.value = [];
   deletedItems.value = [];
@@ -3014,6 +3018,7 @@ function errorCode(error: unknown): string | undefined {
           <m3e-button v-if="lifecycle !== 'uninitialized' || authAction === 'create' || authAction === 'wifi'" variant="filled" type="submit" :disabled="authBusy">{{ authBusy ? tr('处理中…') : lifecycle === 'uninitialized' ? authAction === 'wifi' ? tr('继续到 Wi-Fi 接收') : tr('创建并解锁') : tr('解锁') }}</m3e-button>
           <FirstRunMdbxImport v-if="lifecycle === 'uninitialized' && authAction === 'mdbx'" @completed="finishFirstRunMdbx" @busy-change="firstRunImportBusy = $event" />
           <div v-if="lifecycle === 'uninitialized' && authAction === 'restore' || lifecycle === 'locked' && windowsHelloStatus?.vaultEnrolled" class="recovery-panel stack">
+            <m3e-button v-if="lifecycle === 'uninitialized'" variant="tonal" type="button" @click="unifiedBackupDialogOpen = true">{{ tr('恢复统一备份') }}</m3e-button>
             <div><strong>{{ lifecycle === 'locked' ? tr('备份恢复') : tr('恢复插件备份') }}</strong><p class="supporting">{{ lifecycle === 'uninitialized' ? tr('恢复插件状态（条目与密码源配置）。独立 MDBX 数据库需要单独的 MDBX 备份。') : tr('选择备份文件恢复。') }}</p></div>
             <label class="file-action"><m3e-icon name="upload" aria-hidden="true"></m3e-icon><span>{{ tr('选择加密整库备份') }}</span><input type="file" :aria-label="tr('选择加密整库备份')" accept="application/json,.json" @change="selectEncryptedBackup" /></label>
             <template v-if="selectedEncryptedBackup">
@@ -3374,7 +3379,7 @@ function errorCode(error: unknown): string | undefined {
             <p v-else class="supporting">{{ tr('解锁密码库后即可注册本机凭据。') }}</p>
             <div class="source-actions"><m3e-button v-if="!windowsHelloStatus?.vaultEnrolled" variant="filled" :aria-label="tr('注册 Windows Hello 本机凭据')" :disabled="Boolean(windowsHelloBusy) || windowsHelloStatus?.protectionMode !== 'device-key' || !windowsHelloStatus?.native.available" @click="enrollWindowsHello"><m3e-icon slot="icon" name="fingerprint"></m3e-icon>{{ windowsHelloBusy === 'enroll' ? tr('正在注册…') : tr('注册本机凭据') }}</m3e-button><m3e-button v-else variant="text" :disabled="Boolean(windowsHelloBusy)" @click="revokeWindowsHello"><m3e-icon slot="icon" name="delete"></m3e-icon>{{ windowsHelloBusy === 'revoke' ? tr('正在撤销…') : tr('撤销本机绑定') }}</m3e-button><m3e-button variant="text" :disabled="Boolean(windowsHelloBusy)" @click="refreshWindowsHelloStatus"><m3e-icon slot="icon" name="refresh"></m3e-icon>{{ tr('刷新状态') }}</m3e-button></div>
             <p v-if="windowsHelloError" class="form-error" role="alert">{{ windowsHelloError }}</p></section></template>
-          <template #backup><section class="settings-content" aria-labelledby="settings-backup-heading"><h2 id="settings-backup-heading">{{ tr('加密整库备份') }}</h2><p class="supporting">{{ tr('使用独立密码加密备份。') }}</p>
+          <template #backup><m3e-button variant="filled" type="button" @click="unifiedBackupDialogOpen = true">{{ tr('统一加密备份与恢复') }}</m3e-button><section class="settings-content" aria-labelledby="settings-backup-heading"><h2 id="settings-backup-heading">{{ tr('加密整库备份') }}</h2><p class="supporting">{{ tr('使用独立密码加密备份。') }}</p>
             <m3e-button variant="tonal" :aria-label="tr('导出加密整库备份')" :disabled="Boolean(securityBusy)" @click="openExportBackupDialog"><m3e-icon slot="icon" name="encrypted"></m3e-icon>{{ securityBusy === 'export' ? tr('正在导出…') : tr('导出备份') }}</m3e-button>
             <label class="file-action"><m3e-icon name="upload"></m3e-icon><span>{{ tr('选择加密整库备份') }}</span><input type="file" accept="application/json,.json" @change="selectEncryptedBackup" /></label>
             <template v-if="selectedEncryptedBackup">
@@ -3591,6 +3596,7 @@ function errorCode(error: unknown): string | undefined {
       @confirm="submitConfirmationAction"
     />
 
+    <UnifiedBackupDialog v-if="unifiedBackupDialogOpen" :mode="protectionMode" :hello-available="Boolean(windowsHelloStatus?.unlockAvailable)" :initialized="lifecycle === 'unlocked'" @close="unifiedBackupDialogOpen = false" @restored="finishFirstRunMdbx([], protectionMode === 'device-key' ? 'device-key' : 'master-password')" />
     <AuthenticatedExportDialog v-if="exportBackupDialogOpen && lifecycle === 'unlocked'" :format="exportFormat" :mode="protectionMode" :hello-available="Boolean(windowsHelloStatus?.unlockAvailable)" :count="vaultItems.length" :recovery-id="exportRecoveryId" @close="closeExportBackupDialog" @exported="finishAuthenticatedExport" />
   </m3e-theme>
 </template>

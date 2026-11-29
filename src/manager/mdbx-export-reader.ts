@@ -9,7 +9,7 @@ export interface MdbxExportReader {
 }
 
 /** Never offer a partial or unverified encrypted snapshot as a backup. */
-export async function readVerifiedMdbxExport(client: MdbxExportReader, providerId: string, signal?: AbortSignal) {
+export async function readVerifiedMdbxExport(client: MdbxExportReader, providerId: string, signal?: AbortSignal, maximumBytes = 512 * 1024 * 1024) {
   const check = () => { if (signal?.aborted) throw new DOMException("导出已取消。", "AbortError"); };
   let handle: string | undefined;
   check();
@@ -19,6 +19,7 @@ export async function readVerifiedMdbxExport(client: MdbxExportReader, providerI
     if ((start.format !== "mdbx" && start.format !== "zip") || !Number.isSafeInteger(start.blobCount) || start.blobCount < 0 ||
       (start.format === "mdbx") !== (start.blobCount === 0)) throw new Error("MDBX 导出格式无效，未下载文件。");
     if (!handle || !Number.isSafeInteger(start.sizeBytes) || start.sizeBytes <= 0 || start.sizeBytes > 512 * 1024 * 1024 || !/^[a-f0-9]{64}$/.test(start.sha256) || !Number.isSafeInteger(start.maxChunkBytes) || start.maxChunkBytes <= 0 || start.maxChunkBytes > 262144) throw new Error("MDBX 导出描述无效，未下载文件。");
+    if (!Number.isSafeInteger(maximumBytes) || maximumBytes < 1 || start.sizeBytes > maximumBytes) throw new Error('统一备份超过 256 MiB 上限，请按库分别备份。');
     const bytes = new Uint8Array(start.sizeBytes);
     let offset = 0;
     while (offset < bytes.length) {

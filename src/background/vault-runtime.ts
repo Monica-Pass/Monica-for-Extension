@@ -29,11 +29,11 @@ interface Dependencies {
     mdbx2Provider: Pick<MdbxRuntime["mdbx2Provider"], "lock">;
     nearbyOwner: Pick<import("./nearby-owner").NearbyManagerOwner, "close">;
     providerSync: Pick<ReturnType<typeof createProviderSyncRuntime>, "abortAll">;
-    service: Pick<import("../security/secure-vault-service").SecureVaultService, "authenticatedExport" | "changeMasterPassword" | "getAutoLockMinutes" | "setAutoLockMinutes" | "clearRecoveryCopies" | "enrollWindowsHello" | "lock" | "protectionModeForRuntime" | "restoreEncryptedBackup" | "revokeWindowsHello" | "setup" | "status" | "storageOverview" | "unlock" | "unlockWithWindowsHello" | "windowsHelloBindingIdForRuntime">;
+    service: Pick<import("../security/secure-vault-service").SecureVaultService, "checkUnifiedBackup" | "authenticatedExport" | "changeMasterPassword" | "getAutoLockMinutes" | "setAutoLockMinutes" | "clearRecoveryCopies" | "enrollWindowsHello" | "lock" | "protectionModeForRuntime" | "restoreEncryptedBackup" | "revokeWindowsHello" | "setup" | "status" | "storageOverview" | "unlock" | "unlockWithWindowsHello" | "windowsHelloBindingIdForRuntime">;
     windowsHelloNativeClient: Pick<MdbxRuntime["windowsHelloNativeClient"], "enrollWindowsHello" | "revokeWindowsHello" | "verifyWindowsHello" | "windowsHelloStatus">;
 }
 export type VaultRuntimeRequest = Extract<ExtensionRequest, {
-    type: "RUNTIME_INFO" | "CLIPBOARD_ARM" | "VAULT_STATUS" | "VAULT_AUTO_LOCK_GET" | "VAULT_AUTO_LOCK_SET" | "VAULT_UNLOCK_HELLO" | "VAULT_HELLO_STATUS" | "VAULT_HELLO_ENROLL" | "VAULT_HELLO_REVOKE" | "VAULT_SETUP" | "VAULT_UNLOCK" | "VAULT_LOCK" | "VAULT_CHANGE_MASTER_PASSWORD" | "VAULT_EXPORT_ENCRYPTED" | "VAULT_AUTHENTICATED_EXPORT" | "VAULT_STORAGE_OVERVIEW" | "VAULT_RECOVERY_CLEAR" | "VAULT_RESTORE_ENCRYPTED";
+    type: "VAULT_UNIFIED_BACKUP_CHECK" | "RUNTIME_INFO" | "CLIPBOARD_ARM" | "VAULT_STATUS" | "VAULT_AUTO_LOCK_GET" | "VAULT_AUTO_LOCK_SET" | "VAULT_UNLOCK_HELLO" | "VAULT_HELLO_STATUS" | "VAULT_HELLO_ENROLL" | "VAULT_HELLO_REVOKE" | "VAULT_SETUP" | "VAULT_UNLOCK" | "VAULT_LOCK" | "VAULT_CHANGE_MASTER_PASSWORD" | "VAULT_EXPORT_ENCRYPTED" | "VAULT_AUTHENTICATED_EXPORT" | "VAULT_STORAGE_OVERVIEW" | "VAULT_RECOVERY_CLEAR" | "VAULT_RESTORE_ENCRYPTED";
 }>;
 export function createVaultRuntime(deps: Dependencies) {
     const LEGACY_VAULT_KEY = "monica.extension.credentials.v1";
@@ -168,6 +168,10 @@ export function createVaultRuntime(deps: Dependencies) {
             assertManagerPage(sender);
             throw new Error('导出需要重新验证身份，请重新打开导出窗口。');
         },
+        "VAULT_UNIFIED_BACKUP_CHECK": async (request, sender) => {
+            assertManagerPage(sender);
+            return deps.service.checkUnifiedBackup(request.token);
+        },
         "VAULT_AUTHENTICATED_EXPORT": async (request, sender) => {
             assertManagerPage(sender);
             return deps.service.authenticatedExport(request.input, async (bindingId, challenge) => {
@@ -200,6 +204,7 @@ export function createVaultRuntime(deps: Dependencies) {
             deps.attachmentRuntime.clear();
             deps.bitwardenSendRuntime.clear();
             const state = await deps.service.restoreEncryptedBackup(request.backup, request.backupPassword, {
+                independent: request.independent === true,
                 replaceExisting: request.replaceExisting,
                 currentPassword: request.currentPassword
             });

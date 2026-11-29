@@ -132,6 +132,8 @@ export const vaultClient = {
     if (result.format !== 'encrypted') throw new Error('Invalid export result');
     return result.backup;
   },
+  checkUnifiedBackup: (token: string) => send<true>({ type: 'VAULT_UNIFIED_BACKUP_CHECK', token }),
+  restoreIndependentBackup: (backup: EncryptedVaultBackup, backupPassword: string) => send<VaultItem[]>({ type: 'VAULT_RESTORE_ENCRYPTED', backup, backupPassword, independent: true }),
   authenticatedExport: (input: import('../security/authenticated-export').VaultExportInput) => send<import('../security/authenticated-export').VaultExportResult>({ type: 'VAULT_AUTHENTICATED_EXPORT', input }),
   storageOverview: () => send<import('../security/vault-recovery').VaultStorageOverview>({ type: 'VAULT_STORAGE_OVERVIEW' }),
   clearRecoveryCopies: () => send<void>({ type: 'VAULT_RECOVERY_CLEAR', confirmed: true }),
