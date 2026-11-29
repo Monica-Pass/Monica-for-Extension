@@ -2,6 +2,8 @@
 
 当前版本 / Current version **1.0.105**
 
+当前开发代号 / Development codename **Hanekawa Tsubasa（羽川翼）**
+
 ## 中文
 
 - [1.0.105 发行说明](releases/Monica-Extension-1.0.105.md)

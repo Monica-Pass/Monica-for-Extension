@@ -30,7 +30,7 @@
 
 - 本地加载 `dist` 时，标准构建先在临时目录编译和验证，成功后逐文件更新并最后替换清单；构建失败保留旧包，替换失败尝试回滚，避免构建先清空已加载目录的风险。尚未证明这能覆盖浏览器移除扩展注册的所有原因。
 
-- 设置页版本号旁显示内部代号“Sengoku Nadeko”（千石抚子），检查更新入口和版本详情保持一致。
+- 设置页版本号旁的内部代号更新为“Hanekawa Tsubasa”（羽川翼），检查更新入口和版本详情保持一致。
 
 - 将首次使用的“创建密码库 / 打开已有的密码库 / 恢复插件备份”移至独立入口页，选择后才显示对应表单；日常解锁不显示这些入口。返回会清空已输入的密码，创建、导入或恢复期间暂时禁用返回。
 
@@ -75,7 +75,7 @@
 
 - Standard local builds now compile and validate in staging before replacing files in `dist`, publishing the manifest last. Failed compilation preserves the previous build and replacement failures attempt rollback, avoiding the empty-directory window. This does not establish the cause of every browser installation disappearing.
 
-- Settings now show the internal codename “Sengoku Nadeko” beside the version, consistently in the update entry and version details.
+- Settings now show the updated internal codename “Hanekawa Tsubasa” beside the version, consistently in the update entry and version details.
 
 - Moved first-run Create vault, Open existing vault and Restore plugin backup choices to a separate entry page. Each choice opens its own form, while daily unlock omits these entries. Going back clears entered passwords and is unavailable while creating, importing or restoring a vault.
 
