@@ -242,7 +242,7 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); window.removeEventList
     <ol class="nearby-steps" data-nearby-steps>
       <li><strong>{{ tr('安装并检测通信组件') }}</strong><p role="status">{{ helperChecked ? tr('通信组件已响应，可以继续配对。') : tr('尚未检测通信组件。安装后点击检测，查找附近设备。') }}</p><m3e-button variant="tonal" :disabled="busy || searching || active" @click="checkConnection">{{ tr('检测连接并查找设备') }}</m3e-button></li>
       <li><strong>{{ tr('配对设备') }}</strong><p>{{ preferences?.peers.length ? tr('已配对 {0} 台设备', {0: preferences.peers.length}) : tr('在下方显示邀请，或输入另一台设备的邀请。') }}</p></li>
-      <li><strong>{{ tr('同步与接收') }}</strong><p>{{ view.phase === 'completed' ? tr('本次同步已完成。') : tr('配对后选择设备开始同步；接收前核对并确认内容。') }}</p></li>
+      <li><strong>{{ tr('同步与接收') }}</strong><p>{{ view.phase === 'completed' && view.kind === 'sync' ? tr('本次同步已完成。') : tr('配对后选择设备开始同步；接收前核对并确认内容。') }}</p></li>
     </ol>
     <p v-if="error" class="form-error" role="alert">{{ error }}</p>
     <m3e-button variant="text" @click="showSetup">{{ tr('配置本机通信组件') }}</m3e-button>

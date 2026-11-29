@@ -30,7 +30,7 @@ function clearFiles() {
   output.value?.bytes.fill(0); output.value = undefined; opened.value = undefined; chosen.value = undefined;
   selectedSource.value = ''; confirmationAction.value = ''; sourceResults.value = {}; extensionRestored.value = false;
 }
-function cancel() { epoch++; controller.abort(); clearSecrets(); clearFiles(); }
+function cancel() { epoch++; controller.abort(); clearSecrets(); clearFiles(); error.value = status.value = ''; }
 function close() { cancel(); emit('close'); }
 function hidden() { if (document.hidden) { cancel(); status.value = tr('页面已隐藏，备份内容已清除。'); } }
 document.addEventListener('visibilitychange', hidden);
@@ -116,16 +116,18 @@ function restoreSource() {
         <p class="supporting">{{ tr('逐来源打包扩展状态、可读恢复副本及完整 MDBX / KDBX。各库为独立时间点，最多 256 MiB。') }}</p>
         <p class="settings-safety-note">{{ tr('云端及其他外部来源、Wi-Fi 传输暂存和硬件密钥不包含。原生库仍需原解锁凭据。') }}</p>
         <fieldset :disabled="busy" class="stack">
-          <template v-if="initialized && !opened && !output">
+          <template v-if="initialized && !chosen && !opened && !output">
             <h3>{{ tr('生成统一备份') }}</h3>
             <SettingsPasswordField v-if="mode === 'master-password'" v-model="masterPassword" :label="tr('当前主密码')" autocomplete="current-password" />
-            <p v-else class="supporting">{{ tr('继续后，Windows Hello 将验证你的身份。') }}</p>
+            <p v-else-if="mode === 'device-key' && helloAvailable" class="supporting">{{ tr('继续后，Windows Hello 将验证你的身份。') }}</p>
+            <p v-else class="form-error" role="alert">{{ tr('请先在解锁与保护中设置主密码或注册 Windows Hello，再验证导出。') }}</p>
             <SettingsPasswordField v-model="backupPassword" :label="tr('备份密码 *')" autocomplete="new-password" />
             <SettingsPasswordField v-model="confirmation" :label="tr('确认备份密码 *')" autocomplete="new-password" />
-            <m3e-button variant="filled" type="button" :disabled="!backupPassword || mode === 'unknown' || mode === 'device-key' && !helloAvailable" @click="generate">{{ tr('验证并生成备份') }}</m3e-button>
+            <m3e-button variant="filled" type="button" :disabled="busy || !backupPassword || !confirmation || mode === 'unknown' || mode === 'master-password' && !masterPassword || mode === 'device-key' && !helloAvailable" @click="generate">{{ tr('验证并生成备份') }}</m3e-button>
           </template>
           <label class="file-action"><m3e-icon name="upload" /><span>{{ chosen?.name || tr('选择统一备份') }}</span><input data-unified-file type="file" accept=".monica-backup" @change="select" /></label>
           <template v-if="chosen && !opened"><SettingsPasswordField v-model="backupPassword" :label="tr('备份密码')" autocomplete="current-password" /><m3e-button variant="tonal" type="button" :disabled="!backupPassword" @click="preview">{{ tr('解密并核对备份') }}</m3e-button></template>
+          <m3e-button v-if="chosen" variant="text" type="button" :disabled="busy" @click="cancel">{{ tr('取消') }}</m3e-button>
         </fieldset>
         <section v-if="manifest" class="stack" data-unified-inventory>
           <h3>{{ tr(unifiedBackupIsPartial(manifest) ? '部分备份，请核对缺失内容' : '已包含当前支持范围内的内容') }}</h3>

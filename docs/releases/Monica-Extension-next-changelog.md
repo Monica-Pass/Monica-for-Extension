@@ -4,6 +4,8 @@
 
 ## 中文
 
+- 修复再次体验发现的状态提示：选择统一备份后只显示恢复流程，可取消并清除文件、密码和预览；缺少导出认证时说明如何配置，不再误提示将调用 Windows Hello。Wi-Fi 的配对完成不再显示为数据同步完成。
+
 - 备份设置突出“备份全部数据与恢复”，旧格式恢复和本机恢复副本收进次级入口；Monica ZIP 明确标为项目交换文件。恢复后可直接进入密码库，本地库恢复不再误提示外部连接已停用；保留实际备份范围和恢复确认。
 - Wi-Fi 设置按安装检测、设备配对、同步接收分步说明，检测真实调用通信组件，断开后清除成功状态。仍需手动安装组件并保持页面打开。删除说明可在回收站恢复，兼容数据归入高级入口，解锁失败提供输入检查和备份恢复指引。
 
@@ -55,6 +57,8 @@
 - 减少无变化时的重复写盘：解锁时若锁定自动填充缓存的内容与密码库摘要都未变，跳过重写；缓存损坏或内容变化仍自动重建，摘要绑定与最小化字段投影不变。自动同步重复失败不再改写密码源记录、不追加完全相同的诊断；队列中有待写修改时的重试计数、恢复回执与成功诊断同事务提交的语义保持不变。重新加载扩展并解锁后，无改动的本地库不再产生额外写入，重复同步失败不再刷穿诊断环形缓冲。
 
 ## English
+
+- Correct follow-up usability issues: selecting a unified backup shows only the restore flow, with cancellation clearing the file, passwords and preview. Unavailable export authentication explains the required setup instead of promising Windows Hello. Completing Wi-Fi pairing no longer claims that vault data has synchronized.
 
 - Backup settings now prioritize “Back up all data and restore”, with legacy formats and local recovery copies under a secondary entry. Monica ZIP is clearly described as an item exchange format. Restoring offers a direct path into the vault and only mentions disabled external connections when applicable; backup scope and confirmation remain explicit.
 - Wi-Fi settings explain installation and detection, pairing, and synchronization in separate steps. Detection contacts the helper and clears its success state on disconnect. Manual helper installation and keeping the page open are still required. Deletion explains trash recovery, compatibility data moves under advanced details, and unlock errors offer input checks and backup recovery guidance.
