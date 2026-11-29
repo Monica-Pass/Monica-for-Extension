@@ -27,6 +27,7 @@ const error = ref(''), invitation = ref(''), name = ref(''), copied = ref(false)
 const hotspot = computed(() => parseNearbyHotspotInvitation(invitation.value));
 let hotspotExpires = 0;
 watch(invitation, value => { hotspotExpires = parseNearbyHotspotInvitation(value) ? Date.now() + 180_000 : 0; });
+const helperChecked = ref(false);
 const setupOpen = ref(false), helperAvailable = ref(false), setupCopied = ref(false);
 const invitationInput = ref<HTMLTextAreaElement>();
 const extensionId = chrome.runtime.id;
@@ -79,7 +80,7 @@ function errorText(code: string): string {
   const detail = nearbyErrorMessage(code);
   return [detail.message, detail.hint].filter(Boolean).join(' ');
 }
-function report(e: unknown) { if (!disposed) { recoveryReview.value = null; syncResult.value=null; error.value = errorText(e instanceof NearbyManagerClientError ? e.code : 'operation-failed'); view.value = {phase:'failed'}; searching.value=false; } }
+function report(e: unknown) { if (!disposed) { helperChecked.value = false; recoveryReview.value = null; syncResult.value=null; error.value = errorText(e instanceof NearbyManagerClientError ? e.code : 'operation-failed'); view.value = {phase:'failed'}; searching.value=false; } }
 async function request<T>(command: NearbyManagerCommand): Promise<T> {
   if (!client) throw new NearbyManagerClientError('connection-closed');
   const current = client, result = await current.request<T>(command);
@@ -125,11 +126,12 @@ async function resumeReceive() {
 async function connect() {
   if (busy.value || disposed) return;
   generation++;
+  helperChecked.value = false;
   await run(async () => {
     client?.close();
     const current = new NearbyManagerClient(reason => { queueMicrotask(() => {
       if (disposed || client !== current) return;
-      connected.value = false; searching.value = false; invitation.value = ''; copied.value = false; recovery.value = null; recoveryReview.value = null; syncResult.value=null;
+      connected.value = false; helperChecked.value = false; searching.value = false; invitation.value = ''; copied.value = false; recovery.value = null; recoveryReview.value = null; syncResult.value=null;
       view.value = { phase: 'cancelled' }; if (reason !== 'cancelled') error.value = errorText(reason);
     }); });
     client = current; await current.ready;
@@ -150,13 +152,17 @@ async function change(change: NearbyManagerChange) {
   });
 }
 function value(event: Event) { return (event.target as HTMLInputElement).value; }
+async function checkConnection() {
+  if (!connected.value) await connect();
+  if (connected.value && !busy.value) await discover();
+}
 async function pair(join: boolean) {
   if (!editable.value) return;
-  await run(async () => { view.value = await request({ type: 'pair', ...(join ? { invitation: invitation.value.trim() } : {}) }); invitation.value = ''; waitingStarted = Date.now(); });
+  await run(async () => { view.value = await request({ type: 'pair', ...(join ? { invitation: invitation.value.trim() } : {}) }); helperChecked.value = true; invitation.value = ''; waitingStarted = Date.now(); });
 }
 async function discover() {
   if (!editable.value) return;
-  await run(async () => { const result = await request<NearbyDiscoveryView>({ type: 'discover' }); searching.value = result.searching; discovered.value = []; searchStarted = Date.now(); });
+  await run(async () => { const result = await request<NearbyDiscoveryView>({ type: 'discover' }); helperChecked.value = true; searching.value = result.searching; discovered.value = []; searchStarted = Date.now(); });
 }
 async function startPrepared() {
   view.value = { ...view.value, phase: 'transferring', transport: { stage: 'waiting', transferred: 0, total: 0 } }; waitingStarted = Date.now();
@@ -188,6 +194,7 @@ async function confirmIncoming() {
 }
 function cancel() {
   generation++;
+  helperChecked.value = false;
   client?.close(); client = undefined; connected.value = false; searching.value = false; busy.value = false;
   view.value = { phase: 'cancelled' }; discovered.value = []; invitation.value = ''; pendingEndpoint = undefined; error.value = ''; deferAutomatic();
   recovery.value = null; recovered.value = false; recoveryReview.value = null; syncResult.value=null;
@@ -232,6 +239,11 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); window.removeEventList
   <section class="nearby-settings" :aria-label="tr('Wi-Fi 同步')" data-nearby-settings>
     <p class="supporting">{{ tr('附近设备自动同步需要保持本页打开并连接本机通信组件。离开页面、锁库或断开组件后暂停；再次打开后恢复检查。') }}</p>
     <p class="supporting">{{ tr('通过同一 Wi-Fi 或局域网加密同步选定密码库。云端密码源仍使用各自的同步设置。') }}</p>
+    <ol class="nearby-steps" data-nearby-steps>
+      <li><strong>{{ tr('安装并检测通信组件') }}</strong><p role="status">{{ helperChecked ? tr('通信组件已响应，可以继续配对。') : tr('尚未检测通信组件。安装后点击检测，查找附近设备。') }}</p><m3e-button variant="tonal" :disabled="busy || searching || active" @click="checkConnection">{{ tr('检测连接并查找设备') }}</m3e-button></li>
+      <li><strong>{{ tr('配对设备') }}</strong><p>{{ preferences?.peers.length ? tr('已配对 {0} 台设备', {0: preferences.peers.length}) : tr('在下方显示邀请，或输入另一台设备的邀请。') }}</p></li>
+      <li><strong>{{ tr('同步与接收') }}</strong><p>{{ view.phase === 'completed' ? tr('本次同步已完成。') : tr('配对后选择设备开始同步；接收前核对并确认内容。') }}</p></li>
+    </ol>
     <p v-if="error" class="form-error" role="alert">{{ error }}</p>
     <m3e-button variant="text" @click="showSetup">{{ tr('配置本机通信组件') }}</m3e-button>
     <section v-if="setupOpen" class="nearby-section nearby-setup" data-nearby-setup>
@@ -307,6 +319,9 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); window.removeEventList
 </template>
 
 <style scoped>
+.nearby-steps { display: grid; gap: 12px; margin: 0; padding-inline-start: 24px; }
+.nearby-steps li { min-width: 0; padding: 12px; border-radius: 20px; background: var(--md-sys-color-surface-container); overflow-wrap: anywhere; }
+.nearby-steps p { margin-block: 8px; }
 .nearby-settings { display:grid;gap:16px;min-width:0; }
 .nearby-settings p { margin:0;line-height:1.5; }.supporting,small { color:var(--md-sys-color-on-surface-variant);font-size:.875rem;line-height:1.5; }
 .nearby-section { display:grid;gap:12px;min-width:0; }.nearby-section h2 { margin:0;font-size:1rem;font-weight:600; }

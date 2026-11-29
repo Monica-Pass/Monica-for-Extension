@@ -6,7 +6,7 @@ import { installMdbx2TigaMock } from "./fixtures/mdbx2";
 import { expectNoHorizontalOverflow } from "./fixtures/layout";
 
 test("auth card omits the decorative avatar", async ({}, testInfo) => {
-  const extensionPath = path.resolve("dist"); let context: BrowserContext | undefined;
+  const extensionPath = path.resolve(process.env.MONICA_UX_EXTENSION || 'dist'); let context: BrowserContext | undefined;
   try {
     context = await launchTestContext(testInfo.outputPath("auth-polish-profile"), { channel: "chromium", headless: true, locale: "zh-CN", args: [`--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`] });
     const worker = context.serviceWorkers()[0] || await context.waitForEvent("serviceworker"); const extensionId = new URL(worker.url()).host;
@@ -18,7 +18,7 @@ test("auth card omits the decorative avatar", async ({}, testInfo) => {
 });
 
 test("provider page is compact and decorated icon glyphs are centered", async ({}, testInfo) => {
-  const extensionPath = path.resolve("dist"); let context: BrowserContext | undefined;
+  const extensionPath = path.resolve(process.env.MONICA_UX_EXTENSION || 'dist'); let context: BrowserContext | undefined;
   try {
     context = await launchTestContext(testInfo.outputPath("provider-polish-profile"), { channel: "chromium", headless: true, locale: "zh-CN", colorScheme: "dark", viewport: { width: 1440, height: 1000 }, args: [`--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`] });
     const worker = context.serviceWorkers()[0] || await context.waitForEvent("serviceworker"); const extensionId = new URL(worker.url()).host;
@@ -115,7 +115,7 @@ test("provider page is compact and decorated icon glyphs are centered", async ({
 });
 
 test("manager sections remain readable with 200% text", async ({}, testInfo) => {
-  const extensionPath = path.resolve("dist"); let context: BrowserContext | undefined;
+  const extensionPath = path.resolve(process.env.MONICA_UX_EXTENSION || 'dist'); let context: BrowserContext | undefined;
   try {
     context = await launchTestContext(testInfo.outputPath("manager-large-text-profile"), {
       channel: "chromium",
@@ -239,7 +239,7 @@ test("manager sections remain readable with 200% text", async ({}, testInfo) => 
 });
 
 test("manager keeps wheel scrolling with thin scrollbars and without horizontal jitter", async ({}, testInfo) => {
-  const extensionPath = path.resolve("dist"); let context: BrowserContext | undefined;
+  const extensionPath = path.resolve(process.env.MONICA_UX_EXTENSION || 'dist'); let context: BrowserContext | undefined;
   try {
     context = await launchTestContext(testInfo.outputPath("manager-scrollbar-profile"), {
       channel: "chromium",
@@ -309,7 +309,7 @@ test("manager keeps wheel scrolling with thin scrollbars and without horizontal 
 });
 
 test("mobile manager actions remain complete with 200% text", async ({}, testInfo) => {
-  const extensionPath = path.resolve("dist"); let context: BrowserContext | undefined;
+  const extensionPath = path.resolve(process.env.MONICA_UX_EXTENSION || 'dist'); let context: BrowserContext | undefined;
   try {
     context = await launchTestContext(testInfo.outputPath("m"), {
       channel: "chromium",
@@ -356,7 +356,7 @@ test("mobile manager actions remain complete with 200% text", async ({}, testInf
 
 test("mobile manager dialogs remain complete with 200% text", async ({}, testInfo) => {
   test.slow();
-  const extensionPath = path.resolve("dist"); let context: BrowserContext | undefined;
+  const extensionPath = path.resolve(process.env.MONICA_UX_EXTENSION || 'dist'); let context: BrowserContext | undefined;
   try {
     context = await launchTestContext(testInfo.outputPath("d"), {
       channel: "chromium",
@@ -427,6 +427,7 @@ test("mobile manager dialogs remain complete with 200% text", async ({}, testInf
 
     await openSection("设置与备份");
     await page.locator('[data-settings-entry="backup"]').click();
+    await page.locator('.legacy-backup-options > summary').click();
     await page.getByRole("button", { name: "导出加密整库备份" }).click();
     dialog = dialogContent(page, { name: "导出加密整库备份" });
     await audit("备份", dialog);
@@ -436,7 +437,7 @@ test("mobile manager dialogs remain complete with 200% text", async ({}, testInf
 });
 
 test("manager dialogs use one-column large-text forms", async ({}, testInfo) => {
-  const extensionPath = path.resolve("dist"); let context: BrowserContext | undefined;
+  const extensionPath = path.resolve(process.env.MONICA_UX_EXTENSION || 'dist'); let context: BrowserContext | undefined;
   try {
     context = await launchTestContext(testInfo.outputPath("dialog-large-text-profile"), {
       channel: "chromium",
@@ -481,7 +482,7 @@ test("manager dialogs use one-column large-text forms", async ({}, testInfo) => 
 });
 
 test("MDBX2 WebDAV join dialog keeps large-text controls separated at 800px", async ({}, testInfo) => {
-  const extensionPath = path.resolve("dist"); let context: BrowserContext | undefined;
+  const extensionPath = path.resolve(process.env.MONICA_UX_EXTENSION || 'dist'); let context: BrowserContext | undefined;
   try {
     context = await launchTestContext(testInfo.outputPath("join-profile"), {
       channel: "chromium",
@@ -522,7 +523,7 @@ test("MDBX2 WebDAV join dialog keeps large-text controls separated at 800px", as
 });
 
 test("MDBX2 conflict manager is flat explicit and usable at 375px with large text", async ({}, testInfo) => {
-  const extensionPath = path.resolve("dist"); let context: BrowserContext | undefined;
+  const extensionPath = path.resolve(process.env.MONICA_UX_EXTENSION || 'dist'); let context: BrowserContext | undefined;
   try {
     context = await launchTestContext(testInfo.outputPath("mdbx2-conflict-polish-profile"), { channel: "chromium", headless: true, locale: "zh-CN", colorScheme: "dark", viewport: { width: 375, height: 900 }, args: [`--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`] });
     const worker = context.serviceWorkers()[0] || await context.waitForEvent("serviceworker"); const extensionId = new URL(worker.url()).host;
@@ -598,7 +599,7 @@ test("MDBX2 conflict manager is flat explicit and usable at 375px with large tex
 });
 
 test("MDBX2 snapshot manager is flat bounded and usable at 375px with large text", async ({}, testInfo) => {
-  const extensionPath = path.resolve("dist"); let context: BrowserContext | undefined;
+  const extensionPath = path.resolve(process.env.MONICA_UX_EXTENSION || 'dist'); let context: BrowserContext | undefined;
   try {
     context = await launchTestContext(testInfo.outputPath("mdbx2-snapshot-polish-profile"), { channel: "chromium", headless: true, locale: "zh-CN", colorScheme: "dark", viewport: { width: 375, height: 1000 }, args: [`--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`] });
     const worker = context.serviceWorkers()[0] || await context.waitForEvent("serviceworker"); const extensionId = new URL(worker.url()).host;
@@ -721,7 +722,7 @@ test("MDBX2 snapshot manager is flat bounded and usable at 375px with large text
 
 for (const width of [375, 768, 1280, 1440]) {
   test(`manager has no horizontal overflow at ${width}px`, async ({}, testInfo) => {
-    const extensionPath = path.resolve("dist"); let context: BrowserContext | undefined;
+    const extensionPath = path.resolve(process.env.MONICA_UX_EXTENSION || 'dist'); let context: BrowserContext | undefined;
     try {
       context = await launchTestContext(testInfo.outputPath(`viewport-${width}-profile`), { channel: "chromium", headless: true, locale: "zh-CN", viewport: { width, height: 900 }, args: [`--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`] });
       const worker = context.serviceWorkers()[0] || await context.waitForEvent("serviceworker"); const extensionId = new URL(worker.url()).host;
@@ -737,7 +738,7 @@ for (const width of [375, 768, 1280, 1440]) {
 }
 
 test("compact login list actions remain fully visible at a 1280px store viewport", async ({}, testInfo) => {
-  const extensionPath = path.resolve("dist"); let context: BrowserContext | undefined;
+  const extensionPath = path.resolve(process.env.MONICA_UX_EXTENSION || 'dist'); let context: BrowserContext | undefined;
   try {
     context = await launchTestContext(testInfo.outputPath("table-polish-profile"), { channel: "chromium", headless: true, locale: "zh-CN", viewport: { width: 1280, height: 800 }, args: [`--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`] });
     const worker = context.serviceWorkers()[0] || await context.waitForEvent("serviceworker"); const extensionId = new URL(worker.url()).host;

@@ -1765,3 +1765,7 @@
   outline-offset: 3px;
 }
 .source-session-details[open] > summary { margin-bottom: 8px; }
+
+.legacy-backup-options { margin-top: 20px; min-width: 0; }
+.legacy-backup-options > summary { cursor: pointer; padding: 12px 4px; overflow-wrap: anywhere; }
+.legacy-backup-options > summary:focus-visible { outline: 2px solid var(--app-primary); outline-offset: 2px; }

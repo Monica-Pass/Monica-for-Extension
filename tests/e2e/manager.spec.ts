@@ -5,7 +5,7 @@ import { writeFile } from "node:fs/promises";
 import path from "node:path";
 
 test("manager UI creates edits imports and deletes non-login vault records", async ({}, testInfo) => {
-  const extensionPath = path.resolve("dist");
+  const extensionPath = path.resolve(process.env.MONICA_UX_EXTENSION || 'dist');
   let context: BrowserContext | undefined;
   try {
     context = await launchTestContext(testInfo.outputPath("manager-profile"), {
@@ -126,7 +126,7 @@ test("manager UI creates edits imports and deletes non-login vault records", asy
 });
 
 test("manager rotates the master password and atomically restores an encrypted full backup", async ({}, testInfo) => {
-  const extensionPath = path.resolve("dist");
+  const extensionPath = path.resolve(process.env.MONICA_UX_EXTENSION || 'dist');
   let context: BrowserContext | undefined;
   try {
     context = await launchTestContext(testInfo.outputPath("lifecycle-profile"), {
@@ -157,6 +157,7 @@ test("manager rotates the master password and atomically restores an encrypted f
 
     await manager.getByRole("button", { name: "设置与备份" }).click();
     await manager.locator('[data-settings-entry="backup"]').click();
+    await manager.locator('.legacy-backup-options > summary').click();
     await manager.getByRole("button", { name: "导出加密整库备份" }).click();
     const exportDialog = dialogContent(manager, { name: "导出加密整库备份" });
     await exportDialog.getByLabel("当前主密码", { exact: true }).fill(originalPassword);
@@ -188,6 +189,7 @@ test("manager rotates the master password and atomically restores an encrypted f
     expect(removed.ok).toBe(true);
     await manager.getByRole("button", { name: "设置与备份" }).click();
     await manager.locator('[data-settings-entry="backup"]').click();
+    await manager.locator('.legacy-backup-options > summary').click();
     await manager.locator("label.file-action").filter({ hasText: "选择加密整库备份" }).locator('input[type="file"]').setInputFiles(backupPath);
     await manager.getByLabel("备份密码", { exact: true }).fill(originalPassword);
     await manager.getByLabel("恢复前的当前主密码").fill(rotatedPassword);
@@ -208,7 +210,7 @@ test("manager rotates the master password and atomically restores an encrypted f
 });
 
 async function launchManager(testInfo: TestInfo, profileName: string): Promise<{ context: BrowserContext; manager: Page }> {
-  const extensionPath = path.resolve("dist");
+  const extensionPath = path.resolve(process.env.MONICA_UX_EXTENSION || 'dist');
   const context = await launchTestContext(testInfo.outputPath(profileName), {
     channel: "chromium",
     headless: true, locale: "zh-CN",
@@ -236,6 +238,7 @@ test("encrypted backup dialog rejects mismatched password and produces no downlo
 
     await manager.getByRole("button", { name: "设置与备份" }).click();
     await manager.locator('[data-settings-entry="backup"]').click();
+    await manager.locator('.legacy-backup-options > summary').click();
     await manager.getByRole("button", { name: "导出加密整库备份" }).click();
     const exportDialog = dialogContent(manager, { name: "导出加密整库备份" });
     await exportDialog.getByLabel("当前主密码", { exact: true }).fill("export mismatch password");
@@ -266,6 +269,7 @@ test("encrypted backup dialog cancels without exporting", async ({}, testInfo) =
 
     await manager.getByRole("button", { name: "设置与备份" }).click();
     await manager.locator('[data-settings-entry="backup"]').click();
+    await manager.locator('.legacy-backup-options > summary').click();
     await manager.getByRole("button", { name: "导出加密整库备份" }).click();
     const exportDialog = dialogContent(manager, { name: "导出加密整库备份" });
     await exportDialog.getByLabel("备份密码 *", { exact: true }).fill("would-be-exported-value");
@@ -305,6 +309,7 @@ test("device-key vault restores an encrypted backup while leaving the current pa
 
     await manager.getByRole("button", { name: "设置与备份" }).click();
     await manager.locator('[data-settings-entry="backup"]').click();
+    await manager.locator('.legacy-backup-options > summary').click();
     await manager.getByRole("button", { name: "导出加密整库备份" }).click();
     const exportDialog = dialogContent(manager, { name: "导出加密整库备份" });
     const backupPassword = "independent-backup-password";
@@ -323,6 +328,7 @@ test("device-key vault restores an encrypted backup while leaving the current pa
     await manager.getByRole("button", { name: "更改主密码", exact: true }).click();
     await expect(manager.getByText(/主密码已更改/)).toBeVisible();
     await manager.locator('[data-settings-entry="backup"]').click();
+    await manager.locator('.legacy-backup-options > summary').click();
     await manager.getByRole("button", { name: "导出加密整库备份", exact: true }).click();
     const blockedExport = dialogContent(manager, { name: "导出加密整库备份" });
     await expect(blockedExport.getByRole("alert")).toContainText("设置主密码或注册 Windows Hello");

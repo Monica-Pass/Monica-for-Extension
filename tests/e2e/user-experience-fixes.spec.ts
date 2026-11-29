@@ -2,6 +2,7 @@ import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import path from 'node:path';
 import { launchEdgeContext } from './fixtures/edge';
 import { editContentSection } from './fixtures/material';
+import { readFile } from 'node:fs/promises';
 
 const password = 'Synthetic UX test password';
 async function setup(page: Page) {
@@ -11,14 +12,14 @@ async function setup(page: Page) {
   await page.getByRole('button', { name: '创建并解锁', exact: true }).click();
   await expect(page.locator('#primary-navigation')).toBeVisible();
 }
-async function launch(info: TestInfo) {
+async function launch(info: TestInfo, initialize = true) {
   const extension = path.resolve(process.env.MONICA_UX_EXTENSION || 'dist');
-  const context = await launchEdgeContext(info.outputPath('profile'), { locale: 'zh-CN', reducedMotion: 'reduce', viewport: { width: 1280, height: 900 }, args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`] });
+  const context = await launchEdgeContext(info.outputPath(initialize ? 'profile' : 'restore-profile'), { locale: 'zh-CN', reducedMotion: 'reduce', viewport: { width: 1280, height: 900 }, args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`] });
   try {
   const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker', { timeout: 15000 });
   const page = await context.newPage(); page.setDefaultTimeout(10000);
   const url = `chrome-extension://${new URL(worker.url()).host}/index.html`;
-  await page.goto(url); await setup(page);
+  await page.goto(url); if (initialize) await setup(page);
   return { context, page, url };
   } catch (error) { await context.close(); throw error; }
 }
@@ -63,6 +64,87 @@ test('unsaved login edits survive all dismiss paths and lock clears them', async
     await page.getByRole('button', { name: '解锁', exact: true }).click();
     await page.getByRole('button', { name: '编辑登录项', exact: true }).click();
     await expect(title).toHaveValue('Original account');
+  } finally { await context.close(); }
+});
+
+test('backup guidance supports independent local restore and actionable unlock recovery', async ({}, info) => {
+  test.setTimeout(120000);
+  const { context, page } = await launch(info);
+  let target: Awaited<ReturnType<typeof launch>> | undefined;
+  try {
+    await page.getByRole('button', { name: '新建', exact: true }).click();
+    await page.getByPlaceholder('为这个项目起个名称').fill('Backup UX record');
+    await page.getByRole('textbox', { name: '密码', exact: true }).fill('Synthetic retained password');
+    await page.getByRole('button', { name: '加密保存', exact: true }).click();
+    await expect(page.locator('#login-item-form')).toHaveCount(0);
+    page.once('dialog', async dialog => {
+      expect(dialog.message()).toContain('可在回收站恢复');
+      expect(dialog.message()).not.toContain('同步删除队列');
+      await dialog.dismiss();
+    });
+    await page.getByRole('button', { name: '删除登录项', exact: true }).click();
+    await page.getByRole('button', { name: '设置与备份', exact: true }).click();
+    await page.locator('[data-settings-entry="backup"]').click();
+    await expect(page.locator('.legacy-backup-options')).not.toHaveAttribute('open');
+    await page.getByRole('button', { name: '备份全部数据与恢复', exact: true }).click();
+    const backup = page.locator('[data-unified-backup]');
+    const backupPassword = 'Synthetic UX portable backup';
+    await backup.getByLabel('当前主密码', { exact: true }).fill(password);
+    await backup.getByLabel('备份密码 *', { exact: true }).fill(backupPassword);
+    await backup.getByLabel('确认备份密码 *', { exact: true }).fill(backupPassword);
+    await backup.getByRole('button', { name: '验证并生成备份', exact: true }).click();
+    await expect(backup.locator('[data-unified-inventory]')).toBeVisible();
+    await expect(backup.locator('.backup-source')).toContainText('Monica 本地库');
+    const downloading = page.waitForEvent('download');
+    await backup.getByRole('button', { name: /^(保存统一备份|确认保存部分备份)$/ }).click();
+    const archive = info.outputPath('synthetic.monica-backup'); await (await downloading).saveAs(archive);
+    await context.close();
+    target = await launch(info, false);
+    await target.page.getByRole('button', { name: '恢复备份', exact: true }).click();
+    await target.page.getByRole('button', { name: '选择备份并恢复', exact: true }).click();
+    const restore = target.page.locator('[data-unified-backup]');
+    await restore.locator('[data-unified-file]').setInputFiles(archive);
+    await restore.getByLabel('备份密码', { exact: true }).fill(backupPassword);
+    await restore.getByRole('button', { name: '解密并核对备份', exact: true }).click();
+    await restore.getByLabel('再次输入备份密码', { exact: true }).fill(backupPassword);
+    await restore.getByRole('button', { name: '恢复到此浏览器', exact: true }).click();
+    await restore.getByRole('button', { name: '确认恢复', exact: true }).click();
+    await expect(restore).toContainText('密码库已恢复，可以进入查看。');
+    await expect(restore).not.toContainText('外部连接已停用');
+    await restore.getByRole('button', { name: '进入密码库', exact: true }).click();
+    await target.page.getByRole('button', { name: '编辑登录项', exact: true }).click();
+    await expect(target.page.getByRole('textbox', { name: '密码', exact: true })).toHaveValue('Synthetic retained password');
+    await target.page.keyboard.press('Escape');
+    await target.page.getByRole('button', { name: '立即锁定', exact: true }).click();
+    await target.page.getByLabel('主密码', { exact: true }).fill('Wrong synthetic password');
+    await target.page.getByRole('button', { name: '解锁', exact: true }).click();
+    await expect(target.page.getByText(/请先检查输入法、大小写和主密码后重试/)).toBeVisible();
+    await expect(target.page.locator('.legacy-backup-options summary')).toBeVisible();
+    await target.page.getByLabel('主密码', { exact: true }).fill(backupPassword);
+    await target.page.getByRole('button', { name: '解锁', exact: true }).click();
+    await expect(target.page.getByText('Backup UX record', { exact: true })).toBeVisible();
+  } finally { await context.close(); await target?.context.close(); }
+});
+
+test('Wi-Fi steps detect a missing helper without claiming success or changing records', async ({}, info) => {
+  const { context, page } = await launch(info);
+  try {
+    const worker = context.serviceWorkers()[0];
+    await worker.evaluate(() => {
+      const connect = chrome.runtime.connectNative.bind(chrome.runtime);
+      chrome.runtime.connectNative = name => connect(name === 'com.monica_pass.mdbx2' ? 'com.monica_pass.missing_ux_helper' : name);
+    });
+    await page.getByRole('button', { name: '设置与备份', exact: true }).click();
+    await page.locator('[data-settings-entry="wifi-sync"]').click();
+    await expect(page.locator('[data-nearby-steps] li')).toHaveCount(3);
+    await page.getByRole('button', { name: '检测连接并查找设备', exact: true }).click();
+    await expect(page.getByRole('alert')).toContainText('本机通信组件');
+    await expect(page.locator('[data-nearby-steps]')).not.toContainText('通信组件已响应');
+    await page.getByRole('button', { name: '配置本机通信组件', exact: true }).click();
+    await expect(page.locator('[data-nearby-setup]')).toContainText('解压组件');
+    await expect(page.getByText('附近设备自动同步需要保持本页打开并连接本机通信组件。离开页面、锁库或断开组件后暂停；再次打开后恢复检查。')).toBeVisible();
+    expect(await page.evaluate(() => chrome.runtime.sendMessage({ type: 'VAULT_STATUS' }))).toMatchObject({ ok: true, data: 'unlocked' });
+    expect(await page.evaluate(() => chrome.runtime.sendMessage({ type: 'VAULT_LIST_ITEMS' }))).toMatchObject({ ok: true, data: [] });
   } finally { await context.close(); }
 });
 
@@ -149,5 +231,42 @@ test('inline generation preserves edits until applied and large-text icon contro
     await page.evaluate(() => { document.documentElement.style.fontSize = '100%'; });
     await page.getByRole('button', { name: '编辑登录项', exact: true }).click();
     await expect(passwordField).toHaveValue(generated);
+  } finally { await context.close(); }
+});
+
+test('new guidance and editor actions fit eight languages with large text', async ({}, info) => {
+  test.setTimeout(180000);
+  const { context, page, url } = await launch(info);
+  try {
+    for (const locale of ['zh-CN', 'en', 'ja', 'ko', 'de', 'es', 'ru', 'vi']) {
+      const dictionary = locale === 'zh-CN' ? {} : JSON.parse(await readFile(locale === 'en' ? 'src/i18n/ui-en.json' : `public/locales/ui-${locale}.json`, 'utf8'));
+      const t = (key: string) => dictionary[key] || key;
+      await page.evaluate(value => chrome.storage.local.set({ 'monica.locale': value }), locale);
+      await page.goto(url); await page.setViewportSize({ width: 320, height: 800 });
+      await page.emulateMedia({ colorScheme: ['en', 'ko', 'es', 'vi'].includes(locale) ? 'dark' : 'light' });
+      await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+      await page.getByRole('button', { name: t('新建'), exact: true }).click();
+      await page.getByPlaceholder(t('为这个项目起个名称')).fill('Synthetic locale draft');
+      await page.getByRole('button', { name: t('生成密码'), exact: true }).click();
+      await page.locator('.inline-generator-options').getByRole('button', { name: t('使用此密码'), exact: true }).click();
+      await page.keyboard.press('Escape');
+      const confirm = page.locator('[data-discard-dialog]');
+      await expect(confirm.getByRole('button', { name: t('继续编辑'), exact: true })).toBeInViewport();
+      expect(await confirm.locator('dialog').evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+      await page.screenshot({ path: info.outputPath(`draft-${locale}.png`) });
+      await confirm.getByRole('button', { name: t('放弃修改'), exact: true }).click();
+      await page.getByRole('button', { name: t('打开导航'), exact: true }).click();
+      await page.locator('#primary-navigation').getByRole('button', { name: /Passkey/ }).click();
+      await page.getByRole('button', { name: t('如何添加通行密钥'), exact: true }).click();
+      await expect(page.getByRole('heading', { name: t('如何添加通行密钥'), exact: true })).toBeVisible();
+      expect(await page.locator('m3e-dialog dialog').evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+      await page.keyboard.press('Escape');
+      await page.getByRole('button', { name: t('打开导航'), exact: true }).click();
+      await page.locator('#primary-navigation').getByRole('button', { name: t('设置与备份'), exact: true }).click();
+      await page.locator('[data-settings-entry="wifi-sync"]').click();
+      await expect(page.locator('[data-nearby-steps] li')).toHaveCount(3);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+      await page.screenshot({ path: info.outputPath(`wifi-${locale}.png`), fullPage: true });
+    }
   } finally { await context.close(); }
 });

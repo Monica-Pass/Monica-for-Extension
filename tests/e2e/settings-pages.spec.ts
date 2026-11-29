@@ -40,7 +40,7 @@ async function expectCenteredSwitches(page: Page) {
 }
 
 test('common settings act directly while grouped configuration pages retain focus and fit at 320px', async ({}, info) => {
-  const extension = path.resolve('dist');
+  const extension = path.resolve(process.env.MONICA_UX_EXTENSION || 'dist');
   const context = await launchEdgeContext(info.outputPath('profile'), {locale: 'zh-CN', colorScheme: 'dark', reducedMotion: 'reduce', viewport: {width: 1180, height: 1000},
     args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`]});
   try {
@@ -164,7 +164,7 @@ test('common settings act directly while grouped configuration pages retain focu
 });
 
 test('secondary settings retain autofill exclusions, toggles, protection changes and portable backup export', async ({}, info) => {
-  const extension = path.resolve('dist');
+  const extension = path.resolve(process.env.MONICA_UX_EXTENSION || 'dist');
   const context = await launchEdgeContext(info.outputPath('profile'), {locale: 'zh-CN', reducedMotion: 'reduce', viewport: {width: 1180, height: 950},
     args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`]});
   try {
@@ -193,6 +193,7 @@ test('secondary settings retain autofill exclusions, toggles, protection changes
     await expect(home).toBeVisible(); await open('protection');
     await expect(page.getByLabel('新主密码（可选）', {exact: true})).toHaveValue('');
     await back(); await open('backup');
+    await page.locator('.legacy-backup-options > summary').click();
     await page.getByRole('button', {name: '导出加密整库备份', exact: true}).click();
     const dialog = dialogContent(page, {name: '导出加密整库备份', exact: true});
     await dialog.getByLabel('当前主密码', {exact: true}).fill(secret);

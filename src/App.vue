@@ -347,7 +347,7 @@ const settingsEntries = computed(() => [
   {id: 'exclusions', group: 'filling', title: tr('自动填充排除项'), description: tr('自动填充 {0} 个 · 保存提示 {1} 个', {0: autofillSitePolicy.value.blockedHosts.length, 1: autofillSitePolicy.value.saveBlockedHosts.length}), icon: 'domain_disabled'},
   {id: 'protection', group: 'vault', title: tr('解锁与保护'), description: (windowsHelloProtectionMode.value === 'device-key' ? tr('设备密钥') : tr('主密码')) + ' · Windows Hello ' + (windowsHelloStatus.value?.vaultEnrolled ? tr('已注册') : tr('未注册')), icon: 'key_vertical'},
   {id: 'transfer', group: 'vault', title: tr('导入与导出'), description: tr('Android 备份、KeePass、JSON、CSV 与验证器'), icon: 'swap_vert'},
-  {id: 'backup', group: 'vault', title: tr('加密备份与恢复'), description: tr('完整备份插件，包括附件文件与连接配置。'), icon: 'encrypted'},
+  {id: 'backup', group: 'vault', title: tr('加密备份与恢复'), description: tr('备份全部数据，并核对各密码库的包含范围。'), icon: 'encrypted'},
   {id: 'diagnostics', group: 'general', title: tr('运行诊断'), description: tr('检查构建与组件状态，下载脱敏报告'), icon: 'info'},
   {id: 'updates', group: 'general', title: tr('检查更新'), description: `${tr('当前版本 {0}', {0: runtimeInfo.version})} · ${RELEASE_CODENAME}`, icon: 'download'}
 ]);
@@ -1169,7 +1169,7 @@ function sectionTitle(section: Section): string {
 }
 
 function sectionDescription(section: Section): string {
-  return ({ vault: tr('浏览当前范围内的全部项目。'), 'api-tokens': tr('管理服务商密钥、访问令牌与补充信息。'), passwords: tr('登录密码只在解锁后显示和编辑。'), wallet: tr('管理证件、账单地址、银行卡与支付账号。'), notes: tr('只管理加密安全笔记，不混入验证码。'), totp: tr('管理 TOTP、HOTP、Yandex、mOTP 和 Steam Guard 验证器。'), steam: tr('管理 Steam 登录批准、交易确认、库存、市场与授权设备。'), passkeys: tr('查看 Passkey 来源与使用状态；私钥始终保持隐藏。'), sends: tr('创建和管理 Bitwarden 文本与文件 Send；内容只在选择后由后台解密。'), archive: tr('归档项目从普通分类、自动填充和 Passkey 候选中隐藏，取消归档后恢复使用。'), trash: tr('远端回收站项目保存在加密墓碑中，可恢复且不会被静默永久删除。'), generator: tr('使用浏览器加密随机源生成密码、PIN 与密码短语。'), providers: tr('连接 MDBX2、Monica Android WebDAV、KeePass、Bitwarden 或使用本地库。'), cli: tr('管理本机 CLI 数据库、目录、密码与 AI 授权'), settings: tr('管理外观、导入导出与安全边界。') } as const)[section];
+  return ({ vault: tr('浏览当前范围内的全部项目。'), 'api-tokens': tr('管理服务商密钥、访问令牌与补充信息。'), passwords: tr('登录密码只在解锁后显示和编辑。'), wallet: tr('管理证件、账单地址、银行卡与支付账号。'), notes: tr('只管理加密安全笔记，不混入验证码。'), totp: tr('管理 TOTP、HOTP、Yandex、mOTP 和 Steam Guard 验证器。'), steam: tr('管理 Steam 登录批准、交易确认、库存、市场与授权设备。'), passkeys: tr('查看 Passkey 来源与使用状态；私钥始终保持隐藏。'), sends: tr('创建和管理 Bitwarden 文本与文件 Send；内容只在选择后由后台解密。'), archive: tr('归档项目从普通分类、自动填充和 Passkey 候选中隐藏，取消归档后恢复使用。'), trash: tr('已删除的项目可在此恢复，不会自动永久删除。'), generator: tr('使用浏览器加密随机源生成密码、PIN 与密码短语。'), providers: tr('连接 MDBX2、Monica Android WebDAV、KeePass、Bitwarden 或使用本地库。'), cli: tr('管理本机 CLI 数据库、目录、密码与 AI 授权'), settings: tr('管理外观、导入导出与安全边界。') } as const)[section];
 }
 
 function filterManagerItems(items: VaultItem[]): VaultItem[] {
@@ -1317,11 +1317,11 @@ function vaultItemStatus(item: VaultItem): string {
 async function removeVaultItem(item: VaultItem) {
   if (item.kind === "login") return removeCredential(item);
   if (item.kind === "opaque" && !isLocalOnlyVaultItem(item, providers.value)) { showNotice(item.readOnlyReason); return; }
-  if (!window.confirm(tr('确定删除“{0}”吗？{1}', { 0: item.title, 1: item.providerRefs.length ? tr('此操作会进入同步删除队列。') : "" }))) return;
+  if (!window.confirm(tr('将“{0}”移到回收站？可在回收站恢复。{1}', { 0: item.title, 1: isLocalOnlyVaultItem(item, providers.value) ? '' : tr('删除也会同步到关联的密码源。') }))) return;
   try {
     await vaultClient.deleteItem(item.id);
     await refreshItems();
-    showNotice(tr('{0}已删除。', { 0: itemKindLabel(item.kind) }));
+    showNotice(tr('已移到回收站，可在回收站恢复。'));
   } catch (error) {
     showNotice(errorMessage(error));
   }
@@ -1920,11 +1920,11 @@ async function removeCredential(item: LoginItem) {
     } catch (cause) { showNotice(cause instanceof Error ? cause.message : tr("删除失败，原账号保留。")); }
     return;
   }
-  if (!window.confirm(tr('确定删除“{0}”吗？此操作会进入同步删除队列。', { 0: item.title }))) return;
+  if (!window.confirm(tr('将“{0}”移到回收站？可在回收站恢复。{1}', { 0: item.title, 1: isLocalOnlyVaultItem(item, providers.value) ? '' : tr('删除也会同步到关联的密码源。') }))) return;
   try {
     await vaultClient.deleteItem(item.id);
     await refreshItems();
-    showNotice(tr('登录项已删除。'));
+    showNotice(tr('已移到回收站，可在回收站恢复。'));
   } catch (error) {
     showNotice(errorMessage(error));
   }
@@ -3018,12 +3018,12 @@ function errorCode(error: unknown): string | undefined {
               <button type="button" @click="chooseFirstRunAction('create')"><m3e-icon name="add" aria-hidden="true" /><span>{{ tr('创建密码库') }}</span><m3e-icon name="chevron_right" aria-hidden="true" /></button>
               <button type="button" @click="chooseFirstRunAction('mdbx')"><m3e-icon name="folder_open" aria-hidden="true" /><span>{{ tr('打开已有的密码库') }}</span><m3e-icon name="chevron_right" aria-hidden="true" /></button>
               <button type="button" @click="chooseFirstRunAction('wifi')"><m3e-icon name="wifi" aria-hidden="true" /><span>{{ tr('通过 Wi-Fi 导入') }}</span><m3e-icon name="chevron_right" aria-hidden="true" /></button>
-              <button type="button" @click="chooseFirstRunAction('restore')"><m3e-icon name="restore" aria-hidden="true" /><span>{{ tr('恢复插件备份') }}</span><m3e-icon name="chevron_right" aria-hidden="true" /></button>
+              <button type="button" @click="chooseFirstRunAction('restore')"><m3e-icon name="restore" aria-hidden="true" /><span>{{ tr('恢复备份') }}</span><m3e-icon name="chevron_right" aria-hidden="true" /></button>
             </div>
           </section>
           <form v-else class="stack auth-form" @submit.prevent="submitAuthForm">
           <button v-if="lifecycle === 'uninitialized'" type="button" class="auth-back" :disabled="authBusy || Boolean(securityBusy) || firstRunImportBusy" @click="chooseFirstRunAction('start')"><m3e-icon name="arrow_back" aria-hidden="true" />{{ tr('返回') }}</button>
-          <div class="login-heading"><h1 class="auth-step-heading" tabindex="-1">{{ lifecycle === 'uninitialized' ? authAction === 'wifi' ? tr('通过 Wi-Fi 导入') : authAction === 'create' ? tr('创建加密密码库') : authAction === 'mdbx' ? tr('打开已有的密码库') : tr('恢复插件备份') : tr('解锁 Monica') }}</h1><p class="supporting">{{ lifecycle === 'uninitialized' ? (authAction === 'wifi' ? tr('先设置本机保护，再从另一台设备接收。Wi-Fi 导入需要本机通信组件；取消或失败会保留已创建的密码库。') : authAction === 'create' ? tr('主密码可选，也可使用设备密钥。') : authAction === 'mdbx' ? tr('打开已有的 MDBX、KDBX 或完整备份，并同时选择插件保护方式。') : tr('恢复插件状态（条目与密码源配置）。独立 MDBX 数据库需要单独的 MDBX 备份。')) : protectionMode === 'device-key' ? tr('设备密钥模式可留空解锁。') : tr('输入主密码解锁。') }}</p></div>
+          <div class="login-heading"><h1 class="auth-step-heading" tabindex="-1">{{ lifecycle === 'uninitialized' ? authAction === 'wifi' ? tr('通过 Wi-Fi 导入') : authAction === 'create' ? tr('创建加密密码库') : authAction === 'mdbx' ? tr('打开已有的密码库') : tr('恢复备份') : tr('解锁 Monica') }}</h1><p class="supporting">{{ lifecycle === 'uninitialized' ? (authAction === 'wifi' ? tr('先设置本机保护，再从另一台设备接收。Wi-Fi 导入需要本机通信组件；取消或失败会保留已创建的密码库。') : authAction === 'create' ? tr('主密码可选，也可使用设备密钥。') : authAction === 'mdbx' ? tr('打开已有的 MDBX、KDBX 或完整备份，并同时选择插件保护方式。') : tr('选择备份并核对内容，再确认恢复。原文件会保留。')) : protectionMode === 'device-key' ? tr('设备密钥模式可留空解锁。') : tr('输入主密码解锁。') }}</p></div>
           <template v-if="lifecycle !== 'uninitialized' || authAction === 'create' || authAction === 'wifi'">
           <m3e-form-field v-field-label variant="outlined" hide-required-marker class="field auth-password-field"><label slot="label">{{ lifecycle === 'uninitialized' || protectionMode === 'device-key' ? tr('主密码（可选）') : tr('主密码') }}</label><input v-model="auth.masterPassword" :aria-label="tr('主密码')" type="password" :minlength="auth.masterPassword ? MIN_MASTER_PASSWORD_LENGTH : undefined" autocomplete="current-password" autofocus /></m3e-form-field>
           <m3e-form-field v-field-label variant="outlined" hide-required-marker v-if="lifecycle === 'uninitialized'" class="field auth-password-field"><label slot="label">{{ tr('确认主密码') }}</label><input v-model="auth.confirmation" type="password" :minlength="auth.confirmation ? MIN_MASTER_PASSWORD_LENGTH : undefined" autocomplete="new-password" /></m3e-form-field>
@@ -3037,18 +3037,19 @@ function errorCode(error: unknown): string | undefined {
           <p v-else-if="lifecycle === 'locked' && windowsHelloStatus?.vaultEnrolled && !windowsHelloStatus.native.available" class="supporting hello-status-note">{{ tr('Windows Hello 暂不可用。') }}</p>
           <p v-else-if="lifecycle === 'locked' && windowsHelloError" class="supporting hello-status-note">{{ tr('Windows Hello 状态检查失败。') }}</p>
           <p v-if="authError" class="form-error" role="alert">{{ authError }}</p>
+          <p v-if="authError && lifecycle === 'locked'" class="supporting">{{ tr('请先检查输入法、大小写和主密码后重试。若仍无法解锁，可展开备份恢复；恢复前请保留当前数据与原始备份。') }}</p>
           <m3e-button v-if="lifecycle !== 'uninitialized' || authAction === 'create' || authAction === 'wifi'" variant="filled" type="submit" :disabled="authBusy">{{ authBusy ? tr('处理中…') : lifecycle === 'uninitialized' ? authAction === 'wifi' ? tr('继续到 Wi-Fi 接收') : tr('创建并解锁') : tr('解锁') }}</m3e-button>
           <FirstRunMdbxImport v-if="lifecycle === 'uninitialized' && authAction === 'mdbx'" @completed="finishFirstRunMdbx" @busy-change="firstRunImportBusy = $event" />
-          <div v-if="lifecycle === 'uninitialized' && authAction === 'restore' || lifecycle === 'locked' && windowsHelloStatus?.vaultEnrolled" class="recovery-panel stack">
-            <m3e-button v-if="lifecycle === 'uninitialized'" variant="tonal" type="button" @click="unifiedBackupDialogOpen = true">{{ tr('恢复统一备份') }}</m3e-button>
-            <div><strong>{{ lifecycle === 'locked' ? tr('备份恢复') : tr('恢复插件备份') }}</strong><p class="supporting">{{ lifecycle === 'uninitialized' ? tr('恢复插件状态（条目与密码源配置）。独立 MDBX 数据库需要单独的 MDBX 备份。') : tr('选择备份文件恢复。') }}</p></div>
+          <div v-if="lifecycle === 'uninitialized' && authAction === 'restore' || lifecycle === 'locked' && (windowsHelloStatus?.vaultEnrolled || authError)" class="recovery-panel stack">
+            <m3e-button v-if="lifecycle === 'uninitialized'" variant="tonal" type="button" @click="unifiedBackupDialogOpen = true">{{ tr('选择备份并恢复') }}</m3e-button>
+            <details class="legacy-backup-options"><summary>{{ tr('旧版整库备份恢复') }}</summary><p class="supporting">{{ tr('用于恢复旧版 JSON 备份。请保留原文件，确认后才会写入。') }}</p>
             <label class="file-action"><m3e-icon name="upload" aria-hidden="true"></m3e-icon><span>{{ tr('选择加密整库备份') }}</span><input type="file" :aria-label="tr('选择加密整库备份')" accept="application/json,.json" @change="selectEncryptedBackup" /></label>
             <template v-if="selectedEncryptedBackup">
               <p class="supporting">{{ tr('已选择：{0}', { 0: selectedEncryptedBackupName }) }}</p>
               <m3e-form-field v-field-label variant="filled" hide-required-marker class="field"><label slot="label">{{ tr('备份密码') }}</label><input v-model="restoreForm.backupPassword" type="password" autocomplete="current-password" /></m3e-form-field>
               <m3e-button variant="tonal" type="button" :disabled="Boolean(securityBusy)" @click="restoreEncryptedVault">{{ securityBusy === 'restore' ? tr('正在恢复…') : lifecycle === 'locked' ? tr('验证备份并替换恢复') : tr('恢复并解锁') }}</m3e-button>
             </template>
-            <p v-if="securityError" class="form-error" role="alert">{{ securityError }}</p>
+            <p v-if="securityError" class="form-error" role="alert">{{ securityError }}</p></details>
           </div>
           </form>
         <div class="security-note"><m3e-icon name="encrypted"></m3e-icon><span>{{ tr('AES-256-GCM · 会话级解锁') }}</span></div>
@@ -3358,7 +3359,7 @@ function errorCode(error: unknown): string | undefined {
               @logout="logoutBitwarden"
               @remove="removeProvider"
             />
-            <m3e-card variant="filled" class="motion-card source-card" data-home-provider-id="local" tabindex="-1"><div slot="content" class="stack"><div class="source-title"><span class="source-icon"><m3e-icon name="database"></m3e-icon></span><div><h2>{{ tr('Monica 本地库') }}</h2><p>{{ tr('加密 IndexedDB 信封') }}</p></div></div><p class="supporting">{{ externalProviders.length ? tr('可与外部密码源并存。') : tr('当前唯一的密码源。') }}</p><span class="state state-healthy">{{ tr('已连接') }}</span><div class="source-actions"><m3e-button variant="tonal" @click="openMdbx2BatchTransfer()"><m3e-icon slot="icon" name="drive_file_move" />{{ tr('批量传输') }}</m3e-button><m3e-button variant="text" :disabled="diagnosticBusy" @click="exportProviderDiagnostics"><m3e-icon slot="icon" name="download"></m3e-icon>{{ diagnosticBusy ? tr('正在导出…') : tr('导出脱敏诊断') }}</m3e-button></div></div></m3e-card>
+            <m3e-card variant="filled" class="motion-card source-card" data-home-provider-id="local" tabindex="-1"><div slot="content" class="stack"><div class="source-title"><span class="source-icon"><m3e-icon name="database"></m3e-icon></span><div><h2>{{ tr('Monica 本地库') }}</h2><p>{{ tr('仅保存在此浏览器，内容已加密。') }}</p></div></div><p class="supporting">{{ externalProviders.length ? tr('可与外部密码源并存。') : tr('当前唯一的密码源。') }}</p><span class="state state-healthy">{{ tr('已连接') }}</span><div class="source-actions"><m3e-button variant="tonal" @click="openMdbx2BatchTransfer()"><m3e-icon slot="icon" name="drive_file_move" />{{ tr('批量传输') }}</m3e-button><m3e-button variant="text" :disabled="diagnosticBusy" @click="exportProviderDiagnostics"><m3e-icon slot="icon" name="download"></m3e-icon>{{ diagnosticBusy ? tr('正在导出…') : tr('导出脱敏诊断') }}</m3e-button></div></div></m3e-card>
           </div>
         </section>
 
@@ -3402,7 +3403,7 @@ function errorCode(error: unknown): string | undefined {
             <p v-else class="supporting">{{ tr('解锁密码库后即可注册本机凭据。') }}</p>
             <div class="source-actions"><m3e-button v-if="!windowsHelloStatus?.vaultEnrolled" variant="filled" :aria-label="tr('注册 Windows Hello 本机凭据')" :disabled="Boolean(windowsHelloBusy) || windowsHelloStatus?.protectionMode !== 'device-key' || !windowsHelloStatus?.native.available" @click="enrollWindowsHello"><m3e-icon slot="icon" name="fingerprint"></m3e-icon>{{ windowsHelloBusy === 'enroll' ? tr('正在注册…') : tr('注册本机凭据') }}</m3e-button><m3e-button v-else variant="text" :disabled="Boolean(windowsHelloBusy)" @click="revokeWindowsHello"><m3e-icon slot="icon" name="delete"></m3e-icon>{{ windowsHelloBusy === 'revoke' ? tr('正在撤销…') : tr('撤销本机绑定') }}</m3e-button><m3e-button variant="text" :disabled="Boolean(windowsHelloBusy)" @click="refreshWindowsHelloStatus"><m3e-icon slot="icon" name="refresh"></m3e-icon>{{ tr('刷新状态') }}</m3e-button></div>
             <p v-if="windowsHelloError" class="form-error" role="alert">{{ windowsHelloError }}</p></section></template>
-          <template #backup><m3e-button variant="filled" type="button" @click="unifiedBackupDialogOpen = true">{{ tr('统一加密备份与恢复') }}</m3e-button><section class="settings-content" aria-labelledby="settings-backup-heading"><h2 id="settings-backup-heading">{{ tr('加密整库备份') }}</h2><p class="supporting">{{ tr('使用独立密码加密备份。') }}</p>
+          <template #backup><p class="supporting">{{ tr('备份全部数据，并核对各密码库的包含范围。') }}</p><m3e-button variant="filled" type="button" @click="unifiedBackupDialogOpen = true">{{ tr('备份全部数据与恢复') }}</m3e-button><details class="legacy-backup-options"><summary>{{ tr('其他备份格式与本机恢复') }}</summary><section class="settings-content" aria-labelledby="settings-backup-heading"><h2 id="settings-backup-heading">{{ tr('加密整库备份') }}</h2><p class="supporting">{{ tr('使用独立密码加密备份。') }}</p>
             <m3e-button variant="tonal" :aria-label="tr('导出加密整库备份')" :disabled="Boolean(securityBusy)" @click="openExportBackupDialog"><m3e-icon slot="icon" name="encrypted"></m3e-icon>{{ securityBusy === 'export' ? tr('正在导出…') : tr('导出备份') }}</m3e-button>
             <label class="file-action"><m3e-icon name="upload"></m3e-icon><span>{{ tr('选择加密整库备份') }}</span><input type="file" accept="application/json,.json" @change="selectEncryptedBackup" /></label>
             <template v-if="selectedEncryptedBackup">
@@ -3412,7 +3413,7 @@ function errorCode(error: unknown): string | undefined {
               <m3e-button variant="filled" :disabled="Boolean(securityBusy)" @click="restoreEncryptedVault">{{ securityBusy === 'restore' ? tr('正在验证并恢复…') : tr('验证并替换当前密码库') }}</m3e-button>
             </template><p v-if="securityError" class="form-error" role="alert">{{ securityError }}</p></section>
 <VaultStoragePanel @export-recovery="exportRecoveryCopy" />
-</template>
+</details></template>
         </SettingsNavigation>
         <ListPagination :page="listPagination.page.value" :total="listTotal" target="main-content" @change="listPagination.change" />
         </div>
@@ -3621,7 +3622,7 @@ function errorCode(error: unknown): string | undefined {
       @confirm="submitConfirmationAction"
     />
 
-    <UnifiedBackupDialog v-if="unifiedBackupDialogOpen" :mode="protectionMode" :hello-available="Boolean(windowsHelloStatus?.unlockAvailable)" :initialized="lifecycle === 'unlocked'" @close="unifiedBackupDialogOpen = false" @restored="finishFirstRunMdbx([], protectionMode === 'device-key' ? 'device-key' : 'master-password')" />
+    <UnifiedBackupDialog v-if="unifiedBackupDialogOpen" :mode="protectionMode" :hello-available="Boolean(windowsHelloStatus?.unlockAvailable)" :initialized="lifecycle === 'unlocked'" @close="unifiedBackupDialogOpen = false" @enter-vault="unifiedBackupDialogOpen = false; navigate('vault')" @restored="finishFirstRunMdbx([], protectionMode === 'device-key' ? 'device-key' : 'master-password')" />
     <AuthenticatedExportDialog v-if="exportBackupDialogOpen && lifecycle === 'unlocked'" :format="exportFormat" :mode="protectionMode" :hello-available="Boolean(windowsHelloStatus?.unlockAvailable)" :count="vaultItems.length" :recovery-id="exportRecoveryId" @close="closeExportBackupDialog" @exported="finishAuthenticatedExport" />
   </m3e-theme>
 </template>

@@ -11,7 +11,7 @@ test('fresh export authentication and optional clipboard expiry use production E
   // Explicit permission-granted test fixture; production JavaScript is unchanged.
   // The real optional permission bubble remains a manual acceptance item.
   const extension = info.outputPath('permission-granted-extension');
-  await mkdir(extension,{recursive:true}); await cp(path.resolve('dist'),extension,{recursive:true});
+  await mkdir(extension,{recursive:true}); await cp(path.resolve(process.env.MONICA_UX_EXTENSION || 'dist'),extension,{recursive:true});
   const manifestPath=path.join(extension,'manifest.json'); const manifest=JSON.parse(await readFile(manifestPath,'utf8'));
   manifest.permissions.push(...manifest.optional_permissions); delete manifest.optional_permissions;
   await writeFile(manifestPath,JSON.stringify(manifest));
@@ -90,7 +90,7 @@ test('fresh export authentication and optional clipboard expiry use production E
 });
 
 test('encrypted checkpoints survive reopening, require authentication, and diagnostics stay redacted', async ({}, info) => {
-  const extension=path.resolve('dist');
+  const extension=path.resolve(process.env.MONICA_UX_EXTENSION || 'dist');
   const context=await launchEdgeContext(info.outputPath('profile'),{locale:'zh-CN',viewport:{width:1100,height:900},args:[`--disable-extensions-except=${extension}`,`--load-extension=${extension}`]});
   try {
     const worker=context.serviceWorkers()[0]||await context.waitForEvent('serviceworker');
@@ -129,6 +129,7 @@ test('encrypted checkpoints survive reopening, require authentication, and diagn
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
     await page.screenshot({path:info.outputPath('diagnostics-mobile.png'),fullPage:true,animations:'disabled'});
     await page.locator('[data-settings-back]').click();await page.locator('[data-settings-entry="backup"]').click();
+    await page.locator('.legacy-backup-options > summary').click();
     await expect(page.getByText('容量与本机恢复副本',{exact:true})).toBeVisible();
     await page.screenshot({path:info.outputPath('recovery-mobile.png'),fullPage:true,animations:'disabled'});
     expect((await send(page,{type:'VAULT_RECOVERY_CLEAR',confirmed:true})).ok).toBe(true);

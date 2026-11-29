@@ -15,7 +15,7 @@ test('unified production backup restores encrypted native history and attachment
   const fixture = JSON.parse(await readFile(path.join(fixtureRoot!, 'fixture.json'), 'utf8'));
   const bytes = await readFile(path.join(fixtureRoot!, 'synthetic-conflicts.zip'));
   const master = 'Synthetic unified current password', backupPassword = 'Synthetic unified portable password';
-  const extension = path.resolve('dist'), contexts: BrowserContext[] = [];
+  const extension = path.resolve(process.env.MONICA_UX_EXTENSION || 'dist'), contexts: BrowserContext[] = [];
   async function launch(label: string) {
     const context = await launchEdgeContext(info.outputPath(label), { locale: 'zh-CN', reducedMotion: 'reduce', viewport: { width: 1100, height: 950 },
       args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`] }); contexts.push(context);
@@ -27,7 +27,7 @@ test('unified production backup restores encrypted native history and attachment
   const openSettings = async (page: Page) => {
     await page.getByRole('button', { name: '设置与备份', exact: true }).click();
     await page.locator('[data-settings-entry="backup"]').click();
-    await page.getByRole('button', { name: '统一加密备份与恢复', exact: true }).click();
+    await page.getByRole('button', { name: '备份全部数据与恢复', exact: true }).click();
     return page.locator('[data-unified-backup]');
   };
   try {
@@ -75,7 +75,7 @@ test('unified production backup restores encrypted native history and attachment
         document.documentElement.style.colorScheme = ['en', 'ko', 'es', 'vi'].includes(value) ? 'dark' : 'light';
       }, locale);
       const dictionary = locale === 'zh-CN' ? {} : JSON.parse(await readFile(locale === 'en' ? 'src/i18n/ui-en.json' : `public/locales/ui-${locale}.json`, 'utf8'));
-      await expect(dialog.getByRole('heading', { name: dictionary['统一加密备份与恢复'] || '统一加密备份与恢复', exact: true })).toBeVisible();
+      await expect(dialog.getByRole('heading', { name: dictionary['备份全部数据与恢复'] || '备份全部数据与恢复', exact: true })).toBeVisible();
       expect(await source.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
       await source.screenshot({ path: info.outputPath(`backup-${locale}.png`) });
     }
@@ -89,8 +89,8 @@ test('unified production backup restores encrypted native history and attachment
 
     const target = await launch('target-profile');
     await expect.poll(() => send(target, { type: 'VAULT_STATUS' })).toBe('uninitialized');
-    await target.getByRole('button', { name: /恢复插件备份/ }).click();
-    await target.getByRole('button', { name: '恢复统一备份', exact: true }).click();
+    await target.getByRole('button', { name: /恢复备份/ }).click();
+    await target.getByRole('button', { name: '选择备份并恢复', exact: true }).click();
     const restore = target.locator('[data-unified-backup]');
     const damaged = Buffer.from(encrypted); damaged[damaged.length - 1] ^= 1;
     await restore.locator('[data-unified-file]').setInputFiles({ name: 'damaged.monica-backup', mimeType: 'application/octet-stream', buffer: damaged });
@@ -102,7 +102,7 @@ test('unified production backup restores encrypted native history and attachment
     await restore.getByRole('button', { name: '解密并核对备份', exact: true }).click();
     await expect(restore.locator('[data-unified-inventory]')).toContainText(name);
     await restore.getByLabel('再次输入备份密码', { exact: true }).fill(backupPassword);
-    await restore.getByRole('button', { name: '恢复扩展状态到空配置', exact: true }).click();
+    await restore.getByRole('button', { name: '恢复到此浏览器', exact: true }).click();
     await restore.getByRole('button', { name: '确认恢复', exact: true }).click();
     await expect(restore).toContainText('扩展状态已恢复');
     const restoredSources = await send(target, { type: 'PROVIDER_LIST' });

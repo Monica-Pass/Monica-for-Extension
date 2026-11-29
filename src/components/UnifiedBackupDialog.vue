@@ -10,7 +10,7 @@ import { bytesToBase64 } from '../security/encoding';
 import SettingsPasswordField from './SettingsPasswordField.vue';
 
 defineProps<{ mode: 'master-password' | 'device-key' | 'unknown'; helloAvailable: boolean; initialized: boolean }>();
-const emit = defineEmits<{ close: []; restored: [] }>();
+const emit = defineEmits<{ close: []; restored: []; enterVault: [] }>();
 const masterPassword = ref(''), backupPassword = ref(''), confirmation = ref('');
 const vaultPassword = ref(''), keyFile = shallowRef<File>(), unlockMethod = ref<'password' | 'security-key' | 'password-security-key'>('password');
 const chosen = shallowRef<File>(), opened = shallowRef<OpenUnifiedBackup>();
@@ -18,6 +18,8 @@ const output = shallowRef<{ bytes: Uint8Array; manifest: UnifiedBackupManifest }
 const selectedSource = ref(''), confirmationAction = ref<'extension' | 'source' | ''>('');
 const busy = ref(false), error = ref(''), status = ref('');
 const sourceResults = ref<Record<string, string>>({});
+const extensionRestored = ref(false);
+const sourceKindLabel = (kind: string) => ({ local: tr('Monica 本地库'), mdbx2: 'MDBX', keepass: 'KeePass', bitwarden: 'Bitwarden', 'monica-webdav': 'Monica WebDAV' } as Record<string, string>)[kind] || kind;
 watch([selectedSource, unlockMethod], () => { confirmationAction.value = ''; vaultPassword.value = ''; keyFile.value = undefined; });
 const manifest = computed(() => opened.value?.manifest ?? output.value?.manifest);
 const available = computed(() => opened.value?.manifest.sources.filter(row => row.kind === 'mdbx2' && row.file) ?? []);
@@ -26,7 +28,7 @@ function clearSecrets() { masterPassword.value = backupPassword.value = confirma
 function clearFiles() {
   if (opened.value) for (const bytes of Object.values(opened.value.files)) bytes.fill(0);
   output.value?.bytes.fill(0); output.value = undefined; opened.value = undefined; chosen.value = undefined;
-  selectedSource.value = ''; confirmationAction.value = ''; sourceResults.value = {};
+  selectedSource.value = ''; confirmationAction.value = ''; sourceResults.value = {}; extensionRestored.value = false;
 }
 function cancel() { epoch++; controller.abort(); clearSecrets(); clearFiles(); }
 function close() { cancel(); emit('close'); }
@@ -86,7 +88,7 @@ function restoreExtension() {
   confirmationAction.value = '';
   void run(async current => {
     await vaultClient.restoreIndependentBackup(backup, secret);
-    if (current()) { emit('restored'); status.value = tr('扩展状态已恢复；外部连接已停用，请逐个接入独立库副本。'); }
+    if (current()) { emit('restored'); extensionRestored.value = true; status.value = opened.value?.manifest.sources.some(source => source.kind !== 'local') ? tr('扩展状态已恢复；外部连接已停用，请逐个接入独立库副本。') : tr('密码库已恢复，可以进入查看。'); }
   });
 }
 function restoreSource() {
@@ -109,7 +111,7 @@ function restoreSource() {
 <template>
   <div class="modal-backdrop" @mousedown.self="close">
     <section class="editor-dialog unified-backup-dialog" role="dialog" aria-modal="true" aria-labelledby="unified-backup-title" data-unified-backup>
-      <header><h2 id="unified-backup-title">{{ tr('统一加密备份与恢复') }}</h2><m3e-icon-button :aria-label="tr('关闭')" @click="close"><m3e-icon name="close" /></m3e-icon-button></header>
+      <header><h2 id="unified-backup-title">{{ tr('备份全部数据与恢复') }}</h2><m3e-icon-button :aria-label="tr('关闭')" @click="close"><m3e-icon name="close" /></m3e-icon-button></header>
       <div class="stack backup-content">
         <p class="supporting">{{ tr('逐来源打包扩展状态、可读恢复副本及完整 MDBX / KDBX。各库为独立时间点，最多 256 MiB。') }}</p>
         <p class="settings-safety-note">{{ tr('云端及其他外部来源、Wi-Fi 传输暂存和硬件密钥不包含。原生库仍需原解锁凭据。') }}</p>
@@ -131,7 +133,7 @@ function restoreSource() {
           <p>{{ tr('恢复副本：{0} / {1}', { 0: manifest.recoveryCopies.filter(row => row.file).length, 1: manifest.recoveryCopies.length }) }}</p>
           <p v-if="manifest.recoveryRecords" class="settings-safety-note">{{ tr('存在 {0} 条保留操作记录，需要原环境核对；此处不恢复扩展状态。', { 0: manifest.recoveryRecords }) }}</p>
           <article v-for="source in manifest.sources" :key="source.id" class="backup-source">
-            <strong>{{ source.name }}</strong><span>{{ source.kind }}</span>
+            <strong>{{ source.name }}</strong><span>{{ sourceKindLabel(source.kind) }}</span>
             <p>{{ tr(source.status === 'included' ? source.file ? '已包含完整原生库、历史及随库附件。' : '已包含在扩展状态中。' : source.status === 'missing' ? '原生库缺失：请解锁来源、检查可用空间后重新备份。' : '仅包含扩展已有内容与配置，不含完整外部库。') }}</p>
             <p v-if="sourceResults[source.id]" role="status">{{ sourceResults[source.id] }}</p>
             <m3e-button v-if="opened && source.file" type="button" variant="text" :disabled="busy" @click="extract(source)">{{ tr('另存原生加密文件') }}</m3e-button>
@@ -141,7 +143,7 @@ function restoreSource() {
             <p class="supporting">{{ tr('扩展状态只恢复到空配置；旧连接停用，接收授权需要重新确认。原备份与原始库保持保留。') }}</p>
             <template v-if="!initialized && !manifest.recoveryRecords">
               <SettingsPasswordField v-model="backupPassword" :label="tr('再次输入备份密码')" autocomplete="current-password" />
-              <m3e-button type="button" variant="tonal" :disabled="busy || !backupPassword" @click="confirmationAction = 'extension'">{{ tr('恢复扩展状态到空配置') }}</m3e-button>
+              <m3e-button type="button" variant="tonal" :disabled="busy || !backupPassword" @click="confirmationAction = 'extension'">{{ tr('恢复到此浏览器') }}</m3e-button>
             </template>
             <template v-if="initialized && available.length">
               <label class="stack"><span>{{ tr('接入独立 MDBX 副本') }}</span><select v-model="selectedSource" :disabled="busy"><option v-for="source in available" :key="source.id" :value="source.id">{{ source.name }}</option></select></label>
@@ -160,6 +162,7 @@ function restoreSource() {
           <m3e-button type="button" variant="filled" :disabled="busy" @click="confirmationAction === 'extension' ? restoreExtension() : restoreSource()">{{ tr('确认恢复') }}</m3e-button>
           <m3e-button type="button" variant="text" :disabled="busy" @click="confirmationAction = ''">{{ tr('返回') }}</m3e-button>
         </section>
+        <m3e-button v-if="extensionRestored" variant="filled" :disabled="busy" @click="emit('enterVault')">{{ tr('进入密码库') }}</m3e-button>
         <p v-if="busy" role="status">{{ tr('正在处理…') }}</p><p v-if="error" role="alert" class="form-error">{{ error }}</p><p v-if="status" role="status">{{ status }}</p>
       </div>
     </section>

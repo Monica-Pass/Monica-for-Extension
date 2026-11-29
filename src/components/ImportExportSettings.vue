@@ -19,7 +19,7 @@ const preview = shallowRef<FileImportPreview>();
 const busy = ref(false), error = ref(''), status = ref(''), authenticating = ref(false);
 let active = true;
 const formats: { value: ExportFormat; label: string; hint: string }[] = [
-  { value: 'zip', label: 'Monica ZIP', hint: 'Android 项目备份，可设置文件密码。' },
+  { value: 'zip', label: 'Monica ZIP', hint: '用于交换项目，不是完整备份；不含附件和连接配置。'  },
   { value: 'kdbx', label: 'KeePass KDBX', hint: '加密数据库，需要设置文件密码。' },
   { value: 'json', label: 'Monica JSON', hint: '全部项目，保留插件字段。' },
   { value: 'csv', label: '密码 CSV', hint: '仅登录项：标题、网址、账号、密码、备注、OTP 与分类。' },
