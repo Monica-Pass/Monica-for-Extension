@@ -3,6 +3,7 @@ import { getUiLocale, tr } from '../i18n/runtime';
 import type { PasskeyPromptContext } from "../runtime/messages";
 import { PROMPT_BASE_STYLES, promptIcon } from "./prompt-styles";
 import { createMonicaLogo } from "./brand-logo";
+import { passkeyFailureGuidance } from '../passkey/diagnostics';
 
 const HOST_ID = "monica-passkey-prompt-host";
 const TEST_ROOTS = new WeakMap<HTMLElement, ShadowRoot>();
@@ -251,13 +252,14 @@ export function renderPasskeyPrompt(
       cleanup();
       if (next) renderPasskeyPrompt(next, accept, dismiss, rootDocument, options);
     }).catch((error) => {
+      if (removed) return;
       busy = false;
       card.removeAttribute("aria-busy");
       for (const control of busyControls) control.disabled = false;
       if (targetSelect) targetSelect.disabled = false;
       status.className = "status error";
       status.setAttribute("role", "alert");
-      i18n.text(status, () => error instanceof Error ? error.message : tr('Passkey 操作失败，请重试。'));
+      i18n.text(status, () => `${error instanceof Error ? error.message : tr('Passkey 操作失败，请重试。')} ${tr(passkeyFailureGuidance((error as { code?: string } | null)?.code))}`);
       (useNativeAuthenticator ? nativeButton : confirm)?.focus();
     });
   };

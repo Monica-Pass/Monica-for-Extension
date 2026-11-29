@@ -4,6 +4,7 @@ import type { PasskeyItem, ProviderAccount } from '../core/model';
 import { capabilityLabel, capabilityReasonText, passkeyCapability, type KeyCapability } from '../passkey/capability';
 import { managerPasskeyInspector } from '../manager/passkey-capability';
 import { tr } from '../i18n';
+import { PASSKEY_REFRESH_GUIDANCE, PASSKEY_WEBSITE_GUIDANCE } from '../passkey/diagnostics';
 
 const props = defineProps<{item: PasskeyItem; providers: ProviderAccount[]; detail?: boolean}>();
 const key = ref<KeyCapability>('checking');
@@ -33,6 +34,7 @@ const icon = computed(() => tone.value === 'error' ? 'warning' : tone.value === 
     </dl>
     <ul v-if="reasonTexts.length" class="passkey-capability-reasons"><li v-for="reason in reasonTexts" :key="reason">{{ reason }}</li></ul>
     <p v-if="status.localStorageOnly" class="passkey-capability-storage">{{ tr('当前保存在 Monica 本地库，尚未连接同步；这不代表密钥只能在本机使用。') }}</p>
+    <details class="passkey-capability-storage"><summary>{{ tr('登录失败时可以怎么做？') }}</summary><p>{{ tr(PASSKEY_REFRESH_GUIDANCE) }}</p><p>{{ tr(PASSKEY_WEBSITE_GUIDANCE) }}</p></details>
   </section>
   <span v-else class="passkey-status-badges" :title="reasonTexts.join('\n') || tr('密钥可用于签名；登录结果仍由网站验证。')">
     <span class="passkey-status-badge" :data-capability="tone"><m3e-icon :name="icon" aria-hidden="true" />{{ label }}</span>

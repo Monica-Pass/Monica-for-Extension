@@ -143,9 +143,16 @@ for (const lifecycle of ['warm', 'cold-worker', 'extension-reload', 'mdbx-browse
           await navigator.credentials.get({ signal: abort.signal, publicKey: { challenge: new Uint8Array(32).fill(63),
             rpId: rp, allowCredentials: [{ type: 'public-key', id: Uint8Array.from(atob(id.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)) }], timeout: 1000 } });
           return 'unexpected-signature';
-        } catch { return 'refresh-required'; } finally { clearTimeout(timer); }
+        } catch (error) { return { name: (error as Error).name, message: (error as Error).message }; } finally { clearTimeout(timer); }
       }, { rp, id: registered.id });
-      expect(stale).toBe('refresh-required');
+      expect(stale).toMatchObject({ name: 'NotAllowedError', message: expect.stringContaining('刷新当前网站页面') });
+      await expect(page.locator('#monica-passkey-notice-host')).toHaveCount(1);
+      await expect(page.locator('#monica-passkey-prompt-host')).toHaveCount(0);
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.addStyleTag({ content: 'html { font-size: 150%; }' });
+      await page.screenshot({ path: info.outputPath('stale-page-notice.png') });
+      await page.keyboard.press('Escape');
+      await expect(page.locator('#monica-passkey-notice-host')).toHaveCount(0);
       const state = await manager.evaluate(() => chrome.runtime.sendMessage({ type: 'VAULT_STATUS' }));
       if (state.data === 'locked') expect(await manager.evaluate(password => chrome.runtime.sendMessage({ type: 'VAULT_UNLOCK', masterPassword: password }), password)).toMatchObject({ ok: true });
       await page.reload(); await cdp.detach();

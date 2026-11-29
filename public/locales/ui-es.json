@@ -4401,5 +4401,14 @@
   "部分备份，请核对缺失内容": "Copia parcial: revisa lo que falta",
   "页面已隐藏，备份内容已清除。": "Página oculta; contenido de copia borrado de la vista.",
   "验证并生成备份": "Verificar y generar copia",
-  "恢复统一备份": "Restaurar copia unificada"
+  "恢复统一备份": "Restaurar copia unificada",
+  "扩展已更新或重新加载，此页面与 Monica 的连接已失效。请先保存网页中未提交的内容，再刷新当前网站页面并重试。": "La extensión se actualizó o recargó y esta página perdió la conexión con Monica. Guarda el contenido sin enviar, actualiza este sitio e inténtalo de nuevo.",
+  "若网站仍拒绝登录，请先用原设备或其他方式登录网站，再在网站的安全设置中重新注册 Passkey。修改本地签名计数不能修复网站记录。": "Si el sitio sigue rechazando el acceso, usa el dispositivo original u otro método y registra un nuevo Passkey en los ajustes de seguridad del sitio. Cambiar el contador local de firmas no repara el registro del sitio.",
+  "保存结果尚未确认。请保留当前密码库，并先检查网站和 Monica 中是否已有此 Passkey；不要删除记录或重复注册。": "El resultado del guardado no está confirmado. Conserva la bóveda y comprueba si el Passkey existe en el sitio y en Monica. No borres el registro ni lo vuelvas a registrar.",
+  "网站已排除此凭据。请尝试使用已有 Passkey 登录，或在网站安全设置中管理已注册凭据。": "El sitio excluyó esta credencial. Intenta acceder con el Passkey existente o administra las credenciales registradas en los ajustes de seguridad del sitio.",
+  "操作已取消。需要继续时，请从网站重新发起请求。": "La operación se canceló. Para continuar, inicia una nueva solicitud desde el sitio.",
+  "请打开 Monica 确认密码库已解锁，再从网站重新发起请求。": "Abre Monica y confirma que la bóveda está desbloqueada; después inicia una nueva solicitud desde el sitio.",
+  "请在 Monica 中检查此 Passkey 的使用状态、私钥和密码源连接，也可选择网站支持的其他登录方式。": "Comprueba el estado, la clave privada y la conexión de origen del Passkey en Monica, o elige otro método de acceso compatible con el sitio.",
+  "请检查 Monica 中的 Passkey 使用状态和密码源连接。若问题持续，请记录浏览器版本和失败步骤，勿提供私钥或密码。": "Comprueba el estado del Passkey y la conexión de origen en Monica. Si el problema continúa, anota la versión del navegador y los pasos que fallan. No compartas claves privadas ni contraseñas.",
+  "登录失败时可以怎么做？": "¿Qué puedo hacer si falla el acceso?"
 }

@@ -4401,5 +4401,14 @@
   "部分备份，请核对缺失内容": "Partial backup: review missing content",
   "页面已隐藏，备份内容已清除。": "Page hidden; backup contents cleared.",
   "验证并生成备份": "Verify and generate backup",
-  "恢复统一备份": "Restore unified backup"
+  "恢复统一备份": "Restore unified backup",
+  "扩展已更新或重新加载，此页面与 Monica 的连接已失效。请先保存网页中未提交的内容，再刷新当前网站页面并重试。": "The extension was updated or reloaded, and this page has lost its connection to Monica. Save any unsent page content, then refresh this website and try again.",
+  "若网站仍拒绝登录，请先用原设备或其他方式登录网站，再在网站的安全设置中重新注册 Passkey。修改本地签名计数不能修复网站记录。": "If the website still rejects sign-in, use the original device or another sign-in method, then register a new passkey in the website’s security settings. Changing the local signature counter cannot repair the website’s record.",
+  "保存结果尚未确认。请保留当前密码库，并先检查网站和 Monica 中是否已有此 Passkey；不要删除记录或重复注册。": "The save result is not confirmed. Keep the current vault and first check whether this passkey exists on the website and in Monica. Do not delete the record or register it again.",
+  "网站已排除此凭据。请尝试使用已有 Passkey 登录，或在网站安全设置中管理已注册凭据。": "The website excluded this credential. Try signing in with the existing passkey, or manage registered credentials in the website’s security settings.",
+  "操作已取消。需要继续时，请从网站重新发起请求。": "The operation was cancelled. To continue, start a new request from the website.",
+  "请打开 Monica 确认密码库已解锁，再从网站重新发起请求。": "Open Monica and confirm the vault is unlocked, then start a new request from the website.",
+  "请在 Monica 中检查此 Passkey 的使用状态、私钥和密码源连接，也可选择网站支持的其他登录方式。": "Check this passkey’s status, private key and source connection in Monica, or choose another sign-in method supported by the website.",
+  "请检查 Monica 中的 Passkey 使用状态和密码源连接。若问题持续，请记录浏览器版本和失败步骤，勿提供私钥或密码。": "Check the passkey status and source connection in Monica. If the problem continues, record the browser version and failing steps. Do not share private keys or passwords.",
+  "登录失败时可以怎么做？": "What can I do if sign-in fails?"
 }

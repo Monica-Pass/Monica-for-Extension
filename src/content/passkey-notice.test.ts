@@ -1,0 +1,31 @@
+import { readFileSync } from 'node:fs';
+import { JSDOM } from 'jsdom';
+import { afterEach, expect, it, vi } from 'vitest';
+import { renderPasskeyNotice } from './passkey-notice';
+import { PASSKEY_REFRESH_GUIDANCE } from '../passkey/diagnostics';
+import { selectUiLocale, updateUiLocale, type UiLocale } from '../i18n/runtime';
+
+afterEach(() => { vi.unstubAllGlobals(); updateUiLocale('zh-CN'); });
+it.each(['zh-CN', 'en', 'de', 'es', 'ja', 'ko', 'ru', 'vi'] as UiLocale[])('renders static advice in %s and preserves the page on synthetic actions', async locale => {
+  const dom = new JSDOM('<body><input id="draft" value="unsent"></body>', { url: 'https://passkey.example.test', pretendToBeVisual: true });
+  vi.stubGlobal('document', dom.window.document);
+  vi.stubGlobal('fetch', async (url: URL) => ({ ok: true, json: async () => JSON.parse(readFileSync(`public${new URL(url).pathname}`, 'utf8')) }));
+  await selectUiLocale(locale);
+  const attach = dom.window.HTMLElement.prototype.attachShadow;
+  let shadow!: ShadowRoot;
+  vi.spyOn(dom.window.HTMLElement.prototype, 'attachShadow').mockImplementation(function (this: HTMLElement, init) { shadow = attach.call(this, init); return shadow; });
+  dom.window.document.getElementById('draft')!.focus();
+  const host = renderPasskeyNotice(PASSKEY_REFRESH_GUIDANCE, dom.window.document);
+  expect(host.shadowRoot).toBeNull();
+  expect(shadow.querySelector('[role=alertdialog]')?.getAttribute('lang')).toBe(locale);
+  const catalog = locale === 'zh-CN' ? null : JSON.parse(readFileSync(locale === 'en' ? 'src/i18n/ui-en.json' : `public/locales/ui-${locale}.json`, 'utf8'));
+  expect(shadow.querySelector('p')?.textContent).toBe(catalog?.[PASSKEY_REFRESH_GUIDANCE] ?? PASSKEY_REFRESH_GUIDANCE);
+  expect(shadow.querySelector('input, select, a')).toBeNull();
+  shadow.querySelector('button')!.click();
+  expect(host.isConnected).toBe(true);
+  expect((dom.window.document.getElementById('draft') as HTMLInputElement).value).toBe('unsent');
+  dom.window.dispatchEvent(new dom.window.Event('pagehide'));
+  expect(host.isConnected).toBe(false);
+  expect(dom.window.document.activeElement?.id).toBe('draft');
+  dom.window.close();
+});

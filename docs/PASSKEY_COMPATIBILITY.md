@@ -49,3 +49,9 @@ BE 是注册时的协议属性，BS 表示备份状态。插件保留明确标�
 Android 真机 Credential Manager、真实网站账户、真实 Bitwarden/Vaultwarden 并发及 BE/BS 跨 Android 往返不包含在本轮合成测试中。
 
 本机统计不作为跨设备累计总数。它们不会触发上传；用户真正编辑或导出项目时，原有可移植字段和历史统计仍可随内容保留。详情见 [0.1.39 验证记录](verification/VALIDATION-0.1.39.md)。
+
+## 扩展更新后的页面与失败建议
+
+已打开网页的 MAIN wrapper 和 isolated script 不会随扩展重载自动更新。当前 isolated context 能识别失效时，会以 NotAllowedError 结束请求并显示静态刷新建议；不宣称无刷新重接。没有运行中的 isolated script 时，仍沿用 MAIN 就绪超时与原生验证器路径。先保存网页未提交内容，再手动刷新并重新发起网站请求。
+
+失效连接不进行通信重试，也不重放 create/get；正常短暂 transport 错误继续沿用原候选身份的有界重试和提交回执。失效发生在提交后不能证明未写入，网站与 Monica 的记录均需核对。界面只使用静态分类建议，不记录 challenge、凭据或私钥；同源、RP、UV、锁定及签名计数保护不变。详情帮助明确：网站保留的计数或备份属性不能通过修改本地数字修复，必要时用原设备或其他登录方式进入网站重新注册。

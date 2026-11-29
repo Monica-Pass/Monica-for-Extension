@@ -4401,5 +4401,14 @@
   "部分备份，请核对缺失内容": "Sao lưu một phần: kiểm tra nội dung thiếu",
   "页面已隐藏，备份内容已清除。": "Trang đã ẩn; nội dung sao lưu đã được xóa khỏi bộ nhớ.",
   "验证并生成备份": "Xác minh và tạo bản sao lưu",
-  "恢复统一备份": "Phục hồi bản sao lưu hợp nhất"
+  "恢复统一备份": "Phục hồi bản sao lưu hợp nhất",
+  "扩展已更新或重新加载，此页面与 Monica 的连接已失效。请先保存网页中未提交的内容，再刷新当前网站页面并重试。": "Tiện ích đã được cập nhật hoặc tải lại và trang này đã mất kết nối với Monica. Hãy lưu nội dung chưa gửi, sau đó tải lại trang web và thử lại.",
+  "若网站仍拒绝登录，请先用原设备或其他方式登录网站，再在网站的安全设置中重新注册 Passkey。修改本地签名计数不能修复网站记录。": "Nếu trang web vẫn từ chối đăng nhập, hãy dùng thiết bị gốc hoặc cách đăng nhập khác, rồi đăng ký Passkey mới trong cài đặt bảo mật của trang web. Thay đổi bộ đếm chữ ký cục bộ không thể sửa bản ghi trên trang web.",
+  "保存结果尚未确认。请保留当前密码库，并先检查网站和 Monica 中是否已有此 Passkey；不要删除记录或重复注册。": "Kết quả lưu chưa được xác nhận. Hãy giữ kho hiện tại và kiểm tra xem Passkey đã có trên trang web và trong Monica chưa. Không xóa bản ghi hoặc đăng ký lại.",
+  "网站已排除此凭据。请尝试使用已有 Passkey 登录，或在网站安全设置中管理已注册凭据。": "Trang web đã loại trừ thông tin xác thực này. Hãy đăng nhập bằng Passkey hiện có hoặc quản lý thông tin đã đăng ký trong cài đặt bảo mật của trang web.",
+  "操作已取消。需要继续时，请从网站重新发起请求。": "Thao tác đã bị hủy. Để tiếp tục, hãy bắt đầu yêu cầu mới từ trang web.",
+  "请打开 Monica 确认密码库已解锁，再从网站重新发起请求。": "Mở Monica và xác nhận kho đã được mở khóa, rồi bắt đầu yêu cầu mới từ trang web.",
+  "请在 Monica 中检查此 Passkey 的使用状态、私钥和密码源连接，也可选择网站支持的其他登录方式。": "Kiểm tra trạng thái, khóa riêng và kết nối nguồn của Passkey trong Monica, hoặc chọn cách đăng nhập khác mà trang web hỗ trợ.",
+  "请检查 Monica 中的 Passkey 使用状态和密码源连接。若问题持续，请记录浏览器版本和失败步骤，勿提供私钥或密码。": "Kiểm tra trạng thái Passkey và kết nối nguồn trong Monica. Nếu lỗi vẫn xảy ra, hãy ghi lại phiên bản trình duyệt và các bước bị lỗi. Không chia sẻ khóa riêng hoặc mật khẩu.",
+  "登录失败时可以怎么做？": "Tôi có thể làm gì nếu đăng nhập thất bại?"
 }

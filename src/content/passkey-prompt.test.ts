@@ -202,7 +202,7 @@ describe("Passkey confirmation prompt", () => {
     const confirm = shadow.querySelector<HTMLButtonElement>(".primary")!;
     confirm.focus();
     confirm.click();
-    await vi.waitFor(() => expect(shadow.querySelector(".status")?.textContent).toBe("签名暂时失败"));
+    await vi.waitFor(() => expect(shadow.querySelector(".status")?.textContent).toBe("签名暂时失败 请检查 Monica 中的 Passkey 使用状态和密码源连接。若问题持续，请记录浏览器版本和失败步骤，勿提供私钥或密码。"));
     expect(shadow.querySelector(".status")?.getAttribute("role")).toBe("alert");
     expect(shadow.activeElement).toBe(confirm);
     confirm.click();

@@ -4401,5 +4401,14 @@
   "部分备份，请核对缺失内容": "Teilsicherung: fehlende Inhalte prüfen",
   "页面已隐藏，备份内容已清除。": "Seite ausgeblendet; Sicherungsinhalt gelöscht.",
   "验证并生成备份": "Bestätigen und Sicherung erstellen",
-  "恢复统一备份": "Gesamtsicherung wiederherstellen"
+  "恢复统一备份": "Gesamtsicherung wiederherstellen",
+  "扩展已更新或重新加载，此页面与 Monica 的连接已失效。请先保存网页中未提交的内容，再刷新当前网站页面并重试。": "Die Erweiterung wurde aktualisiert oder neu geladen. Diese Seite hat die Verbindung zu Monica verloren. Speichern Sie ungesendete Inhalte, laden Sie die Website neu und versuchen Sie es erneut.",
+  "若网站仍拒绝登录，请先用原设备或其他方式登录网站，再在网站的安全设置中重新注册 Passkey。修改本地签名计数不能修复网站记录。": "Wenn die Website die Anmeldung weiterhin ablehnt, melden Sie sich mit dem ursprünglichen Gerät oder einer anderen Methode an und registrieren Sie in den Sicherheitseinstellungen einen neuen Passkey. Eine Änderung des lokalen Signaturzählers repariert den Eintrag der Website nicht.",
+  "保存结果尚未确认。请保留当前密码库，并先检查网站和 Monica 中是否已有此 Passkey；不要删除记录或重复注册。": "Das Speicherergebnis ist unbestätigt. Bewahren Sie den Tresor auf und prüfen Sie zuerst, ob der Passkey auf der Website und in Monica vorhanden ist. Löschen Sie den Eintrag nicht und registrieren Sie ihn nicht erneut.",
+  "网站已排除此凭据。请尝试使用已有 Passkey 登录，或在网站安全设置中管理已注册凭据。": "Die Website hat diesen Zugangsschlüssel ausgeschlossen. Melden Sie sich mit dem vorhandenen Passkey an oder verwalten Sie registrierte Zugangsschlüssel in den Sicherheitseinstellungen der Website.",
+  "操作已取消。需要继续时，请从网站重新发起请求。": "Der Vorgang wurde abgebrochen. Starten Sie zum Fortfahren eine neue Anfrage auf der Website.",
+  "请打开 Monica 确认密码库已解锁，再从网站重新发起请求。": "Öffnen Sie Monica und prüfen Sie, ob der Tresor entsperrt ist. Starten Sie dann eine neue Anfrage auf der Website.",
+  "请在 Monica 中检查此 Passkey 的使用状态、私钥和密码源连接，也可选择网站支持的其他登录方式。": "Prüfen Sie in Monica den Status, den privaten Schlüssel und die Quellenverbindung dieses Passkeys oder wählen Sie eine andere von der Website unterstützte Anmeldemethode.",
+  "请检查 Monica 中的 Passkey 使用状态和密码源连接。若问题持续，请记录浏览器版本和失败步骤，勿提供私钥或密码。": "Prüfen Sie Passkey-Status und Quellenverbindung in Monica. Falls das Problem bestehen bleibt, notieren Sie Browserversion und fehlgeschlagene Schritte. Geben Sie keine privaten Schlüssel oder Passwörter weiter.",
+  "登录失败时可以怎么做？": "Was kann ich tun, wenn die Anmeldung fehlschlägt?"
 }
