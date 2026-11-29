@@ -8,7 +8,8 @@ import { Mdbx2LocalWriteCoordinator } from './local-write-coordinator';
 import { Mdbx2Provider } from './mdbx2-provider';
 import { applyLocalWriteProjection, assertLocalWriteUnchanged, readMdbx2LocalWrites, type Mdbx2LocalWrite } from './local-write-journal';
 import { SecureVaultService } from '../../security/secure-vault-service';
-import { MemoryVaultStorage } from '../../security/vault-storage';
+import { MemoryVaultStorage, type VaultEnvelopeStorage, type RecordBackend } from '../../security/vault-storage';
+import type { StoredHead, Blocks } from '../../security/vault-records';
 import { MemoryVaultSessionStore } from '../../security/vault-session';
 import { decryptVaultState, deriveVaultKey, encryptVaultState } from '../../security/vault-crypto';
 import { requiredVaultSchema } from '../../core/vault-schema';
@@ -240,6 +241,51 @@ describe('MDBX local durable intent coordinator', () => {
 });
 
 describe('encrypted extension/native commit boundary', () => {
+  it('preserves shared record snapshots across a rejected projection and cold native recovery', async () => {
+    let head: StoredHead | null = null, failProjection = false;
+    const blocks: Blocks = new Map(), sessions = new MemoryVaultSessionStore(), runtime = new Native();
+    const equal = (expected: StoredHead) => { expect(head).toEqual(expected); };
+    const records: RecordBackend = {
+      blocks: async ids => new Map(ids.filter(id => blocks.has(id)).map(id => [id, structuredClone(blocks.get(id)!)])),
+      stage: async (expected, plan) => { equal(expected); for (const [id, value] of plan.puts) blocks.set(id, structuredClone(value)); },
+      activate: async (expected, next) => { equal(expected); head = structuredClone(next); },
+      checkpointDue: async () => false,
+      commit: async (expected, plan) => {
+        equal(expected);
+        if (failProjection && runtime.commits) { failProjection = false; throw Error('Synthetic projection abort'); }
+        for (const id of plan.removes) blocks.delete(id);
+        for (const [id, value] of plan.puts) blocks.set(id, structuredClone(value));
+        head = structuredClone(plan.head);
+      }
+    };
+    const storage: VaultEnvelopeStorage = { records, read: async () => structuredClone(head),
+      write: async next => { head = structuredClone(next); }, clear: async () => { head = null; blocks.clear(); } };
+    const service = new SecureVaultService(storage, sessions);
+    const unrelated = createLoginItem({ title: 'Unrelated', password: 'synthetic-unrelated', notes: 'retained'.repeat(1000) });
+    await service.setup('synthetic record master password', [unrelated]); await service.upsertProvider(account);
+    expect((await storage.read())?.version).toBe(2);
+    service.bindMdbx2LocalWriter(new Mdbx2LocalWriteCoordinator(runtime));
+    const original = await service.getItem(unrelated.id);
+    const item = createLoginItem({ title: 'Record native', password: 'synthetic-record-secret', providerRefs: [{ providerId: account.id }] });
+    failProjection = true;
+    await expect(service.upsertItem(item)).rejects.toThrow('Synthetic projection abort');
+    expect(await service.getItem(unrelated.id)).toEqual(original);
+    await expect(service.getItem(item.id)).rejects.toThrow('尚待确认');
+    const pending = await service.readState();
+    expect(pending.items.some(row => row.id === item.id)).toBe(false);
+    expect(pending.mdbx2LocalWrites).toHaveLength(1);
+    expect(runtime.commits).toBe(1);
+    await service.lock();
+    const reopened = new SecureVaultService(storage, sessions);
+    reopened.bindMdbx2LocalWriter(new Mdbx2LocalWriteCoordinator(runtime));
+    await reopened.unlock('synthetic record master password'); await reopened.recoverMdbx2LocalWrites(account.id);
+    await reopened.drainMdbx2LocalWriteAcks();
+    expect(await reopened.getItem(unrelated.id)).toEqual(original);
+    expect((await reopened.getItem(item.id))?.title).toBe(item.title);
+    expect(runtime.commits).toBe(1); expect((await reopened.readState()).mdbx2LocalWrites).toEqual([]);
+    await reopened.lock();
+  });
+
   async function serviceFixture() {
     const storage = new MemoryVaultStorage(), sessions = new MemoryVaultSessionStore(), runtime = new Native();
     const service = new SecureVaultService(storage, sessions);

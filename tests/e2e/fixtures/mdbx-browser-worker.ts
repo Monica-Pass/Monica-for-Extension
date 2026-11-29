@@ -2,6 +2,7 @@
 import { MdbxBrowserSession } from '../../../src/providers/mdbx2/browser/session';
 import { MdbxBrowserBlockStore, blockHash, type BrowserCommit } from '../../../src/providers/mdbx2/browser/block-store';
 import { MdbxBrowserFilesystem } from '../../../src/providers/mdbx2/browser/filesystem';
+import { lazyStorageSuite } from './mdbx-lazy-storage';
 import { readMdbx2ContentMetadata } from '../../../src/providers/mdbx2/content-metadata';
 import { writeMdbx2Content } from '../../../src/providers/mdbx2/content-write';
 import { readMdbx2ContentWriteAnchor } from '../../../src/providers/mdbx2/content-write-anchor';
@@ -67,10 +68,18 @@ async function fsSuite() {
   const path = '/monica/blocks';
   fs.writeFile(path, expected);
   await save();
+  const readdir = fs.readdir.bind(fs); let traversals = 0;
+  fs.readdir = (path: string) => { traversals++; return readdir(path); };
   check(await tracker.prepare() === null, 'unchanged filesystem committed');
+  check(traversals === 0, 'unchanged filesystem traversed the directory tree');
+  fs.chmod(path, 0o600); fs.utime('/monica', 123, 456);
+  await save();
+  check((await store.readHead()).directories.find(row => row.path === '/monica')?.mtime === 456, 'root metadata update missed');
+  traversals = 0;
   let stream = fs.open(path, 'r+');
   const edit = new Uint8Array([91, 92, 93]); fs.write(stream, edit, 0, edit.length, 65537); fs.close(stream); expected.set(edit, 65537);
   let plan = await save(); check(plan?.blocks.length === 1 && plan.blocks[0].data.length === 65536, 'small edit rewrote unrelated blocks');
+  check(traversals === 0, 'single file edit traversed unchanged directories');
   fs.rename(path, '/monica/renamed');
   plan = await save(); check(plan?.blocks.length === 0, 'rename copied file content');
   stream = fs.open('/monica/renamed', 'a'); const append = new Uint8Array([23, 24]); fs.write(stream, append, 0, 2); fs.close(stream);
@@ -148,7 +157,12 @@ async function lifecycleSuite() {
   check(queried.ok && queried.result.outcome === 'unrecorded', `baseline query failed: ${JSON.stringify(queried.error)}`);
   const before = await queryStore.readHead(), commitCount = commits.length;
   inject = true;
-  try { await request('object.localQuery', params); throw Error('query file edit accepted'); }
+  const mutableQuery = { protocol: 2 as const, requestId: crypto.randomUUID(), method: 'object.localQuery', params };
+  const pendingQuery = querySession.request(mutableQuery);
+  // The serialized request remains a query even if its owner edits the input
+  // object before the queued dispatch starts. Its zero-write guard must remain.
+  mutableQuery.method = 'host.hello';
+  try { await pendingQuery; throw Error('query file edit accepted'); }
   catch (e) { check((e as { code?: string }).code === 'read-only-query-wrote', 'wrong query file edit error'); }
   check(same(await queryStore.readHead(), before) && commits.length === commitCount, 'query edit persisted');
   try { await request('host.hello', {}); throw Error('invalid query session reused'); }
@@ -160,7 +174,7 @@ async function lifecycleSuite() {
   check(again.ok, 'query rejection damaged original vault');
   check(!(await queryStore.readHead()).files.some(file => file.path.endsWith('unexpected-query-write')), 'query edit survived restart');
   await fresh.close();
-  return { noAbortReentry: true, lockReleasedAfterTrap: true, unexpectedQueryWriteRejected: true, querySessionDiscarded: true, originalReopened: true };
+  return { noAbortReentry: true, lockReleasedAfterTrap: true, unexpectedQueryWriteRejected: true, queuedQueryMutationIsolated: true, querySessionDiscarded: true, originalReopened: true };
 }
 async function action(op: string, data: any): Promise<unknown> {
   if(op==='nearby-local-forward'){
@@ -290,6 +304,7 @@ async function action(op: string, data: any): Promise<unknown> {
   if (op === 'hold') { holdBefore = data === 'before'; holdAfter = data === 'after'; return true; }
   if (op === 'release') { release?.(); release = undefined; return true; }
   if (op === 'fs-suite') return fsSuite();
+  if (op === 'lazy-storage-suite') return lazyStorageSuite();
   if (op === 'lifecycle-suite') return lifecycleSuite();
   if (op === 'scan') {
     const store = new MdbxBrowserBlockStore(dbName), head = await store.readHead();

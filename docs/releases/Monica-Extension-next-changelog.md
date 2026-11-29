@@ -4,6 +4,8 @@
 
 ## 中文
 
+- 浏览器 MDBX 启动改为按需加载库文件，普通元数据操作不读取附件；损坏的闭库或附件块不再阻止健康库启动和保存。锁库释放已加载文件缓冲，无变化请求跳过目录扫描，保留原目录格式、完整校验和严格事务。大附件合成负载明显改善，小库性能未统一提升；详见大库验证记录。
+
 - 修复 Wi-Fi 安装组件可能携带旧版 MDBX 助手的问题：按已验证 Release 的源码/二进制记录选择产物，并检查原操作恢复能力；拒绝无来源记录、过期或带测试钩子的组件。
 
 - MDBX 未完成操作新增逐来源只读核对和确认停止；停止决定先严格持久保存，重启只能核对或重试停止，已提交部分和完整草稿保留。旧版拒读停止日志，未知来源不会触发原复合删除。扩展恢复状态与原生块统一检查 strict 事务，异常或不支持时保留原数据。
@@ -38,6 +40,8 @@
 - 减少无变化时的重复写盘：解锁时若锁定自动填充缓存的内容与密码库摘要都未变，跳过重写；缓存损坏或内容变化仍自动重建，摘要绑定与最小化字段投影不变。自动同步重复失败不再改写密码源记录、不追加完全相同的诊断；队列中有待写修改时的重试计数、恢复回执与成功诊断同事务提交的语义保持不变。重新加载扩展并解锁后，无改动的本地库不再产生额外写入，重复同步失败不再刷穿诊断环形缓冲。
 
 ## English
+
+- Browser MDBX loads vault files on demand and skips attachments for ordinary metadata operations. Corrupt closed vaults or blob blocks no longer prevent healthy vaults from starting and saving. Locking releases loaded file buffers, and unchanged requests skip directory traversal while retaining the catalog format, full validation and strict transactions. Large-attachment fixtures improve; smaller workloads do not uniformly improve. See the storage verification report.
 
 - Wi-Fi setup now packages the verified Release Host selected by its source and binary record, and checks original-operation recovery support. Unbound, stale or test-hook executables are rejected so component installation cannot silently downgrade the MDBX helper.
 

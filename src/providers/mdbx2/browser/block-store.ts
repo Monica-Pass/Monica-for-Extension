@@ -6,6 +6,9 @@ export const MDBX_BROWSER_MAX_BYTES = 2 * 1024 * 1024 * 1024;
 const MAX_NODES = 100_000;
 const HASH = /^[a-f0-9]{64}$/;
 const ID = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
+// Only snapshots produced here are reusable. Object.freeze alone never grants
+// trust to caller/IDB input; nested arrays and nodes are frozen before branding.
+const heads = new WeakSet<object>(), files = new WeakSet<object>(), directories = new WeakSet<object>();
 
 export interface BrowserDirectory { path: string; mode: number; mtime: number }
 export interface BrowserFile extends BrowserDirectory { id: string; size: number; hashes: string[] }
@@ -43,27 +46,39 @@ function node(value: Record<string, unknown>, directory: boolean): BrowserDirect
   return { path: validateBrowserPath(value.path), mode, mtime: integer(value.mtime, 8_640_000_000_000_000) };
 }
 export function parseBrowserHead(input: unknown): BrowserHead {
+  if (input && typeof input === 'object' && heads.has(input)) return input as BrowserHead;
   const value = object(input); exact(value, ['version', 'generation', 'directories', 'files']);
   if (value.version !== 1 || !Array.isArray(value.directories) || !Array.isArray(value.files) || value.directories.length + value.files.length > MAX_NODES) storageFailure('unsupported-catalog');
   const generation = integer(value.generation, Number.MAX_SAFE_INTEGER - 1);
   const paths = new Set<string>(), ids = new Set<string>(); let bytes = 0;
-  const directories = value.directories.map(raw => { const item = object(raw); exact(item, ['path', 'mode', 'mtime']); return node(item, true); });
-  const files = value.files.map(raw => {
+  const parsedDirectories = value.directories.map(raw => {
+    if (raw && typeof raw === 'object' && directories.has(raw)) return raw as BrowserDirectory;
+    const item = object(raw); exact(item, ['path', 'mode', 'mtime']);
+    const parsed = Object.freeze(node(item, true)); directories.add(parsed); return parsed;
+  });
+  const parsedFiles = value.files.map(raw => {
+    if (raw && typeof raw === 'object' && files.has(raw)) {
+      const file = raw as BrowserFile;
+      if (ids.has(file.id) || (bytes += file.size) > MDBX_BROWSER_MAX_BYTES) storageFailure('invalid-file-id');
+      ids.add(file.id); return file;
+    }
     const item = object(raw); exact(item, ['id', 'path', 'mode', 'mtime', 'size', 'hashes']);
     if (typeof item.id !== 'string' || !ID.test(item.id) || ids.has(item.id)) storageFailure('invalid-file-id'); ids.add(item.id);
     const size = integer(item.size, MDBX_BROWSER_MAX_BYTES); bytes += size;
     if (bytes > MDBX_BROWSER_MAX_BYTES || !Array.isArray(item.hashes) || item.hashes.length !== Math.ceil(size / MDBX_BROWSER_BLOCK_BYTES) || item.hashes.some(hash => typeof hash !== 'string' || !HASH.test(hash))) storageFailure('invalid-file-blocks');
-    return { ...node(item, false), id: item.id, size, hashes: item.hashes.slice() as string[] };
+    const parsed = { ...node(item, false), id: item.id, size, hashes: item.hashes.slice() as string[] };
+    Object.freeze(parsed.hashes); Object.freeze(parsed); files.add(parsed); return parsed;
   });
-  for (const item of [...directories, ...files]) { if (paths.has(item.path)) storageFailure('duplicate-path'); paths.add(item.path); }
-  const dirs = new Set(directories.map(item => item.path));
-  if ((directories.length || files.length) && !dirs.has(MDBX_BROWSER_ROOT)) storageFailure('missing-root');
-  for (const item of [...directories, ...files]) {
+  for (const item of [...parsedDirectories, ...parsedFiles]) { if (paths.has(item.path)) storageFailure('duplicate-path'); paths.add(item.path); }
+  const dirs = new Set(parsedDirectories.map(item => item.path));
+  if ((parsedDirectories.length || parsedFiles.length) && !dirs.has(MDBX_BROWSER_ROOT)) storageFailure('missing-root');
+  for (const item of [...parsedDirectories, ...parsedFiles]) {
     if (item.path !== MDBX_BROWSER_ROOT && !dirs.has(item.path.slice(0, item.path.lastIndexOf('/')))) storageFailure('missing-parent');
-    if (item.path === MDBX_BROWSER_ROOT && !directories.includes(item as BrowserDirectory)) storageFailure('invalid-root');
+    if (item.path === MDBX_BROWSER_ROOT && !parsedDirectories.includes(item as BrowserDirectory)) storageFailure('invalid-root');
   }
-  if (generation === 0 && (directories.length || files.length)) storageFailure('invalid-initial-catalog');
-  return { version: 1, generation, directories, files };
+  if (generation === 0 && (parsedDirectories.length || parsedFiles.length)) storageFailure('invalid-initial-catalog');
+  const result: BrowserHead = { version: 1, generation, directories: parsedDirectories, files: parsedFiles };
+  Object.freeze(parsedDirectories); Object.freeze(parsedFiles); Object.freeze(result); heads.add(result); return result;
 }
 export function expectedBlockLength(file: BrowserFile, index: number): number {
   if (!Number.isSafeInteger(index) || index < 0 || index >= file.hashes.length) storageFailure('invalid-block-index');
@@ -143,8 +158,11 @@ export class MdbxBrowserBlockStore {
       changed.set(key, { ...block, data: block.data.slice() });
     }
     for (const block of changed.values()) if (await blockHash(block.data) !== after.get(block.id)!.hashes[block.index]) storageFailure('invalid-block-update');
-    for (const file of next.files) for (let index = 0; index < file.hashes.length; index++) {
+    for (const file of next.files) {
+      if (before.get(file.id) === file) continue;
+      for (let index = 0; index < file.hashes.length; index++) {
       if (before.get(file.id)?.hashes[index] !== file.hashes[index] && !changed.has(`${file.id}:${index}`)) storageFailure('missing-block-update');
+      }
     }
     const db = await this.open();
     try { await new Promise<void>((resolve, reject) => {

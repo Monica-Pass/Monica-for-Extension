@@ -50,7 +50,7 @@ const excludedFields = new Set(['magic', 'schemaVersion', 'items', 'mutationQueu
 const patchFields = new Set(['settings', 'providers', 'providerConflicts', 'providerMutationReceipts',
   'passwordProjectRemovals', 'mdbx2Restores', 'mdbx2RestoreBatches', 'mdbx2MoveFinalizations',
   'localItemAttachments', 'localTransfers', 'sourceRecords', 'providerDiagnostics']);
-export const sameLocalWriteValue = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+export const sameLocalWriteValue = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
 
 export function localWriteFields(before: VaultState, after: VaultState): Mdbx2LocalWrite['fields'] {
   return [...new Set([...Object.keys(before), ...Object.keys(after)])].filter(key => !excludedFields.has(key))

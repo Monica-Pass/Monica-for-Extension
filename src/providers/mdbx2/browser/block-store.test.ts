@@ -14,6 +14,19 @@ describe('MDBX browser durable catalog boundary', () => {
     const input = head(), parsed = parseBrowserHead(input); input.files[0].hashes[0] = 'b'.repeat(64); input.directories[0].path = '/bad';
     expect(parsed.files[0].hashes[0]).toBe('a'.repeat(64)); expect(parsed.directories[0].path).toBe('/monica');
   });
+  it('reuses only deeply immutable validated nodes and still rejects catalog collisions', () => {
+    const parsed = parseBrowserHead(head());
+    expect(() => { parsed.files[0].hashes[0] = 'b'.repeat(64); }).toThrow();
+    expect(() => { parsed.files[0].size = 0; }).toThrow();
+    expect(() => { parsed.directories[0].path = '/bad'; }).toThrow();
+    expect(() => { parsed.files.push(parsed.files[0]); }).toThrow();
+    expect(parseBrowserHead(parsed)).toBe(parsed);
+    expect(parseBrowserHead({ ...parsed, generation: 2 }).files[0]).toBe(parsed.files[0]);
+    expect(() => parseBrowserHead({ ...parsed, files: [parsed.files[0], parsed.files[0]] })).toThrow();
+    expect(() => parseBrowserHead({ ...parsed, directories: [] })).toThrow();
+    const forged = head(); forged.files[0].hashes[0] = 'invalid'; Object.freeze(forged);
+    expect(() => parseBrowserHead(forged)).toThrow();
+  });
   it.each([
     ['symlink', (h: ReturnType<typeof head>) => { h.files[0].mode = 0xa180; }],
     ['orphan', (h: ReturnType<typeof head>) => { h.files[0].path = '/monica/missing/file'; }],

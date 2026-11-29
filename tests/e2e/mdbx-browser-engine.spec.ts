@@ -46,6 +46,7 @@ test('production browser MDBX engine durably commits blocks, keys and attachment
   try {
     let page = await launch();
     evidence.filesystem = await call(page, 'a', 'fs-suite');
+    evidence.lazyStorage = await call(page, 'a', 'lazy-storage-suite');
     evidence.lifecycle = await call(page, 'a', 'lifecycle-suite');
     const db = `synthetic-engine-${randomUUID()}`;
     await call(page, 'a', 'open', { name: db });

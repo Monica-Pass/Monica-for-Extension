@@ -4218,14 +4218,14 @@ export class SecureVaultService {
 
   private async resumeMdbx2LocalWrite(id: string, beforeCommit?: () => Promise<void>, requireLockedAutofill = false): Promise<VaultState> {
     if (!this.mdbx2LocalWriter) throw new Mdbx2LocalWritePendingError();
-    const initial = await this.mutableContext(), journal = readMdbx2LocalWrites(initial.state.mdbx2LocalWrites).find(row => row.id === id);
+    const initial = await this.mutableContext(true), journal = readMdbx2LocalWrites(initial.state.mdbx2LocalWrites).find(row => row.id === id);
     if (!journal) throw new Error('MDBX 原始写入意图不可用，已停止恢复。');
     assertLocalWriteUnchanged(initial.state, journal);
     const sessionId = this.mutationBase.get(initial.key)!.session.id!;
     const active = async () => { await beforeCommit?.(); await this.assertLocalTransferSession(sessionId); };
     const save = async (next: Mdbx2LocalWrite) => {
       await active();
-      const { state, envelope, key } = await this.mutableContext();
+      const { state, envelope, key } = await this.mutableContext(true);
       assertLocalWriteUnchanged(state, journal);
       state.mdbx2LocalWrites = readMdbx2LocalWrites(state.mdbx2LocalWrites).map(row => row.id === id ? next : row);
       await this.persistRaw(state, key, envelope.kdf, false, false, active);
@@ -4238,7 +4238,7 @@ export class SecureVaultService {
       conflict = error; items = error.items;
     }
     await active();
-    const { state, envelope, key } = await this.mutableContext();
+    const { state, envelope, key } = await this.mutableContext(true);
     const completed = readMdbx2LocalWrites(state.mdbx2LocalWrites).find(row => row.id === id);
     if (!completed || completed.groups.some(group => !group.receipt && !group.rejected && !group.expired)) throw new Mdbx2LocalWritePendingError();
     const next = conflict ? structuredClone(state) : applyLocalWriteProjection(state, completed, items);
@@ -4277,7 +4277,7 @@ export class SecureVaultService {
     if (!writer) return Promise.resolve();
     this.mdbx2AckDrain = (async () => {
       const batch = await this.runExclusive(async () => {
-        const { state, key } = await this.mutableContext();
+        const { state, key } = await this.mutableContext(true);
         const all = readMdbx2LocalWriteAcks(state.mdbx2LocalWriteAcks);
         const offset = this.mdbx2AckCursor % Math.max(1, all.length);
         const ordered = [...all.slice(offset), ...all.slice(0, offset)];
@@ -4293,7 +4293,7 @@ export class SecureVaultService {
       if (!confirmed.size) return;
       await this.runExclusive(async () => {
         await this.assertLocalTransferSession(batch.sessionId);
-        const { state, envelope, key } = await this.mutableContext();
+        const { state, envelope, key } = await this.mutableContext(true);
         state.mdbx2LocalWriteAcks = readMdbx2LocalWriteAcks(state.mdbx2LocalWriteAcks).filter(row => !confirmed.has(JSON.stringify(row)));
         await this.persistRaw(state, key, envelope.kdf, false, false, () => this.assertLocalTransferSession(batch.sessionId));
       });
@@ -4306,7 +4306,8 @@ export class SecureVaultService {
     const { envelope, key, session } = await this.unlockedContext();
     const base = await this.readDecodedSnapshot(envelope, key, session);
     this.mutationBase.set(key, { head: envelope, session, epoch: this.snapshotEpoch });
-    // Individual edits and ordinary provider merges replace rows; journal operations use an isolated copy.
+    // Replacing rows/journal arrays can share validated records. Callers that
+    // mutate nested content in place must request the default isolated copy.
     return { state: replacesRows && envelope.version === 2 ? { ...base, settings: structuredClone(base.settings) } : structuredClone(base), envelope, key };
   }
 

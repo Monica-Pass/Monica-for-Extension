@@ -32,6 +32,7 @@ export class MdbxBrowserSession {
   private closing = false;
   private aborted = false;
   private closePromise?: Promise<void>;
+  private readonly transferVaults = new Map<string, string>();
   private constructor(private readonly store: MdbxBrowserBlockStore, private readonly release: () => void) {}
 
   static open(factory: MdbxBrowserModuleFactory, store = new MdbxBrowserBlockStore(), locks: LockManager = navigator.locks): Promise<MdbxBrowserSession> {
@@ -68,7 +69,7 @@ export class MdbxBrowserSession {
     const requestId = request.requestId;
     this.pending++;
     const result = this.tail.then(async () => {
-      try { return await this.run(bytes, requestId, request.method === 'object.localQuery'); } finally { bytes.fill(0); this.pending--; }
+      try { return await this.run(bytes, requestId); } finally { bytes.fill(0); this.pending--; }
     });
     this.tail = result.then(() => undefined, () => undefined);
     return result;
@@ -84,14 +85,32 @@ export class MdbxBrowserSession {
     const bytes = this.encode(request);
     try { return await this.run(bytes, request.requestId); } finally { bytes.fill(0); }
   }
-  private async run(bytes: Uint8Array<ArrayBuffer>, requestId: string, readOnly = false) {
+  private async run(bytes: Uint8Array<ArrayBuffer>, requestId: string) {
     if (this.closed || this.closing || !this.module || !this.filesystem) throw fail('closed');
     const module = this.module;
+    // Parse our owned serialized bytes so caller mutations while queued cannot
+    // change which files are loaded relative to the actual native request.
+    const request = parseLosslessJson(new TextDecoder().decode(bytes)) as MdbxBrowserRequest;
+    const readOnly = request.method === 'object.localQuery';
+    const contentWrite = request.method.startsWith('content.write.');
+    const handleKey = contentWrite ? 'writeHandle' : 'transferId';
+    const transfer = request.params[handleKey];
+    const transferKey = typeof transfer === 'string' ? `${handleKey}:${transfer}` : undefined;
+    const transferVault = transferKey ? this.transferVaults.get(transferKey) : undefined;
+    try { await this.filesystem.loadForRequest(request.method, transferVault ? { ...request.params, vaultHandle: transferVault } : request.params); }
+    catch (error) {
+      // Hydration restores its failed placeholder, never dispatches or commits.
+      // A corrupt closed vault therefore does not revoke other open vaults.
+      if (error instanceof MdbxBrowserStorageError && ['block-integrity', 'read-failed'].includes(error.code)) throw error;
+      this.invalidate(); throw error;
+    }
     try {
+      if (this.closed || this.closing) throw fail('closed');
       const pointer = module._mdbx_input(bytes.length);
       if (!Number.isInteger(pointer) || pointer <= 0 || pointer + bytes.length > module.HEAPU8.length) throw fail('engine-input');
       module.HEAPU8.set(bytes, pointer);
       module._mdbx_dispatch();
+      this.filesystem.assertSafe();
       if (this.aborted) throw fail('engine-failed');
       const outputPointer = module._mdbx_output_ptr(), length = module._mdbx_output_len();
       if (!Number.isInteger(outputPointer) || !Number.isInteger(length) || outputPointer <= 0 || length <= 0 || length > 900 * 1024 || outputPointer + length > module.HEAPU8.length) throw fail('engine-output');
@@ -110,6 +129,19 @@ export class MdbxBrowserSession {
           throw fail('read-only-query-wrote');
         }
       } else await this.persist();
+      const result = response.ok && response.result && typeof response.result === 'object' && !Array.isArray(response.result)
+        ? response.result as Record<string, unknown> : undefined;
+      if (result && ['attachment.upload.begin', 'content.write.begin'].includes(request.method)
+        && typeof request.params.vaultHandle === 'string' && typeof result[handleKey] === 'string') {
+        // Expired native receipts can outlive caller cleanup. Evicting this
+        // hint only restores conservative hydration; it never authorizes I/O.
+        if (this.transferVaults.size >= 128) this.transferVaults.clear();
+        this.transferVaults.set(`${handleKey}:${result[handleKey]}`, request.params.vaultHandle);
+      }
+      if (response.ok && ['attachment.upload.abort', 'content.write.abort'].includes(request.method) && transferKey) this.transferVaults.delete(transferKey);
+      if (response.ok && request.method === 'vault.lock') this.filesystem.evictLockedVault(request.params.vaultHandle);
+      if (response.ok && ['vault.lock', 'vault.discard'].includes(request.method))
+        for (const [id, handle] of this.transferVaults) if (handle === request.params.vaultHandle) this.transferVaults.delete(id);
       if (this.closed || this.closing) throw fail('closed');
       return response;
     } catch (error) {
@@ -142,6 +174,7 @@ export class MdbxBrowserSession {
     this.module?.HEAPU8.fill(0);
     this.module = undefined;
     this.filesystem = undefined;
+    this.transferVaults.clear();
     this.release();
   }
 }
