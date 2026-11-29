@@ -4,6 +4,8 @@
 
 ### Passkey 与首次使用
 
+**与 Android 同步通行密钥：** 如果你要通过 Wi-Fi 把在扩展中创建的通行密钥传到手机，请使用 [Android 1.0.332 修复包](https://github.com/Monica-Pass/Monica/releases/tag/V1.0.332)（文件名以 `-passkey-patch.APK` 结尾），或 [F-Droid 1.0.332 版本码 40](https://github.com/Monica-Pass/Monica-Fdroid/releases/tag/v1.0.332)。原版 1.0.332 可能拒绝有效的通行密钥，单独更新扩展不能修复手机端。同步成功并确认手机上的通行密钥可用前，请保留扩展中的原件。
+
 - 修复浏览器解析 WebAuthn JSON 后附带 `credProps:false` 时，Passkey 登录被误判为不支持的问题。未知或启用的不支持扩展继续交给浏览器认证器。
 - 扩展更新或重载后，旧网页会提示保存内容并手动刷新；补充锁定、来源不可用、凭据已注册和结果待确认的处理建议，不自动重放请求。
 - 首次使用可选择通过 Wi-Fi 导入：设置本机保护后进入仅接收配对，预览内容后明确确认。取消、锁定或内容变化会撤销旧确认。仍需手动安装 Windows 通信组件并保持页面打开。
@@ -32,6 +34,8 @@
 ## English
 
 ### Passkeys and getting started
+
+**Syncing passkeys to Android:** To send a passkey created in the extension to your phone over Wi-Fi, use the [patched Android 1.0.332 APK](https://github.com/Monica-Pass/Monica/releases/tag/V1.0.332) (filename ending in `-passkey-patch.APK`) or [F-Droid 1.0.332, versionCode 40](https://github.com/Monica-Pass/Monica-Fdroid/releases/tag/v1.0.332). The original Android build can reject valid passkeys; updating only the extension does not fix the phone. Keep the original in the extension until the transfer succeeds and you have verified the passkey works on the phone.
 
 - Fix Passkey login interception when browser WebAuthn JSON parsing supplies inert `credProps:false`. Unknown or enabled unsupported extensions still use the browser authenticator.
 - Stale pages after extension updates or reloads explain how to save page content and refresh manually. Guidance covers locked vaults, unavailable sources, excluded credentials and unconfirmed results; requests are never replayed automatically.
