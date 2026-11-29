@@ -1,9 +1,10 @@
 import { test, expect, type Page } from '@playwright/test';
-import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { cp, copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { launchTestContext } from './fixtures/edge';
 import { createLoginItem } from '../../src/core/model';
+import { temporaryNativeHost } from './fixtures/native-host';
 
 async function send(page: Page, input: object) {
   const result = await page.evaluate(input => chrome.runtime.sendMessage(input), input);
@@ -11,9 +12,10 @@ async function send(page: Page, input: object) {
   return result.data;
 }
 
-test('upgrades the same browser profile with its existing vault and legacy pending queue', async ({}, info) => {
+for (const backend of ['browser', 'native'] as const) test(`upgrades the same browser profile with its existing vault and legacy pending queue (${backend})`, async ({}, info) => {
   test.setTimeout(180_000);
   test.skip(!process.env.MONICA_E2E_PREVIOUS_DIST, 'Requires the frozen previous production build');
+  test.skip(backend === 'native' && process.env.MONICA_E2E_EDGE !== '1', 'Native upgrade uses installed Edge and isolated Native Messaging registration');
   const profile = info.outputPath('profile'), data = info.outputPath('appdata'); await mkdir(data, { recursive: true });
   const launch = (extension: string) => launchTestContext(profile, { channel: 'chromium', headless: true,
     env: { ...process.env, APPDATA: data, LOCALAPPDATA: data }, args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`] });
@@ -21,19 +23,43 @@ test('upgrades the same browser profile with its existing vault and legacy pendi
   const installed = info.outputPath('installed-extension');
   await cp(previous, installed, { recursive: true });
   let context = await launch(installed);
+  let registration: Awaited<ReturnType<typeof temporaryNativeHost>> | undefined;
   try {
     const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
     const extensionId = new URL(worker.url()).host, url = `chrome-extension://${extensionId}/index.html`;
     let page = await context.newPage(); await page.goto(url);
-    const masterPassword = 'Synthetic upgrade master', password = 'Synthetic upgrade MDBX';
+    const masterPassword = 'Synthetic upgrade master', password = backend === 'native' ? 'mdbx1-golden-password' : 'Synthetic upgrade MDBX';
     await send(page, { type: 'VAULT_SETUP', masterPassword });
     await page.evaluate(() => chrome.storage.local.set({ 'monica.sync.preferences.v1': { enabled: false } }));
-    const { account } = await send(page, { type: 'MDBX2_VAULT_CREATE', input: { name: 'Original vault', password } });
+    let nativeSource: { kind: 'vault'; handle: string } | undefined;
+    if (backend === 'native') {
+      registration = await temporaryNativeHost(extensionId, info.outputPath('native-registration'));
+      const imports = path.join(data, 'Monica Extension/MDBX2/imports');
+      await mkdir(imports, { recursive: true });
+      const handle = randomUUID();
+      await copyFile('native/mdbx2-host/vendor/mdbx/crates/mdbx-storage/test-data/mdbx1-release-1.0.mdbx', path.join(imports, `${handle}.mdbx`));
+      // File handles without an origin index belong to the browser adapter.
+      // Open this owned fixture with the actual Host first, then connect its
+      // durable legacy vault handle through the old extension's native route.
+      const opened = await page.evaluate(async ({ handle, password }) => chrome.runtime.sendNativeMessage('com.monica_pass.mdbx2', {
+        protocol: 2, requestId: crypto.randomUUID(), method: 'vault.open',
+        params: { source: { kind: 'file', handle }, credential: { method: 'password', password } }
+      }), { handle, password });
+      expect(opened.ok, JSON.stringify(opened.error)).toBe(true);
+      nativeSource = { kind: 'vault', handle: opened.result.vaultHandle };
+    }
+    const { account } = await send(page, nativeSource
+      ? { type: 'MDBX2_VAULT_OPEN', input: { name: 'Original vault', source: nativeSource, credential: { method: 'password', password } } }
+      : { type: 'MDBX2_VAULT_CREATE', input: { name: 'Original vault', password } });
+    expect(account.config.runtimeBackend || 'native').toBe(backend);
     const original = createLoginItem({ title: 'Existing native record', password: 'existing-synthetic-secret', providerRefs: [{ providerId: account.id }] });
     await send(page, { type: 'VAULT_UPSERT_ITEM', item: original }); await send(page, { type: 'PROVIDER_SYNC', providerId: account.id });
     const stored = await send(page, { type: 'VAULT_GET_ITEM', itemId: original.id });
     const pending = createLoginItem({ title: 'Legacy pending draft', password: 'pending-synthetic-secret', providerRefs: [{ providerId: account.id }] });
     const queued = await send(page, { type: 'VAULT_UPSERT_ITEM', item: pending });
+    // The frozen old implementation returns before native commit. Prove that
+    // this fixture really exercises migration of an outstanding legacy write.
+    expect(queued.providerRefs[0].remoteId).toBeFalsy();
     await context.close(); await cp(next, installed, { recursive: true }); context = await launch(installed);
     const updatedWorker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
     expect(new URL(updatedWorker.url()).host).toBe(extensionId);
@@ -57,8 +83,8 @@ test('upgrades the same browser profile with its existing vault and legacy pendi
     expect(current.title).toBe('Reviewed after upgrade'); expect(current.payloadJson).toContain(pending.password);
     const providers = await send(page, { type: 'PROVIDER_LIST' });
     expect(providers.find((row: { id: string }) => row.id === account.id).config.vaultHandle).toBe(account.config.vaultHandle);
-    await writeFile(info.outputPath('upgrade.json'), JSON.stringify({ previous, next, extensionId, sameVaultHandle: true, originalNativeObjectRetained: true, legacyPendingRecovered: true }));
-  } finally { await context.close(); }
+    await writeFile(info.outputPath('upgrade.json'), JSON.stringify({ previous, next, backend, extensionId, sameVaultHandle: true, originalNativeObjectRetained: true, legacyPendingRecovered: true }));
+  } finally { await context.close(); await registration?.restore(); }
 });
 
 test('ordinary MDBX edit reaches the durable engine without a full projection scan', async ({}, info) => {

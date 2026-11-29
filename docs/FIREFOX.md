@@ -37,3 +37,7 @@ https://f8bbc9f1d8ddc2cfc3d3e3082d3d44219d7d3b9b.extensions.allizom.org/onedrive
 `npm run test:firefox` 构建并启动全新的任务测试配置，依次执行生产功能和 UI 验收。Windows 需安装 Firefox，并在工作区 `.tools/geckodriver/geckodriver.exe` 提供 geckodriver。UI 验收的本机握手还需要本扩展与 CLI 项目构建好的 Windows release 辅助程序。测试不会读取个人 Firefox 配置或密码，剪贴板测试使用内存替身。
 
 更多范围与限制见 [Firefox 验证记录](verification/firefox-20261021.md)。
+
+## 隔离验收输出
+
+可设置 `MONICA_FIREFOX_DIST` 将 Firefox 构建、验证及验收指向另一个绝对目录。构建要求该目录尚不存在，其父目录须已存在；若已有目录则失败，保留原产物，避免清理历史证据。`MONICA_FIREFOX_EVIDENCE_ROOT` 指定合成 profile 和结果目录，`MONICA_FIREFOX_PACKAGE_DIR` 指定未签名 XPI 输出位置。普通发行仍需 Mozilla 签名，隔离测试不操作日常浏览器配置。

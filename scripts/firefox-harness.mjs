@@ -16,7 +16,7 @@ export async function archiveAddon(directory, filename) {
   }
   await writeFile(filename, zipSync(files));
 }
-export async function launchFirefox(directory = path.join(root, 'dist-firefox'), options = {}) {
+export async function launchFirefox(directory = path.resolve(process.env.MONICA_FIREFOX_DIST || path.join(root, 'dist-firefox')), options = {}) {
   await mkdir(scratch, { recursive: true });
   let profile;
   if (options.profile) {

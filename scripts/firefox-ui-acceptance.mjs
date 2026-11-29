@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 const directory=await mkdtemp(path.join(scratch,'permission-fixture-'));
-await cp(path.join(root,'dist-firefox'),directory,{recursive:true});
+await cp(path.resolve(process.env.MONICA_FIREFOX_DIST || path.join(root,'dist-firefox')),directory,{recursive:true});
 const manifestFile=path.join(directory,'manifest.json'),manifest=JSON.parse(await readFile(manifestFile,'utf8'));
 const currentVersion=manifest.version,nextVersion=currentVersion.replace(/\d+$/,patch=>String(Number(patch)+1));
 manifest.permissions.push(...manifest.optional_permissions);delete manifest.optional_permissions;

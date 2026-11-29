@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile, readdir, access } from 'node:fs/promises';
 import path from 'node:path';
-const root=path.resolve(import.meta.dirname,'..'),output=path.join(root,'dist-firefox');
+const root=path.resolve(import.meta.dirname,'..'),output=path.resolve(process.env.MONICA_FIREFOX_DIST || path.join(root,'dist-firefox'));
 const m=JSON.parse(await readFile(path.join(output,'manifest.json'),'utf8'));
 const chrome=JSON.parse(await readFile(path.join(root,'public/manifest.json'),'utf8'));
 const pkg=JSON.parse(await readFile(path.join(root,'package.json'),'utf8'));

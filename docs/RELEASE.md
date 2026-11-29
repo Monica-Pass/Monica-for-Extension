@@ -99,3 +99,7 @@ node scripts/verify-release.mjs --allow-dirty
 ```
 
 此模式仍校验 ZIP、解压目录、文件哈希和两次独立打包的一致性；`SECURITY-EVIDENCE.json` 如实记录未提交工作树，产物只作为本地开发包。默认正式发布门禁仍要求干净工作树。
+
+## 保留确定性打包证据
+
+`node scripts/verify-release.mjs --output-dir <package-directory>` 会独立打包两次核对内容与哈希。设置 `MONICA_PACKAGE_VERIFICATION_ROOT` 为已存在的本地证据目录，可直接在指定盘创建并保留这两份验证输出；未设置时沿用系统临时目录和自动清理。该选项只改变证据位置与保留，不跳过检查或改变待发包。

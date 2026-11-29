@@ -1,9 +1,12 @@
-import { cp, readFile, writeFile, rm } from 'node:fs/promises';
+import { cp, readFile, writeFile, rm, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 const root = path.resolve(import.meta.dirname, '..');
-const destination = path.join(root, 'dist-firefox');
+const destination = process.env.MONICA_FIREFOX_DIST ? path.resolve(process.env.MONICA_FIREFOX_DIST) : path.join(root, 'dist-firefox');
 // Fixed build output under this package; never retain obsolete hashed assets.
-await rm(destination, { recursive: true, force: true });
+// An explicitly selected output must be new: preserve existing evidence and
+// never recursively remove an arbitrary environment-provided directory.
+if (process.env.MONICA_FIREFOX_DIST) await mkdir(destination);
+else await rm(destination, { recursive: true, force: true });
 await cp(path.join(root, 'dist'), destination, { recursive: true, force: true });
 const manifest = JSON.parse(await readFile(path.join(destination, 'manifest.json'), 'utf8'));
 delete manifest.key;
@@ -18,4 +21,4 @@ manifest.sidebar_action = { default_title: '__MSG_extensionName__', default_pane
 manifest.browser_specific_settings = { gecko: { id: 'monica@monica-pass.github.io', strict_min_version: '153.0' } };
 for (const resource of manifest.web_accessible_resources || []) delete resource.use_dynamic_url;
 await writeFile(path.join(destination, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
-console.log(`Firefox ${manifest.version} built at dist-firefox (Firefox 153+, document-bound sensitive operations).`);
+console.log(`Firefox ${manifest.version} built at ${destination} (Firefox 153+, document-bound sensitive operations).`);

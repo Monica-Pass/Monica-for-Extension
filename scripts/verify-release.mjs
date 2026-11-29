@@ -23,7 +23,9 @@ const archivePath = resolve(releaseDir, archiveName);
 const unpackedName = "monica-extension-unpacked";
 
 await verifyArtifacts(releaseDir);
-const verificationTempRoot = await realpath(tmpdir());
+// An explicit existing evidence root keeps both independent package builds for
+// audit, without filling the system drive or deleting protected task artifacts.
+const verificationTempRoot = await realpath(process.env.MONICA_PACKAGE_VERIFICATION_ROOT || tmpdir());
 const first = await mkdtemp(join(verificationTempRoot, "monica-release-a-"));
 const second = await mkdtemp(join(verificationTempRoot, "monica-release-b-"));
 try {
@@ -36,7 +38,7 @@ try {
   for (const directory of [first, second]) {
     const resolvedDirectory = await realpath(directory);
     assert(dirname(resolvedDirectory) === verificationTempRoot && /^monica-release-[ab]-/.test(basename(resolvedDirectory)), "Refusing to remove an unexpected verification directory.");
-    await rm(resolvedDirectory, { recursive: true, force: true });
+    if (!process.env.MONICA_PACKAGE_VERIFICATION_ROOT) await rm(resolvedDirectory, { recursive: true, force: true });
   }
 }
 console.log(`Verified ${sourceTreeClean ? "release" : "local development package"} ${archivePath}: hashes, inventory, contents and two independent packages are byte-identical.`);
