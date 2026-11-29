@@ -4410,5 +4410,16 @@
   "请打开 Monica 确认密码库已解锁，再从网站重新发起请求。": "Abre Monica y confirma que la bóveda está desbloqueada; después inicia una nueva solicitud desde el sitio.",
   "请在 Monica 中检查此 Passkey 的使用状态、私钥和密码源连接，也可选择网站支持的其他登录方式。": "Comprueba el estado, la clave privada y la conexión de origen del Passkey en Monica, o elige otro método de acceso compatible con el sitio.",
   "请检查 Monica 中的 Passkey 使用状态和密码源连接。若问题持续，请记录浏览器版本和失败步骤，勿提供私钥或密码。": "Comprueba el estado del Passkey y la conexión de origen en Monica. Si el problema continúa, anota la versión del navegador y los pasos que fallan. No compartas claves privadas ni contraseñas.",
-  "登录失败时可以怎么做？": "¿Qué puedo hacer si falla el acceso?"
+  "登录失败时可以怎么做？": "¿Qué puedo hacer si falla el acceso?",
+  "放弃未保存的修改？": "¿Descartar los cambios sin guardar?",
+  "这次输入尚未保存。继续编辑可以保留当前内容。": "Los datos aún no se han guardado. Sigue editando para conservarlos.",
+  "放弃修改": "Descartar cambios",
+  "继续编辑": "Seguir editando",
+  "如何添加通行密钥": "Cómo añadir una clave de acceso",
+  "打开网站的账号安全设置，选择创建通行密钥。": "Abre la configuración de seguridad de tu cuenta en el sitio web y elige crear una clave de acceso.",
+  "在浏览器提示中选择 Monica，并确认保存位置。": "Selecciona Monica en el aviso del navegador y confirma dónde guardarla.",
+  "保存成功后，通行密钥会显示在这里。": "Una vez guardada, la clave de acceso aparecerá aquí.",
+  "已有通行密钥可从支持的密码源同步或导入。普通密码表单不能创建通行密钥。": "Puedes sincronizar o importar claves de acceso de fuentes compatibles. El formulario de contraseñas no crea claves de acceso.",
+  "在网站的账号安全设置中创建通行密钥，并选择 Monica 保存。": "Crea una clave de acceso en la configuración de seguridad del sitio web y guárdala con Monica.",
+  "管理密码源": "Gestionar fuentes de contraseñas"
 }

@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import { materialSelectTag, materialOptionTag } from "./lib/material-controls";
 import { tr, locale } from './i18n';
+import { useDraftClose } from './manager/draft-close';
+import DiscardChangesDialog from './components/DiscardChangesDialog.vue';
+import PasskeyGuide from './components/PasskeyGuide.vue';
+const passkeyGuideOpen = ref(false);
 
 import "@m3e/web/theme";
 import "@m3e/web/button";
@@ -356,6 +360,17 @@ watch(settingsPage, (_page, previous) => {
 
 const PROTECTION_MODE_STORAGE_KEY = "monica.ui.protectionMode.v1";
 const form = reactive<LoginForm>(emptyLoginForm());
+const loginClose = useDraftClose(() => ({ ...form, iconBusy: undefined }), () => editorOpen.value, () => credentialSaving.value, () => { editorOpen.value = false; });
+function requestLoginClose(event?: Event) {
+  // A staged removal is already durable. Closing leaves its recovery workflow
+  // intact; it must not be described as discarding an unsaved draft.
+  if (removalRequest.value && !credentialSaving.value) {
+    if (!event) editorOpen.value = false;
+    return;
+  }
+  if (event) loginClose.closing(event);
+  else loginClose.request();
+}
 const loginCustomFieldEditor = createSecureCustomFieldEditor({ normalizeTypes: false });
 const loginEditorTypeLabel = computed(() => createItemGroups().flatMap(group => group.items).find(item => item.kind === (form.loginType === "SSO" ? "PASSWORD" : form.loginType))?.label || tr('密码'));
 const webDavForm = reactive({ name: "Monica Android WebDAV", baseUrl: "", username: "", password: "", backupPassword: "", passwordConfigured: false, backupPasswordConfigured: false, isDefaultSaveTarget: false });
@@ -616,7 +631,7 @@ function handleNavigationKeydown(event: KeyboardEvent) {
   }
 }
 
-const hasOpenDialog = computed(() => unifiedBackupDialogOpen.value || Boolean(pendingSelectionTrash.value) || Boolean(restoringProject.value) || createDialogOpen.value || apiTokenEditorOpen.value || filterDialogOpen.value || editorOpen.value || vaultEditorOpen.value || Boolean(vaultDetailItem.value) || Boolean(nativeReviewDraftItem.value) || Boolean(selectedSteamItem.value) || mdbx2DialogOpen.value || mdbx2BatchTransferDialogOpen.value || webDavDialogOpen.value || bitwardenDialogOpen.value || keePassDialogOpen.value || oneDriveDialogOpen.value || Boolean(bitwardenFoldersProvider.value) || Boolean(bitwardenCollectionsProvider.value) || Boolean(keePassGroupsProvider.value) || Boolean(keePassHistoryItem.value) || exportBackupDialogOpen.value || attachmentDialogOpen.value || Boolean(confirmationDialog.value));
+const hasOpenDialog = computed(() => passkeyGuideOpen.value || unifiedBackupDialogOpen.value || Boolean(pendingSelectionTrash.value) || Boolean(restoringProject.value) || createDialogOpen.value || apiTokenEditorOpen.value || filterDialogOpen.value || editorOpen.value || vaultEditorOpen.value || Boolean(vaultDetailItem.value) || Boolean(nativeReviewDraftItem.value) || Boolean(selectedSteamItem.value) || mdbx2DialogOpen.value || mdbx2BatchTransferDialogOpen.value || webDavDialogOpen.value || bitwardenDialogOpen.value || keePassDialogOpen.value || oneDriveDialogOpen.value || Boolean(bitwardenFoldersProvider.value) || Boolean(bitwardenCollectionsProvider.value) || Boolean(keePassGroupsProvider.value) || Boolean(keePassHistoryItem.value) || exportBackupDialogOpen.value || attachmentDialogOpen.value || Boolean(confirmationDialog.value));
 let dialogTrigger: HTMLElement | null = null;
 let pendingPasswordDetailFocusId: string | undefined;
 
@@ -708,7 +723,7 @@ function handleDialogKeydown(event: KeyboardEvent) {
     else if (vaultEditorOpen.value) dialog.querySelector<HTMLElement>('[data-dialog-close]')?.click();
     else if (!credentialSaving.value) {
       if (removalReview.value && !removalRequest.value) void setRemovalReview(false);
-      else editorOpen.value = false;
+      else requestLoginClose();
     }
     return;
   }
@@ -903,6 +918,7 @@ function clearVaultView() {
   webDavDialogOpen.value = false;
   bitwardenDialogOpen.value = false;
   confirmationDialog.value = null;
+  passkeyGuideOpen.value = false;
   confirmationBusy.value = false;
   confirmationError.value = "";
   closeBitwardenFolders();
@@ -3075,7 +3091,8 @@ function errorCode(error: unknown): string | undefined {
             <div class="appbar-actions">
               <m3e-button v-if="activeSection === 'providers' && syncableBitwardenProviders.length > 1" variant="tonal" :disabled="syncingAllBitwarden || Boolean(activeSyncProviderId)" @click="syncAllBitwarden"><m3e-icon slot="icon" name="sync"></m3e-icon>{{ syncingAllBitwarden ? tr('正在同步') : tr('同步全部') }}</m3e-button>
               <m3e-button v-if="filterableSection" class="appbar-filter" variant="tonal" :title="managerFilterSummary || tr('筛选')" :aria-label="tr('筛选')" @click="filterDialogOpen = true"><m3e-icon slot="icon" name="tune"></m3e-icon><span class="appbar-action-label">{{ tr('筛选') }}</span><span v-if="hasActiveManagerFilter" class="filter-count">{{ (databaseSourceFilter !== 'all' ? 1 : 0) + (folderFilter !== 'all' ? 1 : 0) + activeQuickFilters.length + (kindFilter ? 1 : 0) }}</span></m3e-button>
-              <CreateSplitButton :context="activeSection" :current-type="currentCreateType" :label="createButtonLabel" @primary="selectCreateType(currentCreateType ?? 'PASSWORD')" @browse="openCreateDialog" @select="selectCreateType" />
+              <m3e-button v-if="activeSection === 'passkeys'" variant="filled" @click="passkeyGuideOpen = true"><m3e-icon slot="icon" name="help" />{{ tr('如何添加通行密钥') }}</m3e-button>
+              <CreateSplitButton v-else :context="activeSection" :current-type="currentCreateType" :label="createButtonLabel" @primary="selectCreateType(currentCreateType ?? 'PASSWORD')" @browse="openCreateDialog" @select="selectCreateType" />
             </div>
           </div>
         </header>
@@ -3148,7 +3165,7 @@ function errorCode(error: unknown): string | undefined {
           <div v-if="visibleTileItems.length" class="vault-tile-grid" :class="{ 'vault-tile-grid--wallet': activeSection === 'wallet' }">
             <VaultItemTile v-for="item in visibleTileItems" :key="item.id" :item="item" :selection="itemSelection(item)" :selected="selectedItemIds.has(item.id)" :group-size="item.kind==='login'?credentialGroupSize(item):undefined" :provider-label="providerName(item)" :shared-period="tileOtpPeriod" :has-attachments="Boolean(attachmentProvidersFor(item).length)" :has-history="Boolean(keePassHistoryProvidersFor(item).length)" :consume-otp="advanceHotpItem" @open="openTile(item)" @details="runTileAction('details', item)" @edit="runTileAction('edit', item)" @remove="runTileAction('remove', item)" @attachments="runTileAction('attachments', item)" @history="runTileAction('history', item)" />
           </div>
-          <div v-else class="empty-state tile-page-empty"><m3e-icon :name="activeSection === 'steam' ? 'sports_esports' : activeSection === 'wallet' ? 'wallet' : 'timer'" /><h2>{{ query || hasActiveManagerFilter ? tr('没有匹配项目') : activeSection === 'steam' ? tr('还没有 Steam 验证器') : tr('还没有{0}', { 0: sectionTitle(activeSection) }) }}</h2><p>{{ query ? tr('换一个关键词试试。') : hasActiveManagerFilter ? tr('调整分类或快捷筛选条件。') : tr('从密码源同步，或使用右上角的添加操作。') }}</p><m3e-button v-if="activeSection === 'steam' && !query && !hasActiveManagerFilter" variant="filled" :aria-label="tr('添加 Steam Guard 验证器')" @click="openVaultCreate('totp')">{{ tr('添加 Steam') }}</m3e-button></div>
+          <div v-else class="empty-state tile-page-empty"><m3e-icon :name="activeSection === 'steam' ? 'sports_esports' : activeSection === 'wallet' ? 'wallet' : 'timer'" /><h2>{{ query || hasActiveManagerFilter ? tr('没有匹配项目') : activeSection === 'steam' ? tr('还没有 Steam 验证器') : tr('还没有{0}', { 0: sectionTitle(activeSection) }) }}</h2><p>{{ query ? tr('换一个关键词试试。') : hasActiveManagerFilter ? tr('调整分类或快捷筛选条件。')  : tr('从密码源同步，或使用右上角的添加操作。') }}</p><m3e-button v-if="activeSection === 'steam' && !query && !hasActiveManagerFilter" variant="filled" :aria-label="tr('添加 Steam Guard 验证器')" @click="openVaultCreate('totp')">{{ tr('添加 Steam') }}</m3e-button></div>
         </section>
 
         <CliManagement v-else-if="activeSection === 'cli' && cliIntegrationEnabled" />
@@ -3189,7 +3206,7 @@ function errorCode(error: unknown): string | undefined {
                 <div v-else class="item-card-actions" @click.stop><m3e-icon-button v-if="keePassHistoryProvidersFor(item).length" :aria-label="tr('查看 {0} 的 KeePass 历史', { 0: item.title })" @click="openKeePassHistory(item)"><m3e-icon name="history"></m3e-icon></m3e-icon-button><m3e-icon-button v-if="attachmentProvidersFor(item).length" :aria-label="tr('管理 {0} 的附件', { 0: item.title })" @click="openAttachmentDialog(item)"><m3e-icon name="attach_file"></m3e-icon></m3e-icon-button><m3e-icon-button v-if="item.kind === 'login' || isEditableVaultItem(item)" :aria-label="item.kind === 'login' ? tr('编辑登录项') : tr('编辑{0}', { 0: itemKindLabel(item.kind) })" @click="item.kind === 'login' ? openEdit(item) : openVaultEdit(item)"><m3e-icon name="edit"></m3e-icon></m3e-icon-button><m3e-icon-button v-if="item.kind !== 'opaque' || isLocalOnlyVaultItem(item, providers)" :aria-label="item.kind === 'login' ? tr('删除登录项') : tr('删除{0}', { 0: itemKindLabel(item.kind) })" @click="removeVaultItem(item)"><m3e-icon name="delete"></m3e-icon></m3e-icon-button></div>
               </article>
             </div>
-            <div v-else class="empty-state" slot="content"><m3e-icon :name="activeSection === 'notes' ? 'note_stack' : 'key_vertical'"></m3e-icon><h2>{{ query || hasActiveManagerFilter ? tr('没有匹配项目') : activeSection === 'vault' ? tr('还没有保存的项目') : tr('还没有{0}', { 0: sectionTitle(activeSection) }) }}</h2><p>{{ query ? tr('换一个关键词试试。') : hasActiveManagerFilter ? tr('调整分类或快捷筛选条件。') : tr('从密码源同步，或使用右上角的添加操作。') }}</p></div>
+            <div v-else class="empty-state" slot="content"><m3e-icon :name="activeSection === 'notes' ? 'note_stack' : 'key_vertical'"></m3e-icon><h2>{{ query || hasActiveManagerFilter ? tr('没有匹配项目') : activeSection === 'vault' ? tr('还没有保存的项目') : tr('还没有{0}', { 0: sectionTitle(activeSection) }) }}</h2><p>{{ query ? tr('换一个关键词试试。') : hasActiveManagerFilter ? tr('调整分类或快捷筛选条件。') : activeSection === 'passkeys' ? tr('在网站的账号安全设置中创建通行密钥，并选择 Monica 保存。') : tr('从密码源同步，或使用右上角的添加操作。') }}</p></div>
           </m3e-card>
         </section>
 
@@ -3426,7 +3443,7 @@ function errorCode(error: unknown): string | undefined {
     <VaultItemEditor v-else-if="vaultEditorOpen" :item="vaultEditorItem" :initial-kind="vaultEditorKind" :initial-wallet-template="vaultEditorTemplate" :providers="providers" :save-item="saveVaultItem" @cancel="vaultEditorOpen = false" />
 
 
-      <m3e-dialog v-material-dialog v-else-if="editorOpen" open class="material-dialog material-editor-dialog" :disableClose.prop="credentialSaving" :dismissible="!credentialSaving" :close-label="tr('关闭')" @closed.self="editorOpen = false">
+      <m3e-dialog v-material-dialog v-else-if="editorOpen" open class="material-dialog material-editor-dialog" :disableClose.prop="credentialSaving" :dismissible="!credentialSaving" :close-label="tr('关闭')" @closing.self="requestLoginClose" @closed.self="editorOpen = false">
 <h2 slot="header" :id="editingId ? 'editor-title-edit' : 'editor-title-new'">{{ editingId ? tr('编辑{0}', { 0: loginEditorTypeLabel }) : tr('添加{0}', { 0: loginEditorTypeLabel }) }}</h2>
 <form id="login-item-form" class="material-editor-form editor-form editor-with-actions" @submit.prevent="submitCredential">
             <div v-if="removalReview || removalRequest" class="project-removal-review" data-removal-review>
@@ -3442,10 +3459,12 @@ function errorCode(error: unknown): string | undefined {
             <div v-show="!removalReview && !removalRequest" :inert="credentialSaving || removalReview || Boolean(removalRequest)" class="editor-fields login-item-form structured-editor"><LoginEditorFields @switch-type="switchCredentialCreate" :form="form" :editing="Boolean(editingId)" :owner="editingCredentialSnapshot" :providers="providers" :totp-items="totpItems" :items="vaultItems" :ssh-format-hint="sshBitwardenFormatHint" :native-bitwarden-ssh="nativeBitwardenSshEdit" :qr-data-url="specialQrDataUrl" :qr-error="specialQrError" v-model:barcode-mode="barcodeRenderMode" @apply-raw="applySpecialRaw" @copy-payload="copySpecialPayload" @generate-qr="refreshSpecialQr" @clear-qr="clearSpecialQr" /></div>
 
           </form>
-<footer slot="actions" end><p v-if="formError" class="form-error editor-footer-status" role="alert">{{ formError }}</p><m3e-button v-if="removalReview && !removalRequest" variant="text" type="button" :disabled="credentialSaving" @click="setRemovalReview(false)">{{ tr('返回编辑') }}</m3e-button><m3e-button v-else variant="text" type="button" :disabled="credentialSaving" @click="editorOpen = false">{{ removalRequest ? tr('关闭') : tr('取消') }}</m3e-button><m3e-button data-credential-save form="login-item-form" variant="filled" type="submit" :disabled="credentialSaving">{{ credentialSaving ? tr('正在保存…') : removalRequest ? tr('重试这次保存') : removalReview ? tr('确认移除并保存') : removalSelection.length ? tr('查看移除并保存') : tr('加密保存') }}</m3e-button></footer>
+<footer slot="actions" end><p v-if="formError" class="form-error editor-footer-status" role="alert">{{ formError }}</p><m3e-button v-if="removalReview && !removalRequest" variant="text" type="button" :disabled="credentialSaving" @click="setRemovalReview(false)">{{ tr('返回编辑') }}</m3e-button><m3e-button v-else variant="text" type="button" :disabled="credentialSaving" @click="requestLoginClose()">{{ removalRequest ? tr('关闭') : tr('取消') }}</m3e-button><m3e-button data-credential-save form="login-item-form" variant="filled" type="submit" :disabled="credentialSaving">{{ credentialSaving ? tr('正在保存…') : removalRequest ? tr('重试这次保存') : removalReview ? tr('确认移除并保存') : removalSelection.length ? tr('查看移除并保存') : tr('加密保存') }}</m3e-button></footer>
+<DiscardChangesDialog v-if="loginClose.pending.value" @continue-editing="loginClose.pending.value = false" @discard="loginClose.discard" />
 </m3e-dialog>
 
     </Transition>
+    <PasskeyGuide v-if="passkeyGuideOpen" @close="passkeyGuideOpen = false" @sources="passkeyGuideOpen = false; navigate('providers')" />
 
     <Mdbx2BatchTransferDialog
       v-if="mdbx2BatchTransferDialogOpen"

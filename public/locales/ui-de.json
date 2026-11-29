@@ -4410,5 +4410,16 @@
   "请打开 Monica 确认密码库已解锁，再从网站重新发起请求。": "Öffnen Sie Monica und prüfen Sie, ob der Tresor entsperrt ist. Starten Sie dann eine neue Anfrage auf der Website.",
   "请在 Monica 中检查此 Passkey 的使用状态、私钥和密码源连接，也可选择网站支持的其他登录方式。": "Prüfen Sie in Monica den Status, den privaten Schlüssel und die Quellenverbindung dieses Passkeys oder wählen Sie eine andere von der Website unterstützte Anmeldemethode.",
   "请检查 Monica 中的 Passkey 使用状态和密码源连接。若问题持续，请记录浏览器版本和失败步骤，勿提供私钥或密码。": "Prüfen Sie Passkey-Status und Quellenverbindung in Monica. Falls das Problem bestehen bleibt, notieren Sie Browserversion und fehlgeschlagene Schritte. Geben Sie keine privaten Schlüssel oder Passwörter weiter.",
-  "登录失败时可以怎么做？": "Was kann ich tun, wenn die Anmeldung fehlschlägt?"
+  "登录失败时可以怎么做？": "Was kann ich tun, wenn die Anmeldung fehlschlägt?",
+  "放弃未保存的修改？": "Ungespeicherte Änderungen verwerfen?",
+  "这次输入尚未保存。继续编辑可以保留当前内容。": "Ihre Eingaben sind noch nicht gespeichert. Bearbeiten Sie weiter, um sie zu behalten.",
+  "放弃修改": "Änderungen verwerfen",
+  "继续编辑": "Weiter bearbeiten",
+  "如何添加通行密钥": "Passkey hinzufügen",
+  "打开网站的账号安全设置，选择创建通行密钥。": "Öffnen Sie die Sicherheitseinstellungen Ihres Website-Kontos und wählen Sie die Erstellung eines Passkeys.",
+  "在浏览器提示中选择 Monica，并确认保存位置。": "Wählen Sie Monica in der Browser-Abfrage und bestätigen Sie den Speicherort.",
+  "保存成功后，通行密钥会显示在这里。": "Nach dem Speichern erscheint der Passkey hier.",
+  "已有通行密钥可从支持的密码源同步或导入。普通密码表单不能创建通行密钥。": "Vorhandene Passkeys können aus unterstützten Quellen synchronisiert oder importiert werden. Das Passwortformular erstellt keine Passkeys.",
+  "在网站的账号安全设置中创建通行密钥，并选择 Monica 保存。": "Erstellen Sie den Passkey in den Sicherheitseinstellungen der Website und speichern Sie ihn mit Monica.",
+  "管理密码源": "Passwortquellen verwalten"
 }

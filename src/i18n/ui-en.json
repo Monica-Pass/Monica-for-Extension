@@ -4410,5 +4410,16 @@
   "请打开 Monica 确认密码库已解锁，再从网站重新发起请求。": "Open Monica and confirm the vault is unlocked, then start a new request from the website.",
   "请在 Monica 中检查此 Passkey 的使用状态、私钥和密码源连接，也可选择网站支持的其他登录方式。": "Check this passkey’s status, private key and source connection in Monica, or choose another sign-in method supported by the website.",
   "请检查 Monica 中的 Passkey 使用状态和密码源连接。若问题持续，请记录浏览器版本和失败步骤，勿提供私钥或密码。": "Check the passkey status and source connection in Monica. If the problem continues, record the browser version and failing steps. Do not share private keys or passwords.",
-  "登录失败时可以怎么做？": "What can I do if sign-in fails?"
+  "登录失败时可以怎么做？": "What can I do if sign-in fails?",
+  "放弃未保存的修改？": "Discard unsaved changes?",
+  "这次输入尚未保存。继续编辑可以保留当前内容。": "Your input has not been saved. Keep editing to retain it.",
+  "放弃修改": "Discard changes",
+  "继续编辑": "Keep editing",
+  "如何添加通行密钥": "How to add a passkey",
+  "打开网站的账号安全设置，选择创建通行密钥。": "Open the website’s account security settings and choose to create a passkey.",
+  "在浏览器提示中选择 Monica，并确认保存位置。": "Choose Monica in the browser prompt and confirm where to save it.",
+  "保存成功后，通行密钥会显示在这里。": "Once saved, the passkey will appear here.",
+  "已有通行密钥可从支持的密码源同步或导入。普通密码表单不能创建通行密钥。": "Existing passkeys can be synced or imported from supported sources. The password form cannot create passkeys.",
+  "在网站的账号安全设置中创建通行密钥，并选择 Monica 保存。": "Create a passkey in the website’s account security settings and choose Monica to save it.",
+  "管理密码源": "Manage password sources"
 }

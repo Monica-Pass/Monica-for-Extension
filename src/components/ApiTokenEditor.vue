@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useDraftClose } from "../manager/draft-close";
+import DiscardChangesDialog from "./DiscardChangesDialog.vue";
 import EditorContentSection from "./EditorContentSection.vue";
 import { materialSelectTag, materialOptionTag } from "../lib/material-controls";
 import { computed, reactive, ref, toRaw } from "vue";
@@ -57,10 +59,11 @@ async function submit() {
   } catch (failure) { error.value = failure instanceof Error ? tr(failure.message) : tr('保存失败，请重试。'); }
   finally { saving.value = false; }
 }
+const draftClose = useDraftClose(() => fields, () => true, () => saving.value, () => emit('cancel'));
 </script>
 
 <template>
-  <m3e-dialog v-material-dialog open class="material-dialog material-editor-dialog" :disableClose.prop="saving" :dismissible="!saving" :close-label="tr('关闭')" @closed.self="emit('cancel')">
+  <m3e-dialog v-material-dialog open class="material-dialog material-editor-dialog" :disableClose.prop="saving" :dismissible="!saving" :close-label="tr('关闭')" @closing.self="draftClose.closing" @closed.self="emit('cancel')">
 <h2 slot="header" id="api-token-editor-title">{{ item ? tr('编辑 API 令牌') : tr('添加 API 令牌') }}</h2>
 <form id="api-token-form" class="material-editor-form editor-form editor-with-actions" @submit.prevent="submit">
         <div class="editor-fields structured-editor">
@@ -82,6 +85,7 @@ async function submit() {
         </div>
 
       </form>
-<footer slot="actions" end><p v-if="error" class="form-error editor-footer-status" role="alert">{{ error }}</p><m3e-button variant="text" type="button" :disabled="saving" @click="emit('cancel')">{{ tr('取消') }}</m3e-button><m3e-button form="api-token-form" variant="filled" type="submit" :disabled="saving">{{ saving ? tr('正在保存…') : tr('加密保存') }}</m3e-button></footer>
+<footer slot="actions" end><p v-if="error" class="form-error editor-footer-status" role="alert">{{ error }}</p><m3e-button variant="text" type="button" :disabled="saving" @click="draftClose.request">{{ tr('取消') }}</m3e-button><m3e-button form="api-token-form" variant="filled" type="submit" :disabled="saving">{{ saving ? tr('正在保存…') : tr('加密保存') }}</m3e-button></footer>
+<DiscardChangesDialog v-if="draftClose.pending.value" @continue-editing="draftClose.pending.value = false" @discard="draftClose.discard" />
 </m3e-dialog>
 </template>

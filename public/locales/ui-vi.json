@@ -4410,5 +4410,16 @@
   "请打开 Monica 确认密码库已解锁，再从网站重新发起请求。": "Mở Monica và xác nhận kho đã được mở khóa, rồi bắt đầu yêu cầu mới từ trang web.",
   "请在 Monica 中检查此 Passkey 的使用状态、私钥和密码源连接，也可选择网站支持的其他登录方式。": "Kiểm tra trạng thái, khóa riêng và kết nối nguồn của Passkey trong Monica, hoặc chọn cách đăng nhập khác mà trang web hỗ trợ.",
   "请检查 Monica 中的 Passkey 使用状态和密码源连接。若问题持续，请记录浏览器版本和失败步骤，勿提供私钥或密码。": "Kiểm tra trạng thái Passkey và kết nối nguồn trong Monica. Nếu lỗi vẫn xảy ra, hãy ghi lại phiên bản trình duyệt và các bước bị lỗi. Không chia sẻ khóa riêng hoặc mật khẩu.",
-  "登录失败时可以怎么做？": "Tôi có thể làm gì nếu đăng nhập thất bại?"
+  "登录失败时可以怎么做？": "Tôi có thể làm gì nếu đăng nhập thất bại?",
+  "放弃未保存的修改？": "Bỏ các thay đổi chưa lưu?",
+  "这次输入尚未保存。继续编辑可以保留当前内容。": "Nội dung nhập chưa được lưu. Tiếp tục chỉnh sửa để giữ lại.",
+  "放弃修改": "Bỏ thay đổi",
+  "继续编辑": "Tiếp tục chỉnh sửa",
+  "如何添加通行密钥": "Cách thêm khóa truy cập",
+  "打开网站的账号安全设置，选择创建通行密钥。": "Mở cài đặt bảo mật tài khoản trên trang web và chọn tạo khóa truy cập.",
+  "在浏览器提示中选择 Monica，并确认保存位置。": "Chọn Monica trong lời nhắc của trình duyệt và xác nhận nơi lưu.",
+  "保存成功后，通行密钥会显示在这里。": "Sau khi lưu, khóa truy cập sẽ xuất hiện ở đây.",
+  "已有通行密钥可从支持的密码源同步或导入。普通密码表单不能创建通行密钥。": "Có thể đồng bộ hoặc nhập khóa truy cập từ các nguồn được hỗ trợ. Biểu mẫu mật khẩu không thể tạo khóa truy cập.",
+  "在网站的账号安全设置中创建通行密钥，并选择 Monica 保存。": "Tạo khóa truy cập trong cài đặt bảo mật của trang web và chọn lưu bằng Monica.",
+  "管理密码源": "Quản lý nguồn mật khẩu"
 }

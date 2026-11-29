@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useDraftClose } from "../manager/draft-close";
+import DiscardChangesDialog from "./DiscardChangesDialog.vue";
 import ProfileExtraFields from "./ProfileExtraFields.vue";
 import { profileValues, CARD_NAMES, PROFILE_CONTACTS, PROFILE_EXTRAS, ADDRESS_EXTRAS } from "../core/profile-fields";
 import EditorContentSection from "./EditorContentSection.vue";
@@ -870,10 +872,11 @@ function exportMaFile() {
       failure instanceof Error ? failure.message : tr('导出失败，请重试。');
   }
 }
+const draftClose = useDraftClose(() => ({ fields, kind: kind.value, walletContentOrders, drafts: [...walletDrafts] }), () => true, () => saving.value, () => emit('cancel'));
 </script>
 
 <template>
-  <m3e-dialog v-material-dialog open class="material-dialog material-editor-dialog" :disableClose.prop="saving" :dismissible="!saving" :close-label="tr('关闭')" @closed.self="emit('cancel')">
+  <m3e-dialog v-material-dialog open class="material-dialog material-editor-dialog" :disableClose.prop="saving" :dismissible="!saving" :close-label="tr('关闭')" @closing.self="draftClose.closing" @closed.self="emit('cancel')">
 <h2 slot="header" id="vault-item-editor-title">
             {{
               item ? tr('编辑{0}', { 0: isPass ? tr(WALLET_TEMPLATE_LABELS[fields.walletTemplate] ?? '卡包') : itemKindLabel(kind) }) : tr('添加{0}', { 0: isPass ? tr(WALLET_TEMPLATE_LABELS[fields.walletTemplate] ?? '卡包') : itemKindLabel(kind) })
@@ -1399,7 +1402,7 @@ function exportMaFile() {
 
       </form>
 <footer slot="actions" end class="field-wide"><p v-if="error" class="form-error editor-footer-status" role="alert">{{ error }}</p>
-          <m3e-button variant="text" type="button" :disabled="saving" @click="emit('cancel')"
+          <m3e-button variant="text" type="button" :disabled="saving" @click="draftClose.request"
             >{{ tr('取消') }}</m3e-button
           ><m3e-button form="vault-item-form" variant="filled" type="submit" :disabled="saving">{{ saving ? tr('正在保存…') : tr('加密保存') }}</m3e-button>
         </footer>
@@ -1409,6 +1412,7 @@ function exportMaFile() {
     <footer><m3e-button variant="text" type="button" data-dialog-close @click="cancelMaFilePassword">{{ tr('取消') }}</m3e-button><m3e-button variant="filled" type="submit">{{ tr('确认') }}</m3e-button></footer>
   </form>
 </div>
+<DiscardChangesDialog v-if="draftClose.pending.value" @continue-editing="draftClose.pending.value = false" @discard="draftClose.discard" />
 </m3e-dialog>
 </template>
 

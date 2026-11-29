@@ -4,6 +4,8 @@
 
 ## 中文
 
+- 编辑登录项、笔记/钱包和 API 令牌时，关闭前确认未保存的修改；可继续编辑或明确放弃，锁定仍清除草稿。Passkey 分类使用专属网站创建说明与密码源入口，避免误开普通密码表单。
+
 - Code 128 条码改用上游按需 SVG 编码入口，保留字体、外观和输入限制，移除未使用格式及 Canvas 的打包成本。离线 Wi-Fi 助手、MDBX 引擎、许可证和全部语言保留；不宣称全部操作都变快。
 
 - Passkey 在扩展更新或重载后识别旧页面失联，提示保存网页内容后手动刷新；不自动重放请求。增加提交结果待确认、凭据已注册、锁定及来源不可用的操作建议，并解释网站拒绝时的重新注册路径。
@@ -48,6 +50,8 @@
 - 减少无变化时的重复写盘：解锁时若锁定自动填充缓存的内容与密码库摘要都未变，跳过重写；缓存损坏或内容变化仍自动重建，摘要绑定与最小化字段投影不变。自动同步重复失败不再改写密码源记录、不追加完全相同的诊断；队列中有待写修改时的重试计数、恢复回执与成功诊断同事务提交的语义保持不变。重新加载扩展并解锁后，无改动的本地库不再产生额外写入，重复同步失败不再刷穿诊断环形缓冲。
 
 ## English
+
+- Login, note/wallet and API token editors confirm dismissal of unsaved changes; users can keep editing or discard, while locking still clears drafts. The Passkey category now explains website creation and links to password sources instead of opening a password form.
 
 - Code 128 uses the upstream named SVG encoder, preserving fonts, output and input limits while omitting unused barcode formats and Canvas code from the bundle. Offline Wi-Fi helper, MDBX engine, licenses and all languages remain available; this is not a claim that every operation is faster.
 
