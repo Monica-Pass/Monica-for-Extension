@@ -25,4 +25,6 @@ Linux and Windows CI passed on the tagged commit. Linux reported 4,843 unit test
 | `monica-extension-1.0.106.zip` | 14,298,226 | `97fe02b994b37e84c1bd0dce430924cc1d68eeade5b5e1a752bb0a04f72ba465` |
 | `monica-mdbx2-host-windows-x64-0.1.6.zip` (optional) | 3,923,366 | `9d94e1dbd7fe0cfc7cc65dead441db5b327308b845b39114d4b7f7a417e75436` |
 
+The tagged browser engine locks Rust `zip` at 9.0.5. The optional Windows Host, also supplied through the Wi-Fi setup download, still locks it at 2.4.2. Dependabot reports three open alerts on that Host dependency (one critical, one high and one medium). See the [earlier scope review](zip-advisory-scope-20261104.md). The successful CI and upgrade checks do not clear these alerts or establish that a particular vulnerability is reachable in the Host.
+
 All 1,173 final ZIP entries matched the unpacked files, and the 1,168 runtime files used by the browser tests matched the archive. The 1,165 files in the old unpacked baseline matched the original 1.0.105 ZIP. Before and after publication we checked the names, sizes and SHA-256 of the two ZIPs and their two checksum files against GitHub. The release is public, stable, and was returned by the latest-release endpoint. Firefox signing and browser store submissions were outside this GitHub release.
