@@ -6,6 +6,9 @@ const MAX_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_RECEIPTS: usize = 8192;
 const MAX_PENDING: usize = 2048;
 
+#[derive(Clone, Copy)]
+pub(super) enum Action { Execute, Query, Stop }
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Receipt {
@@ -41,6 +44,12 @@ fn path(root: &Path, slot: u64) -> PathBuf {
 // A damaged/unknown slot is never interpreted as an empty receipt inventory.
 // Keeping both slots also preserves the previous prepared state on failed I/O.
 fn load(root: &Path) -> Result<State, RpcFailure> {
+    load_mode(root, true)
+}
+
+// Recovery inspection cannot finish initialization, repair a marker or rotate
+// receipts. A query observes only an already valid, durable inventory.
+fn load_mode(root: &Path, repair_pristine: bool) -> Result<State, RpcFailure> {
     let identity = read_bounded(&root.join("local-writes-v1.identity"), 128).map_err(|_| failure())?;
     let epoch = String::from_utf8(identity).map_err(|_| failure())?;
     if canonical_uuid(&epoch).is_none() { return Err(failure()); }
@@ -64,7 +73,7 @@ fn load(root: &Path) -> Result<State, RpcFailure> {
     }
     if states.len() == 1 && states[0].revision != 1 { return Err(failure()); }
     if states.len() == 2 && !dual.exists() {
-        if !pristine_pair(&states) { return Err(failure()); }
+        if !repair_pristine || !pristine_pair(&states) { return Err(failure()); }
         atomic_write(&dual, b"1")?;
     }
     states.into_iter().max_by_key(|s| s.revision).ok_or_else(failure)
@@ -77,7 +86,11 @@ fn pristine_pair(states: &[State]) -> bool {
 }
 
 fn gate(root: &Path) -> Result<File, RpcFailure> {
-    let file = OpenOptions::new().read(true).write(true).create(true).truncate(false)
+    gate_mode(root, true)
+}
+
+fn gate_mode(root: &Path, create: bool) -> Result<File, RpcFailure> {
+    let file = OpenOptions::new().read(true).write(true).create(create).truncate(false)
         .open(root.join("local-writes-v1.lock")).map_err(|_| failure())?;
     #[cfg(not(target_os = "emscripten"))]
     {
@@ -140,7 +153,13 @@ pub(super) fn acknowledge(runtime: &HostRuntime, params: Value) -> Result<Value,
         return Err(failure());
     };
     if row.vault_handle != handle || row.operation_id != id { return Err(failure()); }
-    if row.outcome == "prepared" { return Err(failure()); }
+    // A read-only query may have recovered a core commit without changing its
+    // prepared receipt. Only ACK, after the extension's durable projection, is
+    // allowed to terminalize that receipt and make it eligible for retirement.
+    if row.outcome == "prepared" || row.outcome == "committed" {
+        recover_core_fact(&vault, row)?;
+        if row.outcome != "committed" { return Err(failure()); }
+    }
     row.acknowledged = true;
     persist(&runtime.root, &mut state)?;
     Ok(json!({ "retired": true }))
@@ -200,6 +219,65 @@ fn response(receipt: &Receipt) -> Value {
         "operationId": receipt.operation_id, "outcome": receipt.outcome, "result": receipt.result })
 }
 
+fn semantic_hash(vault_id: &str, mutations: &[ObjectMutation], expected: &mdbx_ffi::MdbxWriteRevision) -> Result<String, RpcFailure> {
+    if expected.vault_id != vault_id { return Err(RpcFailure::invalid("Local write vault identity differs.")); }
+    Ok(sha256_hex(&serde_json::to_vec(&json!({ "vaultId": vault_id,
+        "revision": expected.revision_sha256, "mutations": object_mutation_semantic_values(mutations) }))
+        .map_err(|_| failure())?))
+}
+
+fn recover_core_fact(vault: &mdbx_ffi::MdbxVault, receipt: &mut Receipt) -> Result<(), RpcFailure> {
+    if let Some(commit) = vault.find_write_operation_commit(receipt.operation_id.clone(), core_kind(receipt)?).map_err(|_| failure())? {
+        if receipt.outcome == "committed" && receipt.result.as_ref().and_then(|r| r.get("commitId")).and_then(Value::as_str) != Some(commit.as_str()) { return Err(failure()); }
+        let result = receipt.result.as_mut().ok_or_else(failure)?;
+        result["commitId"] = json!(commit);
+        result["alreadyCommitted"] = json!(true);
+        receipt.outcome = "committed".to_string();
+    } else if receipt.outcome == "committed" { return Err(failure()); }
+    Ok(())
+}
+
+/// Both operations take the original protocol gate before observing receipts.
+/// Stop never executes a mutation or uses an earlier UI query as authority.
+/// An absent receipt has lost its scope->operationId binding: it is NOT proof
+/// of non-execution, even when the generation has retired.
+pub(super) fn inspect(runtime: &HostRuntime, handle: String, epoch: String, scope: String,
+    mutations: Vec<ObjectMutation>, expected: mdbx_ffi::MdbxWriteRevision, stop: bool) -> Result<Value, RpcFailure> {
+    let _gate = gate_mode(&runtime.root, false)?;
+    #[cfg(any(test, feature = "recovery-test-hooks"))]
+    if stop { test_checkpoint(&runtime.root, "stop-gate", &scope)?; }
+    let vault = runtime.require_open_vault(&handle)?;
+    let vault_id = vault.info().vault_id;
+    let semantic = semantic_hash(&vault_id, &mutations, &expected)?;
+    let mut state = load_mode(&runtime.root, false)?;
+    let Some(index) = state.receipts.iter().position(|r| r.vault_id == vault_id && r.epoch == epoch && r.scope == scope) else {
+        return Ok(json!({ "version": 1, "vaultId": vault_id, "scope": scope, "operationId": null,
+            "outcome": if state.epoch == epoch { "unrecorded" } else { "retired" }, "result": null }));
+    };
+    let receipt = &mut state.receipts[index];
+    if receipt.vault_handle != handle || receipt.semantic_sha256 != semantic {
+        return Err(RpcFailure::new("local-write-intent-mismatch", "Local operation identity was reused for different content.", false));
+    }
+    if receipt.outcome == "prepared" || receipt.outcome == "committed" {
+        recover_core_fact(&vault, receipt)?;
+        if stop && receipt.outcome == "prepared" {
+            // The original operation ID has no authenticated core commit and
+            // every original local executor is fenced by this same gate. Old
+            // hosts understand rejected and can never execute this scope again.
+            receipt.outcome = "rejected".into();
+            receipt.result = None;
+            persist(&runtime.root, &mut state)?;
+            #[cfg(any(test, feature = "recovery-test-hooks"))]
+            test_checkpoint(&runtime.root, "stopped", &scope)?;
+        }
+    }
+    let row = &state.receipts[index];
+    if row.outcome == "prepared" {
+        Ok(json!({ "version": 1, "vaultId": row.vault_id, "scope": row.scope,
+            "operationId": row.operation_id, "outcome": "prepared", "result": null }))
+    } else { Ok(response(row)) }
+}
+
 pub(super) fn execute(runtime: &mut HostRuntime, handle: String, epoch: String, scope: String,
     mutations: Vec<ObjectMutation>, expected: mdbx_ffi::MdbxWriteRevision) -> Result<Value, RpcFailure> {
     // Every supported host takes this OS lock before reading the inventory and
@@ -207,12 +285,11 @@ pub(super) fn execute(runtime: &mut HostRuntime, handle: String, epoch: String, 
     // writers are fenced by BEGIN IMMEDIATE + the frozen branch-head revision.
     // WASM has one lifetime Web Lock owner and serialized calls through IDB ack.
     let _gate = gate(&runtime.root)?;
+    #[cfg(any(test, feature = "recovery-test-hooks"))]
+    test_checkpoint(&runtime.root, "execute-gate", &scope)?;
     let vault = runtime.require_open_vault(&handle)?;
     let vault_id = vault.info().vault_id;
-    if expected.vault_id != vault_id { return Err(RpcFailure::invalid("Local write vault identity differs.")); }
-    let semantic = sha256_hex(&serde_json::to_vec(&json!({ "vaultId": vault_id,
-        "revision": expected.revision_sha256, "mutations": object_mutation_semantic_values(&mutations) }))
-        .map_err(|_| failure())?);
+    let semantic = semantic_hash(&vault_id, &mutations, &expected)?;
     let mut state = load(&runtime.root)?;
     let existing = state.receipts.iter().position(|r| r.vault_id == vault_id && r.epoch == epoch && r.scope == scope);
     if existing.is_none() && state.epoch != epoch { return Err(RpcFailure::new("local-write-epoch-retired", "This operation generation has retired; its original draft is retained and will not execute.", false)); }
@@ -264,6 +341,8 @@ pub(super) fn execute(runtime: &mut HostRuntime, handle: String, epoch: String, 
     // needs to derive it from changed or purged objects.
     if existing.is_some() { state.receipts[index] = receipt; } else { state.receipts.push(receipt); }
     persist(&runtime.root, &mut state)?;
+    #[cfg(any(test, feature = "recovery-test-hooks"))]
+    test_checkpoint(&runtime.root, "prepared", &state.receipts[index].scope)?;
     if plan.commands.is_empty() {
         state.receipts[index].outcome = if vault.read_write_revision().map_err(|_| failure())? == expected { "unchanged" } else { "rejected" }.to_string();
         if state.receipts[index].outcome == "rejected" { state.receipts[index].result = None; }
@@ -272,6 +351,8 @@ pub(super) fn execute(runtime: &mut HostRuntime, handle: String, epoch: String, 
             core_kind(&state.receipts[index])?, plan.commands, expected);
         match result {
             Ok(result) => {
+                #[cfg(any(test, feature = "recovery-test-hooks"))]
+                test_checkpoint(&runtime.root, "committed", &state.receipts[index].scope)?;
                 state.receipts[index].outcome = "committed".to_string();
                 let value = state.receipts[index].result.as_mut().ok_or_else(failure)?;
                 value["commitId"] = json!(result.commit_id);
@@ -286,6 +367,26 @@ pub(super) fn execute(runtime: &mut HostRuntime, handle: String, epoch: String, 
     }
     persist(&runtime.root, &mut state)?;
     Ok(response(&state.receipts[index]))
+}
+
+// Test-only builds can pause at actual native boundaries for external process
+// termination/races. Production builds contain neither probes nor switches.
+#[cfg(any(test, feature = "recovery-test-hooks"))]
+fn test_checkpoint(root: &Path, stage: &str, scope: &str) -> Result<(), RpcFailure> {
+    let trigger = root.join(format!("test-local-write-{stage}.pause"));
+    if fs::read_to_string(&trigger).ok().as_deref() != Some(scope) { return Ok(()); }
+    #[cfg(test)]
+    { Err(RpcFailure::new("test-local-write-interrupted", "Synthetic checkpoint.", false)) }
+    #[cfg(all(not(test), feature = "recovery-test-hooks"))]
+    {
+        fs::write(root.join(format!("test-local-write-{stage}.reached")), scope).map_err(|_| failure())?;
+        let start = std::time::Instant::now();
+        while fs::read_to_string(&trigger).ok().as_deref() == Some(scope) {
+            if start.elapsed() > std::time::Duration::from_secs(45) { return Err(failure()); }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -315,6 +416,136 @@ mod tests {
                 "payloadJson":format!("{{\"monica_entry_id\":\"{id}\",\"username\":\"synthetic\",\"password\":\"secret-must-not-leak\"}}")}]})
     }
 
+    fn checkpoint(runtime: &mut HostRuntime, root: &Path, input: &Value, stage: &str) {
+        let trigger = root.join(format!("test-local-write-{stage}.pause"));
+        fs::write(&trigger, input["operationScope"].as_str().unwrap()).unwrap();
+        assert_eq!(runtime.handle("object.localBatch", input.clone()).unwrap_err().code, "test-local-write-interrupted");
+        fs::remove_file(trigger).unwrap();
+    }
+
+    fn inventory(root: &Path, handle: &str) -> Vec<(PathBuf, String)> {
+        fn walk(path: &Path, shm: &Path, result: &mut Vec<(PathBuf, String)>) {
+            for entry in fs::read_dir(path).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() { walk(&path, shm, result); } else {
+                    // This zero-byte ownership sentinel is exclusively locked
+                    // by the unrelated backup scratch owner on Windows.
+                    let bytes = if path.file_name().is_some_and(|name| name == ".owner.lock") {
+                        assert_eq!(fs::metadata(&path).unwrap().len(), 0); vec![]
+                    } else { fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display())) };
+                    // SQLite WAL readers update transient reader marks in SHM.
+                    // Preserve its presence/size in the inventory; all durable
+                    // DB/WAL/receipt bytes remain covered by exact hashes.
+                    let hash = if path == shm {
+                        format!("sqlite-reader-coordination:{}", bytes.len())
+                    } else { sha256_hex(&bytes) };
+                    result.push((path, hash));
+                }
+            }
+        }
+        let mut result = vec![]; walk(root, &root.join("vaults").join(handle).join("vault.mdbx-shm"), &mut result); result.sort_by(|a, b| a.0.cmp(&b.0)); result
+    }
+
+    #[test]
+    fn query_and_stop_recover_actual_core_commit_without_writing_until_ack() {
+        let (root, mut runtime, handle, folder) = fixture();
+        let input = request(&mut runtime, &handle, &folder);
+        checkpoint(&mut runtime, root.path(), &input, "committed");
+        assert_eq!(load_mode(root.path(), false).unwrap().receipts[0].outcome, "prepared");
+        let before = inventory(root.path(), &handle);
+        let result = runtime.handle("object.localQuery", input.clone()).unwrap();
+        assert_eq!(result["outcome"], "committed");
+        assert_eq!(inventory(root.path(), &handle), before);
+        assert_eq!(runtime.handle("object.localStop", input.clone()).unwrap(), result);
+        assert_eq!(inventory(root.path(), &handle), before);
+        let ack = json!({"vaultHandle":handle,"localEpoch":input["localEpoch"],"scope":input["operationScope"],"operationId":result["operationId"]});
+        runtime.handle("object.localAcknowledge", ack.clone()).unwrap();
+        runtime.handle("object.localAcknowledge", ack).unwrap();
+        let state = load_mode(root.path(), false).unwrap();
+        assert_eq!(state.receipts[0].outcome, "committed"); assert!(state.receipts[0].acknowledged);
+    }
+
+    #[test]
+    fn stopped_real_prepared_operation_is_fenced_for_two_runtime_instances() {
+        let (root, mut first, handle, folder) = fixture();
+        let input = request(&mut first, &handle, &folder);
+        checkpoint(&mut first, root.path(), &input, "prepared");
+        let mut second = HostRuntime::new(root.path().to_path_buf()).unwrap();
+        second.handle("vault.open", json!({"source":{"kind":"vault","handle":handle},"credential":{"method":"password","password":PASSWORD}})).unwrap();
+        let revision = first.require_open_vault(&handle).unwrap().read_write_revision().unwrap();
+        let before = inventory(root.path(), &handle);
+        let queried = second.handle("object.localQuery", input.clone()).unwrap();
+        assert_eq!(queried["outcome"], "prepared"); assert_eq!(inventory(root.path(), &handle), before);
+        let ack = json!({"vaultHandle":handle,"localEpoch":input["localEpoch"],"scope":input["operationScope"],"operationId":queried["operationId"]});
+        assert!(first.handle("object.localAcknowledge", ack).is_err());
+        let result = second.handle("object.localStop", input.clone()).unwrap();
+        assert_eq!(result["outcome"], "rejected"); assert_eq!(result["operationId"], queried["operationId"]);
+        assert_eq!(first.handle("object.localBatch", input.clone()).unwrap(), result);
+        assert_eq!(second.handle("object.localBatch", input.clone()).unwrap(), result);
+        assert_eq!(first.require_open_vault(&handle).unwrap().read_write_revision().unwrap(), revision);
+        let mut wrong = input; wrong["mutations"][0]["title"] = json!("different");
+        for method in ["object.localQuery", "object.localStop"] {
+            assert_eq!(first.handle(method, wrong.clone()).unwrap_err().code, "local-write-intent-mismatch");
+        }
+    }
+
+    #[test]
+    fn query_unknown_retired_missing_or_damaged_inventory_is_never_repaired() {
+        let (root, mut runtime, handle, folder) = fixture();
+        let input = request(&mut runtime, &handle, &folder);
+        for method in ["object.localQuery", "object.localStop"] {
+            let before = inventory(root.path(), &handle);
+            let result = runtime.handle(method, input.clone()).unwrap();
+            assert_eq!(result["outcome"], "unrecorded"); assert!(result["operationId"].is_null());
+            assert_eq!(inventory(root.path(), &handle), before);
+        }
+        // An old generation must still inspect a retained original receipt.
+        checkpoint(&mut runtime, root.path(), &input, "prepared");
+        let mut state = load(root.path()).unwrap(); state.epoch = fresh_uuid(); persist(root.path(), &mut state).unwrap();
+        assert_eq!(runtime.handle("object.localQuery", input.clone()).unwrap()["outcome"], "prepared");
+        let mut absent = input.clone(); absent["operationScope"] = json!(sha256_hex(b"absent"));
+        assert_eq!(runtime.handle("object.localStop", absent).unwrap()["outcome"], "retired");
+        for file in [root.path().join("local-writes-v1.lock"), root.path().join("local-writes-v1.dual"), path(root.path(), 0)] {
+            let original = fs::read(&file).unwrap(); fs::remove_file(&file).unwrap();
+            let before = inventory(root.path(), &handle);
+            for method in ["object.localQuery", "object.localStop"] { assert!(runtime.handle(method, input.clone()).is_err()); }
+            assert_eq!(inventory(root.path(), &handle), before); fs::write(&file, original).unwrap();
+        }
+        fs::write(path(root.path(), 0), b"corrupt synthetic inventory").unwrap();
+        let before = inventory(root.path(), &handle);
+        for method in ["object.localQuery", "object.localStop"] { assert!(runtime.handle(method, input.clone()).is_err()); }
+        assert_eq!(inventory(root.path(), &handle), before);
+    }
+
+    #[test]
+    fn query_never_repairs_pristine_marker_or_trusts_contradictory_committed_receipt() {
+        let (root, mut runtime, handle, folder) = fixture();
+        let input = request(&mut runtime, &handle, &folder);
+        let mut pristine = load(root.path()).unwrap();
+        // Establish the otherwise valid pristine 0/1 pair, then lose only its
+        // marker. Query cannot finish initialization even when execute could.
+        persist(root.path(), &mut pristine).unwrap();
+        let mut zero = pristine.clone(); zero.revision = 0;
+        let mut one = pristine; one.revision = 1;
+        fs::write(path(root.path(), 0), serde_json::to_vec(&zero).unwrap()).unwrap();
+        fs::write(path(root.path(), 1), serde_json::to_vec(&one).unwrap()).unwrap();
+        fs::remove_file(root.path().join("local-writes-v1.dual")).unwrap();
+        let before = inventory(root.path(), &handle);
+        for method in ["object.localQuery", "object.localStop"] { assert!(runtime.handle(method, input.clone()).is_err()); }
+        assert_eq!(inventory(root.path(), &handle), before);
+        // Explicit capability initialization can repair it; no business fact
+        // exists yet. A forged committed sidecar must still fail closed.
+        runtime.handle("object.localCapabilities", json!({"vaultHandle":handle})).unwrap();
+        checkpoint(&mut runtime, root.path(), &input, "prepared");
+        let mut state = load(root.path()).unwrap();
+        state.receipts[0].outcome = "committed".into();
+        state.receipts[0].result.as_mut().unwrap()["commitId"] = json!(fresh_uuid());
+        persist(root.path(), &mut state).unwrap();
+        let before = inventory(root.path(), &handle);
+        for method in ["object.localQuery", "object.localStop"] { assert!(runtime.handle(method, input.clone()).is_err()); }
+        assert_eq!(inventory(root.path(), &handle), before);
+    }
+
     #[test]
     fn local_commit_recovers_fact_before_changed_plan_without_plaintext_sidecar() {
         let (root, mut runtime, handle, folder) = fixture();
@@ -333,6 +564,12 @@ mod tests {
         drop(runtime);
         let mut runtime = HostRuntime::new(root.path().to_path_buf()).unwrap();
         runtime.handle("vault.open", json!({"source":{"kind":"vault","handle":handle},"credential":{"method":"password","password":PASSWORD}})).unwrap();
+        let before_query = inventory(root.path(), &handle);
+        for method in ["object.localQuery", "object.localStop"] {
+            let fact = runtime.handle(method, input.clone()).unwrap();
+            assert_eq!(fact["result"]["commitId"], result["result"]["commitId"]);
+            assert_eq!(inventory(root.path(), &handle), before_query);
+        }
         let replay = runtime.handle("object.localBatch", input.clone()).unwrap();
         assert_eq!(replay["result"]["commitId"], result["result"]["commitId"]);
         assert!(vault.get_object_summary(object.into()).unwrap().unwrap().deleted);

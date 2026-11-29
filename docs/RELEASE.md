@@ -13,6 +13,10 @@ Firefox 桌面版使用独立的 `build:firefox` / `package:firefox`，输出 `d
 
 ## 完整门禁
 
+Windows 本机助手的普通 Release 使用 `npm run build:mdbx2-host`，该命令复用 Cargo 增量缓存，并在可执行文件旁记录对应源码和二进制哈希。自定义共享构建目录时，构建助手及扩展期间使用同一 `CARGO_TARGET_DIR`；Wi-Fi 打包也可通过 `MONICA_WIFI_HOST_EXECUTABLE` 明确选择已有产物。助手、Wi-Fi 安装包和校验脚本使用同一选择规则，不把共享目标复制回仓库。普通 UI 构建不会自动编译 Rust。
+
+已有 EXE 但缺少构建记录、源码/二进制不匹配、包含故障注入钩子或缺少原操作恢复接口时，打包会拒绝。没有可用的 Windows EXE 时沿用组件不可用状态；显式指定的路径不存在会报错。Wi-Fi 安装组件注册与 MDBX 相同的 Host 名称，因此打包除 Nearby v2 外也验证 localBatch/query/stop/ACK 调度，避免安装组件退回不具备恢复能力的助手。探针仅使用独立测试目录，不注册浏览器或打开用户库。
+
 ```bash
 npm ci
 npm run release:check

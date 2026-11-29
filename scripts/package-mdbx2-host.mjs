@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { zipSync } from "fflate";
+import { releaseExecutable, verifyRelease } from './mdbx2-host-build.mjs';
 
 if (process.platform !== "win32" || process.arch !== "x64") throw new Error("MDBX2 Host release package must be built on Windows x64.");
 
@@ -11,7 +12,7 @@ const hostRoot = resolve(root, "native", "mdbx2-host");
 const outputDir = resolve(argumentValue("--output-dir") || resolve(root, "release"));
 const cargo = parseCargo(await readFile(resolve(hostRoot, "Cargo.toml"), "utf8"));
 const executableName = "monica-mdbx2-host.exe";
-const executableBytes = new Uint8Array(await readFile(resolve(hostRoot, "target", "release", executableName)));
+const { binary: executableBytes } = await verifyRelease(releaseExecutable());
 const sourceCommit = git("rev-parse", "HEAD");
 const sourceTreeClean = git("status", "--porcelain", "--untracked-files=no") === "";
 if (!sourceTreeClean && !process.argv.includes("--allow-dirty")) throw new Error("Refusing to package MDBX2 Host from a dirty tracked worktree.");

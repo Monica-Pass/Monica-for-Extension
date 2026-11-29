@@ -68,7 +68,7 @@ export class MdbxBrowserSession {
     const requestId = request.requestId;
     this.pending++;
     const result = this.tail.then(async () => {
-      try { return await this.run(bytes, requestId); } finally { bytes.fill(0); this.pending--; }
+      try { return await this.run(bytes, requestId, request.method === 'object.localQuery'); } finally { bytes.fill(0); this.pending--; }
     });
     this.tail = result.then(() => undefined, () => undefined);
     return result;
@@ -84,7 +84,7 @@ export class MdbxBrowserSession {
     const bytes = this.encode(request);
     try { return await this.run(bytes, request.requestId); } finally { bytes.fill(0); }
   }
-  private async run(bytes: Uint8Array<ArrayBuffer>, requestId: string) {
+  private async run(bytes: Uint8Array<ArrayBuffer>, requestId: string, readOnly = false) {
     if (this.closed || this.closing || !this.module || !this.filesystem) throw fail('closed');
     const module = this.module;
     try {
@@ -101,7 +101,15 @@ export class MdbxBrowserSession {
       finally { output.fill(0); module._mdbx_clear_output(); }
       if (response.requestId !== requestId) throw fail('response-identity');
       // An RPC error can still have written a durable intent. Preserve it too.
-      await this.persist();
+      if (readOnly) {
+        // A recovery query must never repair/initialize native state or advance
+        // the durable catalog. Reject unexpected writes instead of saving them.
+        const plan = await this.filesystem.prepare();
+        if (plan) {
+          for (const block of plan.blocks) block.data.fill(0);
+          throw fail('read-only-query-wrote');
+        }
+      } else await this.persist();
       if (this.closed || this.closing) throw fail('closed');
       return response;
     } catch (error) {

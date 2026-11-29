@@ -1653,11 +1653,14 @@ export class SecureVaultService {
 
   async listProviderConflicts(providerId?: string): Promise<ProviderConflict[]> {
     const state = await this.readState();
-    const reviews: ProviderConflict[] = readMdbx2LocalWrites(state.mdbx2LocalWrites).filter(row => row.phase).flatMap(row => row.groups.map(group => ({
+    const reviews: ProviderConflict[] = readMdbx2LocalWrites(state.mdbx2LocalWrites).flatMap(row => row.groups.map(group => ({
       id: `${row.id}:${group.account.id}`, providerId: group.account.id, itemId: row.items[0].after.id, nativeReview: true as const, requiresExplicitResolution: true as const,
       ...(row.phase === 'reviewed' ? { nativeReviewed: true as const } : {}),
+      ...(!row.phase ? { nativePending: true as const } : {}),
+      ...(row.stopRequested ? { nativeStopped: true as const } : {}),
       detectedAt: row.createdAt, local: row.items[0].after,
-      reason: row.phase === 'reviewed' ? '已重新读取当前项目，原草稿仍加密保留，可查看或删除草稿。'
+      reason: !row.phase ? row.stopRequested ? '已请求停止原操作。已提交部分不会撤销；未知来源仍保留恢复材料，只能查询或重试停止。' : '原操作结果尚待确认。可只读核对各来源，或确认停止未执行部分；原草稿继续保留。'
+        : row.phase === 'reviewed' ? '已重新读取当前项目，原草稿仍加密保留，可查看或删除草稿。'
         : group.expired ? '旧请求已过期，原结果尚不能确定。原草稿与当前来源已保留，请重新审阅完整项目。'
         : '完整项目未全部保存。已提交部分和原草稿已保留，后续删除不会自动继续。请重新审阅当前项目。'
     })));
@@ -1705,9 +1708,29 @@ export class SecureVaultService {
     };
   }
 
-  async resolveProviderConflict(conflictId: string, resolution: ProviderConflictResolution): Promise<string[] | VaultItem[] | void> {
+  async resolveProviderConflict(conflictId: string, resolution: ProviderConflictResolution): Promise<string[] | VaultItem[] | import('../core/model').NativeRecoverySource[] | void> {
+    if (resolution === 'query-recovery' || resolution === 'stop-recovery') return this.runExclusive(async () => {
+      const { state, envelope, key } = await this.mutableContext();
+      const journal = readMdbx2LocalWrites(state.mdbx2LocalWrites).find(row => !row.phase && row.groups.some(group => `${row.id}:${group.account.id}` === conflictId));
+      if (!journal || !this.mdbx2LocalWriter) throw new Mdbx2LocalWritePendingError();
+      const sessionId = this.mutationBase.get(key)!.session.id!;
+      const active = () => this.assertLocalTransferSession(sessionId);
+      if (resolution === 'query-recovery') return this.mdbx2LocalWriter.inspect(journal, active);
+      // This version fence is strict-persisted before the first stop RPC. Old
+      // readers reject v3 instead of ignoring stopRequested and replaying deletes.
+      if (!journal.stopRequested) {
+        journal.version = 3; journal.stopRequested = true;
+        await this.persistRaw(state, key, envelope.kdf, false, false, active);
+      }
+      try { await this.resumeMdbx2LocalWrite(journal.id); }
+      catch (error) {
+        if (!(error instanceof Mdbx2LocalWriteConflictError)) throw error;
+        // All native facts are now terminal, and the original compound draft
+        // was archived for review. No original follow-up is resumed.
+      }
+    });
     if (resolution === 'inspect-draft') return this.readProjection(state => {
-      const journal = readMdbx2LocalWrites(state.mdbx2LocalWrites).find(row => row.phase && row.groups.some(group => `${row.id}:${group.account.id}` === conflictId));
+      const journal = readMdbx2LocalWrites(state.mdbx2LocalWrites).find(row => row.groups.some(group => `${row.id}:${group.account.id}` === conflictId));
       if (!journal) throw new Mdbx2LocalWritePendingError();
       const items = new Map<string, VaultItem>();
       for (const field of journal.fields) if (field.key === 'passwordProjectRemovals')

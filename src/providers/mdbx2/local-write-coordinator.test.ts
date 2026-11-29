@@ -277,6 +277,97 @@ describe('encrypted extension/native commit boundary', () => {
     return { ...f, second, other, saved, coordinatorRuntime: runtime };
   }
 
+  it('does not send stop when the versioned stop decision cannot be persisted', async () => {
+    const f = await serviceFixture(); f.runtime.rejectWrite = true;
+    await expect(f.service.upsertItem(f.item)).rejects.toThrow('Injected');
+    const conflict = (await f.service.listProviderConflicts(account.id))[0];
+    const inspect = vi.fn(); Object.assign(f.runtime, { inspectLocalObjects: inspect });
+    vi.spyOn(f.storage, 'write').mockRejectedValueOnce(new Error('Synthetic stop intent abort'));
+    await expect(f.service.resolveProviderConflict(conflict.id, 'stop-recovery')).rejects.toThrow('stop intent abort');
+    expect(inspect).not.toHaveBeenCalled();
+    const row = (await f.service.readState()).mdbx2LocalWrites![0];
+    expect(row.stopRequested).toBeUndefined(); expect(row.version).toBe(1);
+  });
+
+  it('persists v3 before stop, retains unknown results, and never replays after cold reopen', async () => {
+    const f = await serviceFixture(); f.runtime.rejectWrite = true;
+    await expect(f.service.upsertItem(f.item)).rejects.toThrow('Injected');
+    const initial = (await f.service.readState()).mdbx2LocalWrites![0];
+    const conflict = (await f.service.listProviderConflicts(account.id))[0];
+    const inspect = vi.fn(async (_handle: string, scope: string, _mutations: Mdbx2ObjectMutationInput[], _epoch: string, _revision: Mdbx2WriteRevision, stop: boolean) => {
+      const envelope = (await f.storage.read())!;
+      const { key } = await deriveVaultKey('synthetic native persistence password', envelope.kdf);
+      expect((await decryptVaultState(envelope, key)).mdbx2LocalWrites![0]).toMatchObject({ version: 3, stopRequested: true });
+      expect(stop).toBe(true);
+      return { version: 1 as const, vaultId, scope, outcome: 'unrecorded' as const };
+    });
+    Object.assign(f.runtime, { inspectLocalObjects: inspect });
+    const writes = f.runtime.commitLocalObjects.mock.calls.length;
+    const stopFailure = await f.service.resolveProviderConflict(conflict.id, 'stop-recovery').catch(error => error as Error);
+    expect(stopFailure).toBeInstanceOf(Error);
+    expect((stopFailure as Error).message).toContain('停止决定已保存');
+    expect((stopFailure as Error).message).toContain('已提交部分不会撤销');
+    expect((stopFailure as Error).message).not.toContain('曾确认缺失');
+    const saved = (await f.service.readState()).mdbx2LocalWrites![0];
+    expect(saved).toMatchObject({ version: 3, stopRequested: true }); expect(saved.items).toEqual(initial.items);
+    expect(() => readMdbx2LocalWrites([{ ...saved, version: 2 }])).toThrow('无效');
+    expect(() => readMdbx2LocalWrites([{ ...saved, stopRequested: undefined }])).toThrow('无效');
+    await f.service.lock();
+    const reopened = new SecureVaultService(f.storage, f.sessions);
+    reopened.bindMdbx2LocalWriter(new Mdbx2LocalWriteCoordinator(f.runtime));
+    await reopened.unlock('synthetic native persistence password');
+    inspect.mockImplementation(async (_handle, scope) => ({ version: 1 as const, vaultId, scope, outcome: 'unrecorded' as const }));
+    await expect(reopened.recoverMdbx2LocalWrites()).rejects.toThrow('尚待确认');
+    expect(f.runtime.commitLocalObjects).toHaveBeenCalledTimes(writes);
+    expect(f.runtime.commits).toBe(0);
+    expect((await reopened.readState()).mdbx2LocalWrites![0].items).toEqual(initial.items);
+    await expect(reopened.resolveProviderConflict(conflict.id, 'discard-draft')).rejects.toThrow();
+  });
+
+  it('query returns per-source facts without mutation, projection, acknowledgement or stop intent', async () => {
+    const f = await serviceFixture(); f.runtime.loseReply = true;
+    await expect(f.service.upsertItem(f.item)).rejects.toThrow('Injected');
+    const before = await f.service.readState(), row = before.mdbx2LocalWrites![0];
+    const receipt = f.runtime.receipts.get(row.groups[0].scope)!.result;
+    const inspect = vi.fn(async () => ({ version: 1 as const, vaultId, scope: row.groups[0].scope, operationId: receipt.operationId, outcome: 'committed' as const, result: receipt }));
+    Object.assign(f.runtime, { inspectLocalObjects: inspect });
+    const write = vi.spyOn(f.storage, 'write'); write.mockClear();
+    const conflict = (await f.service.listProviderConflicts(account.id))[0];
+    expect(await f.service.resolveProviderConflict(conflict.id, 'query-recovery')).toEqual([{ providerId: account.id, name: account.name, outcome: 'committed' }]);
+    expect(write).not.toHaveBeenCalled(); expect(f.runtime.acknowledgeLocalWrite).not.toHaveBeenCalled();
+    expect(await f.service.readState()).toEqual(before); expect(f.runtime.commits).toBe(1);
+  });
+
+  it('retains an unavailable first source while stopping another source, including backup and cold retry', async () => {
+    const f = await twoSourceFixture(); f.runtime.rejectWrite = true;
+    await expect(f.service.upsertItem({ ...f.saved, title: 'Pending two-source edit' })).rejects.toThrow('Injected');
+    const pending = (await f.service.readState()).mdbx2LocalWrites![0], conflict = (await f.service.listProviderConflicts(account.id))[0];
+    const inspection = vi.fn(async (selected: string, scope: string) => {
+      if (selected === handle) throw new Error('Synthetic unavailable source');
+      return { version: 1 as const, vaultId, scope, operationId: crypto.randomUUID(), outcome: 'rejected' as const };
+    });
+    Object.assign(f.coordinatorRuntime, { inspectLocalObjects: inspection });
+    const firstWrites = f.runtime.commitLocalObjects.mock.calls.length, secondWrites = f.second.commitLocalObjects.mock.calls.length;
+    await expect(f.service.resolveProviderConflict(conflict.id, 'stop-recovery')).rejects.toThrow('尚待确认');
+    const retained = (await f.service.readState()).mdbx2LocalWrites![0];
+    expect(inspection).toHaveBeenCalledTimes(2);
+    expect(retained.groups[0].rejected).toBeUndefined(); expect(retained.groups[1].rejected?.operationId).toBeTruthy();
+    expect(retained).toMatchObject({ version: 3, stopRequested: true, items: pending.items, fields: pending.fields });
+    const backup = await f.service.exportEncryptedBackup('synthetic portable recovery password');
+    const portable = new SecureVaultService(new MemoryVaultStorage(), new MemoryVaultSessionStore());
+    await portable.restoreEncryptedBackup(backup, 'synthetic portable recovery password');
+    expect((await portable.readState()).mdbx2LocalWrites).toEqual([retained]);
+    await f.service.lock();
+    const reopened = new SecureVaultService(f.storage, f.sessions);
+    reopened.bindMdbx2LocalWriter(new Mdbx2LocalWriteCoordinator(f.coordinatorRuntime));
+    await reopened.unlock('synthetic native persistence password'); inspection.mockClear();
+    await expect(reopened.recoverMdbx2LocalWrites()).rejects.toThrow('尚待确认');
+    expect(inspection).toHaveBeenCalledTimes(1);
+    expect(f.runtime.commitLocalObjects).toHaveBeenCalledTimes(firstWrites);
+    expect(f.second.commitLocalObjects).toHaveBeenCalledTimes(secondWrites);
+    expect((await reopened.readState()).items).toEqual([f.saved]);
+  });
+
   it('returns a durable native reference, independent of an explicit provider sync', async () => {
     const f = await serviceFixture(); const saved = await f.service.upsertItem(f.item);
     expect(saved.providerRefs[0].remoteId).toBeTruthy(); expect(f.runtime.commits).toBe(1);
@@ -375,7 +466,7 @@ describe('encrypted extension/native commit boundary', () => {
     expect(retained.phase).toBeUndefined(); expect(retained.observations).toBeUndefined(); expect(retained.items).toEqual(pending.items);
     expect(f.runtime.commits).toBe(1); expect(f.runtime.records.size).toBe(1);
     expect(f.runtime.acknowledgeLocalWrite).not.toHaveBeenCalled();
-    expect(await f.service.listProviderConflicts(account.id)).toEqual([]);
+    expect(await f.service.listProviderConflicts(account.id)).toEqual([expect.objectContaining({ nativePending: true, nativeReview: true })]);
     await expect(f.service.assertNoMdbx2LocalWrite(account.id)).rejects.toThrow('尚待确认');
   });
 

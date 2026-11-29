@@ -5,6 +5,10 @@ edition = "2021"
 license = "GPL-3.0-only"
 publish = false
 
+[features]
+# Explicit fault-injection builds only. Never enabled by packaging scripts.
+recovery-test-hooks = []
+
 [workspace]
 exclude = ["vendor/mdbx", "vendor/mdbx/crates/*", "vendor/monica-lan-sync"]
 

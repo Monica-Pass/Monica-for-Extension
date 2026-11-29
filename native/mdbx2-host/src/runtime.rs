@@ -682,7 +682,9 @@ impl HostRuntime {
             "object.restoreBatch" => self.object_restore_batch(params),
             "object.delete" => self.object_delete(params),
             "object.batch" => self.object_batch(params),
-            "object.localBatch" => self.object_batch_inner(params, true),
+            "object.localBatch" => self.object_batch_inner(params, Some(local_commit::Action::Execute)),
+            "object.localQuery" => self.object_batch_inner(params, Some(local_commit::Action::Query)),
+            "object.localStop" => self.object_batch_inner(params, Some(local_commit::Action::Stop)),
             "object.localCapabilities" => local_commit::capabilities(self, params),
             "object.localAcknowledge" => local_commit::acknowledge(self, params),
             "object.operation.status" => self.object_operation_status(params),
@@ -3836,10 +3838,11 @@ impl HostRuntime {
     }
 
     fn object_batch(&mut self, params: Value) -> Result<Value, RpcFailure> {
-        self.object_batch_inner(params, false)
+        self.object_batch_inner(params, None)
     }
 
-    fn object_batch_inner(&mut self, params: Value, local: bool) -> Result<Value, RpcFailure> {
+    fn object_batch_inner(&mut self, params: Value, action: Option<local_commit::Action>) -> Result<Value, RpcFailure> {
+        let local = action.is_some();
         let mut params = take_object(params, "object.batch params must be an object.")?;
         let local_epoch = if local { Some(take_uuid(&mut params, "localEpoch")?) } else { None };
         let vault_handle = take_uuid(&mut params, "vaultHandle")?;
@@ -3971,10 +3974,14 @@ impl HostRuntime {
                 false,
             ));
         }
-        if local {
-            return local_commit::execute(self, vault_handle, local_epoch.unwrap(),
-                operation_scope.ok_or_else(|| RpcFailure::invalid("Local writes require a scope."))?,
-                parsed, write_revision.ok_or_else(|| RpcFailure::invalid("Local writes require a frozen revision."))?);
+        if let Some(action) = action {
+            let scope = operation_scope.ok_or_else(|| RpcFailure::invalid("Local writes require a scope."))?;
+            let revision = write_revision.ok_or_else(|| RpcFailure::invalid("Local writes require a frozen revision."))?;
+            return match action {
+                local_commit::Action::Execute => local_commit::execute(self, vault_handle, local_epoch.unwrap(), scope, parsed, revision),
+                local_commit::Action::Query => local_commit::inspect(self, vault_handle, local_epoch.unwrap(), scope, parsed, revision, false),
+                local_commit::Action::Stop => local_commit::inspect(self, vault_handle, local_epoch.unwrap(), scope, parsed, revision, true),
+            };
         }
         let result = self.execute_object_mutations(
             vault_handle,

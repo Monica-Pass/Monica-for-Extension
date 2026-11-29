@@ -1,4 +1,5 @@
 import type { VaultEnvelope } from "./vault-crypto";
+import { strictWriteTransaction } from './strict-idb';
 import type { Blocks, RecordHead, RecordWrite, StoredHead } from './vault-records';
 import { nextRecoveryCopies, vaultCiphertextBytes, VAULT_STORAGE_LIMIT, type VaultRecoveryCopy } from './vault-recovery';
 
@@ -145,13 +146,16 @@ export class IndexedDbVaultStorage implements VaultEnvelopeStorage {
   private async withStore<T>(mode: IDBTransactionMode, action: (store: IDBObjectStore, resolve: (value: T) => void, reject: (reason?: unknown) => void) => void): Promise<T> {
     const database = await this.openDatabase();
     return new Promise<T>((resolve, reject) => {
-      const transaction = database.transaction(this.storeName, mode);
+      let transaction: IDBTransaction;
+      try { transaction = mode === 'readwrite' ? strictWriteTransaction(database, this.storeName) : database.transaction(this.storeName, mode); }
+      catch (error) { database.close(); reject(error); return; }
       let result: T;
       let failed = false;
       const capture = (value: T) => { result = value; };
       const fail = (reason?: unknown) => {
         if (failed) return;
         failed = true;
+        try { transaction.abort(); } catch { /* It may already have aborted. */ }
         database.close();
         reject(reason);
       };

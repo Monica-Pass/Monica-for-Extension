@@ -146,6 +146,28 @@ test('production browser MDBX engine durably commits blocks, keys and attachment
       expect(record.payloadJson).toContain('synthetic-stable-secret');
     }
     evidence.localIntentAbortBeforeAfterDurabilityRecoveredOnce = true;
+    // Queries must not create receipts or advance IDB, nor leave dirty MEMFS
+    // state that makes the next ordinary save or cold reopen unsafe.
+    const inspected = await localInput();
+    const unknownHead = await call(page, 'a', 'head'), unknownStats = await call(page, 'a', 'stats');
+    expect((await rpc(page, 'object.localQuery', inspected)).outcome).toBe('unrecorded');
+    expect((await rpc(page, 'object.localStop', inspected)).outcome).toBe('unrecorded');
+    expect(await call(page, 'a', 'head')).toEqual(unknownHead);
+    expect(await call(page, 'a', 'stats')).toEqual(unknownStats);
+    const inspectedCommit = await rpc(page, 'object.localBatch', inspected);
+    const queryHead = await call(page, 'a', 'head'), queryStats = await call(page, 'a', 'stats');
+    for (let i = 0; i < 3; i++) {
+      const result = await rpc(page, 'object.localQuery', inspected);
+      expect(result.operationId).toBe(inspectedCommit.operationId); expect(result.result.commitId).toBe(inspectedCommit.result.commitId);
+      await rpc(page, 'object.reveal', { vaultHandle: ref.vaultHandle, objectId: result.result.items[0].objectId });
+    }
+    expect(await call(page, 'a', 'head')).toEqual(queryHead);
+    expect(await call(page, 'a', 'stats')).toEqual(queryStats);
+    const afterQuery = await localInput(), afterQueryCommit = await rpc(page, 'object.localBatch', afterQuery);
+    await restartWorker(page); await call(page, 'a', 'open', { name: db }); await verify(page);
+    expect((await rpc(page, 'object.localQuery', inspected)).result.commitId).toBe(inspectedCommit.result.commitId);
+    expect((await rpc(page, 'object.reveal', { vaultHandle: ref.vaultHandle, objectId: afterQueryCommit.result.items[0].objectId })).payloadJson).toContain('synthetic-stable-secret');
+    evidence.readOnlyRecoveryQuery = { repeated: 3, unknownNotRejected: true, noIdbCommits: true, continuedSaveAndRestart: true };
     // A committed response can be lost. Worker restart must expose the committed
     // generation; the adapter must not replay the write itself.
     await call(page, 'a', 'hold', 'after');

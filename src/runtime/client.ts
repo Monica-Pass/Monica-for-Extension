@@ -227,6 +227,7 @@ export const vaultClient = {
   listProviderConflicts: (providerId?: string) => send<ProviderConflictSummary[]>({ type: "PROVIDER_CONFLICT_LIST", providerId }),
   resolveProviderConflict: (conflictId: string, resolution: ProviderConflictResolution) => send<string[] | void>({ type: "PROVIDER_CONFLICT_RESOLVE", conflictId, resolution }),
   inspectNativeDraft: (conflictId: string) => send<VaultItem[]>({ type: "PROVIDER_CONFLICT_RESOLVE", conflictId, resolution: 'inspect-draft' }),
+  queryNativeRecovery: (conflictId: string) => send<import('../core/model').NativeRecoverySource[]>({ type: "PROVIDER_CONFLICT_RESOLVE", conflictId, resolution: 'query-recovery' }),
   exportProviderDiagnostics: () => send<ProviderDiagnosticExport>({ type: "PROVIDER_DIAGNOSTIC_EXPORT" }),
   testWebDav: (config: MonicaWebDavConfig, providerId?: string) => send<void>({ type: "WEBDAV_TEST", config, providerId }),
   saveWebDav: (name: string, config: MonicaWebDavConfig, providerId?: string, isDefaultSaveTarget = false) =>

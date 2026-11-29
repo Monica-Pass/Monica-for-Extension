@@ -5,6 +5,11 @@ edition = "2021"
 license = "GPL-3.0-only"
 publish = false
 
+# Shared Host source declares this feature only in the native package. This
+# registers its name for cfg checking; it does not define or enable the feature.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("recovery-test-hooks"))'] }
+
 [workspace]
 members = ["ffi-rlib"]
 

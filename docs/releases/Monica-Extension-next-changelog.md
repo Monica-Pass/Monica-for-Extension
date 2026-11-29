@@ -4,6 +4,10 @@
 
 ## 中文
 
+- 修复 Wi-Fi 安装组件可能携带旧版 MDBX 助手的问题：按已验证 Release 的源码/二进制记录选择产物，并检查原操作恢复能力；拒绝无来源记录、过期或带测试钩子的组件。
+
+- MDBX 未完成操作新增逐来源只读核对和确认停止；停止决定先严格持久保存，重启只能核对或重试停止，已提交部分和完整草稿保留。旧版拒读停止日志，未知来源不会触发原复合删除。扩展恢复状态与原生块统一检查 strict 事务，异常或不支持时保留原数据。
+
 - MDBX 普通编辑和 Passkey 新建现在等待原生持久提交及本机投影完成；云同步不阻塞本机保存。中断保留原操作和凭据，重试不重复创建；旧待写队列沿用原身份恢复。原生修订冲突保留完整加密草稿，重新审阅后再编辑，草稿页禁止生成验证码及读取当前附件，已审阅草稿可明确确认删除。保留旧后端归属、磁盘格式与 KDF；待恢复记录存在时拒绝旧扩展写入。
 - MDBX 恢复时，已确认结果对应的项目若被另一写入方永久清除，保留原草稿并进入审阅。若其他来源结果仍未知，持久停止剩余操作，重启或项目重新出现也不自动执行旧删除；提示保留原库和加密备份供核对，这类多来源未知结果目前不能自动解除。
 
@@ -34,6 +38,10 @@
 - 减少无变化时的重复写盘：解锁时若锁定自动填充缓存的内容与密码库摘要都未变，跳过重写；缓存损坏或内容变化仍自动重建，摘要绑定与最小化字段投影不变。自动同步重复失败不再改写密码源记录、不追加完全相同的诊断；队列中有待写修改时的重试计数、恢复回执与成功诊断同事务提交的语义保持不变。重新加载扩展并解锁后，无改动的本地库不再产生额外写入，重复同步失败不再刷穿诊断环形缓冲。
 
 ## English
+
+- Wi-Fi setup now packages the verified Release Host selected by its source and binary record, and checks original-operation recovery support. Unbound, stale or test-hook executables are rejected so component installation cannot silently downgrade the MDBX helper.
+
+- Pending MDBX operations now offer per-source read-only checks and an explicit stop decision. Stop intent is strictly persisted before contacting sources; restart only queries or retries stopping. Committed work and complete drafts remain. Older readers reject stop journals, and unknown sources cannot resume the original compound deletion. Both extension recovery state and native blocks require strict transactions and retain original data on failure or unsupported browsers.
 
 - Ordinary MDBX edits and new Passkeys now wait for native durable commit and the local projection. Cloud sync does not block local saving. Interrupted work retains its original operation and credential; retries do not create duplicates. Legacy queued writes keep their identities. Revision conflicts retain the entire encrypted draft for review before a new edit. Drafts cannot generate OTP codes or read current attachments; reviewed drafts can be explicitly deleted after confirmation. Existing backends, disk format and KDF remain, with older extension writers fenced while recovery records exist.
 - During MDBX recovery, a confirmed outcome whose item was later permanently removed retains its draft for review. If other source outcomes remain unknown, remaining operations stay durably stopped; restarting or recreating the item cannot trigger an old deletion. Keep the original databases and encrypted backup for investigation. These mixed unknown outcomes cannot yet be resolved automatically.

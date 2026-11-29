@@ -124,7 +124,43 @@ async function lifecycleSuite() {
   catch (e) { check((e as { code?: string }).code === 'engine-failed', 'wrong trap result'); }
   check(closeCalls === 0, 'called back into aborted engine');
   const recovered = await MdbxBrowserSession.open(create, store); await recovered.close();
-  return { noAbortReentry: true, lockReleasedAfterTrap: true };
+  // Execute the real compiled engine, then inject an unexpected persistent
+  // file edit at its dispatch boundary. Query must discard the whole session.
+  const queryStore = new ObservedStore(`synthetic-query-write-${crypto.randomUUID()}`);
+  let inject = false;
+  const querySession = await MdbxBrowserSession.open(async options => {
+    const module = await create(options), dispatch = module._mdbx_dispatch.bind(module);
+    module._mdbx_dispatch = () => {
+      dispatch();
+      if (inject) module.FS.writeFile('/monica/unexpected-query-write', new Uint8Array([7, 8, 9]));
+    };
+    return module;
+  }, queryStore);
+  const request = (method: string, params: Record<string, unknown>) => querySession.request({ protocol: 2, requestId: crypto.randomUUID(), method, params }) as Promise<any>;
+  const opened = await request('vault.create', { password: 'synthetic-query-password', mode: 'sky' });
+  check(opened.ok, 'query fixture create failed');
+  const vaultHandle = opened.result.vaultHandle;
+  const cap = await request('object.localCapabilities', { vaultHandle });
+  const revision = await request('vault.writeRevision', { vaultHandle });
+  const params = { vaultHandle, localEpoch: cap.result.localEpoch, operationScope: 'f'.repeat(64), writeRevision: revision.result,
+    mutations: [{ kind: 'upsert', logicalObjectId: 'synthetic:query', objectTypeId: 'login', title: 'Synthetic', payloadJson: JSON.stringify({ monica_entry_id: 'synthetic:query' }) }] };
+  const queried = await request('object.localQuery', params);
+  check(queried.ok && queried.result.outcome === 'unrecorded', `baseline query failed: ${JSON.stringify(queried.error)}`);
+  const before = await queryStore.readHead(), commitCount = commits.length;
+  inject = true;
+  try { await request('object.localQuery', params); throw Error('query file edit accepted'); }
+  catch (e) { check((e as { code?: string }).code === 'read-only-query-wrote', 'wrong query file edit error'); }
+  check(same(await queryStore.readHead(), before) && commits.length === commitCount, 'query edit persisted');
+  try { await request('host.hello', {}); throw Error('invalid query session reused'); }
+  catch (e) { check((e as { code?: string }).code === 'closed', 'query session not discarded'); }
+  const fresh = await MdbxBrowserSession.open(create, queryStore);
+  const again = await fresh.request({ protocol: 2, requestId: crypto.randomUUID(), method: 'vault.open', params: {
+    source: { kind: 'vault', handle: vaultHandle }, credential: { method: 'password', password: 'synthetic-query-password' }
+  } }) as any;
+  check(again.ok, 'query rejection damaged original vault');
+  check(!(await queryStore.readHead()).files.some(file => file.path.endsWith('unexpected-query-write')), 'query edit survived restart');
+  await fresh.close();
+  return { noAbortReentry: true, lockReleasedAfterTrap: true, unexpectedQueryWriteRejected: true, querySessionDiscarded: true, originalReopened: true };
 }
 async function action(op: string, data: any): Promise<unknown> {
   if(op==='nearby-local-forward'){

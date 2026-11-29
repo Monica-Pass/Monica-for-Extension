@@ -53,6 +53,8 @@ export function createProviderCommandRuntime(deps: Dependencies) {
             providerId: conflict.providerId,
             ...(conflict.nativeReview ? { nativeReview: true as const } : {}),
             ...(conflict.nativeReviewed ? { nativeReviewed: true as const } : {}),
+            ...(conflict.nativePending ? { nativePending: true as const } : {}),
+            ...(conflict.nativeStopped ? { nativeStopped: true as const } : {}),
             reason: redactProviderMessage(conflict.reason),
             ...(conflict.local ? { local: { title: conflict.local.title } } : {}),
             ...(conflict.remote ? { remote: { title: conflict.remote.title } } : {}),

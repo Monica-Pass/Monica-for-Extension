@@ -9,6 +9,7 @@ import "@m3e/web/icon";
 import "@m3e/web/icon-button";
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, defineAsyncComponent, watch, toRaw, type ComputedRef } from "vue";
 import KeePassSourceStatus from './components/KeePassSourceStatus.vue';
+import NativeRecoveryActions from './components/NativeRecoveryActions.vue';
 const ImportExportSettings = defineAsyncComponent(() => import('./components/ImportExportSettings.vue'));
 import KeePassProjectConflicts from './components/KeePassProjectConflicts.vue';
 import OneDriveKeePassDialog from './components/OneDriveKeePassDialog.vue';
@@ -2168,6 +2169,13 @@ function resolveProviderConflict(conflict: ProviderConflictSummary, resolution: 
   const title = conflictTitle(conflict);
   const remoteLabel = providerConflictRemoteLabel(provider?.kind);
   confirmationError.value = "";
+  if (resolution === 'stop-recovery') {
+    confirmationDialog.value = { kind: 'provider-conflict', providerId: conflict.providerId, conflictId: conflict.id, resolution,
+      title: tr('停止原操作？'), message: tr('只停止原副本中尚未执行的请求。已提交部分不会撤销，其他副本已传播的结果不受此操作影响。'),
+      context: tr('先保存停止决定，再核对各来源。未知结果仍保留原库和草稿；重启后只允许查询或重试停止，不会继续旧删除。'),
+      confirmLabel: tr('确认停止未执行部分'), tone: 'attention' };
+    return;
+  }
   if (resolution === 'discard-draft') {
     confirmationDialog.value = { kind: 'provider-conflict', providerId: conflict.providerId, conflictId: conflict.id, resolution,
       title: tr('删除保留草稿？'), message: tr('只删除这次操作保留的草稿和审阅记录。已写入各数据库的项目保持不变。'),
@@ -2199,8 +2207,16 @@ function providerConflictRemoteLabel(kind: ProviderAccount["kind"] | undefined):
 }
 
 async function applyProviderConflictResolution(conflict: ProviderConflictSummary, resolution: ProviderConflictResolution) {
-  const reviewed = await vaultClient.resolveProviderConflict(conflict.id, resolution);
+  let reviewed;
+  try { reviewed = await vaultClient.resolveProviderConflict(conflict.id, resolution); }
+  catch (error) {
+    // Stop intent may already be durable even if a source could not reply.
+    // Refresh the card so the next action remains query/retry-stop.
+    if (resolution === 'stop-recovery') await refreshProviders();
+    throw error;
+  }
   await Promise.all([refreshItems(), refreshProviders()]);
+  if (resolution === 'stop-recovery') { showNotice(tr('已核对停止结果，原草稿保留，请重新审阅当前项目。')); return; }
   if (resolution === 'discard-draft') { closeNativeDraft(); showNotice(tr('草稿已删除，数据库项目保持不变。')); return; }
   if (resolution === 'review-project') {
     const item = reviewed?.[0] && await vaultClient.getItem(reviewed[0]);
@@ -3221,7 +3237,7 @@ function errorCode(error: unknown): string | undefined {
               <p v-if="mdbx2SyncFor(provider.id)?.hasLocalChanges" class="supporting">{{ tr('本机存在尚未发布的 Commit 或 state delta。') }}</p>
               <p v-if="queueFor(provider.id)?.pending" class="supporting">{{ tr('同步队列：{0} 项', { 0: queueFor(provider.id)?.pending ?? 0 }) }}</p>
               <div v-if="mdbx2SyncFor(provider.id)?.blockedStreamCount" class="provider-conflict"><strong>{{ tr('远端 stream 已受阻') }}</strong><p>{{ tr('检测到序号缺口、摘要碰撞、缺失父 Commit 或 Blob 未完成。同步不会跳过该位置，也不会静默覆盖。') }}</p></div>
-              <div v-for="conflict in conflictsFor(provider.id)" :key="conflict.id" class="provider-conflict"><strong>{{ conflictTitle(conflict) }}</strong><p>{{ tr(conflict.reason) }}</p><small>{{ tr('检测于 {0}；敏感字段不在此处显示。', { 0: new Date(conflict.detectedAt).toLocaleString(locale) }) }}</small><div v-if="conflict.nativeReview" class="conflict-actions"><m3e-button variant="text" @click="inspectNativeDraft(conflict)">{{ tr('查看保留草稿') }}</m3e-button><m3e-button v-if="!conflict.nativeReviewed" variant="tonal" :disabled="Boolean(webDavBusy)" @click="resolveProviderConflict(conflict, 'review-project')">{{ tr('重新审阅完整项目') }}</m3e-button><m3e-button v-else variant="text" @click="resolveProviderConflict(conflict, 'discard-draft')">{{ tr('删除草稿') }}</m3e-button></div><div v-else-if="conflict.local || conflict.remote" class="conflict-actions"><m3e-button v-if="conflict.local" variant="tonal" :disabled="Boolean(webDavBusy)" @click="resolveProviderConflict(conflict, 'keep-local')">{{ tr('保留浏览器版本') }}</m3e-button><m3e-button variant="text" :disabled="Boolean(webDavBusy)" @click="resolveProviderConflict(conflict, 'use-remote')">{{ conflict.remote ? tr('采用 MDBX2 版本') : tr('接受远端删除') }}</m3e-button></div></div>
+              <div v-for="conflict in conflictsFor(provider.id)" :key="conflict.id" class="provider-conflict"><strong>{{ conflictTitle(conflict) }}</strong><p>{{ tr(conflict.reason) }}</p><small>{{ tr('检测于 {0}；敏感字段不在此处显示。', { 0: new Date(conflict.detectedAt).toLocaleString(locale) }) }}</small><NativeRecoveryActions v-if="conflict.nativeReview" :conflict="conflict" :busy="Boolean(webDavBusy)" @inspect="inspectNativeDraft(conflict)" @resolve="resolveProviderConflict(conflict, $event)" /><div v-else-if="conflict.local || conflict.remote" class="conflict-actions"><m3e-button v-if="conflict.local" variant="tonal" :disabled="Boolean(webDavBusy)" @click="resolveProviderConflict(conflict, 'keep-local')">{{ tr('保留浏览器版本') }}</m3e-button><m3e-button variant="text" :disabled="Boolean(webDavBusy)" @click="resolveProviderConflict(conflict, 'use-remote')">{{ conflict.remote ? tr('采用 MDBX2 版本') : tr('接受远端删除') }}</m3e-button></div></div>
               <p class="provider-capability-note"><m3e-icon name="info"></m3e-icon><span>{{ tr('含外部附件时导出完整备份 ZIP，可在插件中直接打开。Android 暂不支持直接恢复此 ZIP，请保留完整备份。') }}</span></p>
               <p class="supporting">{{ provider.lastSyncAt ? tr('上次同步：{0}', { 0: new Date(provider.lastSyncAt).toLocaleString(locale) }) : mdbx2SyncFor(provider.id)?.initialized ? tr('增量同步已注册，尚未执行首次同步。') : tr('尚未发布或注册 WebDAV bootstrap。') }}</p>
               <div class="source-actions">
@@ -3241,7 +3257,7 @@ function errorCode(error: unknown): string | undefined {
               <span class="state" :class="provider.lastError || conflictsFor(provider.id).length ? 'state-attention' : 'state-healthy'">{{ conflictsFor(provider.id).length ? tr('{0} 个冲突', { 0: conflictsFor(provider.id).length }) : provider.lastError ? tr('需要处理') : provider.lastSyncAt ? tr('已同步') : tr('已连接') }}</span>
               <p v-if="provider.lastError" class="form-error">{{ provider.lastError }}</p>
               <p v-if="queueFor(provider.id)" class="supporting">{{ tr('同步队列：{0} 项', { 0: queueFor(provider.id)?.pending ?? 0 }) }}<span v-if="queueFor(provider.id)?.failed">{{ tr('· {0} 项失败 · 已尝试 {1}/5 次', { 0: queueFor(provider.id)?.failed, 1: queueFor(provider.id)?.maxAttempts }) }}</span></p>
-              <div v-for="conflict in conflictsFor(provider.id)" :key="conflict.id" class="provider-conflict"><strong>{{ conflictTitle(conflict) }}</strong><p>{{ tr(conflict.reason) }}</p><small>{{ tr('检测于 {0}；敏感字段不在此处显示。', { 0: new Date(conflict.detectedAt).toLocaleString(locale) }) }}</small><div v-if="conflict.nativeReview" class="conflict-actions"><m3e-button variant="text" @click="inspectNativeDraft(conflict)">{{ tr('查看保留草稿') }}</m3e-button><m3e-button v-if="!conflict.nativeReviewed" variant="tonal" :disabled="Boolean(webDavBusy)" @click="resolveProviderConflict(conflict, 'review-project')">{{ tr('重新审阅完整项目') }}</m3e-button><m3e-button v-else variant="text" @click="resolveProviderConflict(conflict, 'discard-draft')">{{ tr('删除草稿') }}</m3e-button></div><div v-else-if="conflict.local || conflict.remote" class="conflict-actions"><m3e-button v-if="conflict.local" variant="tonal" :disabled="Boolean(webDavBusy)" @click="resolveProviderConflict(conflict, 'keep-local')">{{ tr('保留浏览器版本') }}</m3e-button><m3e-button variant="text" :disabled="Boolean(webDavBusy)" @click="resolveProviderConflict(conflict, 'use-remote')">{{ conflict.remote ? tr('采用 Android 版本') : tr('接受远端删除') }}</m3e-button></div></div>
+              <div v-for="conflict in conflictsFor(provider.id)" :key="conflict.id" class="provider-conflict"><strong>{{ conflictTitle(conflict) }}</strong><p>{{ tr(conflict.reason) }}</p><small>{{ tr('检测于 {0}；敏感字段不在此处显示。', { 0: new Date(conflict.detectedAt).toLocaleString(locale) }) }}</small><NativeRecoveryActions v-if="conflict.nativeReview" :conflict="conflict" :busy="Boolean(webDavBusy)" @inspect="inspectNativeDraft(conflict)" @resolve="resolveProviderConflict(conflict, $event)" /><div v-else-if="conflict.local || conflict.remote" class="conflict-actions"><m3e-button v-if="conflict.local" variant="tonal" :disabled="Boolean(webDavBusy)" @click="resolveProviderConflict(conflict, 'keep-local')">{{ tr('保留浏览器版本') }}</m3e-button><m3e-button variant="text" :disabled="Boolean(webDavBusy)" @click="resolveProviderConflict(conflict, 'use-remote')">{{ conflict.remote ? tr('采用 Android 版本') : tr('接受远端删除') }}</m3e-button></div></div>
               <p class="supporting">{{ provider.lastSyncAt ? tr('上次同步：{0}', { 0: new Date(provider.lastSyncAt).toLocaleString(locale) }) : tr('尚未同步；首次同步会导入最新 Android 快照。') }}</p>
               <div class="source-actions"><m3e-button v-if="activeSyncProviderId === provider.id" variant="text" @click="cancelProviderSync(provider)"><m3e-icon slot="icon" name="cancel"></m3e-icon>{{ tr('取消同步') }}</m3e-button><m3e-button v-else variant="tonal" :disabled="Boolean(webDavBusy)" @click="syncProvider(provider)"><m3e-icon slot="icon" name="sync"></m3e-icon>{{ queueFor(provider.id)?.failed ? tr('重试同步') : tr('立即同步') }}</m3e-button><m3e-icon-button :aria-label="tr('编辑 WebDAV')" @click="editWebDav(provider)"><m3e-icon name="edit"></m3e-icon></m3e-icon-button><m3e-icon-button :aria-label="tr('移除 WebDAV')" @click="removeProvider(provider)"><m3e-icon name="delete"></m3e-icon></m3e-icon-button></div>
             </div></m3e-card>
@@ -3279,7 +3295,7 @@ function errorCode(error: unknown): string | undefined {
               <ul v-if="keePassSessionFor(provider.id)?.warnings.length" class="provider-warning-list" :aria-label="tr('KeePass 兼容性提示')"><li v-for="warning in keePassSessionFor(provider.id)?.warnings" :key="warning">{{ warning }}</li></ul>
               <p v-if="keePassSessionFor(provider.id)?.skipped.length" class="supporting">{{ tr('有 {0} 个本版本无法解析的条目，已保留在 KDBX 中且不会被改写。', { 0: keePassSessionFor(provider.id)?.skipped.length }) }}</p>
               <div v-if="!isRemoteKeePass(provider) && keePassSessionFor(provider.id)?.dirty" class="provider-dirty-warning" role="status"><m3e-icon name="save"></m3e-icon><div><strong>{{ tr('有尚未导出的 KDBX 修改') }}</strong><p>{{ hasLocalKeePassWorkingCopy(provider.config) ? tr('已保存的修改会在本机加密保留。请导出并自行保存原文件；锁定或重启后仍需文件凭据才能继续。') : tr('修改只在内存中。请立即导出并手动覆盖原文件；锁库、关闭浏览器或后台重启都会丢失未导出的文件改动。') }}</p></div></div>
-              <div v-for="conflict in conflictsFor(provider.id)" :key="conflict.id" class="provider-conflict"><strong>{{ conflictTitle(conflict) }}</strong><p>{{ tr(conflict.reason) }}</p><small>{{ tr('检测于 {0}；敏感字段不在此处显示。', { 0: new Date(conflict.detectedAt).toLocaleString(locale) }) }}</small><div v-if="conflict.nativeReview" class="conflict-actions"><m3e-button variant="text" @click="inspectNativeDraft(conflict)">{{ tr('查看保留草稿') }}</m3e-button><m3e-button v-if="!conflict.nativeReviewed" variant="tonal" :disabled="Boolean(webDavBusy)" @click="resolveProviderConflict(conflict, 'review-project')">{{ tr('重新审阅完整项目') }}</m3e-button><m3e-button v-else variant="text" @click="resolveProviderConflict(conflict, 'discard-draft')">{{ tr('删除草稿') }}</m3e-button></div><div v-else-if="conflict.local || conflict.remote" class="conflict-actions"><m3e-button v-if="conflict.local" variant="tonal" :disabled="Boolean(webDavBusy)" @click="resolveProviderConflict(conflict, 'keep-local')">{{ tr('保留浏览器版本') }}</m3e-button><m3e-button variant="text" :disabled="Boolean(webDavBusy)" @click="resolveProviderConflict(conflict, 'use-remote')">{{ conflict.remote ? tr('采用 KDBX 版本') : tr('接受文件删除') }}</m3e-button></div></div>
+              <div v-for="conflict in conflictsFor(provider.id)" :key="conflict.id" class="provider-conflict"><strong>{{ conflictTitle(conflict) }}</strong><p>{{ tr(conflict.reason) }}</p><small>{{ tr('检测于 {0}；敏感字段不在此处显示。', { 0: new Date(conflict.detectedAt).toLocaleString(locale) }) }}</small><NativeRecoveryActions v-if="conflict.nativeReview" :conflict="conflict" :busy="Boolean(webDavBusy)" @inspect="inspectNativeDraft(conflict)" @resolve="resolveProviderConflict(conflict, $event)" /><div v-else-if="conflict.local || conflict.remote" class="conflict-actions"><m3e-button v-if="conflict.local" variant="tonal" :disabled="Boolean(webDavBusy)" @click="resolveProviderConflict(conflict, 'keep-local')">{{ tr('保留浏览器版本') }}</m3e-button><m3e-button variant="text" :disabled="Boolean(webDavBusy)" @click="resolveProviderConflict(conflict, 'use-remote')">{{ conflict.remote ? tr('采用 KDBX 版本') : tr('接受文件删除') }}</m3e-button></div></div>
 
               <p v-if="queueFor(provider.id)" class="supporting">{{ tr('同步队列：{0} 项', { 0: queueFor(provider.id)?.pending ?? 0 }) }}<span v-if="queueFor(provider.id)?.recovering">{{ tr('· {0} 项正在恢复远端结果', { 0: queueFor(provider.id)?.recovering }) }}</span><span v-if="queueFor(provider.id)?.failed">{{ tr('· {0} 项失败 · 已尝试 {1}/5 次', { 0: queueFor(provider.id)?.failed, 1: queueFor(provider.id)?.maxAttempts }) }}</span></p>
               <div class="source-actions">

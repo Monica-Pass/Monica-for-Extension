@@ -2,19 +2,20 @@ import {readFile,writeFile,mkdir,access} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {createHash} from 'node:crypto';
 import {zipSync} from 'fflate';
-import {requestWindowsHelloHost,expectHostSuccess} from './windows-hello-native-protocol.mjs';
+import {releaseExecutable,verifyRelease,probeRecoveryHost,hash} from './mdbx2-host-build.mjs';
 
 // Package an existing executable; never trigger a native rebuild from UI builds.
 const output=resolve(process.env.MONICA_BUILD_OUT_DIR || 'dist','nearby-helper');await mkdir(output,{recursive:true});
-const executable=resolve(process.env.MONICA_WIFI_HOST_EXECUTABLE || 'native/mdbx2-host/target/release/monica-mdbx2-host.exe');
+const executable=releaseExecutable();
 let available=process.platform==='win32' && process.arch==='x64';
-try{await access(executable);}catch{available=false;}
+try{await access(executable);}catch(error){if(process.env.MONICA_WIFI_HOST_EXECUTABLE)throw error;available=false;}
 if(available){
-  const probe=resolve('.artifacts/nearby-helper-probe');await mkdir(probe,{recursive:true});
-  const hello=expectHostSuccess(await requestWindowsHelloHost({executable,localAppData:probe,method:'host.hello',params:{}}),'host.hello');
-  if(hello.nearbyTransportVersion!==2)throw new Error('Wi-Fi component must support transport version 2.');
-  const binary=await readFile(executable),sha256=createHash('sha256').update(binary).digest('hex');
-  const metadata=JSON.stringify({platform:'windows-x64',nearbyTransportVersion:2,sha256,bytes:binary.length},null,2);
+  const {binary,record}=await verifyRelease(executable);
+  const probe=resolve(process.env.MONICA_HOST_PROBE_ROOT || '.artifacts/nearby-helper-probe');await mkdir(probe,{recursive:true});
+  await probeRecoveryHost(executable,probe);
+  const sha256=createHash('sha256').update(binary).digest('hex');
+  const metadata=JSON.stringify({platform:'windows-x64',nearbyTransportVersion:2,localRecoveryVersion:1,sha256,bytes:binary.length,
+    sourceInventorySha256:hash(JSON.stringify(record.sources))},null,2);
   const files={
     'monica-mdbx2-host.exe':binary,
     'install-wifi.ps1':await readFile('native/mdbx2-host/install-wifi.ps1'),

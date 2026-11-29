@@ -1,3 +1,5 @@
+import { strictWriteTransaction } from '../../../security/strict-idb';
+
 export const MDBX_BROWSER_BLOCK_BYTES = 64 * 1024;
 export const MDBX_BROWSER_ROOT = '/monica';
 export const MDBX_BROWSER_MAX_BYTES = 2 * 1024 * 1024 * 1024;
@@ -146,7 +148,7 @@ export class MdbxBrowserBlockStore {
     }
     const db = await this.open();
     try { await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(['catalog', 'blocks'], 'readwrite', { durability: 'strict' });
+      const tx = strictWriteTransaction(db, ['catalog', 'blocks']);
       let failure: Error | undefined;
       tx.oncomplete = () => { db.close(); resolve(); };
       tx.onabort = () => { db.close(); reject(failure || new MdbxBrowserStorageError('commit-failed')); };

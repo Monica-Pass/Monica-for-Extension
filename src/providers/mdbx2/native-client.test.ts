@@ -1553,3 +1553,24 @@ it('preserves legacy hash-derived object IDs while keeping runtime vault handles
   await expect(client.revealObject(legacy,legacy)).rejects.toThrow();
   await expect(client.revealObject(handle,'../../arbitrary')).rejects.toThrow();client.close();
 });
+
+it('local recovery sends only a versioned inspect RPC and rejects old hosts without executing the intent', async () => {
+  const runtime = new FakeRuntime(), client = new Mdbx2NativeClient(runtime);
+  const handle = '11111111-1111-4111-8111-111111111111', scope = 'a'.repeat(64);
+  let outcome = 'unrecorded';
+  runtime.port.onPost = raw => {
+    const request = raw as { method: string; requestId: string; params: Record<string, unknown> };
+    expect(['object.localQuery', 'object.localStop']).toContain(request.method);
+    if (outcome === 'unsupported') runtime.port.onMessage.emit({ protocol: 2, requestId: request.requestId, ok: false, error: { code: 'method-not-found', message: 'Old Host', retryable: false } } as never);
+    else runtime.port.onMessage.emit({ protocol: 2, requestId: request.requestId, ok: true, result: { version: 1, vaultId: handle, scope, operationId: null, outcome, result: null } } as never);
+  };
+  const mutations = [{ kind: 'delete' as const, logicalObjectId: `native:${handle}`, expectedHeadCommitId: handle }];
+  const revision = { vaultId: handle, revisionSha256: 'b'.repeat(64) };
+  expect((await client.inspectLocalObjects(handle, scope, mutations, handle, revision)).outcome).toBe('unrecorded');
+  expect((await client.inspectLocalObjects(handle, scope, mutations, handle, revision, true)).outcome).toBe('unrecorded');
+  outcome = 'unsupported';
+  await expect(client.inspectLocalObjects(handle, scope, mutations, handle, revision)).rejects.toMatchObject({ code: 'method-not-found' });
+  outcome = 'rejected';
+  await expect(client.inspectLocalObjects(handle, scope, mutations, handle, revision, true)).rejects.toThrow();
+  expect(runtime.port.messages).toHaveLength(4); client.close();
+});

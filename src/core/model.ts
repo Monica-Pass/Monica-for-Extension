@@ -447,6 +447,8 @@ export interface ProviderConflictInput {
   requiresExplicitResolution?: true;
   nativeReview?: true;
   nativeReviewed?: true;
+  nativePending?: true;
+  nativeStopped?: true;
   local?: VaultItem;
   remote?: VaultItem;
 }
@@ -470,9 +472,17 @@ export interface ProviderConflictSummary {
   detectedAt: string;
   nativeReview?: true;
   nativeReviewed?: true;
+  nativePending?: true;
+  nativeStopped?: true;
 }
 
-export type ProviderConflictResolution = "keep-local" | "use-remote" | "review-project" | "inspect-draft" | "discard-draft";
+export interface NativeRecoverySource {
+  providerId: string;
+  name: string;
+  outcome: 'committed' | 'unchanged' | 'rejected' | 'prepared' | 'unrecorded' | 'retired' | 'unavailable';
+}
+
+export type ProviderConflictResolution = "keep-local" | "use-remote" | "review-project" | "inspect-draft" | "discard-draft" | "query-recovery" | "stop-recovery";
 
 export interface ProviderDiagnostic {
   at: string;

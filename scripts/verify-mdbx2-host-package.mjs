@@ -5,13 +5,15 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { unzipSync } from "fflate";
+import { releaseExecutable, verifyRelease } from './mdbx2-host-build.mjs';
 
 if (process.platform !== "win32" || process.arch !== "x64") throw new Error("MDBX2 Host package verification requires Windows x64.");
 
 const execFileAsync = promisify(execFile);
 const root = resolve(import.meta.dirname, "..");
 const hostRoot = resolve(root, "native", "mdbx2-host");
-const releaseDir = resolve(root, "release");
+const outputIndex = process.argv.indexOf('--output-dir');
+const releaseDir = resolve(outputIndex >= 0 ? process.argv[outputIndex + 1] : resolve(root, "release"));
 const allowDirty = process.argv.includes("--allow-dirty");
 const sourceTreeClean = git("status", "--porcelain", "--untracked-files=no") === "";
 if (!sourceTreeClean && !allowDirty) throw new Error("Refusing to verify MDBX2 Host package from a dirty tracked worktree.");
@@ -54,7 +56,7 @@ async function verifyArchive(path, checksumPath) {
   for (const required of ["monica-mdbx2-host.exe", "install-host.ps1", "uninstall-host.ps1", "host-manifest.template.json", "README.md", "Cargo.lock", "ENGINE-PROVENANCE.json", "LAN-PROVENANCE.json", "LAN-SOURCE-LICENSE", "LICENSE", "HOST-METADATA.json"]) {
     assert(entries[required], `MDBX2 Host package is missing ${required}.`);
   }
-  const builtExecutable = await readFile(resolve(hostRoot, "target", "release", "monica-mdbx2-host.exe"));
+  const { binary: builtExecutable } = await verifyRelease(releaseExecutable());
   assert(equalBytes(builtExecutable, entries["monica-mdbx2-host.exe"]), "Packaged MDBX2 Host differs from the verified release build.");
   const metadata = JSON.parse(new TextDecoder().decode(entries["HOST-METADATA.json"]));
   assert(metadata.hostName === "com.monica_pass.mdbx2" && metadata.protocolVersion === 2, "MDBX2 Host metadata identity mismatch.");

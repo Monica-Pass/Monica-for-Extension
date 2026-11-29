@@ -14,7 +14,9 @@ export function readMdbx2LocalWriteAcks(value: unknown): Mdbx2LocalWriteAck[] {
 
 /** Encrypted extension intent. This does not change the MDBX disk format. */
 export interface Mdbx2LocalWrite {
-  version: 1 | 2;
+  version: 1 | 2 | 3;
+  /** Persisted before any stop RPC. Version 1/2 readers MUST reject version 3. */
+  stopRequested?: true;
   id: string;
   phase?: 'needs-review' | 'reviewed';
   supersedes?: string[];
@@ -68,11 +70,12 @@ export function readMdbx2LocalWrites(value: unknown): Mdbx2LocalWrite[] {
   const operationIds = new Set<string>();
   const rows = value as Mdbx2LocalWrite[];
   for (const row of rows) {
-    if (!row || ![1, 2].includes(row.version) || !uuid.test(row.id) || operationIds.has(row.id) || !Number.isFinite(Date.parse(row.createdAt))
+    if (!row || ![1, 2, 3].includes(row.version) || !uuid.test(row.id) || operationIds.has(row.id) || !Number.isFinite(Date.parse(row.createdAt))
       || !Array.isArray(row.items) || !row.items.length || row.items.length > 500
       || !Array.isArray(row.queueBefore) || !Array.isArray(row.queueAfter) || !Array.isArray(row.fields)
       || row.fields.length > patchFields.size || !Array.isArray(row.groups) || !row.groups.length || row.groups.length > 100) fail();
     operationIds.add(row.id);
+    if (row.version === 3 ? row.stopRequested !== true : row.stopRequested !== undefined) fail();
     if (row.phase !== undefined && !['needs-review', 'reviewed'].includes(row.phase)) fail();
     if (row.supersedes && (!Array.isArray(row.supersedes) || row.supersedes.some(id => !uuid.test(id)))) fail();
     if (row.reviewItemIds && (!Array.isArray(row.reviewItemIds) || row.reviewItemIds.length > 500 || row.reviewItemIds.some(id => typeof id !== 'string' || !id))) fail();

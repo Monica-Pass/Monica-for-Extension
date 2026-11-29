@@ -1,5 +1,5 @@
 import { md5, sha256 } from 'hash-wasm';
-import type { ProviderAccount, ProviderConflict, VaultItem, VaultState } from '../../core/model';
+import type { NativeRecoverySource, ProviderAccount, ProviderConflict, VaultItem, VaultState } from '../../core/model';
 import { preserveLocalPasskeyUsage } from '../../passkey/ownership-policy';
 import { preserveLocalPasswordHistory } from '../../core/password-history';
 import { decodeMdbx2Object, encodeMdbx2Object } from './mdbx2-item-codec';
@@ -22,12 +22,34 @@ export class Mdbx2LocalWriteConflictError extends Error {
  * service owns encrypted preparation/projection CAS; the engine owns native CAS. */
 export class Mdbx2LocalWriteCoordinator {
   constructor(private readonly runtime: Pick<Mdbx2RuntimeClient, 'vaultStatus' | 'mutateObjects'> &
-    Pick<Mdbx2NativeClient, 'revealObject' | 'localWriteCapabilities' | 'readWriteRevision' | 'commitLocalObjects' | 'acknowledgeLocalWrite'>) {}
+    Pick<Mdbx2NativeClient, 'revealObject' | 'localWriteCapabilities' | 'readWriteRevision' | 'commitLocalObjects' | 'acknowledgeLocalWrite'> &
+    Partial<Pick<Mdbx2NativeClient, 'inspectLocalObjects'>>) {}
 
   async acknowledge(ack: Mdbx2LocalWriteAck): Promise<void> {
     const status = await this.runtime.vaultStatus(ack.handle);
     if (!status.open || status.vaultId !== ack.vaultId) throw new Mdbx2LocalWritePendingError();
     await this.runtime.acknowledgeLocalWrite(ack.handle, ack.epoch, ack.scope, ack.operationId);
+  }
+
+  async inspect(journal: Mdbx2LocalWrite, active: () => Promise<void>): Promise<NativeRecoverySource[]> {
+    readMdbx2LocalWrites([journal]);
+    const results: NativeRecoverySource[] = [];
+    for (const group of journal.groups) {
+      await active();
+      let outcome: NativeRecoverySource['outcome'] = 'unavailable';
+      try {
+        const handle = String(group.account.config.vaultHandle), status = await this.runtime.vaultStatus(handle);
+        await active();
+        if (status.open && status.available && status.vaultHandle === handle && status.vaultId === group.vaultId && group.local && this.runtime.inspectLocalObjects) {
+          const result = await this.runtime.inspectLocalObjects(handle, group.scope, group.entries.map(entry => entry.mutation), group.local.epoch, group.local.revision);
+          if (result.outcome === 'committed' || result.outcome === 'unchanged') assertLocalWriteReceipt(group, result.result);
+          outcome = result.outcome;
+        }
+      } catch { /* An unavailable source is not evidence of non-execution. */ }
+      await active();
+      results.push({ providerId: group.account.id, name: group.account.name, outcome });
+    }
+    return results;
   }
 
   async observe(journal: Mdbx2LocalWrite, active: () => Promise<void>): Promise<NonNullable<Mdbx2LocalWrite['observations']>> {
@@ -152,12 +174,40 @@ export class Mdbx2LocalWriteCoordinator {
     if (journal.phase) throw new Error('此操作已结束执行，须重新审阅完整项目。');
     const items = new Map(journal.items.map(entry => [entry.after.id, entry.after]));
     const conflicts: ProviderConflict[] = [];
-    const stopped = () => new Mdbx2LocalWritePendingError('MDBX 原保存项目曾确认缺失，其他来源的旧操作尚待确认。已保留整笔草稿并停止执行剩余操作。请保留原数据库并导出扩展加密备份，交由维护者核对；不要清库或重复提交。');
+    const stopped = () => new Mdbx2LocalWritePendingError(journal.stopRequested
+      ? '停止决定已保存，部分来源的原操作结果尚待确认。已提交部分不会撤销，原草稿和未知结果继续保留。请解锁相关来源后重试停止。'
+      : 'MDBX 原保存项目曾确认缺失，其他来源的旧操作尚待确认。已保留整笔草稿并停止执行剩余操作。请保留原数据库并导出扩展加密备份，交由维护者核对；不要清库或重复提交。');
     const unknown = (group: Mdbx2LocalWrite['groups'][number]) => !group.receipt && !group.rejected && !group.expired;
-    if (journal.terminalMissing?.length && journal.groups.some(unknown)) throw stopped();
+    if (journal.stopRequested || journal.terminalMissing?.length && journal.groups.some(unknown)) {
+      for (const group of journal.groups) {
+        if (!unknown(group)) continue;
+        if (!group.local || !this.runtime.inspectLocalObjects) continue;
+        await active();
+        const handle = String(group.account.config.vaultHandle);
+        let terminal;
+        try {
+          const status = await this.runtime.vaultStatus(handle); await active();
+          if (!status.open || !status.available || status.vaultHandle !== handle || status.vaultId !== group.vaultId) continue;
+          terminal = await this.runtime.inspectLocalObjects(handle, group.scope, group.entries.map(entry => entry.mutation),
+            group.local.epoch, group.local.revision, journal.stopRequested === true);
+        } catch {
+          // Preserve this unknown group while still fencing other available
+          // sources. Never swallow a revoked session or a journal save failure.
+          await active(); continue;
+        }
+        await active();
+        if (terminal.outcome === 'committed' || terminal.outcome === 'unchanged') {
+          assertLocalWriteReceipt(group, terminal.result); group.receipt = terminal.result;
+        } else if (terminal.outcome === 'rejected') group.rejected = { operationId: terminal.operationId };
+        else if (terminal.outcome === 'retired') group.expired = true;
+        else continue; // unrecorded/prepared never means the old mutation failed.
+        await persist(journal);
+      }
+      if (journal.groups.some(unknown)) throw stopped();
+    }
     const retainMissing = async (providerId: string, itemId: string) => {
       if (journal.terminalMissing?.some(fact => fact.providerId === providerId && fact.itemId === itemId)) return;
-      journal.version = 2;
+      if (journal.version !== 3) journal.version = 2;
       journal.terminalMissing = [...journal.terminalMissing || [], { providerId, itemId }];
       await active(); await persist(journal);
     };
@@ -174,7 +224,7 @@ export class Mdbx2LocalWriteCoordinator {
       // terminal fact. Exact replay of an unknown scope could execute its
       // original deletion for the first time; it is not a read-only query.
       if (journal.terminalMissing?.length && unknown(group)) throw stopped();
-      if (!group.rejected && !group.expired && (group.local || !group.receipt)) {
+      if (!journal.stopRequested && !journal.terminalMissing?.length && !group.rejected && !group.expired && (group.local || !group.receipt)) {
         // Exact replay recovers both committed and uncommitted native intents;
         // the engine rejects reusing the scope with different request bytes.
         let terminal;
@@ -275,7 +325,7 @@ export class Mdbx2LocalWriteCoordinator {
       }
     }
     await active();
-    if (conflicts.length || journal.terminalMissing?.length) throw new Mdbx2LocalWriteConflictError([...items.values()], conflicts);
+    if (conflicts.length || journal.terminalMissing?.length || journal.stopRequested) throw new Mdbx2LocalWriteConflictError([...items.values()], conflicts);
     return [...items.values()];
   }
 

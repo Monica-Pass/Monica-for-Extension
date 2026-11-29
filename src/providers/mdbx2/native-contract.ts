@@ -152,6 +152,8 @@ export type Mdbx2NativeMethod =
   | "object.batch"
   | "object.localCapabilities"
   | "object.localBatch"
+  | "object.localQuery"
+  | "object.localStop"
   | "object.localAcknowledge"
   | "object.operation.status"
   | "object.operation.resolve"
@@ -774,6 +776,10 @@ export type Mdbx2LocalBatchResult = { version: 1; vaultId: string; scope: string
   { outcome: 'rejected'; result?: undefined } |
   { outcome: 'committed' | 'unchanged'; result: Mdbx2ObjectBatchResult }
 );
+
+export type Mdbx2LocalQueryResult = Mdbx2LocalBatchResult
+  | { version: 1; vaultId: string; scope: string; operationId: string; outcome: 'prepared' }
+  | { version: 1; vaultId: string; scope: string; operationId?: undefined; outcome: 'unrecorded' | 'retired' };
 
 export type Mdbx2ObjectOperationStatus =
   | { known: false; committed: false }
