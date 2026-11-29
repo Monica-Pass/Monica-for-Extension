@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import InlinePasswordGenerator from "./InlinePasswordGenerator.vue";
 import { materialSelectTag, materialOptionTag } from "../lib/material-controls";
 import { computed, ref } from "vue";
 import { tr } from "../i18n";
@@ -86,8 +87,7 @@ const supplemental = [{ token: "PAYMENT", label: "银行卡与支付", fields: [
 
 <template>
   <section class="editor-section editor-basics" :aria-label="tr('基本信息')">
-    <CustomIconPicker :form="form" :keepass="providers.some(provider => provider.id === form.providerId && provider.kind === 'keepass')" />
-    <m3e-form-field v-field-label variant="filled" hide-required-marker class="field editor-title-field"><label slot="label">{{ tr('名称 *') }}</label><input v-model="form.name" autofocus autocomplete="off" :placeholder="tr('为这个项目起个名称')" /></m3e-form-field>
+    <m3e-form-field v-field-label variant="filled" hide-required-marker class="field editor-title-field"><label slot="label">{{ tr('名称 *') }}</label><input v-model="form.name" data-login-name autofocus autocomplete="off" :placeholder="tr('为这个项目起个名称')" /></m3e-form-field>
     <div class="editor-meta-grid">
       <CredentialTypeSelect v-if="!editing" :value="entryType" @select="selectCredentialType" />
       <m3e-form-field v-field-label variant="filled" hide-required-marker class="field"><label slot="label">{{ tr('保存到') }}</label><component :is="materialSelectTag" @input="form.providerId = ($event.target as HTMLElement &amp; { value: string }).value"  :disabled="editing"><component :is="materialOptionTag" :selected.prop="String(form.providerId ?? '') === String(provider.id)" v-for="provider in providers" :key="provider.id" :value="provider.id">{{ provider.kind === 'local' ? tr('Monica 本地库') : provider.name }}</component></component></m3e-form-field>
@@ -100,6 +100,7 @@ const supplemental = [{ token: "PAYMENT", label: "银行卡与支付", fields: [
     <div v-else class="editor-field-grid">
       <m3e-form-field v-field-label variant="filled" hide-required-marker class="field"><label slot="label">{{ tr('用户名') }}</label><input v-model="form.username" autocomplete="off" placeholder="name@example.com" /></m3e-form-field>
       <m3e-form-field v-field-label variant="filled" hide-required-marker class="field"><label slot="label">{{ tr('密码') }}</label><input v-model="form.password" :aria-label="tr('密码')" :type="reveal ? 'text' : 'password'" autocomplete="new-password" /><m3e-button slot="suffix" variant="text" type="button" toggle :selected.prop="reveal" @beforeinput.prevent @click="reveal = !reveal">{{ reveal ? tr('隐藏') : tr('显示') }}</m3e-button></m3e-form-field>
+      <InlinePasswordGenerator @use="form.password = $event" />
     </div>
     <div class="editor-websites">
       <span class="editor-field-label">{{ tr('匹配网站（可选）') }}</span><p v-if="urlRulesReadOnly" role="status">{{ tr('网址匹配规则暂不支持，原始数据已保留且不会自动推荐。') }}</p>
@@ -123,6 +124,7 @@ const supplemental = [{ token: "PAYMENT", label: "银行卡与支付", fields: [
       <m3e-form-field v-field-label variant="filled" hide-required-marker class="field"><label slot="label">SSID</label><input v-model="form.wifi.ssid" autocomplete="off" /></m3e-form-field>
       <m3e-form-field v-field-label variant="filled" hide-required-marker class="field"><label slot="label">{{ tr('安全类型') }}</label><component :is="materialSelectTag" @input="form.wifi.security = ($event.target as HTMLElement &amp; { value: LoginForm['wifi']['security'] }).value" ><component :is="materialOptionTag" :selected.prop="String(form.wifi.security ?? '') === String('NONE')" value="NONE">{{ tr('开放网络') }}</component><component :is="materialOptionTag" :selected.prop="String(form.wifi.security ?? '') === String('WEP')" value="WEP">WEP</component><component :is="materialOptionTag" :selected.prop="String(form.wifi.security ?? '') === String('WPA_WPA2')" value="WPA_WPA2">WPA/WPA2</component><component :is="materialOptionTag" :selected.prop="String(form.wifi.security ?? '') === String('WPA2_WPA3')" value="WPA2_WPA3">WPA2/WPA3</component><component :is="materialOptionTag" :selected.prop="String(form.wifi.security ?? '') === String('WPA3')" value="WPA3">WPA3</component><component :is="materialOptionTag" :selected.prop="String(form.wifi.security ?? '') === String('WPA2_ENTERPRISE')" value="WPA2_ENTERPRISE">{{ tr('WPA2 企业') }}</component><component :is="materialOptionTag" :selected.prop="String(form.wifi.security ?? '') === String('WPA3_ENTERPRISE')" value="WPA3_ENTERPRISE">{{ tr('WPA3 企业') }}</component></component></m3e-form-field>
       <m3e-form-field v-field-label variant="filled" hide-required-marker class="field field-wide"><label slot="label">{{ tr('Wi-Fi 密码') }}</label><input v-model="form.wifiPassword" :aria-label="tr('Wi-Fi 密码')" :type="reveal ? 'text' : 'password'" autocomplete="new-password" /><m3e-button slot="suffix" variant="text" type="button" toggle :selected.prop="reveal" @beforeinput.prevent @click="reveal = !reveal">{{ reveal ? tr('隐藏') : tr('显示') }}</m3e-button></m3e-form-field>
+      <InlinePasswordGenerator @use="form.wifiPassword = $event" />
     </div>
     <m3e-expansion-panel class="editor-disclosure"><span slot="header"><span>{{ tr('更多网络设置') }}</span></span><div class="editor-disclosure-body editor-field-grid">
       <m3e-form-field v-field-label variant="filled" hide-required-marker class="field"><label slot="label">{{ tr('企业身份（Identity）') }}</label><input v-model="form.username" autocomplete="off" /></m3e-form-field>
@@ -159,7 +161,7 @@ const supplemental = [{ token: "PAYMENT", label: "银行卡与支付", fields: [
   </section>
   <section v-else-if="form.loginType === 'BARCODE'" class="editor-section"><h3>{{ tr('条码内容') }}</h3><m3e-form-field v-field-label variant="filled" hide-required-marker class="field"><label slot="label">{{ tr('条码内容') }}</label><textarea v-model="form.barcodeContent" rows="4" autocomplete="off" spellcheck="false" /></m3e-form-field></section>
 
-  <section v-if="webLogin && !projectGroups" class="editor-section"><h3>{{ tr('同一项目的其他账号') }}</h3><p class="editor-hint">{{ tr('只关联在此明确添加的成员；同标题的独立密码不会自动合并。') }}</p><div v-for="(member,index) in form.groupMembers" :key="member.id" class="editor-field-grid"><m3e-form-field v-field-label variant="filled"><label slot="label">{{ tr('账号 {0}', { 0: index + 2 }) }}</label><input v-model="member.username" autocomplete="off" /></m3e-form-field><m3e-form-field v-field-label variant="filled"><label slot="label">{{ tr('密码 {0}', { 0: index + 2 }) }}</label><input v-model="member.password" type="password" autocomplete="new-password" /></m3e-form-field><m3e-button v-if="!member.original" type="button" variant="text" @click="form.groupMembers.splice(index,1)">{{ tr('取消新增成员') }}</m3e-button></div><m3e-button v-if="canEditProject" type="button" variant="tonal" @click="addGroupMember">{{ !editing && form.loginType === 'PASSWORD' ? tr('添加凭据组') : tr('添加另一个账号') }}</m3e-button><p v-if="groupStartError" role="alert">{{ tr(groupStartError) }}</p></section>
+  <section v-if="webLogin && !projectGroups" class="editor-section"><h3>{{ tr('同一项目的其他账号') }}</h3><p class="editor-hint">{{ tr('只关联在此明确添加的成员；同标题的独立密码不会自动合并。') }}</p><div v-for="(member,index) in form.groupMembers" :key="member.id" class="editor-field-grid"><m3e-form-field v-field-label variant="filled"><label slot="label">{{ tr('账号 {0}', { 0: index + 2 }) }}</label><input v-model="member.username" autocomplete="off" /></m3e-form-field><m3e-form-field v-field-label variant="filled"><label slot="label">{{ tr('密码 {0}', { 0: index + 2 }) }}</label><input v-model="member.password" type="password" autocomplete="new-password" /></m3e-form-field><InlinePasswordGenerator @use="member.password = $event" /><m3e-button v-if="!member.original" type="button" variant="text" @click="form.groupMembers.splice(index,1)">{{ tr('取消新增成员') }}</m3e-button></div><m3e-button v-if="canEditProject" type="button" variant="tonal" @click="addGroupMember">{{ !editing && form.loginType === 'PASSWORD' ? tr('添加凭据组') : tr('添加另一个账号') }}</m3e-button><p v-if="groupStartError" role="alert">{{ tr(groupStartError) }}</p></section>
   <section class="editor-section editor-extras editor-content-list" :aria-label="tr('补充信息')">
     <h3 style="order:-2">{{ tr('补充信息') }}</h3>
     <PasswordContentEditor :fields="form.customFields" :providers="providers" :provider-id="form.providerId" :owner="owner" :project-tokens="projectTokens" :credential-labels="credentialLabels" @update="updateContent" />
@@ -209,6 +211,9 @@ const supplemental = [{ token: "PAYMENT", label: "银行卡与支付", fields: [
     <m3e-form-field v-field-label variant="filled" hide-required-marker class="field editor-notes"><label slot="label">{{ tr('恢复备注与笔记') }}</label><textarea v-model="form.notes" rows="3" :placeholder="tr('可选备注')" /></m3e-form-field>
     </EditorContentSection>
 
+    <EditorContentSection :style="{order:8500}" :title="tr('项目图标')" icon="image" :summary="form.customIconType && form.customIconType !== 'NONE' ? tr('已配置') : tr('跟随网站')">
+    <CustomIconPicker :form="form" :keepass="providers.some(provider => provider.id === form.providerId && provider.kind === 'keepass')" />
+    </EditorContentSection>
     <EditorContentSection :style="{order:9000}" :title="tr('更多选项')" icon="tune" :summary="form.archived ? tr('归档并停止自动填充') : form.favorite ? tr('收藏并优先显示') : tr('可选')"><div class="editor-disclosure-body">
     <label v-choice-label class="favorite-row"><m3e-checkbox :checked.prop="form.favorite" @input="form.favorite = ($event.target as HTMLElement &amp; { checked: boolean }).checked"   /><span>{{ tr('收藏并优先显示') }}</span></label>
       <label v-choice-label v-if="form.loginType === 'PASSWORD' && !form.archived" class="locked-autofill-option"><m3e-checkbox :checked.prop="form.allowLockedAutofill" @input="form.allowLockedAutofill = ($event.target as HTMLElement &amp; { checked: boolean }).checked"   /><span><strong>{{ tr('允许免解锁填写') }}</strong><small>{{ tr('在此浏览器保存独立加密副本。锁定后，使用此浏览器的人仍可点击填写该账号的用户名和密码；验证码和 Passkey 仍需解锁。') }}</small></span></label>

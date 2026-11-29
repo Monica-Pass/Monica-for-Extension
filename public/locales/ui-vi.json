@@ -4421,5 +4421,8 @@
   "保存成功后，通行密钥会显示在这里。": "Sau khi lưu, khóa truy cập sẽ xuất hiện ở đây.",
   "已有通行密钥可从支持的密码源同步或导入。普通密码表单不能创建通行密钥。": "Có thể đồng bộ hoặc nhập khóa truy cập từ các nguồn được hỗ trợ. Biểu mẫu mật khẩu không thể tạo khóa truy cập.",
   "在网站的账号安全设置中创建通行密钥，并选择 Monica 保存。": "Tạo khóa truy cập trong cài đặt bảo mật của trang web và chọn lưu bằng Monica.",
-  "管理密码源": "Quản lý nguồn mật khẩu"
+  "管理密码源": "Quản lý nguồn mật khẩu",
+  "生成密码": "Tạo mật khẩu",
+  "使用此密码": "Dùng mật khẩu này",
+  "密码长度": "Độ dài mật khẩu"
 }

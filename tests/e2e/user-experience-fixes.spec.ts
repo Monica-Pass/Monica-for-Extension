@@ -1,6 +1,7 @@
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import path from 'node:path';
 import { launchEdgeContext } from './fixtures/edge';
+import { editContentSection } from './fixtures/material';
 
 const password = 'Synthetic UX test password';
 async function setup(page: Page) {
@@ -105,5 +106,48 @@ test('note and API token editors protect changed input and close unchanged draft
       await confirm.getByRole('button', { name: '放弃修改', exact: true }).click();
       await expect(page.locator('.material-editor-dialog')).toHaveCount(0);
     }
+  } finally { await context.close(); }
+});
+
+test('inline generation preserves edits until applied and large-text icon controls wrap', async ({}, info) => {
+  const { context, page } = await launch(info);
+  try {
+    await page.getByRole('button', { name: '新建', exact: true }).click();
+    const title = page.getByPlaceholder('为这个项目起个名称');
+    await page.getByRole('button', { name: '加密保存', exact: true }).click();
+    await expect(title).toBeFocused();
+    await title.fill('Generated account');
+    const passwordField = page.getByRole('textbox', { name: '密码', exact: true });
+    await passwordField.fill('Keep until apply');
+    await page.getByRole('button', { name: '生成密码', exact: true }).click();
+    const generator = page.locator('.inline-generator-options');
+    await expect(generator.getByLabel('生成结果')).not.toHaveValue('');
+    await generator.getByRole('button', { name: '取消', exact: true }).click();
+    await expect(passwordField).toHaveValue('Keep until apply');
+    await page.getByRole('button', { name: '生成密码', exact: true }).click();
+    await generator.getByLabel('密码长度').fill('32');
+    await generator.getByLabel('密码长度').press('Enter');
+    const generated = await generator.getByLabel('生成结果').inputValue();
+    expect(generated).toHaveLength(32);
+    await expect(passwordField).toHaveValue('Keep until apply');
+    await generator.getByRole('button', { name: '使用此密码', exact: true }).click();
+    await expect(passwordField).toHaveValue(generated);
+    await expect(title).toHaveValue('Generated account');
+    await page.setViewportSize({ width: 320, height: 800 });
+    await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+    await editContentSection(page, '项目图标', async () => {
+      const label = page.locator('.icon-current strong');
+      const bounds = await label.boundingBox();
+      expect(bounds!.width).toBeGreaterThan(100);
+      expect(bounds!.height).toBeLessThan(90);
+      expect(await page.locator('.icon-current').evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+      await page.screenshot({ path: info.outputPath('icon-large-stable.png') });
+    });
+    await page.getByRole('button', { name: '加密保存', exact: true }).click();
+    await expect(page.locator('#login-item-form')).toHaveCount(0);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.evaluate(() => { document.documentElement.style.fontSize = '100%'; });
+    await page.getByRole('button', { name: '编辑登录项', exact: true }).click();
+    await expect(passwordField).toHaveValue(generated);
   } finally { await context.close(); }
 });

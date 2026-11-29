@@ -4421,5 +4421,8 @@
   "保存成功后，通行密钥会显示在这里。": "Una vez guardada, la clave de acceso aparecerá aquí.",
   "已有通行密钥可从支持的密码源同步或导入。普通密码表单不能创建通行密钥。": "Puedes sincronizar o importar claves de acceso de fuentes compatibles. El formulario de contraseñas no crea claves de acceso.",
   "在网站的账号安全设置中创建通行密钥，并选择 Monica 保存。": "Crea una clave de acceso en la configuración de seguridad del sitio web y guárdala con Monica.",
-  "管理密码源": "Gestionar fuentes de contraseñas"
+  "管理密码源": "Gestionar fuentes de contraseñas",
+  "生成密码": "Generar contraseña",
+  "使用此密码": "Usar esta contraseña",
+  "密码长度": "Longitud de la contraseña"
 }

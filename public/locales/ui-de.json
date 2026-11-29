@@ -4421,5 +4421,8 @@
   "保存成功后，通行密钥会显示在这里。": "Nach dem Speichern erscheint der Passkey hier.",
   "已有通行密钥可从支持的密码源同步或导入。普通密码表单不能创建通行密钥。": "Vorhandene Passkeys können aus unterstützten Quellen synchronisiert oder importiert werden. Das Passwortformular erstellt keine Passkeys.",
   "在网站的账号安全设置中创建通行密钥，并选择 Monica 保存。": "Erstellen Sie den Passkey in den Sicherheitseinstellungen der Website und speichern Sie ihn mit Monica.",
-  "管理密码源": "Passwortquellen verwalten"
+  "管理密码源": "Passwortquellen verwalten",
+  "生成密码": "Passwort erzeugen",
+  "使用此密码": "Dieses Passwort verwenden",
+  "密码长度": "Passwortlänge"
 }

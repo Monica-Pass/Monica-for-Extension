@@ -1732,7 +1732,13 @@ async function submitCredential() {
   if (credentialSaving.value) return;
   if (removalRequest.value) return runCredentialRemoval();
   if (form.iconBusy) return void (formError.value = tr('正在处理图片…'));
-  if (!form.name.trim()) return void (formError.value = tr('请输入登录项名称。'));
+  if (!form.name.trim()) {
+    formError.value = tr('请输入登录项名称。');
+    await nextTick();
+    const input = document.querySelector<HTMLInputElement>('[data-login-name]');
+    input?.focus(); input?.scrollIntoView({ block: 'center' });
+    return;
+  }
   if (removalSelection.value.length && !removalReview.value) return setRemovalReview(true);
   if (form.loginType === "WIFI" && !validJsonObject(form.wifiMetadataRaw)) return void (formError.value = tr('Wi-Fi Android 元数据必须是有效的 JSON 对象。'));
   if (form.loginType === "SSH_KEY" && !validJsonObject(form.sshKeyDataRaw)) return void (formError.value = tr('SSH Android 元数据必须是有效的 JSON 对象。'));

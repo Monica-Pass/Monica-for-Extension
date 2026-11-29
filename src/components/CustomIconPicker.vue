@@ -69,9 +69,11 @@ function applyEmoji() { const value=normalizeEmojiIcon(emojiInput.value); if(!va
 </template>
 <style scoped>
 .custom-icon-picker { width:100%; min-width:0; }
-.icon-current { display:flex; align-items:center; gap:12px; padding:16px; border-radius:24px; background:var(--app-surface-high); }
+.icon-current { display:flex; flex-wrap:wrap; align-items:center; gap:12px; padding:16px; border-radius:24px; background:var(--app-surface-high); }
 .is-open .icon-current { border-radius:24px 24px 4px 4px; }
-.icon-current>div { display:grid; gap:4px; flex:1; min-width:0; }
+.icon-current>div { display:grid; gap:4px; flex:1 1 9rem; min-width:0; }
+.icon-current>m3e-button { flex: 0 1 auto; max-width: 100%; }
+.icon-current strong { overflow-wrap: break-word; }
 .icon-current small { overflow-wrap:anywhere; color:var(--app-muted); }
 .icon-choices { display:grid; gap:16px; margin-top:4px; padding:16px; background:var(--app-surface-high); border-radius:4px 4px 24px 24px; }
 .icon-actions { display:flex; flex-wrap:wrap; gap:8px; }

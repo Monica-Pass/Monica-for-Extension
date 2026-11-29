@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import InlinePasswordGenerator from "./InlinePasswordGenerator.vue";
 import { computed, nextTick, ref } from 'vue';
 import type { LoginForm } from '../manager/login-form';
 import { addProjectCredentialGroup, setProjectCredentialGroupLabel, setProjectCredentialGroupNote, addProjectCredentialPassword, projectCredentialFormGroups, setProjectCredentialFormValue, moveProjectCredentialPassword } from '../manager/project-credential-form';
@@ -48,6 +49,7 @@ const value = (event: Event) => (event.target as HTMLInputElement).value;
             <m3e-icon-button v-if="removable(row.index)" type="button" data-remove-password :disabled="!selected.has(row.metadata!.passwordId) && activeCount <= 1" :aria-label="selected.has(row.metadata!.passwordId) ? tr('撤销移除密码 {0}', {0: index + 1}) : tr('移除密码 {0}', {0: index + 1})" @click="mark([row.metadata!.passwordId], !selected.has(row.metadata!.passwordId), $event)"><m3e-icon :name="selected.has(row.metadata!.passwordId) ? 'undo' : 'remove_circle'" /></m3e-icon-button>
           </div>
           <m3e-form-field v-else v-field-label variant="filled" hide-subscript="always"><label slot="label">{{ tr('密码 {0}', {0: index + 1}) }}</label><input :value="row.password" :type="revealed.has(row.index) ? 'text' : 'password'" autocomplete="new-password" @input="setProjectCredentialFormValue(props.form, [row.index], 'password', value($event))" /><span slot="suffix" class="password-row-actions"><m3e-button variant="text" type="button" toggle :selected.prop="revealed.has(row.index)" @beforeinput.prevent @click="toggle(row.index)">{{ revealed.has(row.index) ? tr('隐藏') : tr('显示') }}</m3e-button><m3e-icon-button v-if="removable(row.index)" type="button" data-remove-password :disabled="activeCount <= 1" :aria-label="tr('移除密码 {0}', {0: index + 1})" @click="mark([row.metadata!.passwordId], true, $event)"><m3e-icon name="remove_circle" /></m3e-icon-button></span></m3e-form-field>
+        <InlinePasswordGenerator v-if="!selected.has(row.metadata!.passwordId)" @use="setProjectCredentialFormValue(props.form, [row.index], 'password', $event)" />
         </div>
         <m3e-form-field v-field-label variant="filled" hide-subscript="always"><label slot="label">{{ tr('内嵌验证码密钥') }}</label><input :value="group.rows[0].otp" type="password" autocomplete="new-password" :placeholder="tr('Base32 或 otpauth URI')" @input="setProjectCredentialFormValue(props.form, group.rows.map(row => row.index), 'totpSecret', value($event))" /></m3e-form-field>
         <m3e-form-field v-field-label variant="filled" hide-subscript="always" class="credential-last"><label slot="label">{{ tr('凭据备注') }}</label><textarea :value="group.note" rows="3" @input="note(group.id, value($event))" /></m3e-form-field>
