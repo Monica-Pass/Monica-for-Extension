@@ -53,12 +53,13 @@
     "package:verify:mdbx2-host": "node scripts/verify-mdbx2-host-package.mjs",
     "audit:production": "npm audit --omit=dev --audit-level=high --registry=https://registry.npmjs.org",
     "verify:toolchain": "node scripts/verify-toolchain.mjs",
+    "verify:build-identity": "node scripts/build-identity.mjs --check",
     "verify:lockfile": "node scripts/verify-lockfile.mjs",
     "verify:workflows": "node scripts/verify-workflows.mjs",
     "verify:preview": "node --test scripts/publish-preview.test.mjs",
     "verify:mdbx2-host": "node scripts/verify-mdbx2-host.mjs",
     "verify:supply-chain": "npm run verify:toolchain && npm run verify:lockfile && npm run verify:workflows && npm run verify:preview && npm run verify:mdbx2-host",
-    "release:check": "npm run verify:supply-chain && npm run lint && npm run audit:production && npm run test:mdbx2-host && npm run test:windows-hello:host && npm run lint:mdbx2-host && npm run validate && npm run test:bitwarden-interop && npm run test:security && npm run test:e2e && npm run package:release && npm run package:verify",
+    "release:check": "npm run verify:build-identity && npm run verify:supply-chain && npm run lint && npm run audit:production && npm run test:mdbx2-host && npm run test:windows-hello:host && npm run lint:mdbx2-host && npm run validate && npm run test:bitwarden-interop && npm run test:security && npm run test:e2e && npm run package:release && npm run package:verify",
     "release:windows": "npm run release:check && npm run package:mdbx2-host && npm run package:verify:mdbx2-host",
     "preview": "vite preview --host 127.0.0.1",
     "performance:probe": "node scripts/performance-probe.mjs",
@@ -104,7 +105,7 @@
   },
   "overrides": {
     "@xmldom/xmldom": "0.8.15",
-    "minimatch": "11.0.4",
+    "minimatch": "11.0.10",
     "nanoid": ">=3.3.18"
   }
 }

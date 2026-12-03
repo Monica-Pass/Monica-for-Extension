@@ -38,6 +38,9 @@ const generated = JSON.stringify({buildId}, null, 2) + '\n';
 // With core.autocrlf, rewriting a CRLF checkout as LF can appear dirty even
 // when Git's normalized diff is empty, blocking trusted release packaging.
 if (current.replace(/\r\n/g, '\n') !== generated) {
+  if (process.argv.includes('--check')) {
+    throw new Error('Stale src/runtime/build-id.json. Run node scripts/build-identity.mjs against the source being committed and include the generated file in that commit.');
+  }
   await writeFile(resolve(root, target), current.includes('\r\n') ? generated.replace(/\n/g, '\r\n') : generated);
 }
 console.log(`Source build identity: ${buildId}`);

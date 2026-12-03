@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -61,4 +61,29 @@ it('preserves CRLF bytes in binary resources', () => {
   const original = files['public/icon.png'] as Buffer;
   writeFileSync(join(root, 'public/icon.png'), Buffer.from(original.filter((_, index) => index !== 4)));
   expect(build()).not.toBe(before);
+});
+
+it('rejects a stale committed identity before building without rewriting it', () => {
+  const { root, build } = fixture();
+  build();
+  const target = join(root, 'src/runtime/build-id.json');
+  const before = readFileSync(target);
+  writeFileSync(join(root, 'src/App.vue'), '<template>New source</template>\n');
+  const result = spawnSync(process.execPath, [join(root, 'scripts/build-identity.mjs'), '--check'], { encoding: 'utf8', windowsHide: true });
+  expect(result.status).not.toBe(0);
+  expect(result.stderr).toContain('node scripts/build-identity.mjs');
+  expect(readFileSync(target)).toEqual(before);
+  build();
+  expect(spawnSync(process.execPath, [join(root, 'scripts/build-identity.mjs'), '--check'], { windowsHide: true }).status).toBe(0);
+});
+
+it('checks a matching CRLF identity without changing checkout bytes', () => {
+  const { root, build } = fixture();
+  build();
+  const target = join(root, 'src/runtime/build-id.json');
+  const before = readFileSync(target, 'utf8').replace(/\n/g, '\r\n');
+  writeFileSync(target, before);
+  const result = spawnSync(process.execPath, [join(root, 'scripts/build-identity.mjs'), '--check'], { windowsHide: true });
+  expect(result.status).toBe(0);
+  expect(readFileSync(target, 'utf8')).toBe(before);
 });

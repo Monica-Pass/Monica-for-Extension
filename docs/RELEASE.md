@@ -11,6 +11,10 @@ Firefox 桌面版使用独立的 `build:firefox` / `package:firefox`，输出 `d
 - 干净的 Git 工作区和受支持的 Chromium E2E 环境
 - 内置 MDBX 包：Rust 1.97.0（提交 `2d8144b7880597b6e6d3dfd63a9a9efae3f533d3`）及 Emscripten 4.0.18；Native Host 继续使用其原来的 Rust 1.86.0。先加载本地 SDK 环境，运行 `cargo +1.97.0 fetch --locked --manifest-path native/mdbx2-browser/Cargo.toml` 和 `npm run build:mdbx2-browser`。预取不限制目标平台，确保离线构建同时拥有宿主平台构建脚本所需依赖。随后普通 `npm run build` 复用并验证产物，不重复编译 Rust。CI 已加入对应源码构建步骤。
 
+## 构建标识预检
+
+源码或依赖变更后，运行 `node scripts/build-identity.mjs` 并提交生成的 `src/runtime/build-id.json`；只提交部分修改时，在隔离的候选源码上生成。构建标识绑定源码内容，不绑定 Git 提交号。CI 在安装依赖和编译原生引擎前执行只读的 `npm run verify:build-identity`，`release:check` 也以此开始，过期时直接失败并提示刷新命令；不得用 `--allow-dirty` 绕过正式打包的工作树校验。
+
 ## 完整门禁
 
 Windows 本机助手的普通 Release 使用 `npm run build:mdbx2-host`，该命令复用 Cargo 增量缓存，并在可执行文件旁记录对应源码和二进制哈希。自定义共享构建目录时，构建助手及扩展期间使用同一 `CARGO_TARGET_DIR`；Wi-Fi 打包也可通过 `MONICA_WIFI_HOST_EXECUTABLE` 明确选择已有产物。助手、Wi-Fi 安装包和校验脚本使用同一选择规则，不把共享目标复制回仓库。普通 UI 构建不会自动编译 Rust。

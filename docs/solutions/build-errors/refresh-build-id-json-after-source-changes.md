@@ -57,7 +57,7 @@ git commit -m "chore: refresh build identity after <改动概述>"
 - **规则**：任何 `src/` 或 `public/` 变更（纯重构、非升版也一样）提交前，运行 `node scripts/build-identity.mjs` 并一并提交；上游 main 上的 "chore: refresh build identity" 类提交即该惯例的体现
 - **本地预检**：`git status --porcelain` 出现 ` M src/runtime/build-id.json` 即信号，补跑脚本后再提交
 - **本地无法完整运行 release:check 时**（如 npm 版本超出 `engines.npm` 钉死范围被工具链闸门拒绝），至少执行 `npm run build` 后查一次 git status，可在进入 20 分钟 CI 之前发现
-- **尚未闭环的机制缺口**（移除本文档前应先完成这些修复）：① 拒绝信息未点名最可能的原因，应提示运行 `node scripts/build-identity.mjs`；② 校验位于 release:check 后段，应前移为轻量的早期步骤；③ `AGENTS.md:71` 仅在「版本号必须同步」节提到 build-identity.mjs，普通源码变更场景无覆盖；`docs/RELEASE.md:11` 把干净工作树写成环境前提、`:29`/`:51` 将其作为发布证据，却未说明源码变更后靠刷新 build-id.json 满足它；`CONTRIBUTING.md` 则完全未提及 build-identity 与干净工作树
+- **2026-12-03 预防补充**：新增只读 `npm run verify:build-identity`，在 CI 两个平台安装依赖前及 `release:check` 首步执行，过期时给出刷新命令且不改写文件。`AGENTS.md`、贡献指南和发布流程明确普通源码提交也要刷新；部分提交必须在隔离候选源码上生成。原正式打包的干净工作树保护继续保留。
 
 ## Related Issues
 

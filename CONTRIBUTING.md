@@ -21,6 +21,10 @@ npm run release:check
 
 提交内容不得依赖远程可执行代码。修改 Manifest 权限、CSP、运行时消息、密码库、Passkey、WebDAV、Bitwarden、导入解析或发布脚本时，必须同步增加对应的负向测试和安全文档。
 
+## 提交构建标识
+
+任何 `src/`、`public/`、依赖锁文件或相关构建配置改动后，在本次要提交的源码上运行 `node scripts/build-identity.mjs`，把生成的 `src/runtime/build-id.json` 一并提交。只提交部分工作区时，须在隔离检出中计算，避免混入其他未提交源码的标识。`npm run verify:build-identity` 是只读检查，CI 两个平台及 `release:check` 均提前执行；过期时不会自动改写源文件。正式打包仍要求受版本控制的工作树干净。
+
 ## Lint 与源码护栏
 
 `npm run lint` 是硬门禁，已接入 `release:check` 与 CI（`npm run lint:fix` 可自动修复子集）。除常规正确性规则外，配置将 `scripts/security-audit.mjs` 中只能对 dist 产物检查的不变量前移到源码层，新代码在提交时即被拦截，不得绕过：

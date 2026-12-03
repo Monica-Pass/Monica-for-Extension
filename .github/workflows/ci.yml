@@ -22,6 +22,7 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm run verify:toolchain
+      - run: npm run verify:build-identity
       - run: npm ci --ignore-scripts
       - run: npm run lint
       - name: Verify runtime upgrade fixtures
@@ -71,6 +72,7 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
+      - run: npm run verify:build-identity
       - run: npm ci --ignore-scripts
       - name: Verify runtime upgrade and profile cleanup fixtures
         run: node --test scripts/runtime-upgrade-fixture.test.mjs scripts/clean-test-profiles.test.mjs
