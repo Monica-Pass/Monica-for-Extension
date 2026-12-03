@@ -44,11 +44,12 @@ test("provider page is compact and decorated icon glyphs are centered", async ({
       const style = getComputedStyle(button);
       return [style.borderTopLeftRadius, style.borderBottomLeftRadius, style.padding, style.backgroundColor];
     }));
+    // M3E connected groups use 24px outer corners, 6px inner corners and a 3px gap.
     expect(connectionShape.map(shape => shape.slice(0, 3))).toEqual([
-      ['24px', '4px', '8px 16px'], ['4px', '4px', '8px 16px'], ['4px', '4px', '8px 16px'], ['4px', '4px', '8px 16px'], ['4px', '24px', '8px 16px']
+      ['24px', '6px', '8px 16px'], ['6px', '6px', '8px 16px'], ['6px', '6px', '8px 16px'], ['6px', '6px', '8px 16px'], ['6px', '24px', '8px 16px']
     ]);
     const firstBox = connectionBoxes[0]!, secondBox = connectionBoxes[1]!;
-    expect(secondBox.y - firstBox.y - firstBox.height).toBeCloseTo(4, 0);
+    expect(secondBox.y - firstBox.y - firstBox.height).toBeCloseTo(3, 0);
 
     await page.getByRole("button", { name: /连接 MDBX2 保险库/ }).focus();
     await page.keyboard.press("Enter");
