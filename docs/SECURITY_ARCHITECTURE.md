@@ -19,6 +19,8 @@ This is an engineering security claim, not a claim of formal verification. The r
 
 ## Trust boundaries
 
+The manager publishes an unlocked view only after its initial item, provider and policy reads succeed. A failed read clears the partial UI snapshot and displays an error with an explicit retry; it must not present empty initial arrays as an empty vault or offer first-run creation. A runtime transport failure is not a wrong-password diagnosis. Each `RUNTIME_INFO` and `VAULT_STATUS` attempt has a 15-second deadline, including an open message port that never replies. Timeout releases the shared compatibility check and ignores its late response; a subsequent action checks the current worker again. Timeouts do not replay unlocks, writes or authentication prompts, reset the database, or disable version/build checks. This is UI/transport recovery, not a guarantee that a stalled background operation was cancelled.
+
 | Component | Trust level | May receive |
 | --- | --- | --- |
 | Extension manager/popup | Trusted UI | User-selected vault data and management operations |

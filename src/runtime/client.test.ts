@@ -10,6 +10,39 @@ const unsupported = { ok: false, error: "不支持的 Monica 运行时命令。"
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.resetModules(); });
 
 describe("UI and background compatibility", () => {
+  it('releases a stalled shared probe and ignores its late response before a fresh compatibility check', async () => {
+    vi.useFakeTimers();
+    let release: (value: typeof compatible) => void = () => {};
+    const sendMessage = vi.fn().mockImplementation(() => new Promise(resolve => { release = resolve; }));
+    vi.stubGlobal('chrome', { runtime: { sendMessage } });
+    const { vaultClient } = await import('./client');
+    const errors: unknown[] = [];
+    void vaultClient.status().catch(error => errors.push(error.code));
+    void vaultClient.unlock('synthetic secret').catch(error => errors.push(error.code));
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(errors).toEqual(['RUNTIME_UNAVAILABLE', 'RUNTIME_UNAVAILABLE']);
+    expect(sendMessage.mock.calls.map(([r]) => r.type)).toEqual(['RUNTIME_INFO']);
+    release(compatible);
+    await vi.advanceTimersByTimeAsync(0);
+    sendMessage.mockResolvedValue({ ok: true, data: { ...runtimeInfo, buildId: 'different-worker' } });
+    await expect(vaultClient.unlock('synthetic secret')).rejects.toMatchObject({ code: 'RUNTIME_RELOAD_REQUIRED' });
+    expect(sendMessage.mock.calls.map(([r]) => r.type)).toEqual(['RUNTIME_INFO', 'RUNTIME_INFO']);
+  });
+
+  it('bounds a stalled status without replaying it and can check again later', async () => {
+    vi.useFakeTimers();
+    const sendMessage = vi.fn().mockResolvedValueOnce(compatible).mockImplementation(() => new Promise(() => {}));
+    vi.stubGlobal('chrome', { runtime: { sendMessage } });
+    const { vaultClient } = await import('./client');
+    let code: unknown;
+    void vaultClient.status().catch(error => { code = error.code; });
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(code).toBe('RUNTIME_UNAVAILABLE');
+    expect(sendMessage.mock.calls.map(([r]) => r.type)).toEqual(['RUNTIME_INFO', 'VAULT_STATUS']);
+    sendMessage.mockResolvedValueOnce(compatible).mockResolvedValueOnce({ ok: true, data: 'locked' });
+    await expect(vaultClient.status()).resolves.toBe('locked');
+  });
+
   it('recovers a temporarily missing receiver during shared startup without replaying a password', async () => {
     vi.useFakeTimers();
     let probes = 0;

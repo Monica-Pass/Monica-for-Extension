@@ -219,6 +219,7 @@ const createButtonLabel = computed(() => activeSection.value === "wallet" ? tr('
 const loading = ref(true);
 const authBusy = ref(false);
 const authError = ref("");
+const startupFailed = ref(false);
 type FirstRunAction = "start" | "create" | "mdbx" | "restore" | "wifi";
 const firstRunWifi = ref(new URL(location.href).searchParams.get("onboarding") === "wifi");
 const authAction = ref<FirstRunAction>("start");
@@ -747,18 +748,25 @@ async function initialize() {
   const revision = vaultViewRevision;
   runtimeReloadRequired.value = false;
   authError.value = "";
+  startupFailed.value = false;
   readPersistedProtectionMode();
   loading.value = true;
   try {
     const status = await vaultClient.status();
     if (revision !== vaultViewRevision) return;
-    lifecycle.value = status;
     void vaultClient.recoverMdbx2Imports().catch(() => undefined);
     // Native capability discovery must not block access to the encrypted vault.
     // Its own controls remain busy until the native host responds.
     void refreshWindowsHelloStatus();
-    if (lifecycle.value === "unlocked") await Promise.all([refreshItems(), refreshProviders(), refreshAutofillSitePolicy()]);
+    if (status === "unlocked") await Promise.all([refreshItems(), refreshProviders(), refreshAutofillSitePolicy()]);
+    if (revision !== vaultViewRevision) return;
+    // A session alone does not prove that its vault contents were read. Never
+    // expose the empty initial arrays as a successfully loaded password vault.
+    lifecycle.value = status;
   } catch (error) {
+    if (revision !== vaultViewRevision) return;
+    clearVaultView();
+    startupFailed.value = true;
     handleAuthError(error);
   } finally {
     loading.value = false;
@@ -2981,6 +2989,11 @@ function handleAuthError(error: unknown) {
     clearVaultView();
     runtimeReloadRequired.value = true;
   }
+  if (errorCode(error) === 'RUNTIME_UNAVAILABLE') {
+    clearVaultView();
+    auth.masterPassword = auth.confirmation = "";
+    startupFailed.value = true;
+  }
   authError.value = errorMessage(error);
 }
 
@@ -3015,6 +3028,11 @@ function errorCode(error: unknown): string | undefined {
             <p class="supporting">{{ tr('Monica 已更新，请重新加载扩展后再解锁。') }}</p>
             <p class="supporting">{{ tr('请先保存其他 Monica 窗口中的修改。重新加载后，再打开 Monica。') }}</p>
             <m3e-button variant="filled" type="button" @click="reloadRuntime">{{ tr('重新加载扩展') }}</m3e-button>
+          </div>
+          <div v-else-if="startupFailed" class="stack vault-startup-error" role="alert">
+            <h1>{{ tr('操作失败，请重试。') }}</h1>
+            <p class="supporting">{{ authError }}</p>
+            <m3e-button variant="filled" type="button" @click="initialize">{{ tr('重试') }}</m3e-button>
           </div>
           <section v-else-if="lifecycle === 'uninitialized' && authAction === 'start'" class="stack first-run-start" aria-labelledby="first-run-title">
             <div class="login-heading"><h1 id="first-run-title">{{ tr('首次使用') }}</h1></div>

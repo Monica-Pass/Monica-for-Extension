@@ -4,6 +4,8 @@
 
 ## 中文
 
+- 修复管理页已有解锁会话、但首次读取项目失败时误显示空库的问题：完整读取成功后才进入列表，失败明确提示并可重试。后台版本握手和状态读取增加单次 15 秒等待上限；超时不重发解锁或写入，不重置密码库。新增带库升级、迁移中断与迟到响应回归。
+
 - 更新管理页、设置、详情、生成器和 Popup 的 Material 3 Expressive 外观：统一圆形图标底形，采用分层色彩、分组列表、原生按钮组和形变加载指示。悬停与聚焦保持圆形；支持减少动态效果、窄屏和大字号，锁定立即清除敏感内容。Nothing 保持单色与红色点缀。
 
 - 修复再次体验发现的状态提示：选择统一备份后只显示恢复流程，可取消并清除文件、密码和预览；缺少导出认证时说明如何配置，不再误提示将调用 Windows Hello。Wi-Fi 的配对完成不再显示为数据同步完成。
@@ -59,6 +61,8 @@
 - 减少无变化时的重复写盘：解锁时若锁定自动填充缓存的内容与密码库摘要都未变，跳过重写；缓存损坏或内容变化仍自动重建，摘要绑定与最小化字段投影不变。自动同步重复失败不再改写密码源记录、不追加完全相同的诊断；队列中有待写修改时的重试计数、恢复回执与成功诊断同事务提交的语义保持不变。重新加载扩展并解锁后，无改动的本地库不再产生额外写入，重复同步失败不再刷穿诊断环形缓冲。
 
 ## English
+
+- Fix the manager showing an empty vault when an existing unlocked session's initial item read fails. The list opens only after successful reads; failures offer an explicit retry. Runtime compatibility and status reads have a 15-second per-attempt deadline without replaying unlocks/writes or resetting storage. Add populated-vault upgrade, interrupted migration and late-response regressions.
 
 - Refresh the manager, settings, details, generator and Popup with Material 3 Expressive tonal surfaces, grouped lists, native button groups and morphing loading indicators. Icon backplates remain circular on hover and focus. Reduced motion, narrow windows and large text remain supported; locking removes sensitive content immediately. Nothing keeps neutral tones with red accents.
 

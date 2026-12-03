@@ -40,11 +40,28 @@ function runtimeConnectionError(error: unknown): unknown {
     : error;
 }
 
+async function boundedStartupRead<T>(request: Extract<ExtensionRequest, { type: 'RUNTIME_INFO' | 'VAULT_STATUS' }>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    // A listener can keep its port open forever. Only the startup reads have a
+    // deadline; a timeout is an unknown result, never a reason to replay writes
+    // or publish an empty vault. Late responses cannot complete a later check.
+    return await Promise.race([
+      chrome.runtime.sendMessage(request) as Promise<T>,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new ExtensionRuntimeError(
+          translateRuntimeError('暂时无法连接 Monica 后台，请稍后重新打开页面。'), 'RUNTIME_UNAVAILABLE'
+        )), 15_000);
+      })
+    ]);
+  } finally { if (timer !== undefined) clearTimeout(timer); }
+}
+
 async function probeRuntime(): Promise<ExtensionResponse<RuntimeInfo>> {
   // Only this secret-free, read-only probe is replayed while the worker wakes.
   const delays = [100, 250, 500, 1000, 2000];
   for (let attempt = 0; ; attempt++) {
-    try { return await chrome.runtime.sendMessage({ type: 'RUNTIME_INFO' }); }
+    try { return await boundedStartupRead({ type: 'RUNTIME_INFO' }); }
     catch (error) {
       runtimeChecked = false;
       if (!transportFailure(error) || attempt >= delays.length) throw runtimeConnectionError(error);
@@ -98,14 +115,17 @@ async function send<T>(request: ExtensionRequest): Promise<T> {
   // verify the user against the vault, so they recheck like password-bearing commands.
   await checkRuntime(request.type === "VAULT_UNLOCK_HELLO" || request.type === "PASSKEY_VERIFY_HELLO" || carriesSecretMaterial(request));
   let response: ExtensionResponse<T>;
-  try { response = await chrome.runtime.sendMessage(request); }
+  const dispatch = () => request.type === 'VAULT_STATUS'
+    ? boundedStartupRead<ExtensionResponse<T>>(request)
+    : chrome.runtime.sendMessage(request) as Promise<ExtensionResponse<T>>;
+  try { response = await dispatch(); }
   catch (error) {
     runtimeChecked = false;
     // A status read may race worker suspension after a successful version check.
     // Writes, unlocks, authenticator counters and prompts are never replayed.
     if (request.type !== 'VAULT_STATUS' || !transportFailure(error)) throw runtimeConnectionError(error);
     await checkRuntime(true);
-    try { response = await chrome.runtime.sendMessage(request); }
+    try { response = await dispatch(); }
     catch (retryError) { throw runtimeConnectionError(retryError); }
   }
   return checkResponse(response);
