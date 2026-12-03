@@ -14,6 +14,24 @@
   --app-on-primary: #111;
 }
 :root[data-palette='nothing'] m3e-theme {
+  /* Keep the existing neutral palette: @m3e/web 2.6.1 still derives chromatic
+     containers from the seed even when variant="monochrome" is selected. */
+  --md-sys-color-primary: var(--app-primary);
+  --md-sys-color-on-primary: var(--app-on-primary);
+  --md-sys-color-primary-container: var(--app-selected);
+  --md-sys-color-on-primary-container: var(--app-text);
+  --md-sys-color-secondary-container: var(--app-selected);
+  --md-sys-color-on-secondary-container: var(--app-text);
+  --md-sys-color-surface: var(--app-bg);
+  --md-sys-color-on-surface: var(--app-text);
+  --md-sys-color-on-surface-variant: var(--app-muted);
+  --md-sys-color-surface-container-lowest: var(--app-surface);
+  --md-sys-color-surface-container-low: var(--app-bg);
+  --md-sys-color-surface-container: color-mix(in srgb, var(--app-surface) 50%, var(--app-surface-high));
+  --md-sys-color-surface-container-high: color-mix(in srgb, var(--app-surface-high) 75%, var(--app-surface));
+  --md-sys-color-surface-container-highest: var(--app-surface-high);
+  --md-sys-color-outline: var(--app-outline-strong);
+  --md-sys-color-outline-variant: var(--app-outline);
   --md-sys-color-secondary: var(--app-text);
   --md-sys-color-on-secondary: var(--app-bg);
   --md-sys-color-tertiary: var(--app-accent);

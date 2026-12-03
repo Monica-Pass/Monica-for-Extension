@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import "@m3e/web/list";
 import WebsiteIcon from "../components/WebsiteIcon.vue";
+import M3eIconBadge from "../components/M3eIconBadge.vue";
+import { vaultItemTone } from "../lib/m3e-icon-tones";
 import { tr } from "../i18n";
 import type { LoginMatchSummary } from "../runtime/messages";
 import { computed } from 'vue';
@@ -17,6 +19,7 @@ const props = withDefaults(defineProps<{
 }>(), { copyActions: false, showTotp: true, fallback: "language" });
 
 const credentialLabel = computed(() => formatAutofillCredential(props.item.credentialIdentity, tr));
+const rowTone = computed(() => vaultItemTone(props.showTotp && props.item.hasTotp && props.fallback === "timer" ? "totp" : "login"));
 
 const emit = defineEmits<{
   fill: [item: LoginMatchSummary];
@@ -41,7 +44,9 @@ function fill() {
       :title="canFill ? tr('填充到当前页面') : copyActions ? tr('当前页面不可填充，可用右侧复制') : undefined"
       @click="fill"
     >
-      <WebsiteIcon slot="leading" class="credential-icon" :item="item" :fallback="fallback" />
+      <M3eIconBadge slot="leading" class="popup-row-badge" :tone="rowTone" :active="filling" size="40px" icon-size="20px">
+        <WebsiteIcon class="credential-icon" :item="item" :fallback="fallback" />
+      </M3eIconBadge>
       <span class="popup-item-title" :title="item.title">{{ item.title }}</span>
       <span slot="supporting-text" class="popup-item-subtitle">
         <span class="popup-item-account">

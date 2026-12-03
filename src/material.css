@@ -34,22 +34,6 @@ code, pre, .mono, .url-list, .otp-code, .totp-code, .generated-value { font-fami
 m3e-theme {
   --md-ref-typeface-brand: var(--font-ui);
   --md-ref-typeface-plain: var(--font-ui);
-  --md-sys-color-primary: var(--app-primary);
-  --md-sys-color-on-primary: var(--app-on-primary);
-  --md-sys-color-primary-container: var(--app-selected);
-  --md-sys-color-on-primary-container: var(--app-text);
-  --md-sys-color-secondary-container: var(--app-selected);
-  --md-sys-color-on-secondary-container: var(--app-text);
-  --md-sys-color-surface: var(--app-bg);
-  --md-sys-color-on-surface: var(--app-text);
-  --md-sys-color-on-surface-variant: var(--app-muted);
-  --md-sys-color-surface-container-lowest: var(--app-surface);
-  --md-sys-color-surface-container-low: var(--app-surface);
-  --md-sys-color-surface-container: var(--app-surface);
-  --md-sys-color-surface-container-high: color-mix(in srgb, var(--app-surface-high) 60%, var(--app-surface));
-  --md-sys-color-surface-container-highest: var(--app-surface-high);
-  --md-sys-color-outline: var(--app-outline-strong);
-  --md-sys-color-outline-variant: var(--app-outline);
 }
 m3e-card { --m3e-card-container-shape: 20px; --m3e-filled-card-container-color: var(--app-surface); --m3e-outlined-card-outline-color: var(--app-outline); }
 m3e-button {

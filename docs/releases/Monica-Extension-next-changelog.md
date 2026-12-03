@@ -4,6 +4,8 @@
 
 ## 中文
 
+- 更新管理页、设置、详情、生成器和 Popup 的 Material 3 Expressive 外观：统一圆形图标底形，采用分层色彩、分组列表、原生按钮组和形变加载指示。悬停与聚焦保持圆形；支持减少动态效果、窄屏和大字号，锁定立即清除敏感内容。Nothing 保持单色与红色点缀。
+
 - 修复再次体验发现的状态提示：选择统一备份后只显示恢复流程，可取消并清除文件、密码和预览；缺少导出认证时说明如何配置，不再误提示将调用 Windows Hello。Wi-Fi 的配对完成不再显示为数据同步完成。
 
 - 备份设置突出“备份全部数据与恢复”，旧格式恢复和本机恢复副本收进次级入口；Monica ZIP 明确标为项目交换文件。恢复后可直接进入密码库，本地库恢复不再误提示外部连接已停用；保留实际备份范围和恢复确认。
@@ -57,6 +59,8 @@
 - 减少无变化时的重复写盘：解锁时若锁定自动填充缓存的内容与密码库摘要都未变，跳过重写；缓存损坏或内容变化仍自动重建，摘要绑定与最小化字段投影不变。自动同步重复失败不再改写密码源记录、不追加完全相同的诊断；队列中有待写修改时的重试计数、恢复回执与成功诊断同事务提交的语义保持不变。重新加载扩展并解锁后，无改动的本地库不再产生额外写入，重复同步失败不再刷穿诊断环形缓冲。
 
 ## English
+
+- Refresh the manager, settings, details, generator and Popup with Material 3 Expressive tonal surfaces, grouped lists, native button groups and morphing loading indicators. Icon backplates remain circular on hover and focus. Reduced motion, narrow windows and large text remain supported; locking removes sensitive content immediately. Nothing keeps neutral tones with red accents.
 
 - Correct follow-up usability issues: selecting a unified backup shows only the restore flow, with cancellation clearing the file, passwords and preview. Unavailable export authentication explains the required setup instead of promising Windows Hello. Completing Wi-Fi pairing no longer claims that vault data has synchronized.
 

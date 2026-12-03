@@ -2,6 +2,8 @@
 import { computed, nextTick, ref, watch } from 'vue';
 import { tr } from '../i18n';
 import GroupedSettingsList from './GroupedSettingsList.vue';
+import M3eIconBadge from './M3eIconBadge.vue';
+import { settingsEntryTone } from '../lib/m3e-icon-tones';
 
 export interface SettingsEntry { id: string; group: string; title: string; description: string; icon: string }
 const props = defineProps<{ modelValue: string; entries: SettingsEntry[]; groups: {id: string; title: string}[]; busy?: boolean }>();
@@ -31,6 +33,7 @@ watch(() => props.modelValue, async (page, previous) => {
   <section ref="root" class="settings-page settings-navigation" :data-settings-page="modelValue" aria-labelledby="settings-page-heading">
     <header class="settings-page-header">
       <m3e-icon-button v-if="selected" :aria-label="tr('返回')" :disabled="busy" data-settings-back @click="open('home')"><m3e-icon name="arrow_back" /></m3e-icon-button>
+      <M3eIconBadge v-if="selected" class="settings-subpage-badge" :tone="settingsEntryTone(selected.id)" :animate-on-hover="false" size="44px" icon-size="22px" aria-hidden="true"><m3e-icon :name="selected.icon" /></M3eIconBadge>
       <div><h1 id="settings-page-heading" ref="heading" tabindex="-1">{{ selected?.title || tr('设置与备份') }}</h1><p v-if="selected">{{ selected.description }}</p></div>
     </header>
     <div v-if="!selected" class="settings-home">
@@ -39,7 +42,7 @@ watch(() => props.modelValue, async (page, previous) => {
         <GroupedSettingsList>
           <slot :name="`home-${group.id}`" />
       <button v-for="entry in entries.filter(item => item.group === group.id)" :key="entry.id" class="settings-nav-entry" type="button" :disabled="busy" :data-settings-entry="entry.id" @click="open(entry.id)">
-        <span class="settings-nav-icon"><m3e-icon :name="entry.icon" aria-hidden="true" /></span>
+        <M3eIconBadge class="settings-nav-icon" :tone="settingsEntryTone(entry.id)" size="42px" icon-size="22px" aria-hidden="true"><m3e-icon :name="entry.icon" /></M3eIconBadge>
         <span class="settings-nav-copy"><strong>{{ entry.title }}</strong><small>{{ entry.description }}</small></span>
         <m3e-icon class="settings-nav-chevron" name="chevron_right" aria-hidden="true" />
       </button>

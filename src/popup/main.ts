@@ -1,12 +1,17 @@
 import { createApp } from "vue";
+import "@m3e/web/shape";
+import "@m3e/web/loading-indicator";
+import "@m3e/web/badge";
 import PopupApp from "./PopupApp.vue";
 import "../styles.css";
 import "./popup.css";
 import "../responsive.css";
 import "../material.css";
 import "../nothing.css";
+import "../m3e-expressive.css";
 import "../lib/action-button-layout";
 import "../lib/list-item-layout";
+import "../lib/m3e-motion-a11y";
 import { installMaterialControls } from "../lib/material-controls";
 import { initializeI18n } from "../i18n";
 import { isFirefoxExtension } from "../runtime/browser-platform";

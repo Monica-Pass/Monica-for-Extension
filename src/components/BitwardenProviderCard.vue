@@ -3,6 +3,8 @@ import { tr, locale } from '../i18n';
 
 import { computed, ref } from "vue";
 import type { ProviderAccount, ProviderConflictResolution, ProviderConflictSummary } from "../core/model";
+import M3eIconBadge from "./M3eIconBadge.vue";
+import { providerTone } from "../lib/m3e-icon-tones";
 
 interface ProviderQueueStatus {
   providerId: string;
@@ -137,7 +139,7 @@ function toggleConflicts() {
     <div class="stack">
       <div class="bitwarden-source-heading">
         <div class="bitwarden-source-title">
-          <span class="source-icon" aria-hidden="true"><m3e-icon name="shield"></m3e-icon></span>
+          <M3eIconBadge class="source-icon" :tone="providerTone('bitwarden')" size="48px" icon-size="24px" aria-hidden="true"><m3e-icon name="shield"></m3e-icon></M3eIconBadge>
           <div class="bitwarden-source-copy">
             <h2>{{ provider.name }}</h2>
             <p><span>{{ emailLabel }}</span><span aria-hidden="true"> · </span><span>{{ serverLabel }}</span></p>

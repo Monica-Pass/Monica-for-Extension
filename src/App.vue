@@ -111,7 +111,9 @@ import { hotpUsageFromItem, findBoundTotpItem, parametersFromItem } from "./core
 import { otpSecondsRemaining } from "./core/totp";
 import { createCode128DataUrl } from "./core/barcode";
 import { buildWifiQrPayload, parseSshKeyMetadata, parseWifiMetadata, serializeSshKeyMetadata, serializeWifiMetadata } from "./core/special-login";
-import { activeScheme, paletteId, themeColor, useThemePreferences } from "./lib/theme";
+import { activeScheme, paletteId, themeColor, themeVariant, useThemePreferences } from "./lib/theme";
+import M3eIconBadge from "./components/M3eIconBadge.vue";
+import { emptyStateTone, providerTone, settingsEntryTone, vaultItemTone } from "./lib/m3e-icon-tones";
 import { homeItemSummary, itemCarriesAuthenticator, itemIcon, itemKindLabel, itemMatchesManagerSection, itemSearchText, itemSection, type VaultManagerSection } from "./manager/item-metadata";
 import { homeSourceIds } from "./manager/home-catalog";
 import { managerFolders, matchesManagerFolder, readManagerScope, type ManagerScope } from './manager/folder-scope';
@@ -2997,9 +2999,11 @@ function errorCode(error: unknown): string | undefined {
 </script>
 
 <template>
-  <m3e-theme :color="themeColor" :scheme="activeScheme" variant="monochrome" motion="standard" strong-focus>
+  <m3e-theme :color="themeColor" :scheme="activeScheme" :variant="themeVariant" :motion="themeVariant === 'monochrome' ? 'standard' : 'expressive'" strong-focus>
     <div v-if="loading" class="loading">
-      <img class="brand-logo" src="/icons/logo-256.png" width="48" height="48" alt="" /><h1>Monica</h1><p>{{ tr('正在检查加密密码库…') }}</p>
+      <img class="brand-logo" src="/icons/logo-256.png" width="48" height="48" alt="" />
+      <m3e-loading-indicator variant="contained" aria-hidden="true"></m3e-loading-indicator>
+      <h1>Monica</h1><p>{{ tr('正在检查加密密码库…') }}</p>
     </div>
 
     <section v-else-if="lifecycle !== 'unlocked'" class="login vault-auth">
@@ -3015,10 +3019,10 @@ function errorCode(error: unknown): string | undefined {
           <section v-else-if="lifecycle === 'uninitialized' && authAction === 'start'" class="stack first-run-start" aria-labelledby="first-run-title">
             <div class="login-heading"><h1 id="first-run-title">{{ tr('首次使用') }}</h1></div>
             <div class="first-run-actions">
-              <button type="button" @click="chooseFirstRunAction('create')"><m3e-icon name="add" aria-hidden="true" /><span>{{ tr('创建密码库') }}</span><m3e-icon name="chevron_right" aria-hidden="true" /></button>
-              <button type="button" @click="chooseFirstRunAction('mdbx')"><m3e-icon name="folder_open" aria-hidden="true" /><span>{{ tr('打开已有的密码库') }}</span><m3e-icon name="chevron_right" aria-hidden="true" /></button>
-              <button type="button" @click="chooseFirstRunAction('wifi')"><m3e-icon name="wifi" aria-hidden="true" /><span>{{ tr('通过 Wi-Fi 导入') }}</span><m3e-icon name="chevron_right" aria-hidden="true" /></button>
-              <button type="button" @click="chooseFirstRunAction('restore')"><m3e-icon name="restore" aria-hidden="true" /><span>{{ tr('恢复备份') }}</span><m3e-icon name="chevron_right" aria-hidden="true" /></button>
+              <button type="button" @click="chooseFirstRunAction('create')"><M3eIconBadge class="first-run-icon" tone="primary" size="40px" icon-size="22px" aria-hidden="true"><m3e-icon name="add" /></M3eIconBadge><span>{{ tr('创建密码库') }}</span><m3e-icon name="chevron_right" aria-hidden="true" /></button>
+              <button type="button" @click="chooseFirstRunAction('mdbx')"><M3eIconBadge class="first-run-icon" tone="secondary" size="40px" icon-size="22px" aria-hidden="true"><m3e-icon name="folder_open" /></M3eIconBadge><span>{{ tr('打开已有的密码库') }}</span><m3e-icon name="chevron_right" aria-hidden="true" /></button>
+              <button type="button" @click="chooseFirstRunAction('wifi')"><M3eIconBadge class="first-run-icon" tone="tertiary" size="40px" icon-size="22px" aria-hidden="true"><m3e-icon name="wifi" /></M3eIconBadge><span>{{ tr('通过 Wi-Fi 导入') }}</span><m3e-icon name="chevron_right" aria-hidden="true" /></button>
+              <button type="button" @click="chooseFirstRunAction('restore')"><M3eIconBadge class="first-run-icon" tone="tertiary" size="40px" icon-size="22px" aria-hidden="true"><m3e-icon name="restore" /></M3eIconBadge><span>{{ tr('恢复备份') }}</span><m3e-icon name="chevron_right" aria-hidden="true" /></button>
             </div>
           </section>
           <form v-else class="stack auth-form" @submit.prevent="submitAuthForm">
@@ -3124,11 +3128,11 @@ function errorCode(error: unknown): string | undefined {
             <div class="filter-dialog-body">
               <section class="filter-section" aria-labelledby="filter-quick-title">
                 <h3 id="filter-quick-title">{{ tr('快捷筛选') }}</h3>
-                <div class="filter-chip-row" role="group" :aria-label="tr('快捷筛选条件')">
+                <m3e-button-group class="filter-chip-row" variant="standard" size="small" multi disable-role role="group" :aria-label="tr('快捷筛选条件')">
                   <m3e-button v-for="option in managerQuickFilterOptions" :key="option.key" :variant="hasAndroidFilter(option.key) ? 'tonal' : 'outlined'" type="button" toggle :selected.prop="hasAndroidFilter(option.key)" @beforeinput.prevent @click="toggleAndroidQuickFilter(option.key)">
                     <m3e-icon slot="icon" :name="hasAndroidFilter(option.key) ? 'check' : option.icon" />{{ option.label }}
                   </m3e-button>
-                </div>
+                </m3e-button-group>
               </section>
               <div class="filter-scope-fields">
                 <m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field filter-kind-field">
@@ -3164,15 +3168,15 @@ function errorCode(error: unknown): string | undefined {
 
 
         <section v-else-if="activeSection === 'wallet' || activeSection === 'totp' || activeSection === 'steam'" class="tile-page" :aria-label="sectionTitle(activeSection)">
-          <div v-if="activeSection === 'wallet'" class="wallet-kind-filter" role="group" :aria-label="tr('项目类型')">
+          <m3e-button-group v-if="activeSection === 'wallet'" class="wallet-kind-filter" variant="connected" size="small" disable-role role="group" :aria-label="tr('项目类型')">
             <m3e-button :variant="!kindFilter ? 'filled' : 'tonal'" toggle :selected.prop="!kindFilter" @beforeinput.prevent @click="kindFilter = undefined">{{ tr('全部类型') }}</m3e-button>
             <m3e-button v-for="kind in (['card','identity','billing-address','payment-account'] as VaultItemKind[])" :key="kind" :variant="kindFilter === kind ? 'filled' : 'tonal'" toggle :selected.prop="kindFilter === kind" @beforeinput.prevent @click="kindFilter = kind">{{ itemKindLabel(kind) }}</m3e-button>
-          </div>
+          </m3e-button-group>
           <OtpTileCountdown v-if="tileOtpPeriod" :period="tileOtpPeriod" />
           <div v-if="visibleTileItems.length" class="vault-tile-grid" :class="{ 'vault-tile-grid--wallet': activeSection === 'wallet' }">
             <VaultItemTile v-for="item in visibleTileItems" :key="item.id" :item="item" :selection="itemSelection(item)" :selected="selectedItemIds.has(item.id)" :group-size="item.kind==='login'?credentialGroupSize(item):undefined" :provider-label="providerName(item)" :shared-period="tileOtpPeriod" :has-attachments="Boolean(attachmentProvidersFor(item).length)" :has-history="Boolean(keePassHistoryProvidersFor(item).length)" :consume-otp="advanceHotpItem" @open="openTile(item)" @details="runTileAction('details', item)" @edit="runTileAction('edit', item)" @remove="runTileAction('remove', item)" @attachments="runTileAction('attachments', item)" @history="runTileAction('history', item)" />
           </div>
-          <div v-else class="empty-state tile-page-empty"><m3e-icon :name="activeSection === 'steam' ? 'sports_esports' : activeSection === 'wallet' ? 'wallet' : 'timer'" /><h2>{{ query || hasActiveManagerFilter ? tr('没有匹配项目') : activeSection === 'steam' ? tr('还没有 Steam 验证器') : tr('还没有{0}', { 0: sectionTitle(activeSection) }) }}</h2><p>{{ query ? tr('换一个关键词试试。') : hasActiveManagerFilter ? tr('调整分类或快捷筛选条件。')  : tr('从密码源同步，或使用右上角的添加操作。') }}</p><m3e-button v-if="activeSection === 'steam' && !query && !hasActiveManagerFilter" variant="filled" :aria-label="tr('添加 Steam Guard 验证器')" @click="openVaultCreate('totp')">{{ tr('添加 Steam') }}</m3e-button></div>
+          <div v-else class="empty-state tile-page-empty"><M3eIconBadge class="empty-state-badge" :tone="emptyStateTone(activeSection)" size="72px" icon-size="32px" aria-hidden="true"><m3e-icon :name="activeSection === 'steam' ? 'sports_esports' : activeSection === 'wallet' ? 'wallet' : 'timer'" /></M3eIconBadge><h2>{{ query || hasActiveManagerFilter ? tr('没有匹配项目') : activeSection === 'steam' ? tr('还没有 Steam 验证器') : tr('还没有{0}', { 0: sectionTitle(activeSection) }) }}</h2><p>{{ query ? tr('换一个关键词试试。') : hasActiveManagerFilter ? tr('调整分类或快捷筛选条件。')  : tr('从密码源同步，或使用右上角的添加操作。') }}</p><m3e-button v-if="activeSection === 'steam' && !query && !hasActiveManagerFilter" variant="filled" :aria-label="tr('添加 Steam Guard 验证器')" @click="openVaultCreate('totp')">{{ tr('添加 Steam') }}</m3e-button></div>
         </section>
 
         <CliManagement v-else-if="activeSection === 'cli' && cliIntegrationEnabled" />
@@ -3190,14 +3194,14 @@ function errorCode(error: unknown): string | undefined {
             <div v-if="(activeSection === 'archive' ? filteredArchiveItems : filteredDeletedItems).length" slot="content" class="item-grid">
               <article v-for="item in listPagination.slice((activeSection === 'archive' ? filteredArchiveItems : filteredDeletedItems))" :key="item.id" class="item-card row-clickable" @click="openVaultDetail(item)">
                 <m3e-focus-ring :for="vaultRowDomId(item.id)" class="vault-row-focus" inward />
-                <m3e-list-action :id="vaultRowDomId(item.id)" role="presentation" class="item-card-main" v-list-action="tr('查看{0}详情', { 0: item.title })" @click.stop="openVaultDetail(item)"><WebsiteIcon slot="leading" class="row-icon" :item="item" :fallback="itemIcon(item.kind)" /><strong :title="item.title">{{ item.title }}</strong><small slot="supporting-text">{{ item.kind === 'passkey' ? vaultItemStatus(item) : itemKindLabel(item.kind) }}</small></m3e-list-action>
+                <m3e-list-action :id="vaultRowDomId(item.id)" role="presentation" class="item-card-main" v-list-action="tr('查看{0}详情', { 0: item.title })" @click.stop="openVaultDetail(item)"><M3eIconBadge slot="leading" class="vault-row-badge" :tone="vaultItemTone(item.kind, item.kind === 'totp' && item.otpType === 'STEAM')" size="42px" icon-size="22px"><WebsiteIcon class="row-icon" :item="item" :fallback="itemIcon(item.kind)" /></M3eIconBadge><strong :title="item.title">{{ item.title }}</strong><small slot="supporting-text">{{ item.kind === 'passkey' ? vaultItemStatus(item) : itemKindLabel(item.kind) }}</small></m3e-list-action>
                 <div class="item-card-summary"><span class="item-summary-text" :title="homeItemSummary(item)">{{ homeItemSummary(item) }}</span></div>
                 <div class="item-card-meta"><PasskeyStatus v-if="item.kind === 'passkey'" :item="item" :providers="providers" /><span :title="providerName(item)">{{ providerName(item) }}</span><time :datetime="item.deletedAt || item.archivedAt || item.updatedAt">{{ new Date(item.deletedAt || item.archivedAt || item.updatedAt).toLocaleDateString(locale) }}</time></div>
                 <m3e-button v-if="activeSection === 'trash' && restoreCohortLeaders.has(item.id)" variant="tonal" class="restore-project-action" data-restore-project :aria-label="tr('整组恢复 {0}', {0: item.title})" @click.stop="openProjectRestore(item)"><m3e-icon slot="icon" name="restore" />{{ tr('整组恢复 · {0} 个密码', {0: restoreCohortLeaders.get(item.id)!.length}) }}</m3e-button>
                 <div v-if="item.kind !== 'opaque' || isLocalOnlyVaultItem(item, providers)" class="item-card-actions" @click.stop><m3e-icon-button v-if="activeSection === 'archive' && item.kind === 'login'" :aria-label="tr('编辑归档的 {0}', { 0: item.title })" @click="openEdit(item)"><m3e-icon name="edit"></m3e-icon></m3e-icon-button><m3e-icon-button v-if="activeSection === 'archive' && isEditableVaultItem(item)" :aria-label="tr('编辑归档的 {0}', { 0: item.title })" @click="openVaultEdit(item)"><m3e-icon name="edit"></m3e-icon></m3e-icon-button><m3e-icon-button v-if="activeSection === 'archive'" :aria-label="tr('取消归档 {0}', { 0: item.title })" :disabled="unarchivingItemIds.includes(item.id)" @click="unarchiveItem(item)"><m3e-icon name="unarchive"></m3e-icon></m3e-icon-button><m3e-icon-button v-if="activeSection === 'archive'" :aria-label="tr('删除归档的 {0}', { 0: item.title })" @click="removeVaultItem(item)"><m3e-icon name="delete"></m3e-icon></m3e-icon-button><m3e-icon-button v-else :aria-label="tr('恢复 {0}', { 0: item.title })" @click="restoreDeletedItem(item)"><m3e-icon name="restore"></m3e-icon></m3e-icon-button></div>
               </article>
             </div>
-            <div v-else class="empty-state" slot="content"><m3e-icon :name="activeSection === 'archive' ? 'archive' : 'delete'" /><h2>{{ query || hasActiveManagerFilter ? tr('没有匹配项目') : activeSection === 'archive' ? tr('还没有归档项目') : tr('回收站为空') }}</h2><p>{{ query ? tr('换一个关键词试试。') : hasActiveManagerFilter ? tr('调整分类或快捷筛选条件。') : activeSection === 'archive' ? tr('归档项目会从普通列表和自动填充候选中隐藏。') : tr('Bitwarden 软删除项目会保留在这里，恢复前不会永久清除。') }}</p></div>
+            <div v-else class="empty-state" slot="content"><M3eIconBadge class="empty-state-badge" :tone="emptyStateTone(activeSection)" size="72px" icon-size="32px" aria-hidden="true"><m3e-icon :name="activeSection === 'archive' ? 'archive' : 'delete'" /></M3eIconBadge><h2>{{ query || hasActiveManagerFilter ? tr('没有匹配项目') : activeSection === 'archive' ? tr('还没有归档项目') : tr('回收站为空') }}</h2><p>{{ query ? tr('换一个关键词试试。') : hasActiveManagerFilter ? tr('调整分类或快捷筛选条件。') : activeSection === 'archive' ? tr('归档项目会从普通列表和自动填充候选中隐藏。') : tr('Bitwarden 软删除项目会保留在这里，恢复前不会永久清除。') }}</p></div>
           </m3e-card>
         </section>
 
@@ -3206,14 +3210,14 @@ function errorCode(error: unknown): string | undefined {
             <div v-if="filteredSectionItems.length" slot="content" class="item-grid">
               <article v-for="item in listPagination.slice(filteredSectionItems)" :key="item.id" v-item-selection="itemSelection(item)" :data-item-id="item.id" class="item-card row-clickable" :class="{ 'item-selection-active': selectingItems, 'item-selected': selectedItemIds.has(item.id) }" @click="openVaultDetail(item)">
                 <m3e-focus-ring :for="vaultRowDomId(item.id)" class="vault-row-focus" inward />
-                <m3e-list-action :id="vaultRowDomId(item.id)" role="presentation" class="item-card-main" v-list-action="selectingItems ? tr('选择或取消选择 {0}', {0: item.title}) : tr('查看{0}详情', { 0: item.title })" @click.stop="openVaultDetail(item)"><WebsiteIcon slot="leading" class="row-icon" :item="item" :fallback="itemIcon(item.kind)" /><strong :title="item.title">{{ item.title }}</strong><small slot="supporting-text">{{ item.kind === 'passkey' ? vaultItemStatus(item) : itemKindLabel(item.kind) }}<template v-if="item.kind === 'login' && credentialGroupSize(item) > 1"> · {{ tr('{0} 条密码', { 0: credentialGroupSize(item) }) }}</template><template v-if="item.favorite"> · {{ tr('已收藏') }}</template></small><span v-if="item.kind === 'login' && lockedAutofillIds.includes(item.id)" slot="supporting-text" class="locked-autofill-badge"><m3e-icon name="lock_open" />{{ tr('免解锁填写') }}</span></m3e-list-action>
+                <m3e-list-action :id="vaultRowDomId(item.id)" role="presentation" class="item-card-main" v-list-action="selectingItems ? tr('选择或取消选择 {0}', {0: item.title}) : tr('查看{0}详情', { 0: item.title })" @click.stop="openVaultDetail(item)"><M3eIconBadge slot="leading" class="vault-row-badge" :tone="vaultItemTone(item.kind, item.kind === 'totp' && item.otpType === 'STEAM')" :active="selectedItemIds.has(item.id)" size="42px" icon-size="22px"><WebsiteIcon class="row-icon" :item="item" :fallback="itemIcon(item.kind)" /></M3eIconBadge><strong :title="item.title">{{ item.title }}</strong><small slot="supporting-text">{{ item.kind === 'passkey' ? vaultItemStatus(item) : itemKindLabel(item.kind) }}<template v-if="item.kind === 'login' && credentialGroupSize(item) > 1"> · {{ tr('{0} 条密码', { 0: credentialGroupSize(item) }) }}</template><template v-if="item.favorite"> · {{ tr('已收藏') }}</template></small><span v-if="item.kind === 'login' && lockedAutofillIds.includes(item.id)" slot="supporting-text" class="locked-autofill-badge"><m3e-icon name="lock_open" />{{ tr('免解锁填写') }}</span></m3e-list-action>
                 <div class="item-card-summary"><template v-if="itemCarriesAuthenticator(item)"><span class="item-card-otp" data-selection-ignore :inert="selectingItems" @click.stop><TotpCodeCell :item="item" allow-use :consume-code="advanceHotpItem" /></span></template><span v-else class="item-summary-text" :title="homeItemSummary(item)">{{ homeItemSummary(item) }}</span></div>
                 <div class="item-card-meta"><PasskeyStatus v-if="item.kind === 'passkey'" :item="item" :providers="providers" /><span :title="providerName(item)">{{ providerName(item) }}</span><time :datetime="item.updatedAt">{{ new Date(item.updatedAt).toLocaleDateString(locale) }}</time></div>
                 <ItemSelectionCheck v-if="selectingItems" :title="item.title" :selected="selectedItemIds.has(item.id)" :disabled="item.kind === 'opaque' || selectionBusy" />
                 <div v-else class="item-card-actions" @click.stop><m3e-icon-button v-if="keePassHistoryProvidersFor(item).length" :aria-label="tr('查看 {0} 的 KeePass 历史', { 0: item.title })" @click="openKeePassHistory(item)"><m3e-icon name="history"></m3e-icon></m3e-icon-button><m3e-icon-button v-if="attachmentProvidersFor(item).length" :aria-label="tr('管理 {0} 的附件', { 0: item.title })" @click="openAttachmentDialog(item)"><m3e-icon name="attach_file"></m3e-icon></m3e-icon-button><m3e-icon-button v-if="item.kind === 'login' || isEditableVaultItem(item)" :aria-label="item.kind === 'login' ? tr('编辑登录项') : tr('编辑{0}', { 0: itemKindLabel(item.kind) })" @click="item.kind === 'login' ? openEdit(item) : openVaultEdit(item)"><m3e-icon name="edit"></m3e-icon></m3e-icon-button><m3e-icon-button v-if="item.kind !== 'opaque' || isLocalOnlyVaultItem(item, providers)" :aria-label="item.kind === 'login' ? tr('删除登录项') : tr('删除{0}', { 0: itemKindLabel(item.kind) })" @click="removeVaultItem(item)"><m3e-icon name="delete"></m3e-icon></m3e-icon-button></div>
               </article>
             </div>
-            <div v-else class="empty-state" slot="content"><m3e-icon :name="activeSection === 'notes' ? 'note_stack' : 'key_vertical'"></m3e-icon><h2>{{ query || hasActiveManagerFilter ? tr('没有匹配项目') : activeSection === 'vault' ? tr('还没有保存的项目') : tr('还没有{0}', { 0: sectionTitle(activeSection) }) }}</h2><p>{{ query ? tr('换一个关键词试试。') : hasActiveManagerFilter ? tr('调整分类或快捷筛选条件。') : activeSection === 'passkeys' ? tr('在网站的账号安全设置中创建通行密钥，并选择 Monica 保存。') : tr('从密码源同步，或使用右上角的添加操作。') }}</p></div>
+            <div v-else class="empty-state" slot="content"><M3eIconBadge class="empty-state-badge" :tone="emptyStateTone(activeSection)" size="72px" icon-size="32px" aria-hidden="true"><m3e-icon :name="activeSection === 'notes' ? 'note_stack' : 'key_vertical'"></m3e-icon></M3eIconBadge><h2>{{ query || hasActiveManagerFilter ? tr('没有匹配项目') : activeSection === 'vault' ? tr('还没有保存的项目') : tr('还没有{0}', { 0: sectionTitle(activeSection) }) }}</h2><p>{{ query ? tr('换一个关键词试试。') : hasActiveManagerFilter ? tr('调整分类或快捷筛选条件。') : activeSection === 'passkeys' ? tr('在网站的账号安全设置中创建通行密钥，并选择 Monica 保存。') : tr('从密码源同步，或使用右上角的添加操作。') }}</p></div>
           </m3e-card>
         </section>
 
@@ -3222,27 +3226,27 @@ function errorCode(error: unknown): string | undefined {
             <h2 id="provider-connect-title">{{ tr('添加密码源') }}</h2>
             <GroupedSettingsList class="provider-connect-grid" :aria-label="tr('添加密码源')">
               <button class="settings-nav-entry connect-source connect-source-card" type="button" @click="openMdbx2Dialog()">
-                <span class="settings-nav-icon connect-icon"><m3e-icon name="database" aria-hidden="true" /></span>
+                <M3eIconBadge class="settings-nav-icon connect-icon" :tone="providerTone('mdbx2')" size="42px" icon-size="22px" aria-hidden="true"><m3e-icon name="database" /></M3eIconBadge>
                 <span class="settings-nav-copy"><strong>{{ tr('连接 MDBX2 保险库') }}</strong><small>{{ tr('直接新建、导入备份或从 WebDAV 加入，无需安装组件') }}</small></span>
                 <m3e-icon class="settings-nav-chevron" name="chevron_right" aria-hidden="true" />
               </button>
               <button class="settings-nav-entry connect-source connect-source-card" type="button" @click="newWebDav">
-                <span class="settings-nav-icon connect-icon"><m3e-icon name="folder_copy" aria-hidden="true" /></span>
+                <M3eIconBadge class="settings-nav-icon connect-icon" :tone="providerTone('webdav')" size="42px" icon-size="22px" aria-hidden="true"><m3e-icon name="folder_copy" /></M3eIconBadge>
                 <span class="settings-nav-copy"><strong>{{ tr('连接 Monica Android WebDAV') }}</strong><small>{{ tr('读取并无损写回 Monica_Backups 快照') }}</small></span>
                 <m3e-icon class="settings-nav-chevron" name="chevron_right" aria-hidden="true" />
               </button>
               <button class="settings-nav-entry connect-source connect-source-card" type="button" @click="openOneDriveDialog()">
-                <span class="settings-nav-icon connect-icon"><m3e-icon name="cloud" aria-hidden="true" /></span>
+                <M3eIconBadge class="settings-nav-icon connect-icon" :tone="providerTone('onedrive')" size="42px" icon-size="22px" aria-hidden="true"><m3e-icon name="cloud" /></M3eIconBadge>
                 <span class="settings-nav-copy"><strong>{{ tr('连接 OneDrive') }}</strong><small>{{ tr('登录 Microsoft 并同步 KDBX 数据库') }}</small></span>
                 <m3e-icon class="settings-nav-chevron" name="chevron_right" aria-hidden="true" />
               </button>
               <button class="settings-nav-entry connect-source connect-source-card" type="button" @click="openKeePassDialog()">
-                <span class="settings-nav-icon connect-icon"><m3e-icon name="key" aria-hidden="true" /></span>
+                <M3eIconBadge class="settings-nav-icon connect-icon" :tone="providerTone('keepass')" size="42px" icon-size="22px" aria-hidden="true"><m3e-icon name="key" /></M3eIconBadge>
                 <span class="settings-nav-copy"><strong>{{ tr('连接 KeePass') }}</strong><small>{{ tr('打开本地 KDBX 或连接 WebDAV 文件') }}</small></span>
                 <m3e-icon class="settings-nav-chevron" name="chevron_right" aria-hidden="true" />
               </button>
               <button class="settings-nav-entry connect-source connect-source-card" type="button" @click="openBitwarden()">
-                <span class="settings-nav-icon connect-icon"><m3e-icon name="shield" aria-hidden="true" /></span>
+                <M3eIconBadge class="settings-nav-icon connect-icon" :tone="providerTone('bitwarden')" size="42px" icon-size="22px" aria-hidden="true"><m3e-icon name="shield" /></M3eIconBadge>
                 <span class="settings-nav-copy"><strong>{{ tr('连接 Bitwarden') }}</strong><small>{{ tr('官方 US/EU 或标准自托管服务') }}</small></span>
                 <m3e-icon class="settings-nav-chevron" name="chevron_right" aria-hidden="true" />
               </button>
@@ -3254,7 +3258,7 @@ function errorCode(error: unknown): string | undefined {
           <PasswordProjectPendingRestores :providers="providers" :runtime-statuses="mdbx2RuntimeStatuses" :revision="removalRevision" @unlock="openMdbx2Dialog" @completed="handleMdbx2BatchTransferCompleted" />
           <div class="provider-list" :aria-label="tr('已连接的密码源')">
             <m3e-card v-for="provider in mdbx2Providers" :key="provider.id" variant="filled" class="motion-card source-card" :data-home-provider-id="provider.id" tabindex="-1"><div slot="content" class="stack">
-              <div class="source-title"><span class="source-icon"><m3e-icon name="database"></m3e-icon></span><div><h2>{{ provider.name }}</h2><p>{{ String(provider.config.remotePath || tr('本机加密工作副本')) }}</p></div></div>
+              <div class="source-title"><M3eIconBadge class="source-icon" :tone="providerTone('mdbx2')" size="48px" icon-size="24px" aria-hidden="true"><m3e-icon name="database"></m3e-icon></M3eIconBadge><div><h2>{{ provider.name }}</h2><p>{{ String(provider.config.remotePath || tr('本机加密工作副本')) }}</p></div></div>
               <span class="state" :class="mdbx2StateClass(provider)">{{ mdbx2StateLabel(provider) }}</span>
               <p v-if="provider.lastError" class="form-error">{{ provider.lastError }}</p>
               <div class="mdbx2-card-facts" :aria-label="tr('MDBX2 状态摘要')">
@@ -3282,7 +3286,7 @@ function errorCode(error: unknown): string | undefined {
               </div>
             </div></m3e-card>
             <m3e-card v-for="provider in webDavProviders" :key="provider.id" variant="filled" class="motion-card source-card" :data-home-provider-id="provider.id" tabindex="-1"><div slot="content" class="stack">
-              <div class="source-title"><span class="source-icon"><m3e-icon name="folder_copy"></m3e-icon></span><div><h2>{{ provider.name }}</h2><p>{{ webDavEndpointLabel(provider) }}</p></div></div>
+              <div class="source-title"><M3eIconBadge class="source-icon" :tone="providerTone('webdav')" size="48px" icon-size="24px" aria-hidden="true"><m3e-icon name="folder_copy"></m3e-icon></M3eIconBadge><div><h2>{{ provider.name }}</h2><p>{{ webDavEndpointLabel(provider) }}</p></div></div>
               <span class="state" :class="provider.lastError || conflictsFor(provider.id).length ? 'state-attention' : 'state-healthy'">{{ conflictsFor(provider.id).length ? tr('{0} 个冲突', { 0: conflictsFor(provider.id).length }) : provider.lastError ? tr('需要处理') : provider.lastSyncAt ? tr('已同步') : tr('已连接') }}</span>
               <p v-if="provider.lastError" class="form-error">{{ provider.lastError }}</p>
               <p v-if="queueFor(provider.id)" class="supporting">{{ tr('同步队列：{0} 项', { 0: queueFor(provider.id)?.pending ?? 0 }) }}<span v-if="queueFor(provider.id)?.failed">{{ tr('· {0} 项失败 · 已尝试 {1}/5 次', { 0: queueFor(provider.id)?.failed, 1: queueFor(provider.id)?.maxAttempts }) }}</span></p>
@@ -3291,7 +3295,7 @@ function errorCode(error: unknown): string | undefined {
               <div class="source-actions"><m3e-button v-if="activeSyncProviderId === provider.id" variant="text" @click="cancelProviderSync(provider)"><m3e-icon slot="icon" name="cancel"></m3e-icon>{{ tr('取消同步') }}</m3e-button><m3e-button v-else variant="tonal" :disabled="Boolean(webDavBusy)" @click="syncProvider(provider)"><m3e-icon slot="icon" name="sync"></m3e-icon>{{ queueFor(provider.id)?.failed ? tr('重试同步') : tr('立即同步') }}</m3e-button><m3e-icon-button :aria-label="tr('编辑 WebDAV')" @click="editWebDav(provider)"><m3e-icon name="edit"></m3e-icon></m3e-icon-button><m3e-icon-button :aria-label="tr('移除 WebDAV')" @click="removeProvider(provider)"><m3e-icon name="delete"></m3e-icon></m3e-icon-button></div>
             </div></m3e-card>
             <m3e-card v-for="provider in keePassProviders" :key="provider.id" variant="filled" class="motion-card source-card" :data-home-provider-id="provider.id" tabindex="-1"><div slot="content" class="stack" :aria-busy="activeKeePassProviderId === provider.id && Boolean(keePassBusy)">
-              <div class="source-title"><span class="source-icon"><m3e-icon name="key"></m3e-icon></span><div><h2>{{ provider.name }}</h2><p>{{ String(provider.config.sourceMode === 'onedrive' ? provider.config.fileName || 'OneDrive KDBX' : isRemoteKeePass(provider) ? provider.config.remotePath || 'WebDAV KDBX' : provider.config.fileName || tr('请选择 .kdbx 文件')) }}</p></div></div>
+              <div class="source-title"><M3eIconBadge class="source-icon" :tone="providerTone(provider.config.sourceMode === 'onedrive' ? 'onedrive' : 'keepass')" size="48px" icon-size="24px" aria-hidden="true"><m3e-icon :name="provider.config.sourceMode === 'onedrive' ? 'cloud' : 'key'"></m3e-icon></M3eIconBadge><div><h2>{{ provider.name }}</h2><p>{{ String(provider.config.sourceMode === 'onedrive' ? provider.config.fileName || 'OneDrive KDBX' : isRemoteKeePass(provider) ? provider.config.remotePath || 'WebDAV KDBX' : provider.config.fileName || tr('请选择 .kdbx 文件')) }}</p></div></div>
               <span class="state" :class="keePassStateClass(provider)" aria-live="polite">{{ keePassStateLabel(provider) }}</span>
 
               <template v-if="isRemoteKeePass(provider)">
@@ -3359,19 +3363,19 @@ function errorCode(error: unknown): string | undefined {
               @logout="logoutBitwarden"
               @remove="removeProvider"
             />
-            <m3e-card variant="filled" class="motion-card source-card" data-home-provider-id="local" tabindex="-1"><div slot="content" class="stack"><div class="source-title"><span class="source-icon"><m3e-icon name="database"></m3e-icon></span><div><h2>{{ tr('Monica 本地库') }}</h2><p>{{ tr('仅保存在此浏览器，内容已加密。') }}</p></div></div><p class="supporting">{{ externalProviders.length ? tr('可与外部密码源并存。') : tr('当前唯一的密码源。') }}</p><span class="state state-healthy">{{ tr('已连接') }}</span><div class="source-actions"><m3e-button variant="tonal" @click="openMdbx2BatchTransfer()"><m3e-icon slot="icon" name="drive_file_move" />{{ tr('批量传输') }}</m3e-button><m3e-button variant="text" :disabled="diagnosticBusy" @click="exportProviderDiagnostics"><m3e-icon slot="icon" name="download"></m3e-icon>{{ diagnosticBusy ? tr('正在导出…') : tr('导出脱敏诊断') }}</m3e-button></div></div></m3e-card>
+            <m3e-card variant="filled" class="motion-card source-card" data-home-provider-id="local" tabindex="-1"><div slot="content" class="stack"><div class="source-title"><M3eIconBadge class="source-icon" :tone="providerTone('local')" size="48px" icon-size="24px" aria-hidden="true"><m3e-icon name="database"></m3e-icon></M3eIconBadge><div><h2>{{ tr('Monica 本地库') }}</h2><p>{{ tr('仅保存在此浏览器，内容已加密。') }}</p></div></div><p class="supporting">{{ externalProviders.length ? tr('可与外部密码源并存。') : tr('当前唯一的密码源。') }}</p><span class="state state-healthy">{{ tr('已连接') }}</span><div class="source-actions"><m3e-button variant="tonal" @click="openMdbx2BatchTransfer()"><m3e-icon slot="icon" name="drive_file_move" />{{ tr('批量传输') }}</m3e-button><m3e-button variant="text" :disabled="diagnosticBusy" @click="exportProviderDiagnostics"><m3e-icon slot="icon" name="download"></m3e-icon>{{ diagnosticBusy ? tr('正在导出…') : tr('导出脱敏诊断') }}</m3e-button></div></div></m3e-card>
           </div>
         </section>
 
         <SettingsNavigation v-else v-model="settingsPage" :entries="settingsEntries" :groups="settingsGroups" :busy="settingsChildBusy || Boolean(securityBusy) || Boolean(windowsHelloBusy && windowsHelloBusy !== 'status')">
           <template #home-general>
-            <div class="settings-control"><span class="settings-control-icon"><m3e-icon name="language" aria-hidden="true" /></span><LanguagePicker :label="tr('界面语言')" /></div>
-            <div class="settings-control"><span class="settings-control-icon"><m3e-icon name="palette" aria-hidden="true" /></span><DisplayModePicker /></div>
-            <div class="settings-control"><span class="settings-control-icon"><m3e-icon name="terminal" aria-hidden="true" /></span><CliIntegrationSettings :enabled="cliIntegrationEnabled" :ready="cliIntegrationReady" :saving="cliIntegrationSaving" :error="cliIntegrationError" @toggle="toggleCliIntegration" /></div>
+            <div class="settings-control"><M3eIconBadge class="settings-control-icon" :tone="settingsEntryTone('language')" size="42px" icon-size="22px" aria-hidden="true"><m3e-icon name="language" /></M3eIconBadge><LanguagePicker :label="tr('界面语言')" /></div>
+            <div class="settings-control"><M3eIconBadge class="settings-control-icon" :tone="settingsEntryTone('display-mode')" size="42px" icon-size="22px" aria-hidden="true"><m3e-icon name="palette" /></M3eIconBadge><DisplayModePicker /></div>
+            <div class="settings-control"><M3eIconBadge class="settings-control-icon" :tone="settingsEntryTone('cli')" size="42px" icon-size="22px" aria-hidden="true"><m3e-icon name="terminal" /></M3eIconBadge><CliIntegrationSettings :enabled="cliIntegrationEnabled" :ready="cliIntegrationReady" :saving="cliIntegrationSaving" :error="cliIntegrationError" @toggle="toggleCliIntegration" /></div>
           </template>
           <template #home-filling>
-            <div class="settings-control"><span class="settings-control-icon"><m3e-icon name="sync" aria-hidden="true" /></span><AutomaticSyncSettings /></div>
-            <div class="settings-control"><span class="settings-control-icon"><m3e-icon name="edit" aria-hidden="true" /></span><InlineAutofillSettings /></div>
+            <div class="settings-control"><M3eIconBadge class="settings-control-icon" :tone="settingsEntryTone('auto-sync')" size="42px" icon-size="22px" aria-hidden="true"><m3e-icon name="sync" /></M3eIconBadge><AutomaticSyncSettings /></div>
+            <div class="settings-control"><M3eIconBadge class="settings-control-icon" :tone="settingsEntryTone('inline-autofill')" size="42px" icon-size="22px" aria-hidden="true"><m3e-icon name="edit" /></M3eIconBadge><InlineAutofillSettings /></div>
           </template>
           <template #appearance><AppearancePanel /></template>
           <template #diagnostics><RuntimeDiagnostics /></template>

@@ -8,6 +8,8 @@ import { documentLabel, itemCarriesAuthenticator, itemIcon, itemKindLabel, maske
 import { tr } from "../i18n";
 import TotpCodeCell from "./TotpCodeCell.vue";
 import WebsiteIcon from "./WebsiteIcon.vue";
+import M3eIconBadge from "./M3eIconBadge.vue";
+import { vaultItemTone } from "../lib/m3e-icon-tones";
 import WalletCardFace from "./WalletCardFace.vue";
 import ItemSelectionCheck from './ItemSelectionCheck.vue';
 import { vItemSelection, type ItemSelectionBinding } from '../lib/item-selection';
@@ -60,6 +62,7 @@ const issuerSites: Record<string, string> = {
   microsoft: "https://microsoft.com", steam: "https://steamcommunity.com", stripe: "https://stripe.com",
   cloudflare: "https://cloudflare.com", openai: "https://openai.com", amazon: "https://amazon.com"
 };
+const tileTone = computed(() => vaultItemTone(props.item.kind, props.item.kind === "totp" && props.item.otpType === "STEAM"));
 const iconItem = computed(() => {
   const item = props.item;
   return {
@@ -110,7 +113,9 @@ onBeforeUnmount(() => {
       <WalletCardFace v-if="['card', 'identity', 'billing-address'].includes(item.kind)" :item="item" />
       <header class="vault-tile-header">
         <m3e-list-action :id="actionId" role="presentation" class="vault-tile-open" v-list-action="selection?.active ? tr('选择或取消选择 {0}', {0: item.title}) : tr('查看{0}详情', { 0: item.title })" @click.stop="emit('open')">
-          <WebsiteIcon slot="leading" class="vault-tile-icon" :item="iconItem" :fallback="item.kind === 'totp' && item.otpType === 'STEAM' ? 'sports_esports' : itemIcon(item.kind)" />
+          <M3eIconBadge slot="leading" class="vault-tile-shape" :tone="tileTone" :active="Boolean(selected)" size="40px" icon-size="22px">
+            <WebsiteIcon class="vault-tile-icon" :item="iconItem" :fallback="item.kind === 'totp' && item.otpType === 'STEAM' ? 'sports_esports' : itemIcon(item.kind)" />
+          </M3eIconBadge>
           <strong :title="item.title">{{ item.title }}<span v-if="(groupSize||0)>1"> · {{ tr('{0} 条密码', {0: groupSize}) }}</span></strong>
           <small slot="supporting-text" :title="metadata.subtitle">{{ metadata.subtitle }}</small>
         </m3e-list-action>

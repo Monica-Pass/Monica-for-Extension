@@ -1,6 +1,6 @@
 # Monica Extension 文档索引
 
-`docs/` 全部 342 篇文档的分类索引。常青参考是维护与发版随时查阅的入口；编号过程记录（316–321 等阶段标记）按主题归组，保留原始决策与验证细节；历史开发记录（`RELEASE-0.1.36`–`0.1.45`）与验证记录（`VALIDATION-0.1.24`–`0.1.45`）已分别归档至 `releases/` 与 `verification/`。
+`docs/` 全部 343 篇文档的分类索引。常青参考是维护与发版随时查阅的入口；编号过程记录（316–321 等阶段标记）按主题归组，保留原始决策与验证细节；历史开发记录（`RELEASE-0.1.36`–`0.1.45`）与验证记录（`VALIDATION-0.1.24`–`0.1.45`）已分别归档至 `releases/` 与 `verification/`。
 
 > 机器可检索的解决方案库位于 `docs/solutions/`（YAML frontmatter：`module`、`tags`、`problem_type`）；共享领域词汇见仓库根 `CONCEPTS.md`。
 >
@@ -304,8 +304,9 @@ docs/releases/ 的发行说明、changelog 与历史阶段记录。
 - [RELEASE-0.1.44.md](releases/RELEASE-0.1.44.md) — 0.1.44 本地开发阶段记录：登录项网站图标
 - [RELEASE-0.1.45.md](releases/RELEASE-0.1.45.md) — 0.1.45 本地开发阶段记录：弹窗账号列表
 
-## 验证记录（95）
+## 验证记录（96）
 
+- [extension-m3e-20261203.md](verification/extension-m3e-20261203.md) — Claude Code 设计、圆形图标、M3E 动效及跨浏览器界面验证。
 - [user-experience-20261129.md](verification/user-experience-20261129.md) — 普通用户真实流程体验、八项改进建议及复现范围
 - [extension-completion-20261129.md](verification/extension-completion-20261129.md) — Passkey、首次 Wi-Fi、八阶段提交与最终证据边界
 - [extension-final-acceptance-20261129.md](verification/extension-final-acceptance-20261129.md) — 跨浏览器、旧配置升级与最终候选验收

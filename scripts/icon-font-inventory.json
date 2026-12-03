@@ -1,6 +1,6 @@
 {
   "sourceSha256": "a0b648e4531fd6cb23b0473e47ce39461d8e49c33d4a5fc64023c424ab37fb5d",
-  "fontSha256": "81d7f3ad415b71bf1186ac0d44389d32f77d42fef1dd1bacab587d4f399b47f2",
+  "fontSha256": "dead0c818212cd4d465b23dd544dde3d36ddc8d4accd45ae56c7422ce4367653",
   "fontTools": "4.60.2",
   "axes": {
     "FILL": [
@@ -50,6 +50,7 @@
     "check_circle",
     "checklist",
     "chevron_right",
+    "circle",
     "class",
     "clear",
     "close",

@@ -35,7 +35,9 @@ async function delayedPopup(context: BrowserContext, root: string): Promise<Page
     chrome.runtime.sendMessage = ((request: { type: string }) => {
       const response = send(request);
       if (!released && ['VAULT_MATCH_PASSKEYS', 'VAULT_LIST_LOGIN_SUMMARIES'].includes(request.type)) {
-        return response.then(value => new Promise(resolve => { held.push(() => resolve(value)); }));
+        // Releasing can happen while the real response is still in flight.
+        // Do not enqueue a response after its only release has already run.
+        return response.then(value => released ? value : new Promise(resolve => { held.push(() => resolve(value)); }));
       }
       return response;
     }) as typeof chrome.runtime.sendMessage;

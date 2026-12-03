@@ -66,9 +66,29 @@ function imageFailed(event: Event) {
 <style scoped>
 .website-icon { position: relative; flex: 0 0 auto; display: grid; place-items: center; }
 .website-icon__fallback, .website-icon__image { grid-area: 1 / 1; }
-.website-icon__emoji { font-size: 26px; line-height: 1; grid-area: 1 / 1; }
-.website-icon__image { width: 24px; height: 24px; object-fit: contain; border-radius: 4px; opacity: 0; }
+.website-icon__emoji { font-size: 24px; line-height: 1; grid-area: 1 / 1; }
+.website-icon__image { width: 22px; height: 22px; object-fit: contain; border-radius: 5px; opacity: 0; transition: opacity 160ms cubic-bezier(0.32, 0.72, 0, 1); }
 .website-icon__image.is-loaded { opacity: 1; }
-.website-icon__favorite { position: absolute; inset-inline-end: -3px; bottom: -3px; display: grid; place-items: center; width: 17px; height: 17px; border-radius: 50%; background: var(--app-surface); color: var(--app-primary); }
-.website-icon__favorite m3e-icon { --m3e-icon-size: 12px; font-variation-settings: "FILL" 1; }
+.website-icon__favorite {
+  position: absolute;
+  inset-inline-end: -3px;
+  bottom: -3px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--md-sys-color-tertiary-container, var(--app-surface));
+  color: var(--md-sys-color-on-tertiary-container, var(--app-primary));
+  box-shadow: 0 0 0 2px var(--md-sys-color-surface-container-lowest, var(--app-surface));
+}
+.website-icon__favorite m3e-icon {
+  --m3e-icon-size: 12px;
+  inline-size: 12px;
+  block-size: 12px;
+  font-variation-settings: "FILL" 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .website-icon__image { transition: none; }
+}
 </style>

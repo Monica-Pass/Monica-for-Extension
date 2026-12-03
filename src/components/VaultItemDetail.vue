@@ -15,6 +15,8 @@ import { parseSshKeyMetadata, parseWifiMetadata } from "../core/special-login";
 import { wifiAdvancedDetailFields } from "../core/wifi-settings";
 import TotpCodeCell from "./TotpCodeCell.vue";
 import WebsiteIcon from "./WebsiteIcon.vue";
+import M3eIconBadge from "./M3eIconBadge.vue";
+import { vaultItemTone } from "../lib/m3e-icon-tones";
 import ProtectedValue from "./ProtectedValue.vue";
 import AttachmentPreview from "./AttachmentPreview.vue";
 import WalletCardFace from "./WalletCardFace.vue";
@@ -85,6 +87,8 @@ const providerName = computed(() => {
 const stateLabel = computed(() => props.item.deletedAt ? tr('在回收站') : props.item.archivedAt ? tr('已归档') : props.item.favorite ? tr('已收藏') : '');
 const detailType = computed(() => props.item.kind === 'identity' && isWalletPass(props.item) ? tr(WALLET_TEMPLATE_LABELS[props.item.walletTemplate!] ?? '卡包') : props.item.kind === "login" ? ({ WIFI: "Wi-Fi", SSH_KEY: tr('SSH 密钥'), GPG_KEY: tr('GPG 密钥'), API_KEY: "API Key", BARCODE: tr('条码') } as Record<string, string>)[props.item.loginType || ""] || itemKindLabel(props.item.kind) : itemKindLabel(props.item.kind));
 const detailIcon = computed(() => props.item.kind === "login" ? ({ WIFI: "wifi", SSH_KEY: "terminal", BARCODE: "qr_code_2" } as Record<string, string>)[props.item.loginType || ""] || itemIcon(props.item.kind) : itemIcon(props.item.kind));
+const detailTone = computed(() => vaultItemTone(props.item.kind, props.item.kind === "totp" && props.item.otpType === "STEAM"));
+const isFavoriteBadge = computed(() => !props.item.deletedAt && !props.item.archivedAt && Boolean(props.item.favorite));
 const otpSource = computed(() => props.item.kind === "totp" ? props.item : props.item.kind === "login" ? findBoundTotpItem(props.item, props.items) || props.item : undefined);
 
 function isHidden(field: DetailField): boolean {
@@ -360,11 +364,13 @@ const fieldSections = computed(() => {
     <section class="editor-dialog vault-item-dialog detail-dialog" :data-item-kind="item.kind" :data-nested-dialog="readOnly?'':undefined" role="dialog" aria-modal="true" :aria-labelledby="titleId">
         <header class="detail-header">
           <div class="detail-heading">
-            <WebsiteIcon class="row-icon" :item="item" :fallback="detailIcon" />
+            <M3eIconBadge class="detail-hero-badge" :tone="detailTone" size="56px" icon-size="28px">
+              <WebsiteIcon class="row-icon" :item="item" :fallback="detailIcon" />
+            </M3eIconBadge>
             <div class="detail-title-block">
               <p class="detail-eyebrow">{{ detailType }}</p>
               <h2 :id="titleId">{{ item.title }}</h2>
-              <div v-if="stateLabel || item.categoryName" class="detail-badges"><span v-if="stateLabel">{{ stateLabel }}</span><span v-if="item.categoryName">{{ item.categoryName }}</span></div>
+              <div v-if="stateLabel || item.categoryName" class="detail-badges"><span v-if="stateLabel" :class="{ 'detail-badge--favorite': isFavoriteBadge }">{{ stateLabel }}</span><span v-if="item.categoryName">{{ item.categoryName }}</span></div>
             </div>
           </div>
           <m3e-icon-button data-dialog-close :aria-label="tr('关闭详情')" @click="emit('close')"><m3e-icon name="close"></m3e-icon></m3e-icon-button>

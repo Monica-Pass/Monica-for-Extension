@@ -11,6 +11,8 @@ import { generateSshKeyPair, type SshKeyPairData } from "../core/ssh-key-generat
 import type { ProviderAccount } from "../core/model";
 import { vaultClient } from "../runtime/client";
 import type { AndroidGeneratorHistoryEntry } from "../runtime/messages";
+import M3eIconBadge from "./M3eIconBadge.vue";
+import { generatorStrengthTone } from "../lib/m3e-icon-tones";
 
 const props = defineProps<{ providers: ProviderAccount[] }>();
 
@@ -39,6 +41,16 @@ const sshResult = ref<SshKeyPairData | null>(null);
 const revealedPrivateKey = ref(false);
 const generating = ref(false);
 const entropy = computed(() => mode.value === "password" ? passwordStrengthBits(result.value) : 0);
+const resultBadge = computed(() => {
+  if (mode.value === "password") {
+    const tone = generatorStrengthTone(entropy.value);
+    return { tone, icon: "verified_user" };
+  }
+  if (mode.value === "word") return { tone: "primary" as const, icon: "abc" };
+  if (mode.value === "pin") return { tone: "tertiary" as const, icon: "pin" };
+  if (mode.value === "ssh") return { tone: "primary" as const, icon: "key" };
+  return { tone: "secondary" as const, icon: "text_fields" };
+});
 const symbolSource = computed({
   get: () => password.useSymbolExclusionMode ? "exclusion" : "custom",
   set: (value: string) => { password.useSymbolExclusionMode = value !== "custom"; }
@@ -231,7 +243,11 @@ onMounted(async () => {
 <template>
   <section class="generator-panel" aria-labelledby="generator-result-title">
     <m3e-card variant="filled" class="generator-result"><div slot="content" class="generator-result-content">
-      <div><span id="generator-result-title">{{ tr('生成结果') }}</span><output aria-live="polite">{{ result }}</output><small v-if="mode === 'password'">{{ tr('约 {0} bit', { 0: entropy }) }}</small></div>
+      <div class="generator-result-lead">
+        <m3e-loading-indicator v-if="generating" class="generator-loading" variant="contained" aria-hidden="true"></m3e-loading-indicator>
+        <M3eIconBadge v-else class="generator-strength-badge" :tone="resultBadge.tone" :animate-on-hover="false" size="48px" icon-size="22px" aria-hidden="true"><m3e-icon :name="resultBadge.icon" /></M3eIconBadge>
+        <div class="generator-result-copy"><span id="generator-result-title">{{ tr('生成结果') }}</span><output aria-live="polite">{{ result }}</output><small v-if="mode === 'password'" class="generator-entropy-pill">{{ tr('约 {0} bit', { 0: entropy }) }}</small></div>
+      </div>
       <div class="generator-result-actions"><m3e-icon-button :aria-label="tr('重新生成')" :title="tr('重新生成')" @click="generate"><m3e-icon name="refresh"></m3e-icon></m3e-icon-button><m3e-icon-button :aria-label="tr('复制结果')" :title="tr('复制结果')" @click="copyResult"><m3e-icon name="content_copy"></m3e-icon></m3e-icon-button></div>
     </div></m3e-card>
 
@@ -297,7 +313,7 @@ onMounted(async () => {
           <m3e-icon-button :aria-label="tr('刷新 Android 生成历史')" :title="tr('刷新')" :disabled="historyBusy" @click="loadHistory"><m3e-icon name="refresh"></m3e-icon></m3e-icon-button>
         </div>
         <p v-if="historyError" class="form-error" role="alert">{{ historyError }}</p>
-        <p v-else-if="historyBusy && !history.length" class="generator-history-empty">{{ tr('正在读取…') }}</p>
+        <p v-else-if="historyBusy && !history.length" class="generator-history-empty generator-history-loading"><m3e-loading-indicator class="inline-loading-indicator" aria-hidden="true"></m3e-loading-indicator><span>{{ tr('正在读取…') }}</span></p>
         <ul v-else-if="history.length" class="generator-history-list">
           <li v-for="entry in history" :key="`${entry.providerId}:${entry.id}`">
             <div class="generator-history-main">

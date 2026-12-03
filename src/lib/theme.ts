@@ -2,6 +2,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 
 export type SchemePreference = "auto" | "light" | "dark";
 export type ThemePaletteId = "nothing" | "monica" | "ocean" | "forest" | "sakura" | "amber";
+export type ThemeVariant = "monochrome" | "expressive";
 
 export type ThemePalette = {
   id: ThemePaletteId;
@@ -13,12 +14,12 @@ export type ThemePalette = {
 };
 
 export const palettes: ThemePalette[] = [
-  palette("nothing", "#1a1a1a", "#ffffff", "#d71921", ["#f5f5f3", "#ffffff", "#eeeee9", "#e8e8e4"], ["#000000", "#111111", "#1a1a1a", "#252525"]),
-  palette("monica", "#0b6f69", "#8de8dc", "#f5c84c", ["#f2f7f4", "#ffffff", "#e4eeea", "#c4e8dd"], ["#0f1514", "#17201f", "#1e2b29", "#24403c"]),
-  palette("ocean", "#1769aa", "#a9c7ff", "#24c6dc", ["#f3f7fc", "#ffffff", "#e3edf5", "#cee2fa"], ["#0d141b", "#14202a", "#1b2d3b", "#213f55"]),
-  palette("forest", "#2f6b3f", "#b5d7b2", "#b6d86f", ["#f3f7ee", "#ffffff", "#e6eee0", "#d2e9c9"], ["#10160f", "#182218", "#202e21", "#2c3d2c"]),
-  palette("sakura", "#9d405f", "#ffb1c8", "#f2b6c8", ["#fcf5f7", "#fffbfc", "#f1e5e9", "#ffdae5"], ["#1a1014", "#291820", "#3a202b", "#542d3b"]),
-  palette("amber", "#7c5a00", "#ffdc7a", "#ffd35a", ["#fbf7ec", "#fffdfa", "#eee5cf", "#f3e1aa"], ["#171309", "#241d0e", "#362b12", "#4c3b16"])
+  palette("nothing", "#1a1a1a", "#ffffff", "#d71921", ["#f4f4f1", "#ffffff", "#e9e9e4", "#e3e3dd"], ["#090909", "#141414", "#1f1f1f", "#2b2b2b"]),
+  palette("monica", "#0b6f69", "#7be2d4", "#f5c84c", ["#eff6f3", "#ffffff", "#dfece7", "#c3e8de"], ["#0d1413", "#16201e", "#1f2e2b", "#23423d"]),
+  palette("ocean", "#1565a8", "#9ecaff", "#24c6dc", ["#f0f6fc", "#ffffff", "#dfe9f5", "#c8e0fa"], ["#0c131a", "#141f29", "#1d2d3c", "#21405a"]),
+  palette("forest", "#2b6a3c", "#a8d9aa", "#b6d86f", ["#f1f6ec", "#ffffff", "#e2ecdc", "#cde6c4"], ["#0f150e", "#172116", "#202e20", "#2a402a"]),
+  palette("sakura", "#9a3d5d", "#ffb0c8", "#f2b6c8", ["#fbf3f6", "#fffbfd", "#efe2e7", "#ffd8e4"], ["#191014", "#26171e", "#36202a", "#522b3a"]),
+  palette("amber", "#7b5800", "#ffd96e", "#ffd35a", ["#faf5e8", "#fffdfa", "#ede3cb", "#f4dfa4"], ["#161209", "#221b0e", "#312714", "#4a3917"])
 ];
 
 const schemeKey = "monica.scheme";
@@ -32,6 +33,7 @@ export const prefersDark = ref(media.matches);
 export const activePalette = computed(() => palettes.find((item) => item.id === paletteId.value) ?? palettes[0]);
 export const activeScheme = computed(() => (schemePreference.value === "auto" ? (prefersDark.value ? "dark" : "light") : schemePreference.value));
 export const themeColor = computed(() => activePalette.value.color);
+export const themeVariant = computed<ThemeVariant>(() => (paletteId.value === "nothing" ? "monochrome" : "expressive"));
 
 export function setScheme(value: SchemePreference) {
   schemePreference.value = value;
