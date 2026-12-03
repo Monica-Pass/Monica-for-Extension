@@ -4089,10 +4089,12 @@ export class SecureVaultService {
 
   /** Background-only preparation. The batch contains secrets and must never be sent to a page. */
   async readLocalAttachmentSnapshot(providerId: string, itemId: string) {
-    const { envelope, key, session } = await this.unlockedContext();
-    const state = await this.readDecodedSnapshot(envelope, key, session);
-    const item = localAttachmentOwner(state, providerId, itemId);
-    return { sessionId: session.id, item: structuredClone(item), files: structuredClone((state.localItemAttachments || []).filter(row => row.itemId === itemId)) };
+    return this.runExclusive(async () => {
+      const { envelope, key, session } = await this.unlockedContext();
+      const state = await this.readDecodedSnapshot(envelope, key, session);
+      const item = localAttachmentOwner(state, providerId, itemId);
+      return { sessionId: session.id, item: structuredClone(item), files: structuredClone((state.localItemAttachments || []).filter(row => row.itemId === itemId)) };
+    });
   }
 
   async mutateLocalAttachment(input: LocalAttachmentMutation, sessionId: string) {
@@ -4393,7 +4395,8 @@ export class SecureVaultService {
     return { state, head: plan.head };
   }
 
-  /** Only a byte-identical authenticated envelope in the same live session can hit. */
+  /** Call only within runExclusive: concurrent cache misses would invalidate each other's epoch.
+   * Only a byte-identical authenticated envelope in the same live session can hit. */
   private async readDecodedSnapshot(envelope: StoredHead, key: CryptoKey, session: VaultSessionRecord): Promise<VaultState> {
     const cached = this.decodedSnapshot;
     const same = cached && cached.sessionId === session.id && cached.rawKey === session.rawKey

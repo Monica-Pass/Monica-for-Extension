@@ -18,6 +18,23 @@ async function fixture() {
   return { service, storage, sessions, input, sessionId, files };
 }
 describe('local encrypted attachments', () => {
+  it('starts a download beside a cold list read and returns the original bytes', async () => {
+    const { service, input, sessionId, files } = await fixture();
+    try {
+      await service.mutateLocalAttachment(input, sessionId);
+      service.clearDecryptedState();
+      const [items, download] = await Promise.all([
+        service.listItems(), files.begin(input.providerId, input.itemId, input.attachmentId)
+      ]);
+      expect(items.map(item => item.id)).toEqual([input.itemId]);
+      expect(await files.chunk(input.providerId, download.readHandle, 0)).toMatchObject({
+        dataBase64: input.attachment!.dataBase64, eof: true
+      });
+      const snapshot = await service.readLocalAttachmentSnapshot(input.providerId, input.itemId);
+      snapshot.files[0].dataBase64 = 'caller-only-edit';
+      expect((await service.readLocalAttachmentSnapshot(input.providerId, input.itemId)).files[0]).toEqual(input.attachment);
+    } finally { files.clear(); await service.lock(); }
+  });
   it('enforces the read limit under concurrent starts and supports the sole-local alias', async () => {
     const { service, input, sessionId, files } = await fixture();
     try {
