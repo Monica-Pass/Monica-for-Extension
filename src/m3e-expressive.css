@@ -718,3 +718,100 @@ m3e-theme > * {
     outline: 2px solid Highlight;
   }
 }
+
+/* Dialog geometry and tonal grouping from the local Claude design preview. */
+#root :is(.editor-dialog-heading, .filter-dialog-heading) {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+#root :is(.editor-dialog-heading, .filter-dialog-heading) h2 {
+  margin: 0;
+  font: 600 1.25rem/1.4 var(--font-ui);
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+#root .dialog-header-badge { flex: none; }
+#root .material-editor-form .structured-editor { gap: 14px; }
+#root .material-editor-form .editor-section {
+  padding: 16px 18px;
+  gap: 12px;
+  border-radius: 22px;
+  background: var(--md-sys-color-surface-container-lowest);
+}
+#root .material-editor-form .editor-basics {
+  background: color-mix(in srgb, var(--md-sys-color-primary-container) 12%, var(--md-sys-color-surface-container-lowest));
+}
+#root .material-editor-form .editor-extras.editor-content-list { padding: 0; background: transparent; gap: 8px; }
+#root .editor-section-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+#root .editor-section-head h3 { font-size: .875rem; font-weight: 600; color: var(--md-sys-color-primary); }
+#root .material-editor-form :is(.editor-field-grid, .editor-meta-grid) { gap: 12px; }
+#root .material-editor-form m3e-form-field { --m3e-form-field-container-shape: 20px; }
+
+#root .filter-dialog {
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 65%, transparent);
+  overflow: hidden;
+  background: var(--md-sys-color-surface-container);
+}
+#root .filter-dialog > header { padding: 20px 24px 16px; }
+#root .filter-dialog-heading { flex: 1; }
+#root .filter-dialog-title-copy { min-width: 0; }
+#root .filter-dialog-summary {
+  margin: 2px 0 0;
+  height: 1.5em;
+  font-size: .8125rem;
+  line-height: 1.5;
+  color: var(--md-sys-color-on-surface-variant);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#root .filter-dialog-body { padding: 4px 20px 20px; gap: 14px; scrollbar-width: thin; }
+#root .filter-section {
+  padding: 16px 18px;
+  border-radius: 22px;
+  background: var(--md-sys-color-surface-container-lowest);
+  gap: 12px;
+}
+#root .filter-section h3 { color: var(--md-sys-color-primary); font-size: .8125rem; }
+#root .filter-scope-fields > .field { margin: 0; --m3e-form-field-container-shape: 20px; }
+#root .filter-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+  max-width: 100%;
+  overflow: visible;
+  padding: 0;
+}
+#root .filter-chip-row m3e-filter-chip {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  --m3e-chip-container-height: 38px;
+  --m3e-chip-container-shape: 999px;
+  --m3e-chip-selected-container-shape: 12px;
+  --m3e-chip-icon-size: 18px;
+}
+#root .filter-dialog > footer { padding: 16px 24px 20px; }
+#root .filter-result-count {
+  flex: 0 1 auto;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-variant-numeric: tabular-nums;
+  background: var(--md-sys-color-surface-container-high);
+}
+@container vault-editor (max-width: 36rem) {
+  #root .material-editor-form .editor-section { padding: 14px; }
+}
+@media (max-width: 580px), (max-height: 600px) {
+  #root .filter-dialog > header { padding: 14px 16px 12px; }
+  #root .filter-dialog-body { padding: 4px 12px 16px; gap: 12px; }
+  #root .filter-section { padding: 14px; }
+  #root .filter-dialog > footer { padding: 12px 16px 16px; }
+}
+@media (max-width: 580px) {
+  #root .filter-dialog { max-inline-size: calc(100vw - 16px); max-block-size: calc(100dvh - 16px); }
+  #root :is(.editor-dialog-heading, .filter-dialog-heading) { gap: 10px; }
+}

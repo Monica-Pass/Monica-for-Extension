@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import InlinePasswordGenerator from "./InlinePasswordGenerator.vue";
+import M3eIconBadge from "./M3eIconBadge.vue";
 import { materialSelectTag, materialOptionTag } from "../lib/material-controls";
 import { computed, ref } from "vue";
 import { tr } from "../i18n";
@@ -87,48 +88,54 @@ const supplemental = [{ token: "PAYMENT", label: "银行卡与支付", fields: [
 
 <template>
   <section class="editor-section editor-basics" :aria-label="tr('基本信息')">
-    <m3e-form-field v-field-label variant="filled" hide-required-marker class="field editor-title-field"><label slot="label">{{ tr('名称 *') }}</label><input v-model="form.name" data-login-name autofocus autocomplete="off" :placeholder="tr('为这个项目起个名称')" /></m3e-form-field>
+    <m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field editor-title-field"><label slot="label">{{ tr('名称 *') }}</label><input v-model="form.name" data-login-name autofocus autocomplete="off" :placeholder="tr('为这个项目起个名称')" /></m3e-form-field>
     <div class="editor-meta-grid">
       <CredentialTypeSelect v-if="!editing" :value="entryType" @select="selectCredentialType" />
-      <m3e-form-field v-field-label variant="filled" hide-required-marker class="field"><label slot="label">{{ tr('保存到') }}</label><component :is="materialSelectTag" @input="form.providerId = ($event.target as HTMLElement &amp; { value: string }).value"  :disabled="editing"><component :is="materialOptionTag" :selected.prop="String(form.providerId ?? '') === String(provider.id)" v-for="provider in providers" :key="provider.id" :value="provider.id">{{ provider.kind === 'local' ? tr('Monica 本地库') : provider.name }}</component></component></m3e-form-field>
+      <m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field"><label slot="label">{{ tr('保存到') }}</label><component :is="materialSelectTag" @input="form.providerId = ($event.target as HTMLElement &amp; { value: string }).value"  :disabled="editing"><component :is="materialOptionTag" :selected.prop="String(form.providerId ?? '') === String(provider.id)" v-for="provider in providers" :key="provider.id" :value="provider.id">{{ provider.kind === 'local' ? tr('Monica 本地库') : provider.name }}</component></component></m3e-form-field>
     </div>
   </section>
 
   <section v-if="webLogin" class="editor-section" :aria-label="tr('账号信息')">
-    <h3>{{ tr('账号信息') }}</h3>
+    <div class="editor-section-head">
+      <M3eIconBadge tone="primary" size="32px" icon-size="18px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="person" aria-hidden="true" /></M3eIconBadge>
+      <h3>{{ tr('账号信息') }}</h3>
+    </div>
     <ProjectCredentialEditor v-if="projectGroups" :form="form" :groups="projectGroups.filter(group => group.primary)" :group-labels="credentialLabels" :can-add="canEditProject" :can-remove-original="canRemoveOriginal" :editing="editing" />
     <div v-else class="editor-field-grid">
-      <m3e-form-field v-field-label variant="filled" hide-required-marker class="field"><label slot="label">{{ tr('用户名') }}</label><input v-model="form.username" autocomplete="off" placeholder="name@example.com" /></m3e-form-field>
-      <m3e-form-field v-field-label variant="filled" hide-required-marker class="field"><label slot="label">{{ tr('密码') }}</label><input v-model="form.password" :aria-label="tr('密码')" :type="reveal ? 'text' : 'password'" autocomplete="new-password" /><m3e-button slot="suffix" variant="text" type="button" toggle :selected.prop="reveal" @beforeinput.prevent @click="reveal = !reveal">{{ reveal ? tr('隐藏') : tr('显示') }}</m3e-button></m3e-form-field>
+      <m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field"><label slot="label">{{ tr('用户名') }}</label><input v-model="form.username" autocomplete="off" placeholder="name@example.com" /></m3e-form-field>
+      <m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field"><label slot="label">{{ tr('密码') }}</label><input v-model="form.password" :aria-label="tr('密码')" :type="reveal ? 'text' : 'password'" autocomplete="new-password" /><m3e-button slot="suffix" variant="text" type="button" toggle :selected.prop="reveal" @beforeinput.prevent @click="reveal = !reveal">{{ reveal ? tr('隐藏') : tr('显示') }}</m3e-button></m3e-form-field>
       <InlinePasswordGenerator @use="form.password = $event" />
     </div>
     <div class="editor-websites">
       <span class="editor-field-label">{{ tr('匹配网站（可选）') }}</span><p v-if="urlRulesReadOnly" role="status">{{ tr('网址匹配规则暂不支持，原始数据已保留且不会自动推荐。') }}</p>
       <div v-for="(rule, index) in form.uriRules" :key="index" class="uri-rule-row">
-        <m3e-form-field v-field-label variant="filled" hide-required-marker><label slot="label">{{ tr('网址 {0}', { 0: index + 1 }) }}</label><input v-model="rule.uri" :disabled="urlRulesReadOnly" :aria-label="tr('网址 {0}', { 0: index + 1 })" placeholder="https://example.com" autocomplete="off" /></m3e-form-field>
-        <m3e-form-field v-field-label variant="filled" hide-required-marker><label slot="label">{{ tr('网址 {0} 匹配方式', { 0: index + 1 }) }}</label><component :is="materialSelectTag" :disabled.prop="urlRulesReadOnly" @input="rule.matchType = ($event.target as HTMLElement &amp; { value: LoginUriMatchType }).value"  :aria-label="tr('网址 {0} 匹配方式', { 0: index + 1 })"><component :is="materialOptionTag" :selected.prop="String(rule.matchType ?? '') === String(type)" v-for="type in matchTypes" :key="type" :value="type">{{ matchLabel(type) }}</component></component></m3e-form-field>
+        <m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always"><label slot="label">{{ tr('网址 {0}', { 0: index + 1 }) }}</label><input v-model="rule.uri" :disabled="urlRulesReadOnly" :aria-label="tr('网址 {0}', { 0: index + 1 })" placeholder="https://example.com" autocomplete="off" /></m3e-form-field>
+        <m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always"><label slot="label">{{ tr('网址 {0} 匹配方式', { 0: index + 1 }) }}</label><component :is="materialSelectTag" :disabled.prop="urlRulesReadOnly" @input="rule.matchType = ($event.target as HTMLElement &amp; { value: LoginUriMatchType }).value"  :aria-label="tr('网址 {0} 匹配方式', { 0: index + 1 })"><component :is="materialOptionTag" :selected.prop="String(rule.matchType ?? '') === String(type)" v-for="type in matchTypes" :key="type" :value="type">{{ matchLabel(type) }}</component></component></m3e-form-field>
         <m3e-icon-button type="button" :aria-label="tr('删除网址 {0}', { 0: index + 1 })" :disabled="urlRulesReadOnly" @click="form.uriRules.splice(index, 1)"><m3e-icon name="close" /></m3e-icon-button>
       </div>
       <m3e-button variant="text" class="editor-text-action" type="button" :disabled="urlRulesReadOnly" @click="form.uriRules.push({ uri: '', matchType: 'base-domain' })"><m3e-icon slot="icon" name="add" />{{ tr('添加网址') }}</m3e-button>
     </div>
     <p class="editor-hint">{{ tr('用户名、密码和网址均可留空。') }}</p>
     <m3e-expansion-panel class="editor-disclosure"><span slot="header">{{ tr('关联应用') }}</span><div class="editor-disclosure-body editor-field-grid">
-      <m3e-form-field v-field-label variant="filled" hide-required-marker class="field"><label slot="label">{{ tr('应用名称') }}</label><input v-model="form.appName" autocomplete="off" /></m3e-form-field>
-      <m3e-form-field v-field-label variant="filled" hide-required-marker class="field"><label slot="label">{{ tr('应用包名') }}</label><input v-model="form.appPackageName" autocomplete="off" spellcheck="false" placeholder="com.example.app" /></m3e-form-field>
+      <m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field"><label slot="label">{{ tr('应用名称') }}</label><input v-model="form.appName" autocomplete="off" /></m3e-form-field>
+      <m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field"><label slot="label">{{ tr('应用包名') }}</label><input v-model="form.appPackageName" autocomplete="off" spellcheck="false" placeholder="com.example.app" /></m3e-form-field>
     </div></m3e-expansion-panel>
   </section>
 
   <section v-else-if="form.loginType === 'WIFI'" class="editor-section" :aria-label="tr('Wi-Fi 配置')">
-    <h3>{{ tr('Wi-Fi 配置') }}</h3>
+    <div class="editor-section-head">
+      <M3eIconBadge tone="secondary" size="32px" icon-size="18px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="wifi" aria-hidden="true" /></M3eIconBadge>
+      <h3>{{ tr('Wi-Fi 配置') }}</h3>
+    </div>
     <div class="editor-field-grid">
-      <m3e-form-field v-field-label variant="filled" hide-required-marker class="field"><label slot="label">SSID</label><input v-model="form.wifi.ssid" autocomplete="off" /></m3e-form-field>
-      <m3e-form-field v-field-label variant="filled" hide-required-marker class="field"><label slot="label">{{ tr('安全类型') }}</label><component :is="materialSelectTag" @input="form.wifi.security = ($event.target as HTMLElement &amp; { value: LoginForm['wifi']['security'] }).value" ><component :is="materialOptionTag" :selected.prop="String(form.wifi.security ?? '') === String('NONE')" value="NONE">{{ tr('开放网络') }}</component><component :is="materialOptionTag" :selected.prop="String(form.wifi.security ?? '') === String('WEP')" value="WEP">WEP</component><component :is="materialOptionTag" :selected.prop="String(form.wifi.security ?? '') === String('WPA_WPA2')" value="WPA_WPA2">WPA/WPA2</component><component :is="materialOptionTag" :selected.prop="String(form.wifi.security ?? '') === String('WPA2_WPA3')" value="WPA2_WPA3">WPA2/WPA3</component><component :is="materialOptionTag" :selected.prop="String(form.wifi.security ?? '') === String('WPA3')" value="WPA3">WPA3</component><component :is="materialOptionTag" :selected.prop="String(form.wifi.security ?? '') === String('WPA2_ENTERPRISE')" value="WPA2_ENTERPRISE">{{ tr('WPA2 企业') }}</component><component :is="materialOptionTag" :selected.prop="String(form.wifi.security ?? '') === String('WPA3_ENTERPRISE')" value="WPA3_ENTERPRISE">{{ tr('WPA3 企业') }}</component></component></m3e-form-field>
-      <m3e-form-field v-field-label variant="filled" hide-required-marker class="field field-wide"><label slot="label">{{ tr('Wi-Fi 密码') }}</label><input v-model="form.wifiPassword" :aria-label="tr('Wi-Fi 密码')" :type="reveal ? 'text' : 'password'" autocomplete="new-password" /><m3e-button slot="suffix" variant="text" type="button" toggle :selected.prop="reveal" @beforeinput.prevent @click="reveal = !reveal">{{ reveal ? tr('隐藏') : tr('显示') }}</m3e-button></m3e-form-field>
+      <m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field"><label slot="label">SSID</label><input v-model="form.wifi.ssid" autocomplete="off" /></m3e-form-field>
+      <m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field"><label slot="label">{{ tr('安全类型') }}</label><component :is="materialSelectTag" @input="form.wifi.security = ($event.target as HTMLElement &amp; { value: LoginForm['wifi']['security'] }).value" ><component :is="materialOptionTag" :selected.prop="String(form.wifi.security ?? '') === String('NONE')" value="NONE">{{ tr('开放网络') }}</component><component :is="materialOptionTag" :selected.prop="String(form.wifi.security ?? '') === String('WEP')" value="WEP">WEP</component><component :is="materialOptionTag" :selected.prop="String(form.wifi.security ?? '') === String('WPA_WPA2')" value="WPA_WPA2">WPA/WPA2</component><component :is="materialOptionTag" :selected.prop="String(form.wifi.security ?? '') === String('WPA2_WPA3')" value="WPA2_WPA3">WPA2/WPA3</component><component :is="materialOptionTag" :selected.prop="String(form.wifi.security ?? '') === String('WPA3')" value="WPA3">WPA3</component><component :is="materialOptionTag" :selected.prop="String(form.wifi.security ?? '') === String('WPA2_ENTERPRISE')" value="WPA2_ENTERPRISE">{{ tr('WPA2 企业') }}</component><component :is="materialOptionTag" :selected.prop="String(form.wifi.security ?? '') === String('WPA3_ENTERPRISE')" value="WPA3_ENTERPRISE">{{ tr('WPA3 企业') }}</component></component></m3e-form-field>
+      <m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field field-wide"><label slot="label">{{ tr('Wi-Fi 密码') }}</label><input v-model="form.wifiPassword" :aria-label="tr('Wi-Fi 密码')" :type="reveal ? 'text' : 'password'" autocomplete="new-password" /><m3e-button slot="suffix" variant="text" type="button" toggle :selected.prop="reveal" @beforeinput.prevent @click="reveal = !reveal">{{ reveal ? tr('隐藏') : tr('显示') }}</m3e-button></m3e-form-field>
       <InlinePasswordGenerator @use="form.wifiPassword = $event" />
     </div>
     <m3e-expansion-panel class="editor-disclosure"><span slot="header"><span>{{ tr('更多网络设置') }}</span></span><div class="editor-disclosure-body editor-field-grid">
-      <m3e-form-field v-field-label variant="filled" hide-required-marker class="field"><label slot="label">{{ tr('企业身份（Identity）') }}</label><input v-model="form.username" autocomplete="off" /></m3e-form-field>
-      <m3e-form-field v-field-label variant="filled" hide-required-marker class="field"><label slot="label">BSSID</label><input v-model="form.wifi.bssid" autocomplete="off" /></m3e-form-field>
+      <m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field"><label slot="label">{{ tr('企业身份（Identity）') }}</label><input v-model="form.username" autocomplete="off" /></m3e-form-field>
+      <m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field"><label slot="label">BSSID</label><input v-model="form.wifi.bssid" autocomplete="off" /></m3e-form-field>
       <label v-choice-label class="favorite-row field-wide"><m3e-checkbox :checked.prop="form.wifi.hiddenNetwork" @input="form.wifi.hiddenNetwork = ($event.target as HTMLElement &amp; { checked: boolean }).checked"   /><span>{{ tr('隐藏网络') }}</span></label>
       <WifiAdvancedFields :wifi="form.wifi" />
       <m3e-expansion-panel class="special-advanced field-wide"><span slot="header">{{ tr('Android 原始元数据') }}</span><m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="never" class="field"><label slot="label">JSON</label><textarea v-model="form.wifiMetadataRaw" rows="6" spellcheck="false" /><small slot="hint">{{ tr('代理、静态 IP、EAP 和未来字段保留在此对象中；应用后同步到上方已知字段。') }}</small></m3e-form-field><m3e-button variant="tonal" type="button" @click="emit('applyRaw')">{{ tr('应用原始元数据') }}</m3e-button></m3e-expansion-panel>
@@ -136,32 +143,49 @@ const supplemental = [{ token: "PAYMENT", label: "银行卡与支付", fields: [
   </section>
 
   <section v-else-if="form.loginType === 'SSH_KEY'" class="editor-section" :aria-label="tr('SSH 密钥')">
-    <h3>{{ tr('SSH 密钥') }}</h3>
-    <m3e-form-field v-field-label variant="filled" hide-required-marker class="field"><label slot="label">{{ tr('OpenSSH 公钥') }}</label><textarea v-model="form.sshKey.publicKeyOpenSsh" rows="3" spellcheck="false" autocomplete="off" /></m3e-form-field>
-    <m3e-form-field v-field-label variant="filled" hide-required-marker class="field"><label slot="label"><span>{{ tr('OpenSSH 私钥') }}</span></label><m3e-button slot="suffix" variant="text" type="button" class="editor-text-action" toggle :selected.prop="revealSsh" @beforeinput.prevent @click="revealSsh = !revealSsh">{{ revealSsh ? tr('隐藏') : tr('显示') }}</m3e-button><textarea v-model="form.sshKey.privateKeyOpenSsh" :aria-label="tr('OpenSSH 私钥')" :class="{ 'concealed-secret': !revealSsh }" rows="5" spellcheck="false" autocomplete="off" /></m3e-form-field>
+    <div class="editor-section-head">
+      <M3eIconBadge tone="tertiary" size="32px" icon-size="18px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="terminal" aria-hidden="true" /></M3eIconBadge>
+      <h3>{{ tr('SSH 密钥') }}</h3>
+    </div>
+    <m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field"><label slot="label">{{ tr('OpenSSH 公钥') }}</label><textarea v-model="form.sshKey.publicKeyOpenSsh" rows="3" spellcheck="false" autocomplete="off" /></m3e-form-field>
+    <m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field"><label slot="label"><span>{{ tr('OpenSSH 私钥') }}</span></label><m3e-button slot="suffix" variant="text" type="button" class="editor-text-action" toggle :selected.prop="revealSsh" @beforeinput.prevent @click="revealSsh = !revealSsh">{{ revealSsh ? tr('隐藏') : tr('显示') }}</m3e-button><textarea v-model="form.sshKey.privateKeyOpenSsh" :aria-label="tr('OpenSSH 私钥')" :class="{ 'concealed-secret': !revealSsh }" rows="5" spellcheck="false" autocomplete="off" /></m3e-form-field>
     <m3e-expansion-panel class="editor-disclosure"><span slot="header"><span>{{ tr('密钥信息与高级设置') }}</span></span><div class="editor-disclosure-body editor-field-grid">
-      <m3e-form-field v-field-label variant="filled" hide-required-marker class="field"><label slot="label">{{ tr('算法') }}</label><input v-model="form.sshKey.algorithm" list="ssh-algorithms" autocomplete="off" :readonly="nativeBitwardenSsh" /><datalist id="ssh-algorithms"><option value="ED25519" /><option value="RSA" /></datalist></m3e-form-field>
-      <m3e-form-field v-field-label variant="filled" hide-required-marker class="field"><label slot="label">{{ tr('密钥位数') }}</label><input v-model.number="form.sshKey.keySize" type="number" min="0" step="1" inputmode="numeric" /></m3e-form-field>
-      <m3e-form-field v-field-label variant="filled" hide-required-marker class="field field-wide"><label slot="label">{{ tr('SHA-256 指纹') }}</label><input v-model="form.sshKey.fingerprintSha256" autocomplete="off" /></m3e-form-field>
-      <m3e-form-field v-field-label variant="filled" hide-required-marker class="field"><label slot="label">{{ tr('注释') }}</label><input v-model="form.sshKey.comment" autocomplete="off" /></m3e-form-field>
-      <m3e-form-field v-field-label variant="filled" hide-required-marker class="field"><label slot="label">{{ tr('格式') }}</label><input v-model="form.sshKey.format" autocomplete="off" /></m3e-form-field>
+      <m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field"><label slot="label">{{ tr('算法') }}</label><input v-model="form.sshKey.algorithm" list="ssh-algorithms" autocomplete="off" :readonly="nativeBitwardenSsh" /><datalist id="ssh-algorithms"><option value="ED25519" /><option value="RSA" /></datalist></m3e-form-field>
+      <m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field"><label slot="label">{{ tr('密钥位数') }}</label><input v-model.number="form.sshKey.keySize" type="number" min="0" step="1" inputmode="numeric" /></m3e-form-field>
+      <m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field field-wide"><label slot="label">{{ tr('SHA-256 指纹') }}</label><input v-model="form.sshKey.fingerprintSha256" autocomplete="off" /></m3e-form-field>
+      <m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field"><label slot="label">{{ tr('注释') }}</label><input v-model="form.sshKey.comment" autocomplete="off" /></m3e-form-field>
+      <m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field"><label slot="label">{{ tr('格式') }}</label><input v-model="form.sshKey.format" autocomplete="off" /></m3e-form-field>
       <p v-if="sshFormatHint" class="editor-hint field-wide">{{ sshFormatHint }}</p>
       <m3e-expansion-panel class="special-advanced field-wide"><span slot="header">{{ tr('Android 原始元数据') }}</span><m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="never" class="field"><label slot="label">JSON</label><textarea v-model="form.sshKeyDataRaw" rows="6" spellcheck="false" /><small slot="hint">{{ tr('未知字段逐项保留；应用后同步到上方已知字段。') }}</small></m3e-form-field><m3e-button variant="tonal" type="button" @click="emit('applyRaw')">{{ tr('应用原始元数据') }}</m3e-button></m3e-expansion-panel>
     </div></m3e-expansion-panel>
   </section>
 
   <section v-else-if="form.loginType === 'GPG_KEY' || form.loginType === 'API_KEY'" class="editor-section">
-    <h3>{{ form.loginType === 'GPG_KEY' ? tr('GPG 密钥') : 'API Key' }}</h3>
+    <div class="editor-section-head">
+      <M3eIconBadge tone="tertiary" size="32px" icon-size="18px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="key" aria-hidden="true" /></M3eIconBadge>
+      <h3>{{ form.loginType === 'GPG_KEY' ? tr('GPG 密钥') : 'API Key' }}</h3>
+    </div>
     <div class="editor-field-grid">
     <p v-if="form.gpgError" role="alert">{{ translateRuntimeError(form.gpgError) }} {{ tr('原始字段保留；请不要修改不支持的公钥数据。') }}</p>
-    <m3e-form-field v-field-label variant="filled" class="field-wide"><label slot="label">{{ form.loginType==='GPG_KEY' ? tr('GPG 私钥') : 'API Key' }}</label><textarea v-model="form.password" :class="{'concealed-secret':!reveal}" :rows="form.loginType==='GPG_KEY'?5:2" autocomplete="off" spellcheck="false" /><m3e-button slot="suffix" type="button" variant="text" @click="reveal=!reveal">{{ reveal ? tr('隐藏') : tr('显示') }}</m3e-button></m3e-form-field>
-    <template v-if="form.loginType==='GPG_KEY'"><m3e-form-field v-field-label variant="filled"><label slot="label">{{ tr('GPG 公钥') }}</label><textarea v-model="form.gpgPublicKey" :readonly="Boolean(form.gpgError)" rows="5" spellcheck="false" /></m3e-form-field><m3e-form-field v-field-label variant="filled"><label slot="label">{{ tr('指纹') }}</label><input v-model="form.gpgFingerprint" :readonly="Boolean(form.gpgError)" /></m3e-form-field><m3e-form-field v-field-label variant="filled"><label slot="label">{{ tr('用户身份') }}</label><input v-model="form.gpgUserId" :readonly="Boolean(form.gpgError)" /></m3e-form-field></template>
-    <m3e-form-field v-else v-field-label variant="filled" class="field-wide"><label slot="label">{{ tr('API 地址') }}</label><input v-model="form.apiKeyUrl" placeholder="https://example.test/api" /></m3e-form-field>
+    <m3e-form-field v-field-label variant="filled" hide-subscript="always" class="field-wide"><label slot="label">{{ form.loginType==='GPG_KEY' ? tr('GPG 私钥') : 'API Key' }}</label><textarea v-model="form.password" :class="{'concealed-secret':!reveal}" :rows="form.loginType==='GPG_KEY'?5:2" autocomplete="off" spellcheck="false" /><m3e-button slot="suffix" type="button" variant="text" @click="reveal=!reveal">{{ reveal ? tr('隐藏') : tr('显示') }}</m3e-button></m3e-form-field>
+    <template v-if="form.loginType==='GPG_KEY'"><m3e-form-field v-field-label variant="filled" hide-subscript="always"><label slot="label">{{ tr('GPG 公钥') }}</label><textarea v-model="form.gpgPublicKey" :readonly="Boolean(form.gpgError)" rows="5" spellcheck="false" /></m3e-form-field><m3e-form-field v-field-label variant="filled" hide-subscript="always"><label slot="label">{{ tr('指纹') }}</label><input v-model="form.gpgFingerprint" :readonly="Boolean(form.gpgError)" /></m3e-form-field><m3e-form-field v-field-label variant="filled" hide-subscript="always"><label slot="label">{{ tr('用户身份') }}</label><input v-model="form.gpgUserId" :readonly="Boolean(form.gpgError)" /></m3e-form-field></template>
+    <m3e-form-field v-else v-field-label variant="filled" hide-subscript="always" class="field-wide"><label slot="label">{{ tr('API 地址') }}</label><input v-model="form.apiKeyUrl" placeholder="https://example.test/api" /></m3e-form-field>
     </div>
   </section>
-  <section v-else-if="form.loginType === 'BARCODE'" class="editor-section"><h3>{{ tr('条码内容') }}</h3><m3e-form-field v-field-label variant="filled" hide-required-marker class="field"><label slot="label">{{ tr('条码内容') }}</label><textarea v-model="form.barcodeContent" rows="4" autocomplete="off" spellcheck="false" /></m3e-form-field></section>
+  <section v-else-if="form.loginType === 'BARCODE'" class="editor-section">
+    <div class="editor-section-head">
+      <M3eIconBadge tone="secondary" size="32px" icon-size="18px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="qr_code_2" aria-hidden="true" /></M3eIconBadge>
+      <h3>{{ tr('条码内容') }}</h3>
+    </div>
+    <m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field"><label slot="label">{{ tr('条码内容') }}</label><textarea v-model="form.barcodeContent" rows="4" autocomplete="off" spellcheck="false" /></m3e-form-field>
+  </section>
 
-  <section v-if="webLogin && !projectGroups" class="editor-section"><h3>{{ tr('同一项目的其他账号') }}</h3><p class="editor-hint">{{ tr('只关联在此明确添加的成员；同标题的独立密码不会自动合并。') }}</p><div v-for="(member,index) in form.groupMembers" :key="member.id" class="editor-field-grid"><m3e-form-field v-field-label variant="filled"><label slot="label">{{ tr('账号 {0}', { 0: index + 2 }) }}</label><input v-model="member.username" autocomplete="off" /></m3e-form-field><m3e-form-field v-field-label variant="filled"><label slot="label">{{ tr('密码 {0}', { 0: index + 2 }) }}</label><input v-model="member.password" type="password" autocomplete="new-password" /></m3e-form-field><InlinePasswordGenerator @use="member.password = $event" /><m3e-button v-if="!member.original" type="button" variant="text" @click="form.groupMembers.splice(index,1)">{{ tr('取消新增成员') }}</m3e-button></div><m3e-button v-if="canEditProject" type="button" variant="tonal" @click="addGroupMember">{{ !editing && form.loginType === 'PASSWORD' ? tr('添加凭据组') : tr('添加另一个账号') }}</m3e-button><p v-if="groupStartError" role="alert">{{ tr(groupStartError) }}</p></section>
+  <section v-if="webLogin && !projectGroups" class="editor-section">
+    <div class="editor-section-head">
+      <M3eIconBadge tone="secondary" size="32px" icon-size="18px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="group" aria-hidden="true" /></M3eIconBadge>
+      <h3>{{ tr('同一项目的其他账号') }}</h3>
+    </div>
+    <p class="editor-hint">{{ tr('只关联在此明确添加的成员；同标题的独立密码不会自动合并。') }}</p><div v-for="(member,index) in form.groupMembers" :key="member.id" class="editor-field-grid"><m3e-form-field v-field-label variant="filled" hide-subscript="always"><label slot="label">{{ tr('账号 {0}', { 0: index + 2 }) }}</label><input v-model="member.username" autocomplete="off" /></m3e-form-field><m3e-form-field v-field-label variant="filled" hide-subscript="always"><label slot="label">{{ tr('密码 {0}', { 0: index + 2 }) }}</label><input v-model="member.password" type="password" autocomplete="new-password" /></m3e-form-field><InlinePasswordGenerator @use="member.password = $event" /><m3e-button v-if="!member.original" type="button" variant="text" @click="form.groupMembers.splice(index,1)">{{ tr('取消新增成员') }}</m3e-button></div><m3e-button v-if="canEditProject" type="button" variant="tonal" @click="addGroupMember">{{ !editing && form.loginType === 'PASSWORD' ? tr('添加凭据组') : tr('添加另一个账号') }}</m3e-button><p v-if="groupStartError" role="alert">{{ tr(groupStartError) }}</p></section>
   <section class="editor-section editor-extras editor-content-list" :aria-label="tr('补充信息')">
     <h3 style="order:-2">{{ tr('补充信息') }}</h3>
     <PasswordContentEditor :fields="form.customFields" :providers="providers" :provider-id="form.providerId" :owner="owner" :project-tokens="projectTokens" :credential-labels="credentialLabels" @update="updateContent" />

@@ -7,11 +7,34 @@ import type { App, ObjectDirective } from "vue";
 // enlarging text does not also double the chrome and push actions offscreen.
 // Keep the library's native modal, scroll container, surface and transitions.
 M3eDialogElement.elementStyles = [...M3eDialogElement.elementStyles, css`
-  .base { box-sizing: border-box; max-height: calc(100dvh - 24px); }
-  .header { padding: 24px 24px 16px; align-items: flex-start; min-width: 0; }
+  .base {
+    box-sizing: border-box;
+    max-height: calc(100dvh - 24px);
+    --m3e-scrollbar-width: thin;
+    --m3e-scrollbar-thumb-color: var(--md-sys-color-outline-variant, var(--app-outline));
+    --m3e-scrollbar-track-color: transparent;
+  }
+  :host(.material-editor-dialog) .base {
+    border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 55%, transparent);
+  }
+  .header { padding: 20px 24px 16px; align-items: center; gap: 12px; min-width: 0; }
   ::slotted([slot="header"]) { min-width: 0; overflow-wrap: anywhere; }
-  .content { min-width: 0; min-height: 0; flex: 1 1 auto; padding-inline: 24px; }
-  .actions { flex: none; padding: 16px 24px 24px; }
+  .content {
+    min-width: 0;
+    min-height: 0;
+    flex: 1 1 auto;
+    padding-inline: 24px;
+    --m3e-scrollbar-width: thin;
+    --m3e-scrollbar-thumb-color: var(--md-sys-color-outline-variant, var(--app-outline));
+    --m3e-scrollbar-track-color: transparent;
+  }
+  .actions {
+    flex: none;
+    padding: 14px 24px 20px;
+  }
+  :host(.material-editor-dialog) .actions {
+    border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 45%, transparent);
+  }
   .close {
     width: 44px; height: 44px; min-width: 44px; min-height: 44px; flex: 0 0 44px;
     --m3e-icon-button-container-height: 44px;
@@ -27,9 +50,9 @@ M3eDialogElement.elementStyles = [...M3eDialogElement.elementStyles, css`
   @media (max-width: 580px) {
     :host(.material-editor-dialog) .base {
       inset: 0; margin: 0; width: 100%; min-width: 0; max-width: 100%;
-      height: 100dvh; max-height: 100dvh; border-radius: 0;
+      height: 100dvh; max-height: 100dvh; border-radius: 0; border: 0;
     }
-    :host(.material-editor-dialog) .header { padding: 12px; align-items: center; }
+    :host(.material-editor-dialog) .header { padding: 12px 14px; align-items: center; }
     :host(.material-editor-dialog) .content { padding-inline: 12px; }
     :host(.material-editor-dialog) .actions { padding: 12px 12px max(12px, env(safe-area-inset-bottom)); }
   }

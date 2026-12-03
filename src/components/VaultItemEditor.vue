@@ -4,7 +4,9 @@ import DiscardChangesDialog from "./DiscardChangesDialog.vue";
 import ProfileExtraFields from "./ProfileExtraFields.vue";
 import { profileValues, CARD_NAMES, PROFILE_CONTACTS, PROFILE_EXTRAS, ADDRESS_EXTRAS } from "../core/profile-fields";
 import EditorContentSection from "./EditorContentSection.vue";
+import M3eIconBadge from "./M3eIconBadge.vue";
 import SettingsPasswordField from "./SettingsPasswordField.vue";
+import { vaultItemTone } from "../lib/m3e-icon-tones";
 import { materialSelectTag, materialOptionTag } from "../lib/material-controls";
 import { tr } from '../i18n';
 
@@ -872,18 +874,32 @@ function exportMaFile() {
       failure instanceof Error ? failure.message : tr('导出失败，请重试。');
   }
 }
+const editorIcon = computed(() => {
+  switch (kind.value) {
+    case "card": return "credit_card";
+    case "identity": return "badge";
+    case "billing-address": return "home";
+    case "payment-account": return "account_balance_wallet";
+    case "secure-note": return "note_stack";
+    case "totp": return "timer";
+    default: return "wallet";
+  }
+});
 const draftClose = useDraftClose(() => ({ fields, kind: kind.value, walletContentOrders, drafts: [...walletDrafts] }), () => true, () => saving.value, () => emit('cancel'));
 </script>
 
 <template>
   <m3e-dialog v-material-dialog open class="material-dialog material-editor-dialog" :disableClose.prop="saving" :dismissible="!saving" :close-label="tr('关闭')" @closing.self="draftClose.closing" @closed.self="emit('cancel')">
-<h2 slot="header" id="vault-item-editor-title">
+<div slot="header" class="editor-dialog-heading">
+  <M3eIconBadge class="dialog-header-badge" :tone="vaultItemTone(kind, kind === 'totp' && fields.otpType === 'STEAM')" size="42px" icon-size="22px" :animate-on-hover="false" aria-hidden="true"><m3e-icon :name="editorIcon" aria-hidden="true" /></M3eIconBadge>
+  <h2 id="vault-item-editor-title">
             {{
               item ? tr('编辑{0}', { 0: isPass ? tr(WALLET_TEMPLATE_LABELS[fields.walletTemplate] ?? '卡包') : itemKindLabel(kind) }) : tr('添加{0}', { 0: isPass ? tr(WALLET_TEMPLATE_LABELS[fields.walletTemplate] ?? '卡包') : itemKindLabel(kind) })
             }}
           </h2>
+</div>
 <form id="vault-item-form" class="material-editor-form editor-form editor-with-actions" @submit.prevent="submit">
-        <div class="editor-fields vault-item-form structured-editor"><section class="editor-section editor-basics" :aria-label="tr('基本信息')"><m3e-form-field v-field-label variant="filled" hide-required-marker class="field editor-title-field"><label slot="label">{{ tr('名称 *') }}</label><input v-model="fields.title" autofocus autocomplete="off" /></m3e-form-field><div class="editor-meta-grid"><m3e-form-field v-field-label variant="filled" hide-required-marker v-if="canSwitchWallet" class="field">
+        <div class="editor-fields vault-item-form structured-editor"><section class="editor-section editor-basics" :aria-label="tr('基本信息')"><m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field editor-title-field"><label slot="label">{{ tr('名称 *') }}</label><input v-model="fields.title" autofocus autocomplete="off" /></m3e-form-field><div class="editor-meta-grid"><m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" v-if="canSwitchWallet" class="field">
           <label slot="label">{{ tr('卡包类型') }}</label><component :is="materialSelectTag" @input="selectWalletType(($event.target as any).value)">
             <component :is="materialOptionTag" v-for="option in walletCreateOptions()" :key="option.value" :value="option.value" :selected.prop="walletType === option.value">{{ option.label }}</component>
           </component></m3e-form-field><m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="never" class="field"

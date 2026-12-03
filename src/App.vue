@@ -113,7 +113,7 @@ import { createCode128DataUrl } from "./core/barcode";
 import { buildWifiQrPayload, parseSshKeyMetadata, parseWifiMetadata, serializeSshKeyMetadata, serializeWifiMetadata } from "./core/special-login";
 import { activeScheme, paletteId, themeColor, themeVariant, useThemePreferences } from "./lib/theme";
 import M3eIconBadge from "./components/M3eIconBadge.vue";
-import { emptyStateTone, providerTone, settingsEntryTone, vaultItemTone } from "./lib/m3e-icon-tones";
+import { emptyStateTone, providerTone, settingsEntryTone, vaultItemTone, type IconTone } from "./lib/m3e-icon-tones";
 import { homeItemSummary, itemCarriesAuthenticator, itemIcon, itemKindLabel, itemMatchesManagerSection, itemSearchText, itemSection, type VaultManagerSection } from "./manager/item-metadata";
 import { homeSourceIds } from "./manager/home-catalog";
 import { managerFolders, matchesManagerFolder, readManagerScope, type ManagerScope } from './manager/folder-scope';
@@ -376,6 +376,26 @@ function requestLoginClose(event?: Event) {
 }
 const loginCustomFieldEditor = createSecureCustomFieldEditor({ normalizeTypes: false });
 const loginEditorTypeLabel = computed(() => createItemGroups().flatMap(group => group.items).find(item => item.kind === (form.loginType === "SSO" ? "PASSWORD" : form.loginType))?.label || tr('密码'));
+const loginEditorIcon = computed(() => {
+  switch (form.loginType) {
+    case "WIFI": return "wifi";
+    case "SSH_KEY": return "terminal";
+    case "GPG_KEY":
+    case "API_KEY": return "key";
+    case "BARCODE": return "qr_code_2";
+    default: return "password";
+  }
+});
+const loginEditorTone = computed<IconTone>(() => {
+  switch (form.loginType) {
+    case "WIFI":
+    case "BARCODE": return "secondary";
+    case "SSH_KEY":
+    case "GPG_KEY":
+    case "API_KEY": return "tertiary";
+    default: return "primary";
+  }
+});
 const webDavForm = reactive({ name: "Monica Android WebDAV", baseUrl: "", username: "", password: "", backupPassword: "", passwordConfigured: false, backupPasswordConfigured: false, isDefaultSaveTarget: false });
 const bitwardenForm = reactive({ name: "Bitwarden", vaultUrl: "https://vault.bitwarden.com", email: "", masterPassword: "", twoFactorCode: "", twoFactorProvider: 0, rememberTwoFactor: false, newDeviceOtp: "", ssoOrganizationIdentifier: "", isDefaultSaveTarget: false });
 const bitwardenCustomServerUrl = ref("");
@@ -685,7 +705,7 @@ function activeDialog(): HTMLElement | null {
 
 function focusableDialogElements(dialog: HTMLElement | null): HTMLElement[] {
   if (!dialog) return [];
-  const selector = 'summary,a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"]),m3e-button:not([disabled]),m3e-icon-button:not([disabled])';
+  const selector = 'summary,a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"]),m3e-button:not([disabled]),m3e-icon-button:not([disabled]),m3e-filter-chip:not([disabled])';
   return Array.from(dialog.querySelectorAll<HTMLElement>(selector)).filter((element) => element.getClientRects().length > 0 && element.getAttribute("aria-hidden") !== "true");
 }
 
@@ -3079,7 +3099,7 @@ function errorCode(error: unknown): string | undefined {
       </m3e-card>
     </section>
 
-    <div v-else class="shell" :class="{ 'nav-open': mobileNavOpen }">
+    <div v-else class="shell" :class="{ 'nav-open': mobileNavOpen }" :inert="filterDialogOpen">
       <a class="skip-link" href="#main-content">{{ tr('跳到主内容') }}</a>
       <div v-if="narrowNavigation && mobileNavOpen" class="navigation-scrim" aria-hidden="true" @click="closeNavigation()"></div>
       <aside id="primary-navigation" class="sidebar" :inert="narrowNavigation && !mobileNavOpen" :aria-hidden="narrowNavigation && !mobileNavOpen ? true : undefined" :role="narrowNavigation && mobileNavOpen ? 'dialog' : undefined" :aria-modal="narrowNavigation && mobileNavOpen ? true : undefined" :aria-label="narrowNavigation && mobileNavOpen ? tr('主导航') : undefined">
@@ -3137,55 +3157,8 @@ function errorCode(error: unknown): string | undefined {
           <m3e-button v-if="activeSection === 'passkeys' || activeSection === 'steam'" variant="tonal" @click="openSectionBatchTransfer"><m3e-icon slot="icon" name="drive_file_move" />{{ tr('批量传输') }}</m3e-button>
           <p class="vault-result-count" role="status">{{ tr('{0} 个结果', { 0: listTotal }) }}</p>
         </div>
-        <div v-if="filterDialogOpen" class="modal-backdrop" role="presentation" @mousedown.self="filterDialogOpen = false">
-          <section class="filter-dialog" role="dialog" aria-modal="true" aria-labelledby="filter-dialog-title">
-            <header>
-              <h2 id="filter-dialog-title">{{ tr('筛选密码库') }}</h2>
-              <m3e-icon-button :aria-label="tr('关闭筛选')" @click="filterDialogOpen = false"><m3e-icon name="close" /></m3e-icon-button>
-            </header>
-            <div class="filter-dialog-body">
-              <section class="filter-section" aria-labelledby="filter-quick-title">
-                <h3 id="filter-quick-title">{{ tr('快捷筛选') }}</h3>
-                <m3e-button-group class="filter-chip-row" variant="standard" size="small" multi disable-role role="group" :aria-label="tr('快捷筛选条件')">
-                  <m3e-button v-for="option in managerQuickFilterOptions" :key="option.key" :variant="hasAndroidFilter(option.key) ? 'tonal' : 'outlined'" type="button" toggle :selected.prop="hasAndroidFilter(option.key)" @beforeinput.prevent @click="toggleAndroidQuickFilter(option.key)">
-                    <m3e-icon slot="icon" :name="hasAndroidFilter(option.key) ? 'check' : option.icon" />{{ option.label }}
-                  </m3e-button>
-                </m3e-button-group>
-              </section>
-              <div class="filter-scope-fields">
-                <m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field filter-kind-field">
-                  <label slot="label">{{ tr('项目类型') }}</label>
-                  <component :is="materialSelectTag" @input="kindFilter = ($event.target as HTMLElement &amp; { value: string }).value === 'all' ? undefined : ($event.target as HTMLElement &amp; { value: string }).value as VaultItemKind">
-                    <component :is="materialOptionTag" :selected.prop="!kindFilter" value="all">{{ tr('全部类型') }}</component>
-                    <component :is="materialOptionTag" v-for="kind in (['login','api-token','card','identity','billing-address','payment-account','secure-note','totp','passkey'] as VaultItemKind[])" :key="kind" :selected.prop="kindFilter === kind" :value="kind">{{ itemKindLabel(kind) }}</component>
-                  </component>
-                </m3e-form-field>
-                <m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field filter-source-field">
-                  <label slot="label">{{ tr('当前数据库') }}</label>
-                  <component :is="materialSelectTag" @input="databaseSourceFilter = ($event.target as HTMLElement &amp; { value: string }).value">
-                    <component :is="materialOptionTag" :selected.prop="databaseSourceFilter === 'all'" value="all">{{ tr('全部数据库') }}</component>
-                    <component :is="materialOptionTag" :selected.prop="databaseSourceFilter === 'local'" value="local">{{ tr('Monica 本地库') }}</component>
-                    <component :is="materialOptionTag" v-for="source in databaseSources" :key="source.id" :selected.prop="databaseSourceFilter === source.id" :value="source.id">{{ providerDisplayName(source) }}</component>
-                  </component>
-                </m3e-form-field>
-              </div>
-              <section class="filter-section filter-folders" aria-labelledby="filter-folders-title">
-                <h3 id="filter-folders-title">{{ tr('文件夹') }}</h3>
-                <FolderScopeList v-model="folderFilter" :folders="databaseFolders" :source-names="sourceNames" :show-source="databaseSourceFilter === 'all'" />
-              </section>
-            </div>
-            <footer>
-              <p class="filter-result-count" role="status">{{ tr('{0} 个结果', { 0: listTotal }) }}</p>
-              <div class="filter-footer-actions">
-                <m3e-button variant="text" :disabled="!hasActiveManagerFilter" @click="clearManagerFilters()">{{ tr('清除筛选') }}</m3e-button>
-                <m3e-button variant="filled" @click="filterDialogOpen = false">{{ tr('完成') }}</m3e-button>
-              </div>
-            </footer>
-          </section>
-        </div>
 
-
-        <section v-else-if="activeSection === 'wallet' || activeSection === 'totp' || activeSection === 'steam'" class="tile-page" :aria-label="sectionTitle(activeSection)">
+        <section v-if="activeSection === 'wallet' || activeSection === 'totp' || activeSection === 'steam'" class="tile-page" :aria-label="sectionTitle(activeSection)">
           <m3e-button-group v-if="activeSection === 'wallet'" class="wallet-kind-filter" variant="connected" size="small" disable-role role="group" :aria-label="tr('项目类型')">
             <m3e-button :variant="!kindFilter ? 'filled' : 'tonal'" toggle :selected.prop="!kindFilter" @beforeinput.prevent @click="kindFilter = undefined">{{ tr('全部类型') }}</m3e-button>
             <m3e-button v-for="kind in (['card','identity','billing-address','payment-account'] as VaultItemKind[])" :key="kind" :variant="kindFilter === kind ? 'filled' : 'tonal'" toggle :selected.prop="kindFilter === kind" @beforeinput.prevent @click="kindFilter = kind">{{ itemKindLabel(kind) }}</m3e-button>
@@ -3473,7 +3446,10 @@ function errorCode(error: unknown): string | undefined {
 
 
       <m3e-dialog v-material-dialog v-else-if="editorOpen" open class="material-dialog material-editor-dialog" :disableClose.prop="credentialSaving" :dismissible="!credentialSaving" :close-label="tr('关闭')" @closing.self="requestLoginClose" @closed.self="editorOpen = false">
-<h2 slot="header" :id="editingId ? 'editor-title-edit' : 'editor-title-new'">{{ editingId ? tr('编辑{0}', { 0: loginEditorTypeLabel }) : tr('添加{0}', { 0: loginEditorTypeLabel }) }}</h2>
+<div slot="header" class="editor-dialog-heading">
+  <M3eIconBadge class="dialog-header-badge" :tone="loginEditorTone" size="42px" icon-size="22px" :animate-on-hover="false" aria-hidden="true"><m3e-icon :name="loginEditorIcon" aria-hidden="true" /></M3eIconBadge>
+  <h2 :id="editingId ? 'editor-title-edit' : 'editor-title-new'">{{ editingId ? tr('编辑{0}', { 0: loginEditorTypeLabel }) : tr('添加{0}', { 0: loginEditorTypeLabel }) }}</h2>
+</div>
 <form id="login-item-form" class="material-editor-form editor-form editor-with-actions" @submit.prevent="submitCredential">
             <div v-if="removalReview || removalRequest" class="project-removal-review" data-removal-review>
               <h3 data-removal-review-title tabindex="-1">{{ tr('确认移除密码') }}</h3>
@@ -3492,6 +3468,63 @@ function errorCode(error: unknown): string | undefined {
 <DiscardChangesDialog v-if="loginClose.pending.value" @continue-editing="loginClose.pending.value = false" @discard="loginClose.discard" />
 </m3e-dialog>
 
+    </Transition>
+
+    <Transition name="dialog" :css="lifecycle === 'unlocked'" @after-enter="focusActiveDialog" @after-leave="restoreDialogFocus">
+      <div v-if="filterDialogOpen" class="modal-backdrop filter-modal-backdrop" role="presentation" @mousedown.self="filterDialogOpen = false">
+        <section class="filter-dialog" role="dialog" aria-modal="true" aria-labelledby="filter-dialog-title">
+          <header class="filter-dialog-header">
+            <div class="filter-dialog-heading">
+              <M3eIconBadge class="dialog-header-badge" tone="primary" size="42px" icon-size="22px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="tune" aria-hidden="true" /></M3eIconBadge>
+              <div class="filter-dialog-title-copy">
+                <h2 id="filter-dialog-title">{{ tr('筛选密码库') }}</h2>
+                <p class="filter-dialog-summary" :title="managerFilterSummary">{{ managerFilterSummary || tr('快捷筛选') }}</p>
+              </div>
+            </div>
+            <m3e-icon-button :aria-label="tr('关闭筛选')" @click="filterDialogOpen = false"><m3e-icon name="close" /></m3e-icon-button>
+          </header>
+          <div class="filter-dialog-body">
+            <section class="filter-section filter-quick-section" aria-labelledby="filter-quick-title">
+              <h3 id="filter-quick-title">{{ tr('快捷筛选') }}</h3>
+              <div class="filter-chip-row" role="group" :aria-label="tr('快捷筛选条件')">
+                <m3e-filter-chip v-for="option in managerQuickFilterOptions" :key="option.key" role="button" variant="outlined" :selected.prop="hasAndroidFilter(option.key)" @beforeinput.prevent @click="toggleAndroidQuickFilter(option.key)">
+                  <m3e-icon slot="icon" :name="option.icon" aria-hidden="true" />{{ option.label }}
+                </m3e-filter-chip>
+              </div>
+            </section>
+            <section class="filter-section filter-scope-section">
+              <div class="filter-scope-fields">
+                <m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field filter-kind-field">
+                  <label slot="label">{{ tr('项目类型') }}</label>
+                  <component :is="materialSelectTag" @input="kindFilter = ($event.target as HTMLElement &amp; { value: string }).value === 'all' ? undefined : ($event.target as HTMLElement &amp; { value: string }).value as VaultItemKind">
+                    <component :is="materialOptionTag" :selected.prop="!kindFilter" value="all">{{ tr('全部类型') }}</component>
+                    <component :is="materialOptionTag" v-for="kind in (['login','api-token','card','identity','billing-address','payment-account','secure-note','totp','passkey'] as VaultItemKind[])" :key="kind" :selected.prop="kindFilter === kind" :value="kind">{{ itemKindLabel(kind) }}</component>
+                  </component>
+                </m3e-form-field>
+                <m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field filter-source-field">
+                  <label slot="label">{{ tr('当前数据库') }}</label>
+                  <component :is="materialSelectTag" @input="databaseSourceFilter = ($event.target as HTMLElement &amp; { value: string }).value">
+                    <component :is="materialOptionTag" :selected.prop="databaseSourceFilter === 'all'" value="all">{{ tr('全部数据库') }}</component>
+                    <component :is="materialOptionTag" :selected.prop="databaseSourceFilter === 'local'" value="local">{{ tr('Monica 本地库') }}</component>
+                    <component :is="materialOptionTag" v-for="source in databaseSources" :key="source.id" :selected.prop="databaseSourceFilter === source.id" :value="source.id">{{ providerDisplayName(source) }}</component>
+                  </component>
+                </m3e-form-field>
+              </div>
+            </section>
+            <section class="filter-section filter-folders" aria-labelledby="filter-folders-title">
+              <h3 id="filter-folders-title">{{ tr('文件夹') }}</h3>
+              <FolderScopeList v-model="folderFilter" :folders="databaseFolders" :source-names="sourceNames" :show-source="databaseSourceFilter === 'all'" />
+            </section>
+          </div>
+          <footer>
+            <p class="filter-result-count" role="status">{{ tr('{0} 个结果', { 0: listTotal }) }}</p>
+            <div class="filter-footer-actions">
+              <m3e-button variant="text" :disabled="!hasActiveManagerFilter" @click="clearManagerFilters()">{{ tr('清除筛选') }}</m3e-button>
+              <m3e-button variant="filled" @click="filterDialogOpen = false">{{ tr('完成') }}</m3e-button>
+            </div>
+          </footer>
+        </section>
+      </div>
     </Transition>
     <PasskeyGuide v-if="passkeyGuideOpen" @close="passkeyGuideOpen = false" @sources="passkeyGuideOpen = false; navigate('providers')" />
 

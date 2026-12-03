@@ -1,6 +1,7 @@
 import "@m3e/web/loading-indicator";
 import "@m3e/web/shape";
 import "@m3e/web/button-group";
+import "@m3e/web/chips";
 import { css, type LitElement } from "lit";
 
 // Ensure @m3e/web Shadow DOM animations strictly honor prefers-reduced-motion,
@@ -49,6 +50,59 @@ if (ButtonGroup && Array.isArray(ButtonGroup.elementStyles)) {
       .base { flex-wrap: wrap; row-gap: 6px; }
       @media (prefers-reduced-motion: reduce) {
         ::slotted(*) { transition: none !important; }
+      }
+    `
+  ];
+}
+
+const FilterChip = customElements.get("m3e-filter-chip") as typeof LitElement | undefined;
+if (FilterChip && Array.isArray(FilterChip.elementStyles)) {
+  FilterChip.elementStyles = [
+    ...FilterChip.elementStyles,
+    css`
+      :host {
+        max-inline-size: 100%;
+      }
+      .base {
+        height: auto;
+        min-height: var(--m3e-chip-container-height, 38px);
+        padding-block: 6px;
+        border-radius: var(--m3e-chip-container-shape, 999px);
+        transition:
+          background-color 160ms cubic-bezier(0.2, 0.7, 0.2, 1),
+          color 160ms cubic-bezier(0.2, 0.7, 0.2, 1),
+          border-radius 220ms cubic-bezier(0.32, 0.72, 0, 1);
+      }
+      :host([selected]) .base {
+        border-radius: var(--m3e-chip-selected-container-shape, 12px);
+      }
+      .touch {
+        inset: 0;
+        width: 100%;
+        height: 100%;
+      }
+      .wrapper {
+        min-width: 0;
+      }
+      .icon {
+        width: var(--m3e-chip-icon-size, 18px);
+        height: var(--m3e-chip-icon-size, 18px);
+        flex: 0 0 var(--m3e-chip-icon-size, 18px);
+      }
+      .check {
+        width: var(--m3e-chip-icon-size, 18px);
+        height: var(--m3e-chip-icon-size, 18px);
+      }
+      .label {
+        white-space: normal;
+        overflow: visible;
+        overflow-wrap: anywhere;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .base,
+        .icon {
+          transition: none !important;
+        }
       }
     `
   ];

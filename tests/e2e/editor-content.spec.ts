@@ -23,7 +23,7 @@ test('supplemental content uses one entry style and isolated editors that retain
     await page.getByLabel('名称 *',{exact:true}).fill('Synthetic content layout');
     const form = page.locator('#login-item-form');
     const entries = form.locator('.editor-extras > .editor-content-section');
-    await expect(entries).toHaveCount(10);
+    await expect(entries).toHaveCount(11);
     await expect(form.locator('.editor-extras m3e-expansion-panel,.editor-extras input,.editor-extras textarea,.editor-extras m3e-select')).toHaveCount(0);
     const geometry = await entries.locator('.editor-content-row').evaluateAll(rows => rows.map(row => {
       const style = getComputedStyle(row), button = getComputedStyle(row.querySelector('button')!);
@@ -42,7 +42,7 @@ test('supplemental content uses one entry style and isolated editors that retain
     await expect(entries.getByRole('button',{name:'银行卡与支付',exact:true})).toBeFocused();
     await open('银行卡与支付'); await expect(sheet.getByLabel('持卡人',{exact:true})).toHaveValue('Synthetic Holder');
     await page.keyboard.press('Escape'); await expect(sheet).toHaveCount(0); await expect(form).toBeVisible();
-    for (const name of ['个人信息','地址','两步验证','登录方式','更多选项','内容顺序']) { await open(name); await done(); }
+    for (const name of ['个人信息','地址','两步验证','登录方式','项目图标','更多选项','内容顺序']) { await open(name); await done(); }
     await open('笔记与恢复备注'); await sheet.getByLabel('恢复备注与笔记',{exact:true}).fill('Synthetic recovery note'); await done();
     await open('自定义字段'); await sheet.getByRole('button',{name:'添加字段',exact:true}).click();
     await sheet.getByLabel('自定义字段 1 名称',{exact:true}).fill('Recovery'); await sheet.getByLabel('自定义字段 1 值',{exact:true}).fill('Synthetic secret');
@@ -115,6 +115,8 @@ test('API keys, notes and authenticators share supplemental entry navigation', a
         expect(items[0]).toMatchObject({kind:'api-token',token:'synthetic-token',notes:'Synthetic draft',customFields:[{name:'Scope',value:'Synthetic value',protected:true}]});
       } else {
         await page.getByRole('button',{name:'取消',exact:true}).click();
+        await page.getByRole('button',{name:'放弃修改',exact:true}).click();
+        await expect(page.locator('[data-discard-dialog]')).toHaveCount(0);
         expect(await send(page,{type:'VAULT_LIST_ITEMS'})).toHaveLength(0);
       }
     }

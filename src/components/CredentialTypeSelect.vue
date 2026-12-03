@@ -10,7 +10,7 @@ function select(event: Event) {
 }
 </script>
 <template>
-  <m3e-form-field v-field-label variant="filled" hide-required-marker class="field">
+  <m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field">
     <label slot="label">{{ tr('项目类型') }}</label>
     <component :is="materialSelectTag" :disabled.prop="disabled" @input="select">
       <component :is="materialOptionTag" v-for="option in credentialCreateOptions()" :key="option.value" :value="option.value" :selected.prop="value === option.value">{{ option.label }}</component>

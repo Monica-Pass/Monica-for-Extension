@@ -25,7 +25,7 @@ async function launch(testInfo: TestInfo, profile: string, options: { reducedMot
 
 async function closeContext(context: BrowserContext | undefined, profileDir: string | undefined): Promise<void> {
   await context?.close();
-  if (profileDir) await rm(profileDir, { recursive: true, force: true, maxRetries: 3 });
+  if (profileDir && process.env.MONICA_E2E_RETAIN_PROFILES !== "1") await rm(profileDir, { recursive: true, force: true, maxRetries: 3 });
 }
 
 /** Freeze CSS motion so M3E theme color animations cannot be mid-transition during Axe. */
@@ -102,6 +102,13 @@ test("auth and unlocked manager have no serious axe violations", async ({}, test
     await ensureVault(launched.page, "accessibility master password");
     await launched.page.reload();
     await expectA11y(launched.page, "manager overview");
+    await launched.page.getByRole("button", { name: "筛选", exact: true }).click();
+    await expectA11y(launched.page, "vault filters");
+    await launched.page.keyboard.press("Escape");
+    await launched.page.getByRole("button", { name: "选择新建类型", exact: true }).click();
+    await launched.page.getByRole("menuitem", { name: "密码", exact: true }).click();
+    await expectA11y(launched.page, "password editor");
+    await launched.page.keyboard.press("Escape");
     await launched.page.getByRole("button", { name: "密码源" }).click();
     await expectA11y(launched.page, "manager providers");
     await launched.page.getByRole("button", { name: /连接 Monica Android WebDAV/ }).click();

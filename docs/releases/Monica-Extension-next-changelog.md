@@ -4,6 +4,8 @@
 
 ## 中文
 
+- 重整筛选和新建项目弹窗：官方 M3E Filter Chip、色调分组表单、圆形图标与局部形变反馈。修复快捷筛选按下时按钮组重排引起的弹窗跳动，保留键盘操作、减少动态效果及窄屏大字号适配。
+
 - 修复本地附件与项目列表并发冷读取时，已解锁密码库偶发误报“已锁定”的问题：附件读取进入统一密码库操作队列，避免两次解密互相作废。保留锁定、到期和会话失效检查，新增真实 IndexedDB 旧库迁移、并发附件下载和冷启动回归。
 
 - 修复管理页已有解锁会话、但首次读取项目失败时误显示空库的问题：完整读取成功后才进入列表，失败明确提示并可重试。后台版本握手和状态读取增加单次 15 秒等待上限；超时不重发解锁或写入，不重置密码库。新增带库升级、迁移中断与迟到响应回归。
@@ -63,6 +65,8 @@
 - 减少无变化时的重复写盘：解锁时若锁定自动填充缓存的内容与密码库摘要都未变，跳过重写；缓存损坏或内容变化仍自动重建，摘要绑定与最小化字段投影不变。自动同步重复失败不再改写密码源记录、不追加完全相同的诊断；队列中有待写修改时的重试计数、恢复回执与成功诊断同事务提交的语义保持不变。重新加载扩展并解锁后，无改动的本地库不再产生额外写入，重复同步失败不再刷穿诊断环形缓冲。
 
 ## English
+
+- Refine vault filters and item editors with official M3E Filter Chips, tonal form groups, circular icons and local shape feedback. Fix quick-filter presses reflowing the button group and shifting the dialog; preserve keyboard controls, reduced motion and narrow layouts with large text.
 
 - Fix concurrent cold local-attachment and item-list reads incorrectly reporting an unlocked vault as locked. Attachment preparation now uses the vault operation queue so concurrent decryptions cannot invalidate each other. Lock, expiry and session-invalidation checks remain enforced, with real IndexedDB migration, concurrent attachment download and cold-restart regressions.
 

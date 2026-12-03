@@ -11,6 +11,7 @@ import "@m3e/web/list";
 import "@m3e/web/shape";
 import "@m3e/web/loading-indicator";
 import "@m3e/web/button-group";
+import "@m3e/web/chips";
 import "@m3e/web/badge";
 import "./lib/list-item-layout";
 import App from "./App.vue";
