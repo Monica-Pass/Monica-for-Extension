@@ -40,8 +40,8 @@ test("API keys can be created, edited and unlocked without becoming searchable l
       await page.getByLabel("自定义字段 1 值", { exact: true }).fill("synthetic-hidden-scope");
       await expect(page.getByLabel("自定义字段 1 值", { exact: true })).toHaveAttribute("type", "password");
     });
-    await editContentSection(page, "备注", section => section.getByLabel("备注", { exact: true }).fill("Build automation"));
-    await editContentSection(page, "更多选项", section => section.getByLabel("收藏并优先显示").check());
+    await page.getByLabel("备注", { exact: true }).fill("Build automation");
+    await page.getByRole('button', { name: '收藏并优先显示', exact: true }).click();
     await page.getByRole("button", { name: "加密保存", exact: true }).click();
     await expect(dialogContent(page)).toHaveCount(0);
     await expect(page.getByText("Workspace API", { exact: true })).toBeVisible();

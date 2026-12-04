@@ -161,10 +161,7 @@ for (const [width, height, scale] of [[320, 480, 200], [560, 320, 100], [768, 60
         await section.getByLabel("自定义字段 1 值").fill("synthetic value");
         await expectUsableControls(section);
       });
-      await editContentSection(page, "笔记与恢复备注", async section => {
-        await section.getByLabel("恢复备注与笔记", { exact: true }).fill("保留字段滚动与保存操作");
-        await expectUsableControls(section);
-      });
+      await dialog.getByLabel("备注", { exact: true }).fill("保留字段滚动与保存操作");
       await expectUsableControls(dialog);
       await expect(save).toBeInViewport({ ratio: 1 });
       const final = await save.boundingBox();

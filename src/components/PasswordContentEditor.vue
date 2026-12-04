@@ -9,6 +9,7 @@ import WalletAssetEditor from "./WalletAssetEditor.vue";
 import AttachmentPreview from "./AttachmentPreview.vue";
 import ContentOrderList from "./ContentOrderList.vue";
 import EditorContentSection from "./EditorContentSection.vue";
+import M3eIconBadge from "./M3eIconBadge.vue";
 import { tr } from "../i18n";
 import { translateRuntimeError } from "../i18n/runtime";
 import type { WalletAsset } from "../core/password-content";
@@ -22,12 +23,18 @@ const wallets = computed(() => readWalletContents(props.fields));
 const error = ref(""); const busy = ref(false); const selectedKind = ref<ContentBlockKind>("API_KEY");
 const activeBlock = shallowRef<ContentBlock>(); const activeWallet = shallowRef<WalletContent>(); const walletItem = shallowRef<VaultItem>();
 const blockTitle = ref(""); const blockFields = reactive<Record<string, string>>({}); const showSecrets = ref(false);
+const orderOpen = ref(false);
+
 // Labels follow the interface language; content titles and values are user data.
 const labels = computed<Record<string, string>>(() => ({ AUTHENTICATOR: tr("验证码与 Passkey"), PAYMENT: tr("银行卡与支付"), CONTACT: tr("证件与个人信息"), ADDRESS: tr("地址"), NOTES: tr("笔记与恢复备注"), CUSTOM_FIELDS: tr("自定义字段"), ATTACHMENTS: tr("附件"), API_KEY: "API Key", API_TOKEN: "API Token", SSH_KEY: tr("SSH 密钥"), GPG_KEY: tr("GPG 密钥"), QR_CODE: tr("二维码"), key: "Key", url: tr("服务地址"), provider: tr("服务商"), api_base: tr("API 地址"), token: "Token", notes: tr("备注"), algorithm: tr("算法"), keySize: tr("密钥位数"), format: tr("格式"), publicKeyOpenSsh: tr("OpenSSH 公钥"), privateKeyOpenSsh: tr("OpenSSH 私钥"), fingerprintSha256: tr("SHA-256 指纹"), comment: tr("注释"), publicKey: tr("公钥"), privateKey: tr("私钥"), fingerprint: tr("指纹"), userId: tr("用户身份"), content: tr("二维码内容"), mode: tr("二维码模式"), templateVersion: tr("模板版本") }));
 const failure = (cause: unknown) => translateRuntimeError(cause instanceof Error ? cause.message : String(cause));
 const tokens = computed(() => props.projectTokens ?? orderedContentTokens(props.fields));
+const unknownTokens = computed(() => tokens.value.filter(token => !BASE_CONTENT_ORDER.includes(token) && !token.startsWith("BLOCK:") && !props.credentialLabels?.[token]));
+const hasContent = computed(() => blocks.value.length > 0 || wallets.value.length > 0 || unknownTokens.value.length > 0 || Boolean(error.value && !activeBlock.value));
 const walletKinds: WalletKind[] = ["BANK_CARD", "DOCUMENT", "ADDRESS", "NOTE"];
 const walletLabels = computed<Record<WalletKind, string>>(() => ({ BANK_CARD: tr("银行卡副本"), DOCUMENT: tr("证件副本"), ADDRESS: tr("地址副本"), NOTE: tr("完整笔记副本") }));
+const icons: Record<string, string> = { API_KEY: 'key', API_TOKEN: 'token', SSH_KEY: 'terminal', GPG_KEY: 'key', QR_CODE: 'qr_code_2', BANK_CARD: 'credit_card', DOCUMENT: 'badge', ADDRESS: 'location_on', NOTE: 'note' };
+
 let generation = 0;
 watch(() => props.fields, async fields => { const current = ++generation; const result = await readContentBlocks(fields); if (generation === current) blocks.value = markRaw(result); }, { deep: true, immediate: true });
 function tokenLabel(token: string) { return props.credentialLabels?.[token] || labels.value[token] || blocks.value.find(block => block.token === token)?.value?.title || labels.value[blocks.value.find(block => block.token === token)?.value?.kind || ""] || token; }
@@ -65,28 +72,29 @@ function addAsset(wallet: WalletContent, asset: WalletAsset) {
     emit('update', putWalletContent(props.fields, editWalletContent(current, { data, assets: [...current.raw.assets as WalletAsset[], asset] })));
   } catch (cause) { error.value = failure(cause); }
 }
-const addOpen = ref(false);
-const icons: Record<string,string> = { API_KEY: 'key', API_TOKEN: 'token', SSH_KEY: 'terminal', GPG_KEY: 'key', QR_CODE: 'qr_code_2', BANK_CARD: 'credit_card', DOCUMENT: 'badge', ADDRESS: 'location_on', NOTE: 'note' };
-async function chooseBlock(kind: string) { addOpen.value = false; await nextTick(); selectedKind.value = kind as ContentBlockKind; openBlock(); }
-async function chooseWallet(kind: WalletKind) { addOpen.value = false; await nextTick(); newWallet(kind); }
+async function chooseBlock(kind: ContentBlockKind) { await nextTick(); selectedKind.value = kind; openBlock(); }
+async function chooseWallet(kind: WalletKind) { await nextTick(); newWallet(kind); }
+function openOrder() { orderOpen.value = true; }
 function containKey(event: KeyboardEvent) {
   event.stopPropagation();
   if (event.key === 'Enter' && event.target instanceof HTMLInputElement && !event.isComposing) event.preventDefault();
 }
+
+defineExpose({
+  chooseBlock,
+  chooseWallet,
+  openOrder,
+  hasContent,
+  blockKinds: Object.keys(BLOCK_EDITABLE_KEYS) as ContentBlockKind[],
+  walletKinds,
+  labels,
+  walletLabels,
+  icons,
+});
 </script>
 
 <template>
-  <EditorContentSection v-model:open="addOpen" neutral :title="tr('添加内容')" icon="add" :summary="tr('添加内容类型')" :style="{order:10000}">
-    <div class="editor-content-list">
-      <EditorContentSection v-for="kind in Object.keys(BLOCK_EDITABLE_KEYS)" :key="kind" neutral :title="labels[kind]" :icon="icons[kind]" :summary="tr('添加内容')" @activate="chooseBlock(kind)" />
-      <EditorContentSection v-for="kind in walletKinds" :key="kind" neutral :title="walletLabels[kind]" :icon="icons[kind]" :summary="tr('添加完整副本')" @activate="chooseWallet(kind)" />
-    </div>
-    <p class="editor-hint">{{ tr('副本独立保存，不会修改原银行卡、证件或笔记。已有卡面与附件引用会完整保留。') }}</p>
-  </EditorContentSection>
-  <EditorContentSection neutral :title="tr('内容顺序')" icon="swap_vert" :summary="tr('拖动手柄调整顺序，也可使用上下方向键。')" :style="{order:10001}">
-    <ContentOrderList :tokens="tokens" :label="tokenLabel" @move="reorder" />
-  </EditorContentSection>
-  <p v-if="error && !activeBlock" role="alert" class="form-error" style="order:10002">{{ error }}</p>
+  <p v-if="error && !activeBlock" role="alert" class="form-error" style="order:-1">{{ error }}</p>
   <EditorContentSection v-for="block in blocks" :key="block.token" :style="{order:contentRank(fields,block.token)}"
     :title="block.value ? block.value.title || labels[block.value.kind] : tr('不可编辑内容')" :icon="icons[block.value?.kind || ''] || 'info'"
     :summary="block.value ? labels[block.value.kind] + ' · ' + tr('内容默认隐藏') : translateRuntimeError(block.reason ?? '')" :disabled="!block.value" @activate="block.value && openBlock(block.value)">
@@ -101,7 +109,17 @@ function containKey(event: KeyboardEvent) {
       <h3>{{ tr('添加副本附件或卡面') }}</h3><WalletAssetEditor :owner="owner" @added="addAsset(wallet.value!, $event)"/>
     </template>
   </EditorContentSection>
-  <EditorContentSection v-for="token in tokens.filter(token => !BASE_CONTENT_ORDER.includes(token) && !token.startsWith('BLOCK:') && !credentialLabels?.[token])" :key="token" :style="{order:contentRank(fields,token)}" :title="tr('未知内容')" icon="info" :summary="token" disabled />
+  <EditorContentSection v-for="token in unknownTokens" :key="token" :style="{order:contentRank(fields,token)}" :title="tr('未知内容')" icon="info" :summary="token" disabled />
+  <m3e-dialog v-if="orderOpen" v-material-dialog open dismissible class="material-dialog material-editor-dialog editor-content-dialog" :close-label="tr('返回')" @keydown="containKey" @closed.self="orderOpen = false">
+    <div slot="header" class="editor-dialog-heading">
+      <M3eIconBadge class="dialog-header-badge" tone="primary" size="38px" icon-size="20px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="swap_vert" aria-hidden="true" /></M3eIconBadge>
+      <h2>{{ tr('内容顺序') }}</h2>
+    </div>
+    <div class="editor-fields structured-editor editor-content-fields">
+      <ContentOrderList :tokens="tokens" :label="tokenLabel" @move="reorder" />
+    </div>
+    <footer slot="actions" end><m3e-button type="button" variant="filled" @click="orderOpen = false">{{ tr('完成') }}</m3e-button></footer>
+  </m3e-dialog>
   <m3e-dialog v-if="activeBlock" v-material-dialog open dismissible class="material-dialog material-editor-dialog editor-content-dialog" :close-label="tr('取消内容编辑')" @keydown="containKey" @closed.self="activeBlock=undefined"><h2 slot="header">{{ labels[activeBlock.kind] }}</h2><div class="editor-fields structured-editor editor-content-fields"><m3e-form-field v-field-label variant="filled"><label slot="label">{{ tr('内容名称') }}</label><input v-model="blockTitle" autocomplete="off" /></m3e-form-field><m3e-button type="button" variant="text" @click="showSecrets=!showSecrets">{{ showSecrets ? tr('隐藏敏感内容') : tr('显示敏感内容') }}</m3e-button><m3e-form-field v-for="key in Object.keys(blockFields)" :key="key" v-field-label variant="filled"><label slot="label">{{ labels[key] || key }}</label><textarea v-model="blockFields[key]" :class="{'concealed-secret': !showSecrets && /^(key|token|privateKey|privateKeyOpenSsh|content)$/.test(key)}" :aria-label="labels[key] || key" rows="3" autocomplete="off" spellcheck="false" /></m3e-form-field><p v-if="activeBlock.kind==='QR_CODE'" class="editor-hint">{{ tr('literal 为普通内容；template 与版本 1 使用 %ACCOUNT%、%PASSWORD% 等字段占位符，查看时临时展开。') }}</p><p v-if="error" role="alert" class="form-error">{{ error }}</p></div><footer slot="actions" end><m3e-button type="button" variant="text" @click="activeBlock=undefined">{{ tr('取消') }}</m3e-button><m3e-button type="button" variant="filled" :disabled="busy" @click="saveBlock">{{ tr('保存内容草稿') }}</m3e-button></footer></m3e-dialog>
   <VaultItemEditor v-if="activeWallet && walletItem" :key="activeWallet.id" nested :item="walletItem" :initial-kind="walletItem.kind as any" :providers="providers" :save-item="saveWallet" @cancel="activeWallet=undefined;walletItem=undefined" />
 </template>

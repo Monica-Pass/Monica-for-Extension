@@ -71,6 +71,7 @@ import VaultItemDetail from "./components/VaultItemDetail.vue";
 import type { EditableVaultKind } from './components/VaultItemEditor.vue';
 const VaultItemEditor = defineAsyncComponent(() => import('./components/VaultItemEditor.vue'));
 import LoginEditorFields from "./components/LoginEditorFields.vue";
+import EditorHeaderTypeMenu, { type HeaderTypeOption } from "./components/EditorHeaderTypeMenu.vue";
 import PasswordProjectPendingRemovals from './components/PasswordProjectPendingRemovals.vue';
 import PasswordProjectPendingRestores from './components/PasswordProjectPendingRestores.vue';
 import PasswordProjectRestoreDialog from './components/PasswordProjectRestoreDialog.vue';
@@ -112,7 +113,7 @@ import { createCode128DataUrl } from "./core/barcode";
 import { buildWifiQrPayload, parseSshKeyMetadata, parseWifiMetadata, serializeSshKeyMetadata, serializeWifiMetadata } from "./core/special-login";
 import { activeScheme, paletteId, themeColor, themeVariant, useThemePreferences } from "./lib/theme";
 import M3eIconBadge from "./components/M3eIconBadge.vue";
-import { emptyStateTone, providerTone, settingsEntryTone, vaultItemTone, type IconTone } from "./lib/m3e-icon-tones";
+import { emptyStateTone, providerTone, settingsEntryTone, vaultItemTone } from "./lib/m3e-icon-tones";
 import { homeItemSummary, itemCarriesAuthenticator, itemIcon, itemKindLabel, itemMatchesManagerSection, itemSearchText, itemSection, type VaultManagerSection } from "./manager/item-metadata";
 import { homeSourceIds } from "./manager/home-catalog";
 import { managerFolders, matchesManagerFolder, readManagerScope, type ManagerScope } from './manager/folder-scope';
@@ -370,6 +371,7 @@ const loginCustomFieldEditor = createSecureCustomFieldEditor({ normalizeTypes: f
 const loginEditorTypeLabel = computed(() => createItemGroups().flatMap(group => group.items).find(item => item.kind === (form.loginType === "SSO" ? "PASSWORD" : form.loginType))?.label || tr('密码'));
 const loginEditorIcon = computed(() => {
   switch (form.loginType) {
+    case "SSO": return "login";
     case "WIFI": return "wifi";
     case "SSH_KEY": return "terminal";
     case "GPG_KEY":
@@ -378,16 +380,36 @@ const loginEditorIcon = computed(() => {
     default: return "password";
   }
 });
-const loginEditorTone = computed<IconTone>(() => {
-  switch (form.loginType) {
-    case "WIFI":
-    case "BARCODE": return "secondary";
-    case "SSH_KEY":
-    case "GPG_KEY":
-    case "API_KEY": return "tertiary";
-    default: return "primary";
+const loginHeaderTypeOptions = computed<HeaderTypeOption[]>(() => {
+  if (!editingId.value) {
+    return [
+      { value: "PASSWORD", label: tr("密码登录"), icon: "password" },
+      { value: "SSO", label: tr("第三方登录"), icon: "login" },
+      { value: "API_KEY", label: "API Key", icon: "key" },
+      { value: "api-token", label: tr("API 令牌"), icon: "token" },
+      { value: "WIFI", label: "Wi-Fi", icon: "wifi" },
+      { value: "SSH_KEY", label: tr("SSH 密钥"), icon: "terminal" },
+      { value: "GPG_KEY", label: tr("GPG 密钥"), icon: "key" },
+      { value: "BARCODE", label: tr("条码"), icon: "qr_code_2" },
+    ];
   }
+  if (form.loginType === "PASSWORD" || form.loginType === "SSO") {
+    return [
+      { value: "PASSWORD", label: tr("密码登录"), icon: "password" },
+      { value: "SSO", label: tr("第三方登录"), icon: "login" },
+    ];
+  }
+  return [{ value: form.loginType, label: loginEditorTypeLabel.value, icon: loginEditorIcon.value }];
 });
+function selectLoginHeaderType(value: string) {
+  if (credentialSaving.value) return;
+  if (value === "api-token") {
+    void switchCredentialCreate("api-token");
+    return;
+  }
+  form.loginType = value as LoginForm["loginType"];
+  clearSpecialQr();
+}
 const webDavForm = reactive({ name: "Monica Android WebDAV", baseUrl: "", username: "", password: "", backupPassword: "", passwordConfigured: false, backupPasswordConfigured: false, isDefaultSaveTarget: false });
 const bitwardenForm = reactive({ name: "Bitwarden", vaultUrl: "https://vault.bitwarden.com", email: "", masterPassword: "", twoFactorCode: "", twoFactorProvider: 0, rememberTwoFactor: false, newDeviceOtp: "", ssoOrganizationIdentifier: "", isDefaultSaveTarget: false });
 const bitwardenCustomServerUrl = ref("");
@@ -3459,9 +3481,12 @@ function errorCode(error: unknown): string | undefined {
 
 
       <m3e-dialog v-material-dialog v-else-if="editorOpen" open class="material-dialog material-editor-dialog" :disableClose.prop="credentialSaving" :dismissible="!credentialSaving" :close-label="tr('关闭')" @closing.self="requestLoginClose" @closed.self="editorOpen = false">
-<div slot="header" class="editor-dialog-heading">
-  <M3eIconBadge class="dialog-header-badge" :tone="loginEditorTone" size="42px" icon-size="22px" :animate-on-hover="false" aria-hidden="true"><m3e-icon :name="loginEditorIcon" aria-hidden="true" /></M3eIconBadge>
+<div slot="header" class="editor-dialog-heading editor-dialog-heading--desktop">
   <h2 :id="editingId ? 'editor-title-edit' : 'editor-title-new'">{{ editingId ? tr('编辑{0}', { 0: loginEditorTypeLabel }) : tr('添加{0}', { 0: loginEditorTypeLabel }) }}</h2>
+  <div v-if="!removalReview && !removalRequest" class="editor-header-controls">
+    <EditorHeaderTypeMenu :value="form.loginType" :options="loginHeaderTypeOptions" :control-label="editingId ? tr('登录方式') : tr('项目类型')" :disabled="credentialSaving" @select="selectLoginHeaderType" />
+    <m3e-icon-button class="editor-favorite-btn" :class="{ 'is-favorite': form.favorite }" type="button" toggle :selected.prop="form.favorite" :disabled="credentialSaving" :aria-label="form.favorite ? tr('取消收藏') : tr('收藏并优先显示')" @beforeinput.prevent @click="form.favorite = !form.favorite"><m3e-icon name="favorite" /></m3e-icon-button>
+  </div>
 </div>
 <form id="login-item-form" class="material-editor-form editor-form editor-with-actions" @submit.prevent="submitCredential">
             <div v-if="removalReview || removalRequest" class="project-removal-review" data-removal-review>
@@ -3474,7 +3499,7 @@ function errorCode(error: unknown): string | undefined {
               <p v-if="removalRequest" role="status">{{ tr('这次保存已提交。重试会核对同一次操作，请勿重复新建移除。') }}</p>
               <m3e-button v-if="removalRequest" variant="text" type="button" :disabled="credentialSaving" @click="showPendingRemovals">{{ tr('查看待处理操作') }}</m3e-button>
             </div>
-            <div v-show="!removalReview && !removalRequest" :inert="credentialSaving || removalReview || Boolean(removalRequest)" class="editor-fields login-item-form structured-editor"><LoginEditorFields @switch-type="switchCredentialCreate" :form="form" :editing="Boolean(editingId)" :owner="editingCredentialSnapshot" :providers="providers" :totp-items="totpItems" :items="vaultItems" :ssh-format-hint="sshBitwardenFormatHint" :native-bitwarden-ssh="nativeBitwardenSshEdit" :qr-data-url="specialQrDataUrl" :qr-error="specialQrError" v-model:barcode-mode="barcodeRenderMode" @apply-raw="applySpecialRaw" @copy-payload="copySpecialPayload" @generate-qr="refreshSpecialQr" @clear-qr="clearSpecialQr" /></div>
+            <div v-show="!removalReview && !removalRequest" :inert="credentialSaving || removalReview || Boolean(removalRequest)" class="editor-fields login-item-form structured-editor"><LoginEditorFields :form="form" :editing="Boolean(editingId)" :owner="editingCredentialSnapshot" :providers="providers" :totp-items="totpItems" :items="vaultItems" :ssh-format-hint="sshBitwardenFormatHint" :native-bitwarden-ssh="nativeBitwardenSshEdit" :qr-data-url="specialQrDataUrl" :qr-error="specialQrError" v-model:barcode-mode="barcodeRenderMode" @apply-raw="applySpecialRaw" @copy-payload="copySpecialPayload" @generate-qr="refreshSpecialQr" @clear-qr="clearSpecialQr" /></div>
 
           </form>
 <footer slot="actions" end><p v-if="formError" class="form-error editor-footer-status" role="alert">{{ formError }}</p><m3e-button v-if="removalReview && !removalRequest" variant="text" type="button" :disabled="credentialSaving" @click="setRemovalReview(false)">{{ tr('返回编辑') }}</m3e-button><m3e-button v-else variant="text" type="button" :disabled="credentialSaving" @click="requestLoginClose()">{{ removalRequest ? tr('关闭') : tr('取消') }}</m3e-button><m3e-button data-credential-save form="login-item-form" variant="filled" type="submit" :disabled="credentialSaving">{{ credentialSaving ? tr('正在保存…') : removalRequest ? tr('重试这次保存') : removalReview ? tr('确认移除并保存') : removalSelection.length ? tr('查看移除并保存') : tr('加密保存') }}</m3e-button></footer>

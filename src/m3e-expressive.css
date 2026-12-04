@@ -647,32 +647,90 @@ m3e-theme > * {
   }
 }
 
-/* Dialog geometry and tonal grouping from the local Claude design preview. */
+/* Dialog geometry and tonal grouping (desktop-aligned M3E create & edit flows). */
+#root .material-editor-dialog {
+  --m3e-dialog-container-color: var(--md-sys-color-surface-container-low);
+  --editor-field-surface: var(--md-sys-color-surface-container-lowest);
+  --m3e-dialog-min-width: min(640px, calc(100vw - 32px));
+  --m3e-dialog-max-width: min(640px, calc(100vw - 32px));
+}
+:root[data-theme='dark'] #root .material-editor-dialog {
+  --editor-field-surface: var(--md-sys-color-surface-container-high);
+}
+#root .editor-content-picker-dialog {
+  --m3e-dialog-container-color: var(--md-sys-color-surface-container-low);
+  --editor-field-surface: var(--md-sys-color-surface-container-lowest);
+  --m3e-dialog-min-width: min(460px, calc(100vw - 32px));
+  --m3e-dialog-max-width: min(480px, calc(100vw - 32px));
+}
+:root[data-theme='dark'] #root .editor-content-picker-dialog {
+  --editor-field-surface: var(--md-sys-color-surface-container-high);
+}
 #root :is(.editor-dialog-heading, .filter-dialog-heading) {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
   min-width: 0;
+}
+#root .editor-dialog-heading--desktop {
+  width: 100%;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+#root .editor-dialog-heading--desktop h2 {
+  flex: 1 1 auto;
+}
+#root .editor-header-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 1 auto;
+  max-width: 100%;
+}
+#root .editor-favorite-btn {
+  --m3e-icon-button-icon-color: var(--md-sys-color-on-surface-variant);
+}
+#root .editor-favorite-btn.is-favorite {
+  --m3e-icon-button-icon-color: var(--md-sys-color-primary);
+}
+#root .editor-favorite-btn.is-favorite m3e-icon {
+  font-variation-settings: 'FILL' 1, 'wght' 500, 'GRAD' 0, 'opsz' 24;
+}
+#root .editor-storage-menu {
+  --m3e-menu-container-shape: 18px;
+  --m3e-menu-container-min-width: min(248px, calc(100vw - 24px));
+  --m3e-menu-container-max-width: min(360px, calc(100vw - 24px));
+}
+#root :is(.editor-storage-menu, .editor-type-menu) {
+  /* Menu glyphs otherwise grow in rem inside the manager's fixed icon box. */
+  --m3e-menu-item-icon-size: var(--app-icon-medium);
+}
+#root :is(.editor-storage-menu, .editor-type-menu) m3e-menu-item[aria-current='true'] {
+  --m3e-menu-item-color: var(--md-sys-color-primary);
+  --m3e-menu-item-icon-color: var(--md-sys-color-primary);
+  --m3e-menu-item-trailing-icon-color: var(--md-sys-color-primary);
 }
 #root :is(.editor-dialog-heading, .filter-dialog-heading) h2 {
   margin: 0;
-  font: 600 1.25rem/1.4 var(--font-ui);
+  font: 600 1.2rem/1.35 var(--font-ui);
   letter-spacing: -0.02em;
   overflow-wrap: anywhere;
 }
 #root .dialog-header-badge { flex: none; }
-#root .material-editor-form .structured-editor { gap: 14px; }
+#root .material-editor-form .structured-editor { gap: 12px; }
 #root .material-editor-form .editor-section {
   padding: 16px 18px;
   gap: 12px;
   border-radius: 22px;
-  background: var(--md-sys-color-surface-container-lowest);
+  background: var(--editor-field-surface, var(--md-sys-color-surface-container-lowest));
 }
 #root .material-editor-form .editor-basics {
-  background: var(--md-sys-color-surface-container-lowest);
-  border: 1px solid color-mix(in srgb, var(--md-sys-color-primary) 20%, transparent);
+  padding: 0;
+  background: transparent;
+  border: 0;
 }
-#root .material-editor-form .editor-extras.editor-content-list { padding: 0; background: transparent; gap: 6px; }
+#root .material-editor-form .editor-extras.editor-content-list { padding: 0; background: transparent; gap: 3px; }
 #root .material-editor-form .editor-extras.editor-content-list > h3 {
   padding: 4px 4px 2px;
   font-size: .8125rem;
@@ -681,23 +739,172 @@ m3e-theme > * {
 }
 #root .material-editor-form m3e-expansion-panel.editor-disclosure {
   margin: 0;
-  border-radius: 18px;
+  border-radius: 20px;
   overflow: hidden;
-  background: var(--md-sys-color-surface-container-low);
+  background: var(--editor-field-surface, var(--md-sys-color-surface-container-lowest));
   --m3e-expansion-panel-container-color: transparent;
-  --m3e-expansion-panel-shape: 18px;
-  --m3e-expansion-panel-open-shape: 18px;
+  --m3e-expansion-panel-shape: 20px;
+  --m3e-expansion-panel-open-shape: 20px;
   --m3e-expansion-panel-content-padding: 0 16px 14px;
   transition: border-radius var(--m3e-spring-spatial);
 }
 #root .material-editor-form m3e-expansion-panel.editor-disclosure[open] {
-  border-radius: 20px;
+  border-radius: 22px;
 }
 #root .editor-section-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
 #root .editor-section-head h3 { font-size: .875rem; font-weight: 600; color: var(--md-sys-color-primary); }
 #root .material-editor-form :is(.editor-field-grid, .editor-meta-grid) { gap: 12px; }
-#root .material-editor-form m3e-form-field { --m3e-form-field-container-shape: 18px; }
+#root .material-editor-form m3e-form-field {
+  --m3e-form-field-container-shape: 18px;
+  --m3e-form-field-container-color: var(--editor-field-surface, var(--md-sys-color-surface-container-lowest));
+}
+#root .material-editor-form .editor-section m3e-form-field {
+  --m3e-form-field-container-color: var(--md-sys-color-surface-container-high);
+}
 #root .material-editor-form .editor-well m3e-form-field { --m3e-form-field-container-shape: 16px; }
+
+/* Connected desktop-style field stacks (22px outer / 6px inner joins) */
+#root .material-editor-form .editor-pill-field {
+  --m3e-form-field-container-shape: 24px;
+}
+#root .material-editor-form .editor-connected-fields {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+#root .material-editor-form .editor-connected-fields m3e-form-field.editor-connected-item {
+  --m3e-form-field-container-shape: 6px;
+}
+#root .material-editor-form .editor-connected-fields m3e-form-field.editor-connected-item.is-first {
+  --m3e-form-field-container-shape: 22px 22px 6px 6px;
+}
+#root .material-editor-form .editor-connected-fields m3e-form-field.editor-connected-item.is-last {
+  --m3e-form-field-container-shape: 6px 6px 22px 22px;
+}
+#root .material-editor-form .editor-connected-fields m3e-form-field.editor-connected-item.is-only {
+  --m3e-form-field-container-shape: 22px;
+}
+#root .material-editor-form .credential-joined-fields m3e-form-field {
+  --m3e-form-field-container-shape: 6px;
+}
+#root .material-editor-form .credential-joined-fields m3e-form-field.credential-first {
+  --m3e-form-field-container-shape: 22px 22px 6px 6px;
+}
+#root .material-editor-form .credential-joined-fields m3e-form-field.credential-last {
+  --m3e-form-field-container-shape: 6px 6px 22px 22px;
+}
+#root .material-editor-form .editor-field-suffix {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+#root .material-editor-form .editor-connected-fields m3e-icon[slot='prefix'],
+#root .material-editor-form .credential-joined-fields m3e-icon[slot='prefix'] {
+  color: var(--md-sys-color-on-surface-variant);
+  --m3e-icon-size: 20px;
+}
+
+/* Connected active content cards */
+#root .editor-connected-content-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+#root .editor-connected-content-list > .editor-content-section {
+  --editor-row-radius: 16px;
+}
+#root .editor-connected-content-list .editor-content-row {
+  background: var(--editor-field-surface, var(--md-sys-color-surface-container-lowest));
+}
+
+/* On-demand Add Content picker modal */
+#root .content-picker-body {
+  display: grid;
+  gap: 16px;
+  padding-bottom: 8px;
+  min-width: 0;
+}
+#root .content-picker-group {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+#root .content-picker-group h3 {
+  margin: 0 8px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--md-sys-color-primary);
+}
+#root .content-picker-list {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+#root .content-picker-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  min-height: 54px;
+  padding: 9px 14px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--editor-field-surface, var(--md-sys-color-surface-container-lowest));
+  color: var(--md-sys-color-on-surface);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  transition:
+    background-color var(--m3e-ease-effects),
+    border-radius var(--m3e-spring-spatial);
+}
+#root .content-picker-item:first-child {
+  border-start-start-radius: 20px;
+  border-start-end-radius: 20px;
+}
+#root .content-picker-item:last-child {
+  border-end-start-radius: 20px;
+  border-end-end-radius: 20px;
+}
+#root .content-picker-item:only-child {
+  border-radius: 20px;
+}
+#root .content-picker-item:is(:hover, :focus-visible) {
+  background: var(--md-sys-color-surface-container-highest);
+  border-radius: 14px;
+}
+#root .content-picker-item:focus-visible {
+  outline: 2px solid var(--md-sys-color-primary);
+  outline-offset: -2px;
+}
+#root .content-picker-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  gap: 1px;
+}
+#root .content-picker-copy strong {
+  font-size: 0.9rem;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+#root .content-picker-copy small {
+  font-size: 0.76rem;
+  color: var(--md-sys-color-on-surface-variant);
+  overflow-wrap: anywhere;
+}
+#root .content-picker-add {
+  flex: 0 0 auto;
+  color: var(--md-sys-color-on-surface-variant);
+  --m3e-icon-size: 20px;
+}
+#root .content-picker-item:is(:hover, :focus-visible) .content-picker-add {
+  color: var(--md-sys-color-primary);
+}
+@media (prefers-reduced-motion: reduce) {
+  #root .content-picker-item { transition: none; }
+}
 
 #root .filter-dialog {
   border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 65%, transparent);

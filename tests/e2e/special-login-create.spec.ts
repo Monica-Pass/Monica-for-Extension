@@ -40,7 +40,7 @@ test('special login editors preserve typed fields through save, reopen, cancel a
       const editor = dialogContent(page);
       await expect(editor.getByLabel('名称 *', { exact: true })).toBeFocused();
       await editor.getByLabel('名称 *', { exact: true }).fill(`Synthetic ${example.kind}`);
-      for (const [label, value] of Object.entries(example.fields)) await editor.getByLabel(label, { exact: true }).fill(value!);
+      for (const [label, value] of Object.entries(example.fields)) await editor.getByLabel(label, { exact: true }).and(editor.locator('input, textarea')).fill(value!);
       await editor.getByRole('button', { name: '加密保存', exact: true }).click();
       await expect(editor).toHaveCount(0);
       const items: LoginItem[] = await send({ type: 'VAULT_LIST_ITEMS' });
@@ -66,7 +66,7 @@ test('special login editors preserve typed fields through save, reopen, cancel a
       await page.getByRole('button', { name: `查看Synthetic ${example.kind}详情`, exact: true }).click();
       await page.locator('.detail-dialog').getByRole('button', { name: '编辑', exact: true }).click();
       const editor = dialogContent(page);
-      for (const [label, value] of Object.entries(example.fields)) await expect(editor.getByLabel(label, { exact: true })).toHaveValue(value!);
+      for (const [label, value] of Object.entries(example.fields)) await expect(editor.getByLabel(label, { exact: true }).and(editor.locator('input, textarea'))).toHaveValue(value!);
       await editor.getByLabel('名称 *', { exact: true }).fill('Discard this change');
       await editor.getByRole('button', { name: '取消', exact: true }).click();
       await page.getByRole('button', { name: '放弃修改', exact: true }).click();

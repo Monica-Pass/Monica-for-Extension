@@ -1,5 +1,5 @@
 import { launchTestContext } from './fixtures/edge';
-import { chooseOption, dialogContent, editContentSection } from "./fixtures/material";
+import { chooseOption, dialogContent, editContentSection, editorTypeControl, expectEditorType } from "./fixtures/material";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import path from "node:path";
 
@@ -161,7 +161,7 @@ test("a narrow enlarged menu stays reachable and transfers focus to the selected
     await menu.getByRole("menuitem", { name: "条码", exact: true }).click();
     const editor = dialogContent(page, { name: "添加条码" });
     await expect(editor.getByLabel("名称 *", { exact: true })).toBeFocused();
-    await expect(editor.getByRole("combobox", { name: "项目类型", exact: true })).toHaveJSProperty("value", "BARCODE");
+    await expectEditorType(editor, "BARCODE", '项目类型');
     await expect(editor.getByLabel("条码内容", { exact: true })).toBeVisible();
   } finally { await context.close(); }
 });
@@ -197,21 +197,20 @@ test(`dismissing an open form picker retains the editor draft (${reducedMotion})
     await page.getByRole("button", { name: "新建", exact: true }).click();
     const editor = dialogContent(page, { name: "添加密码" });
     await editor.getByLabel("名称 *", { exact: true }).fill("Keep this draft");
-    const picker = editor.getByRole("combobox", { name: "项目类型", exact: true });
+    const picker = editorTypeControl(editor, '项目类型');
     await picker.click();
     await page.keyboard.press("Escape");
     await expect(picker).toHaveAttribute("aria-expanded", "false");
-    await expect(page.getByRole("listbox")).toHaveCount(0);
+    await expect(page.locator(".editor-type-menu:popover-open")).toHaveCount(0);
     await expect(editor).toBeVisible();
     await expect(editor.getByLabel("名称 *", { exact: true })).toHaveValue("Keep this draft");
     await picker.click();
-    await expect(page.getByRole("listbox")).toBeVisible();
-    // Android order: Password, API Key, then Wi-Fi.
-    await page.keyboard.press("ArrowDown");
-    await page.keyboard.press("ArrowDown");
+    await expect(page.locator(".editor-type-menu:popover-open")).toBeVisible();
+    // Choose through the menu's actual keyboard focus, independent of its order.
+    await page.locator('.editor-type-menu:popover-open').getByRole('menuitem', { name: 'Wi-Fi', exact: true }).focus();
     await page.keyboard.press("Enter");
     const wifiEditor = dialogContent(page, { name: "添加Wi-Fi" });
-    await expect(wifiEditor.getByRole("combobox", { name: "项目类型", exact: true })).toHaveJSProperty("value", "WIFI");
+    await expectEditorType(wifiEditor, "WIFI", '项目类型');
     await expect(wifiEditor.getByLabel("SSID", { exact: true })).toBeVisible();
     await expect(wifiEditor.getByLabel("名称 *", { exact: true })).toHaveValue("Keep this draft");
   } finally { await context.close(); }

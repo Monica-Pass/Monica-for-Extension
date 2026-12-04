@@ -1,13 +1,12 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import path from 'node:path';
 import { launchEdgeContext } from './fixtures/edge';
-import { chooseOption, dialogContent } from './fixtures/material';
+import { chooseOption, dialogContent, editorTypeControl, editorTypeValues } from './fixtures/material';
 
 const walletTypes = ['card', 'identity', 'billing-address', 'MEMBERSHIP', 'REWARDS', 'TRAVEL'];
 const credentialTypes = ['PASSWORD', 'API_KEY', 'WIFI', 'SSH_KEY', 'BARCODE', 'api-token', 'GPG_KEY'];
 async function options(control: Locator) {
-  await expect(control).toBeVisible();
-  return control.locator('m3e-option, option').evaluateAll(nodes => nodes.map(node => (node as HTMLElement & { value: string }).value));
+  return editorTypeValues(control);
 }
 async function send(page: Page, request: unknown): Promise<any> {
   const response = await page.evaluate(request => chrome.runtime.sendMessage(request), request);
@@ -29,7 +28,7 @@ test('new wallet stays in its group, card subtypes persist and standalone editor
     await page.goto(`chrome-extension://${new URL(worker.url()).host}/index.html`);
     await send(page, { type: 'VAULT_SETUP', masterPassword: '' }); await page.reload();
     let editor = await create(page, '银行卡');
-    const wallet = () => dialogContent(page).getByRole('combobox', { name: '卡包类型', exact: true });
+    const wallet = () => editorTypeControl(dialogContent(page), '卡包类型');
     expect(await options(wallet())).toEqual(walletTypes);
     expect(await options(editor.getByRole('combobox', { name: '卡类型', exact: true }))).toEqual(['DEBIT', 'CREDIT', 'PREPAID']);
     await editor.getByLabel('名称 *', { exact: true }).fill('Synthetic grouped bank');
@@ -60,7 +59,7 @@ test('new wallet stays in its group, card subtypes persist and standalone editor
     await page.getByRole('button', { name: '编辑', exact: true }).click();
     editor = dialogContent(page);
     await expect(editor.getByRole('combobox', { name: '卡类型', exact: true })).toHaveJSProperty('value', 'PREPAID');
-    await expect(editor.getByRole('combobox', { name: '卡包类型', exact: true })).toHaveCount(0);
+    await expect(editorTypeControl(editor, '卡包类型')).toHaveCount(0);
     await page.keyboard.press('Escape'); await expect(editor).toHaveCount(0);
     editor = await create(page, '银行卡');
     await editor.getByLabel('名称 *', { exact: true }).fill('Synthetic switched rewards');
@@ -75,8 +74,8 @@ test('new wallet stays in its group, card subtypes persist and standalone editor
     expect(switched.number).toBeUndefined();
     for (const label of ['安全笔记', '动态验证码']) {
       editor = await create(page, label);
-      await expect(editor.getByRole('combobox', { name: '项目类型', exact: true })).toHaveCount(0);
-      await expect(editor.getByRole('combobox', { name: '卡包类型', exact: true })).toHaveCount(0);
+      await expect(editorTypeControl(editor, '项目类型')).toHaveCount(0);
+      await expect(editorTypeControl(editor, '卡包类型')).toHaveCount(0);
       await page.keyboard.press('Escape'); await expect(editor).toHaveCount(0);
     }
   } finally { await context.close(); }
@@ -92,22 +91,28 @@ test('credential group includes native API token with reversible separate drafts
     await page.goto(`chrome-extension://${new URL(worker.url()).host}/index.html`);
     await send(page, { type: 'VAULT_SETUP', masterPassword: '' }); await page.reload();
     let editor = await create(page, '密码');
-    const type = () => dialogContent(page).getByRole('combobox', { name: '项目类型', exact: true });
-    expect(await options(type())).toEqual(credentialTypes);
+    const type = () => editorTypeControl(dialogContent(page), '项目类型');
+    expect((await options(type())).sort()).toEqual([...credentialTypes, 'SSO'].sort());
     await editor.getByLabel('名称 *', { exact: true }).fill('Synthetic credential');
     await editor.getByLabel('密码', { exact: true }).fill('synthetic-password');
     // A different editor replaces the select, so select by label without asserting on the disposed control.
-    await type().click(); await page.getByRole('option', { name: 'API 令牌', exact: true }).click();
+    await chooseOption(type(), 'api-token');
     editor = dialogContent(page);
     await expect(editor.getByLabel('服务商 *', { exact: true })).toBeVisible();
     expect(await options(type())).toEqual(credentialTypes);
     await expect(editor.getByLabel('名称 *', { exact: true })).toHaveValue('Synthetic credential');
     await editor.getByLabel('服务商 *', { exact: true }).fill('github');
     await editor.getByLabel('API 密钥 *', { exact: true }).fill('synthetic-token');
-    await type().click(); await page.getByRole('option', { name: '密码', exact: true }).click();
+    await chooseOption(type(), 'PASSWORD');
     await expect(dialogContent(page).getByLabel('密码', { exact: true })).toHaveValue('synthetic-password');
+    await dialogContent(page).locator('m3e-form-field').filter({ has: page.getByLabel('密码', { exact: true }) }).getByRole('button', { name: '显示', exact: true }).click();
+    await expect(dialogContent(page).getByLabel('密码', { exact: true })).toHaveAttribute('type', 'text');
+    await chooseOption(type(), 'WIFI');
+    await expect(dialogContent(page).getByLabel('Wi-Fi 密码', { exact: true })).toHaveAttribute('type', 'password');
+    await chooseOption(type(), 'PASSWORD');
+    await expect(dialogContent(page).getByLabel('密码', { exact: true })).toHaveAttribute('type', 'password');
     for (const kind of ['API_KEY', 'WIFI', 'SSH_KEY', 'BARCODE', 'GPG_KEY', 'PASSWORD']) await chooseOption(type(), kind);
-    await type().click(); await page.getByRole('option', { name: 'API 令牌', exact: true }).click();
+    await chooseOption(type(), 'api-token');
     await expect(dialogContent(page).getByLabel('API 密钥 *', { exact: true })).toHaveValue('synthetic-token');
     await dialogContent(page).getByRole('button', { name: '加密保存', exact: true }).click();
     await expect(dialogContent(page)).toHaveCount(0);
@@ -140,7 +145,7 @@ test('legacy payment accounts remain editable while filtered primary create cann
     await page.getByRole('button', { name: '支付账号', exact: true }).click();
     await page.getByRole('button', { name: '添加钱包项目', exact: true }).click();
     await expect(dialogContent(page, { name: '添加银行卡', exact: true })).toBeVisible();
-    expect(await options(dialogContent(page).getByRole('combobox', { name: '卡包类型', exact: true }))).toEqual(walletTypes);
+    expect(await options(editorTypeControl(dialogContent(page), '卡包类型'))).toEqual(walletTypes);
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: '查看Synthetic legacy payment详情', exact: true }).click();
     await page.getByRole('button', { name: '编辑', exact: true }).click();

@@ -4411,5 +4411,20 @@
   "免解锁填写说明": "Chi tiết điền không cần mở khóa",
   "暂不可自动填充": "Không thể tự động điền",
   "非 HTTPS 页面": "Trang không dùng HTTPS",
-  "Windows Hello 仅在管理页验证": "Windows Hello chỉ xác minh trong trang quản lý."
+  "Windows Hello 仅在管理页验证": "Windows Hello chỉ xác minh trong trang quản lý.",
+  "存储位置": "Vị trí lưu trữ",
+  "验证码密钥（可选）": "Khóa xác thực (tùy chọn)",
+  "凭据": "Thông tin đăng nhập",
+  "网站/网址": "Trang web / URL",
+  "已添加内容": "Nội dung đã thêm",
+  "邮箱与电话": "Email và điện thoại",
+  "街道与邮编": "Đường và mã bưu chính",
+  "卡号与持卡人": "Số thẻ và chủ thẻ",
+  "文本或隐藏字段": "Trường văn bản hoặc ẩn",
+  "独立验证器与 Passkey": "Trình xác thực riêng & Passkey",
+  "关联现有安全笔记": "Liên kết ghi chú bảo mật hiện có",
+  "免解锁填写与归档": "Tự điền nhanh & lưu trữ",
+  "密钥与内容块": "Khóa & khối nội dung",
+  "独立完整副本": "Bản sao đầy đủ độc lập",
+  "凭据与排序": "Thông tin đăng nhập & thứ tự"
 }

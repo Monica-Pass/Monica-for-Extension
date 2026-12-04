@@ -1,5 +1,5 @@
 import { launchTestContext } from './fixtures/edge';
-import { chooseOption, dialogContent } from "./fixtures/material";
+import { chooseOption, dialogContent, openContentSection } from "./fixtures/material";
 import { expect, test, type BrowserContext, type Page, type TestInfo } from "@playwright/test";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -54,8 +54,7 @@ test("manager UI creates edits imports and deletes non-login vault records", asy
     await manager.getByLabel("名称 *").fill("Private Note");
     await manager.getByLabel("笔记内容 *").fill("Recovery instructions stored safely.");
     // Supplemental content opens in its own editor section and returns with Done.
-    const customFields = manager.locator('[data-content-section="自定义字段"] [data-content-open]');
-    await customFields.click();
+    await openContentSection(manager, '自定义字段');
     await manager.getByRole("button", { name: "添加字段" }).click();
     await manager.getByLabel("自定义字段 1 名称").fill("Recovery code");
     await manager.getByLabel("自定义字段 1 值").fill("ABCD");
@@ -65,7 +64,7 @@ test("manager UI creates edits imports and deletes non-login vault records", asy
     await expect(dialogContent(manager)).toHaveCount(0);
     await expect(manager.getByText("Private Note", { exact: true })).toBeVisible();
     await manager.getByRole("button", { name: "编辑安全笔记" }).click();
-    await customFields.click();
+    await openContentSection(manager, '自定义字段');
     await expect(manager.getByLabel("自定义字段 1 名称")).toHaveValue("Recovery code");
     await expect(manager.getByLabel("自定义字段 1 值")).toHaveValue("ABCD");
     await expect(manager.getByLabel("自定义字段 1 类型")).toHaveJSProperty("value", "HIDDEN");

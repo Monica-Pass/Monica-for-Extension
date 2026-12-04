@@ -4,7 +4,8 @@ import { tr } from '../i18n';
 import { moveWalletContent, resolveWalletContentOrder } from '../core/wallet-content-order';
 import EditorContentSection from './EditorContentSection.vue';
 import M3eIconBadge from './M3eIconBadge.vue';
-const props = defineProps<{ modelValue?: string[]; sections: { key: string; title: string; icon: string }[]; disabled?: boolean }>();
+
+const props = defineProps<{ modelValue?: string[]; sections: { key: string; title: string; icon: string; summary?: string }[]; disabled?: boolean }>();
 const emit = defineEmits<{ 'update:modelValue': [value: string[]] }>();
 const root = ref<HTMLElement>(), active = ref<string>();
 const keys = computed(() => props.sections.map(section => section.key));
@@ -34,7 +35,7 @@ async function move(key: string, offset: -1 | 1) {
   <section ref="root" class="wallet-content" :aria-label="tr('补充信息')" data-wallet-content>
     <h3>{{ tr('补充信息') }}</h3>
     <div class="wallet-content-list" role="list">
-      <EditorContentSection v-for="(section, index) in ordered" :key="section.key" role="listitem" :data-wallet-section="section.key" :title="tr(section.title)" :icon="section.icon" :disabled="disabled" :action-label="tr('编辑{0}', {0: tr(section.title)})" @activate="open(section.key)">
+      <EditorContentSection v-for="(section, index) in ordered" :key="section.key" role="listitem" :data-wallet-section="section.key" :title="tr(section.title)" :icon="section.icon" :summary="section.summary ?? ''" :disabled="disabled" :action-label="tr('编辑{0}', {0: tr(section.title)})" @activate="open(section.key)">
         <template #actions>
         <div class="wallet-content-move">
           <m3e-icon-button type="button" :disabled="disabled || index === 0" :aria-label="tr('上移{0}', {0: tr(section.title)})" @click="move(section.key, -1)"><m3e-icon name="arrow_upward" /></m3e-icon-button>
@@ -45,7 +46,7 @@ async function move(key: string, offset: -1 | 1) {
     </div>
     <m3e-dialog v-if="current" v-material-dialog open dismissible class="material-dialog material-editor-dialog wallet-content-dialog" :close-label="tr('返回')" @keydown="containKey" @closed.self="close">
       <div slot="header" class="editor-dialog-heading">
-        <M3eIconBadge class="dialog-header-badge" tone="primary" size="40px" icon-size="20px" :animate-on-hover="false" aria-hidden="true"><m3e-icon :name="current.icon" aria-hidden="true" /></M3eIconBadge>
+        <M3eIconBadge class="dialog-header-badge" tone="primary" size="38px" icon-size="20px" :animate-on-hover="false" aria-hidden="true"><m3e-icon :name="current.icon" aria-hidden="true" /></M3eIconBadge>
         <h2>{{ tr(current.title) }}</h2>
       </div>
       <div class="editor-fields structured-editor wallet-content-fields" :data-wallet-content-editor="current.key"><slot :name="current.key" /></div>
@@ -54,14 +55,14 @@ async function move(key: string, offset: -1 | 1) {
   </section>
 </template>
 <style scoped>
-.wallet-content { min-width: 0; display: grid; gap: 10px; }
-h3 { margin: 0 4px; font-size: .8125rem; font-weight: 600; color: var(--md-sys-color-primary, var(--app-primary)); }
+.wallet-content { min-width: 0; display: grid; gap: 8px; }
+h3 { margin: 0 8px; font-size: .78rem; font-weight: 600; color: var(--md-sys-color-primary, var(--app-primary)); }
 .wallet-content-list { display: grid; gap: 3px; }
 .wallet-content-list > :deep(.editor-content-section) { --editor-row-radius: 6px; }
 .wallet-content-list > :deep(.editor-content-section:first-child) { --editor-row-radius: 22px 22px 6px 6px; }
 .wallet-content-list > :deep(.editor-content-section:last-child) { --editor-row-radius: 6px 6px 22px 22px; }
 .wallet-content-list > :deep(.editor-content-section:only-child) { --editor-row-radius: 22px; }
-.wallet-content-move { display: flex; flex: none; padding-inline-end: 8px; }
+.wallet-content-move { display: flex; flex: none; padding-inline-end: 4px; }
 .wallet-content-fields { min-width: 0; }
-@media (max-width: 420px) { .wallet-content-move { padding-inline-end: 4px; } }
+@media (max-width: 420px) { .wallet-content-move { padding-inline-end: 2px; } }
 </style>

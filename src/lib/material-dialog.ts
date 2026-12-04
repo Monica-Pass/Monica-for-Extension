@@ -87,9 +87,33 @@ function wrapDialogFocus(event: KeyboardEvent) {
   destination.focus();
 }
 
-const materialDialog: ObjectDirective<HTMLElement> = {
-  mounted: dialog => dialog.addEventListener("keydown", wrapDialogFocus),
-  beforeUnmount: dialog => dialog.removeEventListener("keydown", wrapDialogFocus)
+const titleObservers = new WeakMap<HTMLElement, MutationObserver>();
+async function connectDialog(dialog: M3eDialogElement) {
+  dialog.addEventListener("keydown", wrapDialogFocus);
+  await dialog.updateComplete;
+  if (!dialog.isConnected) return;
+  const title = dialog.querySelector(":scope > .editor-dialog-heading--desktop > h2");
+  const surface = dialog.shadowRoot?.querySelector("dialog");
+  if (!title || !surface) return;
+  // The library labels its native dialog with the entire header slot. These
+  // headers also hold type/favorite controls; use only the changing title.
+  const updateTitle = () => {
+    surface.removeAttribute("aria-labelledby");
+    surface.setAttribute("aria-label", title.textContent?.trim() || "");
+  };
+  updateTitle();
+  const observer = new MutationObserver(updateTitle);
+  observer.observe(title, { childList: true, characterData: true, subtree: true });
+  titleObservers.set(dialog, observer);
+}
+
+const materialDialog: ObjectDirective<M3eDialogElement> = {
+  mounted: dialog => { void connectDialog(dialog); },
+  beforeUnmount: dialog => {
+    dialog.removeEventListener("keydown", wrapDialogFocus);
+    titleObservers.get(dialog)?.disconnect();
+    titleObservers.delete(dialog);
+  }
 };
 
 export function installMaterialDialogs(app: App) {

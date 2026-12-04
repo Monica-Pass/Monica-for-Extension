@@ -1,4 +1,4 @@
-import { chooseOption, dialogContent } from "./fixtures/material";
+import { chooseOption, dialogContent, editorTypeControl } from "./fixtures/material";
 import { chromium, expect, test, type BrowserContext, type Page, type Route } from "@playwright/test";
 import path from "node:path";
 import { BitwardenClient } from "../../src/providers/bitwarden/bitwarden-client";
@@ -85,7 +85,7 @@ test("Bitwarden SSH keeps native Type 5 data and creates Android-compatible fall
     // The heading follows the chosen item type ("添加密码" → "添加SSH 密钥").
     const createDialog = dialogContent(manager, { name: /^添加/ });
     await createDialog.getByLabel("名称 *", { exact: true }).fill("Fallback SSH");
-    await chooseOption(createDialog.getByRole("combobox", { name: "项目类型", exact: true }), "SSH_KEY");
+    await chooseOption(editorTypeControl(createDialog, '项目类型'), "SSH_KEY");
     await createDialog.locator("[slot=\"header\"]").filter({ hasText: "密钥信息与高级设置" }).click();
     await expect(createDialog.getByText("保存到 Bitwarden 时将使用 Monica Android 兼容格式", { exact: false })).toBeVisible();
     await createDialog.getByLabel("算法", { exact: true }).fill("RSA");

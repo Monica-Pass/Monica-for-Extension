@@ -14,6 +14,20 @@ export function dialogSurface(content: Locator) {
 
 /** Exercise the actual option panel, including its focus and input events. */
 export async function chooseOption(control: Locator, choice: string | { label: string }) {
+  if (await control.getAttribute('data-editor-type-trigger') !== null) {
+    const container = control.locator('..');
+    const options = container.locator('[data-editor-type-option]');
+    const entries = await options.evaluateAll(nodes => nodes.map(node => ({
+      value: node.getAttribute('data-editor-type-option'), label: node.getAttribute('aria-label')
+    })));
+    const option = entries.find(entry => typeof choice === 'string' ? entry.value === choice : entry.label === choice.label);
+    expect(option, `Available editor types: ${entries.map(entry => entry.label).join(', ')}`).toBeDefined();
+    await control.click();
+    await container.getByRole('menuitem', { name: option!.label!, exact: true }).click();
+    // Changing editor type can unmount both the old trigger and its menu.
+    await expect(control.page().locator('.editor-type-menu:popover-open')).toHaveCount(0);
+    return;
+  }
   if (await control.evaluate(node => node.localName) === "select") {
     await control.selectOption(choice);
     return;
@@ -39,13 +53,60 @@ export async function chooseOption(control: Locator, choice: string | { label: s
   await expect(panel).toHaveCount(0);
 }
 
+/** Header type menus replace the full-width creation form select. */
+export function editorTypeControl(root: Page | Locator, label = '项目类型') {
+  return root.getByRole('button', { name: new RegExp(`^${label}：`) })
+    .or(root.getByRole('combobox', { name: label, exact: true }));
+}
+
+export async function editorTypeValues(control: Locator) {
+  await expect(control).toBeVisible();
+  return await control.getAttribute('data-editor-type-trigger') !== null
+    ? control.locator('..').locator('[data-editor-type-option]').evaluateAll(nodes => nodes.map(node => node.getAttribute('data-editor-type-option')))
+    : control.locator('m3e-option, option').evaluateAll(nodes => nodes.map(node => (node as HTMLOptionElement).value));
+}
+
+export async function expectEditorType(root: Page | Locator, value: string, label = '项目类型') {
+  const control = editorTypeControl(root, label);
+  await expect(control).toBeVisible();
+  if (await control.getAttribute('data-editor-type-trigger') !== null) {
+    await expect(control.locator('..').locator(`[data-editor-type-option=${JSON.stringify(value)}]`)).toHaveAttribute('aria-current', 'true');
+  } else await expect(control).toHaveJSProperty('value', value);
+}
+
+export async function chooseEditorStorage(editor: Locator, label: string) {
+  const trigger = editor.locator('[data-editor-storage-trigger]');
+  if (await trigger.isVisible()) {
+    await trigger.click();
+    await editor.getByRole('menuitem', { name: label, exact: true }).click();
+    await expect(editor.locator('.editor-storage-menu:popover-open')).toHaveCount(0);
+  } else await chooseOption(editor.getByRole('combobox', { name: '保存到', exact: true }), { label });
+}
+
 /** Editors keep optional content (custom fields, notes, options…) in sections that
  * open their own dialog. Run `edit` inside the opened section, then return with Done. */
-export async function editContentSection(page: Page, title: string, edit: (section: Locator) => Promise<unknown>) {
-  await page.locator(`[data-content-section=${JSON.stringify(title)}] [data-content-open]`).click();
+export async function openContentSection(page: Page, title: string, dialogTitle = title) {
+  const entry = page.locator(`[data-content-section=${JSON.stringify(title)}] [data-content-open]`);
+  if (await entry.isVisible()) await entry.click();
+  else if (title === '项目图标') await page.locator('[data-editor-icon-trigger]').click();
+  else if (title === '自定义字段' && await page.locator('#api-token-form').isVisible()) {
+    await page.locator('#api-token-form').getByRole('button', { name: '添加内容', exact: true }).click();
+  }
+  else {
+    await page.locator('.editor-add-content-btn').click();
+    const picker = page.locator('.editor-content-picker-dialog');
+    const section = dialogContent(page, { name: dialogTitle, exact: true }).last();
+    await expect(picker.or(section)).toBeVisible();
+    if (await picker.isVisible()) await picker.locator('.content-picker-item').filter({ has: page.getByText(title, { exact: true }) }).click();
+  }
   // The section dialog is nested in the editor dialog, so it is the last match.
-  const section = dialogContent(page, { name: title, exact: true }).last();
+  const section = dialogContent(page, { name: dialogTitle, exact: true }).last();
   await expect(section).toBeVisible();
+  return section;
+}
+
+export async function editContentSection(page: Page, title: string, edit: (section: Locator) => Promise<unknown>) {
+  const section = await openContentSection(page, title);
   await edit(section);
   await section.getByRole("button", { name: "完成", exact: true }).click();
   await expect(section).toHaveCount(0);

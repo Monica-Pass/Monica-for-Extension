@@ -4411,5 +4411,20 @@
   "免解锁填写说明": "Detalles de relleno sin desbloquear",
   "暂不可自动填充": "Autorrelleno no disponible",
   "非 HTTPS 页面": "Página sin HTTPS",
-  "Windows Hello 仅在管理页验证": "Windows Hello solo se verifica en el gestor."
+  "Windows Hello 仅在管理页验证": "Windows Hello solo se verifica en el gestor.",
+  "存储位置": "Ubicación de almacenamiento",
+  "验证码密钥（可选）": "Clave de autenticación (opcional)",
+  "凭据": "Credenciales",
+  "网站/网址": "Sitio web / URL",
+  "已添加内容": "Contenido añadido",
+  "邮箱与电话": "Correo y teléfono",
+  "街道与邮编": "Calle y código postal",
+  "卡号与持卡人": "Número y titular de la tarjeta",
+  "文本或隐藏字段": "Campos de texto u ocultos",
+  "独立验证器与 Passkey": "Autenticador independiente y Passkey",
+  "关联现有安全笔记": "Vincular una nota segura existente",
+  "免解锁填写与归档": "Autocompletado rápido y archivo",
+  "密钥与内容块": "Claves y bloques de contenido",
+  "独立完整副本": "Copias completas independientes",
+  "凭据与排序": "Credenciales y orden"
 }

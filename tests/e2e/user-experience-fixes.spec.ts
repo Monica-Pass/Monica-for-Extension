@@ -206,6 +206,7 @@ test('inline generation preserves edits until applied and large-text icon contro
     await expect(generator.getByLabel('生成结果')).not.toHaveValue('');
     await generator.getByRole('button', { name: '取消', exact: true }).click();
     await expect(passwordField).toHaveValue('Keep until apply');
+    await expect(page.getByRole('button', { name: '生成密码', exact: true })).toBeFocused();
     await page.getByRole('button', { name: '生成密码', exact: true }).click();
     await generator.getByLabel('密码长度').fill('32');
     await generator.getByLabel('密码长度').press('Enter');
@@ -214,6 +215,7 @@ test('inline generation preserves edits until applied and large-text icon contro
     await expect(passwordField).toHaveValue('Keep until apply');
     await generator.getByRole('button', { name: '使用此密码', exact: true }).click();
     await expect(passwordField).toHaveValue(generated);
+    await expect(page.getByRole('button', { name: '生成密码', exact: true })).toBeFocused();
     await expect(title).toHaveValue('Generated account');
     await page.setViewportSize({ width: 320, height: 800 });
     await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });

@@ -1,5 +1,5 @@
 import { launchTestContext } from './fixtures/edge';
-import { chooseOption, dialogContent } from "./fixtures/material";
+import { chooseOption, dialogContent, editorTypeControl } from "./fixtures/material";
 import { expect, test, type BrowserContext, type Locator } from "@playwright/test";
 import path from "node:path";
 import { installMdbx2TigaMock } from "./fixtures/mdbx2";
@@ -473,9 +473,9 @@ test("manager dialogs use one-column large-text forms", async ({}, testInfo) => 
     const editor = dialogContent(page, { name: "添加密码" });
     await expect(editor).toBeVisible();
     await expectDirectChildrenSeparated(editor.locator(".login-item-form"));
-    const type = await editor.getByRole("combobox", { name: "项目类型", exact: true }).boundingBox();
-    const destination = await editor.getByRole("combobox", { name: "保存到", exact: true }).boundingBox();
-    expect(destination!.y).toBeGreaterThan(type!.y + type!.height);
+    const type = await editorTypeControl(editor).boundingBox();
+    const destination = await editor.locator('[data-editor-storage]').boundingBox();
+    expect(destination!.y).toBeGreaterThanOrEqual(type!.y + type!.height);
     await expectVisibleIconsFit(editor);
     await expectNoHorizontalOverflow(editor);
     await page.screenshot({ path: testInfo.outputPath("manager-large-text-editor.png"), animations: "disabled" });

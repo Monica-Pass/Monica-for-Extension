@@ -4,13 +4,14 @@ import DiscardChangesDialog from "./DiscardChangesDialog.vue";
 import ProfileExtraFields from "./ProfileExtraFields.vue";
 import { profileValues, CARD_NAMES, PROFILE_CONTACTS, PROFILE_EXTRAS, ADDRESS_EXTRAS } from "../core/profile-fields";
 import EditorContentSection from "./EditorContentSection.vue";
+import EditorStorageBar from "./EditorStorageBar.vue";
+import EditorHeaderTypeMenu, { type HeaderTypeOption } from "./EditorHeaderTypeMenu.vue";
 import M3eIconBadge from "./M3eIconBadge.vue";
 import SettingsPasswordField from "./SettingsPasswordField.vue";
-import { vaultItemTone } from "../lib/m3e-icon-tones";
 import { materialSelectTag, materialOptionTag } from "../lib/material-controls";
 import { tr } from '../i18n';
 
-import { computed, reactive, ref, toRaw, watch } from "vue";
+import { computed, nextTick, reactive, ref, toRaw, watch } from "vue";
 import type {
   BillingAddressItem,
   CardItem,
@@ -98,10 +99,83 @@ const walletContentOrder = computed({
 });
 const walletSections = computed(() => [
   ...(kind.value === 'card'
-    ? [{ key: 'billing', title: '账单地址', icon: 'home' }, { key: 'extended', title: '更多银行卡信息', icon: 'tune' }]
-    : isPass.value ? [] : [{ key: 'identity', title: '更多身份信息', icon: 'badge' }, { key: 'address', title: '地址与其他信息', icon: 'home' }]),
-  { key: 'custom', title: '自定义字段', icon: 'text_fields' }, { key: 'notes', title: '备注', icon: 'notes' }
+    ? [
+        { key: 'billing', title: '账单地址', icon: 'home', summary: fields.billingAddress.trim() ? tr('已配置') : '' },
+        {
+          key: 'extended',
+          title: '更多银行卡信息',
+          icon: 'tune',
+          summary: [fields.bankName, fields.nickname, fields.cardPin, fields.iban, fields.swiftBic, fields.routingNumber, fields.cardAccountNumber, fields.branchCode, fields.currency, fields.customerServicePhone].some((v) => v.trim()) ? tr('已配置') : '',
+        },
+      ]
+    : isPass.value
+      ? []
+      : [
+          {
+            key: 'identity',
+            title: '更多身份信息',
+            icon: 'badge',
+            summary: [fields.firstName, fields.middleName, fields.lastName, fields.email, fields.phone, fields.company, fields.username, fields.documentTitle].some((v) => v.trim()) ? tr('已配置') : '',
+          },
+          {
+            key: 'address',
+            title: '地址与其他信息',
+            icon: 'home',
+            summary: [fields.streetAddress, fields.city, fields.stateProvince, fields.postalCode, fields.country, fields.ssn, fields.passportNumber, fields.licenseNumber, fields.additionalInfo].some((v) => v.trim()) ? tr('已配置') : '',
+          },
+        ]),
+  { key: 'custom', title: '自定义字段', icon: 'text_fields', summary: fields.customFields.length ? tr('{0} 项', { 0: fields.customFields.length }) : '' },
+  { key: 'notes', title: '备注', icon: 'notes', summary: fields.notes.trim() ? tr('已配置') : '' },
 ]);
+
+const walletTypeIcons: Record<WalletCreateType, string> = {
+  card: 'credit_card',
+  identity: 'badge',
+  'billing-address': 'home_pin',
+  MEMBERSHIP: 'badge',
+  REWARDS: 'star',
+  TRAVEL: 'travel',
+};
+const walletHeaderTypeOptions = computed<HeaderTypeOption[]>(() =>
+  walletCreateOptions().map((option) => ({ value: option.value, label: option.label, icon: walletTypeIcons[option.value] }))
+);
+function selectHeaderWalletType(value: string) {
+  selectWalletType(value as WalletCreateType);
+}
+
+type VaultExtraSectionKey = 'profile' | 'custom' | 'notes';
+const extraPickerOpen = ref(false);
+const extraAdded = ref<Set<VaultExtraSectionKey>>(new Set());
+const extraDialogs = reactive<Record<VaultExtraSectionKey, boolean>>({ profile: false, custom: false, notes: false });
+
+function hasVaultExtraData(key: VaultExtraSectionKey): boolean {
+  switch (key) {
+    case 'profile':
+      return kind.value === 'billing-address' && ADDRESS_EXTRAS.some((name) => Boolean(String((fields as Record<string, unknown>)[name] ?? '').trim()));
+    case 'custom':
+      return kind.value !== 'totp' && fields.customFields.length > 0;
+    case 'notes':
+      return Boolean(fields.notes.trim());
+  }
+}
+function showVaultExtra(key: VaultExtraSectionKey): boolean {
+  if (key === 'profile' && kind.value !== 'billing-address') return false;
+  if (key === 'custom' && kind.value === 'totp') return false;
+  return hasVaultExtraData(key) || extraAdded.value.has(key) || extraDialogs[key];
+}
+const hasAnyVaultExtra = computed(() => (['profile', 'custom', 'notes'] as VaultExtraSectionKey[]).some(showVaultExtra));
+
+async function openVaultExtra(key: VaultExtraSectionKey) {
+  extraPickerOpen.value = false;
+  if (!extraAdded.value.has(key)) extraAdded.value = new Set([...extraAdded.value, key]);
+  await nextTick();
+  extraDialogs[key] = true;
+}
+
+function containPickerKey(event: KeyboardEvent) {
+  event.stopPropagation();
+  if (event.key === 'Enter' && event.target instanceof HTMLInputElement && !event.isComposing) event.preventDefault();
+}
 
 
 const eligibleProviders = computed(() =>
@@ -874,50 +948,31 @@ function exportMaFile() {
       failure instanceof Error ? failure.message : tr('导出失败，请重试。');
   }
 }
-const editorIcon = computed(() => {
-  switch (kind.value) {
-    case "card": return "credit_card";
-    case "identity": return "badge";
-    case "billing-address": return "home";
-    case "payment-account": return "account_balance_wallet";
-    case "secure-note": return "note_stack";
-    case "totp": return "timer";
-    default: return "wallet";
-  }
-});
+const storageHint = computed(() =>
+  kind.value === "billing-address" || kind.value === "payment-account" || kind.value === "totp"
+    ? tr("Bitwarden 不支持该独立记录类型，因此不会显示为目标。")
+    : undefined
+);
 const draftClose = useDraftClose(() => ({ fields, kind: kind.value, walletContentOrders, drafts: [...walletDrafts] }), () => true, () => saving.value, () => emit('cancel'));
 </script>
 
 <template>
   <m3e-dialog v-material-dialog open class="material-dialog material-editor-dialog" :disableClose.prop="saving" :dismissible="!saving" :close-label="tr('关闭')" @closing.self="draftClose.closing" @closed.self="emit('cancel')">
-<div slot="header" class="editor-dialog-heading">
-  <M3eIconBadge class="dialog-header-badge" :tone="vaultItemTone(kind, kind === 'totp' && fields.otpType === 'STEAM')" size="42px" icon-size="22px" :animate-on-hover="false" aria-hidden="true"><m3e-icon :name="editorIcon" aria-hidden="true" /></M3eIconBadge>
+<div slot="header" class="editor-dialog-heading editor-dialog-heading--desktop">
   <h2 id="vault-item-editor-title">
-            {{
-              item ? tr('编辑{0}', { 0: isPass ? tr(WALLET_TEMPLATE_LABELS[fields.walletTemplate] ?? '卡包') : itemKindLabel(kind) }) : tr('添加{0}', { 0: isPass ? tr(WALLET_TEMPLATE_LABELS[fields.walletTemplate] ?? '卡包') : itemKindLabel(kind) })
-            }}
-          </h2>
+    {{
+      item ? tr('编辑{0}', { 0: isPass ? tr(WALLET_TEMPLATE_LABELS[fields.walletTemplate] ?? '卡包') : itemKindLabel(kind) }) : tr('添加{0}', { 0: isPass ? tr(WALLET_TEMPLATE_LABELS[fields.walletTemplate] ?? '卡包') : itemKindLabel(kind) })
+    }}
+  </h2>
+  <div class="editor-header-controls">
+    <EditorHeaderTypeMenu v-if="canSwitchWallet" :value="walletType" :options="walletHeaderTypeOptions" :control-label="tr('卡包类型')" :disabled="saving" @select="selectHeaderWalletType" />
+    <m3e-icon-button class="editor-favorite-btn" :class="{ 'is-favorite': fields.favorite }" type="button" toggle :selected.prop="fields.favorite" :disabled="saving" :aria-label="fields.favorite ? tr('取消收藏') : tr('收藏并优先显示')" @beforeinput.prevent @click="fields.favorite = !fields.favorite">
+      <m3e-icon name="favorite" />
+    </m3e-icon-button>
+  </div>
 </div>
 <form id="vault-item-form" class="material-editor-form editor-form editor-with-actions" @submit.prevent="submit">
-        <div class="editor-fields vault-item-form structured-editor"><section class="editor-section editor-basics" :aria-label="tr('基本信息')"><m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field editor-title-field"><label slot="label">{{ tr('名称 *') }}</label><input v-model="fields.title" autofocus autocomplete="off" /></m3e-form-field><div class="editor-meta-grid"><m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" v-if="canSwitchWallet" class="field">
-          <label slot="label">{{ tr('卡包类型') }}</label><component :is="materialSelectTag" @input="selectWalletType(($event.target as any).value)">
-            <component :is="materialOptionTag" v-for="option in walletCreateOptions()" :key="option.value" :value="option.value" :selected.prop="walletType === option.value">{{ option.label }}</component>
-          </component></m3e-form-field><m3e-form-field v-field-label variant="filled" hide-required-marker :hide-subscript="kind === 'billing-address' || kind === 'payment-account' || kind === 'totp' ? 'never' : 'always'" class="field"
-          ><label slot="label">{{ tr('保存到') }}</label><component :is="materialSelectTag" @input="fields.providerId = ($event.target as HTMLElement &amp; { value: string }).value"  :disabled="Boolean(item)">
-            <component :is="materialOptionTag" :selected.prop="String(fields.providerId ?? '') === String(provider.id)"
-              v-for="provider in eligibleProviders"
-              :key="provider.id"
-              :value="provider.id"
-            >
-              {{ provider.kind === 'local' ? tr('Monica 本地库') : provider.name }}
-            </component></component><small slot="hint"
-            v-if="
-              kind === 'billing-address' ||
-              kind === 'payment-account' ||
-              kind === 'totp'
-            "
-            >{{ tr('Bitwarden 不支持该独立记录类型，因此不会显示为目标。') }}</small
-          ></m3e-form-field></div></section><section v-if="kind === 'card'" class="editor-section"><div class="editor-section-head"><M3eIconBadge tone="tertiary" size="32px" icon-size="18px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="credit_card" aria-hidden="true" /></M3eIconBadge><h3>{{ tr('银行卡信息') }}</h3></div><div class="editor-field-grid"><m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field field-wide"
+        <div class="editor-fields vault-item-form structured-editor"><div class="desktop-editor-top"><EditorStorageBar v-model="fields.providerId" :providers="eligibleProviders" :disabled="Boolean(item)" :hint="storageHint" /><m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field editor-pill-field"><label slot="label">{{ tr('名称 *') }}</label><input v-model="fields.title" autofocus autocomplete="off" /></m3e-form-field></div><section v-if="kind === 'card'" class="editor-section"><div class="editor-section-head"><M3eIconBadge tone="tertiary" size="32px" icon-size="18px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="credit_card" aria-hidden="true" /></M3eIconBadge><h3>{{ tr('银行卡信息') }}</h3></div><div class="editor-field-grid"><m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field field-wide"
             ><label slot="label">{{ tr('银行卡号 *') }}</label><input
               v-model="fields.number"
               inputmode="numeric"
@@ -1365,55 +1420,68 @@ const draftClose = useDraftClose(() => ({ fields, kind: kind.value, walletConten
         </template>
   <template #notes><m3e-form-field v-field-label variant="filled" class="field field-wide"><label slot="label">{{ tr('备注') }}</label><textarea v-model="fields.notes" rows="6" /></m3e-form-field></template>
 </WalletContentEditor>
-<EditorContentSection v-if="isOrderedWallet" :title="tr('更多选项')" icon="tune" :summary="fields.favorite ? tr('收藏并优先显示') : tr('可选')">
-  <p v-if="item?.imagePaths?.length" class="supporting">{{ tr('{0} 个 Android 图片引用已保留；图片字节继续保存在同步信封中。', {0: item.imagePaths.length}) }}</p>
-  <label v-choice-label class="favorite-row"><m3e-checkbox :checked.prop="fields.favorite" @input="fields.favorite = ($event.target as any).checked" /><span>{{ tr('收藏并优先显示') }}</span></label>
-</EditorContentSection>
-<section v-if="!isOrderedWallet" class="editor-section editor-extras editor-content-list" :aria-label="tr('补充信息')"><h3>{{ tr('补充信息') }}</h3><EditorContentSection v-if="kind === 'billing-address'" :title="tr('姓名与联系方式')" icon="contact_page" :summary="tr('可选')"><div class="editor-field-grid"><ProfileExtraFields :values="fields" :names="ADDRESS_EXTRAS" @edit="(key,value)=>fields[key]=value" /></div></EditorContentSection><EditorContentSection v-if="kind !== 'totp'" :title="tr('自定义字段')" icon="edit_note" :summary="fields.customFields.length ? String(fields.customFields.length) : tr('可选')"><div class="editor-disclosure-body">
-          <div class="custom-field-list">
-            <div
-              v-for="(custom, index) in fields.customFields"
-              :key="index"
-              class="custom-field-row"
-            >
-              <m3e-form-field v-field-label variant="filled" hide-required-marker><label slot="label">{{ tr('自定义字段 {0} 名称', { 0: index + 1 }) }}</label><input
-                v-model="custom.name"
-                :aria-label="tr('自定义字段 {0} 名称', { 0: index + 1 })"
-                :placeholder="tr('字段名称')"
-              /></m3e-form-field><m3e-form-field v-field-label variant="filled" hide-required-marker><label slot="label">{{ tr('自定义字段 {0} 值', { 0: index + 1 }) }}</label><input
-                v-model="custom.value"
-                :type="custom.fieldType === 'HIDDEN' ? 'password' : 'text'"
-                :aria-label="tr('自定义字段 {0} 值', { 0: index + 1 })"
-                :placeholder="tr('字段值')"
-              /></m3e-form-field><m3e-form-field v-field-label variant="filled" hide-required-marker><label slot="label">{{ tr('自定义字段 {0} 类型', { 0: index + 1 }) }}</label><component :is="materialSelectTag" @input="custom.fieldType = ($event.target as HTMLElement &amp; { value: EditorFields['customFields'][number]['fieldType'] }).value"
-
-                :aria-label="tr('自定义字段 {0} 类型', { 0: index + 1 })"
-              >
-                <component :is="materialOptionTag" :selected.prop="String(custom.fieldType ?? '') === String('TEXT')" value="TEXT">{{ tr('文本') }}</component>
-                <component :is="materialOptionTag" :selected.prop="String(custom.fieldType ?? '') === String('HIDDEN')" value="HIDDEN">{{ tr('隐藏') }}</component>
-                <component :is="materialOptionTag" :selected.prop="String(custom.fieldType ?? '') === String('BOOLEAN')" value="BOOLEAN">{{ tr('布尔') }}</component></component></m3e-form-field><m3e-icon-button
-                type="button"
-                :aria-label="tr('删除自定义字段 {0}', { 0: index + 1 })"
-                @click="removeCustomField(index)"
-                ><m3e-icon name="delete"></m3e-icon
-              ></m3e-icon-button>
-            </div>
+<div v-if="item?.imagePaths?.length" class="boundary-row field-wide">
+  <m3e-icon name="image" aria-hidden="true"></m3e-icon>
+  <span>{{ tr('{0} 个 Android 图片引用已保留；图片字节继续保存在同步信封中。', { 0: item.imagePaths.length }) }}</span>
+</div>
+<template v-if="!isOrderedWallet">
+  <m3e-button class="editor-add-content-btn" variant="tonal" type="button" @click="kind === 'totp' ? openVaultExtra('notes') : (extraPickerOpen = true)">
+    <m3e-icon slot="icon" name="add" />{{ tr('添加内容') }}
+  </m3e-button>
+  <section v-if="hasAnyVaultExtra" class="editor-content-list editor-connected-content-list" :aria-label="tr('已添加内容')">
+    <EditorContentSection v-if="showVaultExtra('profile')" v-model:open="extraDialogs.profile" :title="tr('姓名与联系方式')" icon="contact_page" :summary="hasVaultExtraData('profile') ? tr('已配置') : ''">
+      <div class="editor-field-grid"><ProfileExtraFields :values="fields" :names="ADDRESS_EXTRAS" @edit="(key,value)=>fields[key]=value" /></div>
+    </EditorContentSection>
+    <EditorContentSection v-if="showVaultExtra('custom')" v-model:open="extraDialogs.custom" :title="tr('自定义字段')" icon="edit_note" :summary="fields.customFields.length ? tr('{0} 项', { 0: fields.customFields.length }) : ''">
+      <div class="editor-disclosure-body">
+        <div class="custom-field-list">
+          <div v-for="(custom, index) in fields.customFields" :key="index" class="custom-field-row">
+            <m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always"><label slot="label">{{ tr('自定义字段 {0} 名称', { 0: index + 1 }) }}</label><input v-model="custom.name" :aria-label="tr('自定义字段 {0} 名称', { 0: index + 1 })" :placeholder="tr('字段名称')" /></m3e-form-field>
+            <m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always"><label slot="label">{{ tr('自定义字段 {0} 值', { 0: index + 1 }) }}</label><input v-model="custom.value" :type="custom.fieldType === 'HIDDEN' ? 'password' : 'text'" :aria-label="tr('自定义字段 {0} 值', { 0: index + 1 })" :placeholder="tr('字段值')" /></m3e-form-field>
+            <m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always"><label slot="label">{{ tr('自定义字段 {0} 类型', { 0: index + 1 }) }}</label><component :is="materialSelectTag" @input="custom.fieldType = ($event.target as HTMLElement & { value: EditorFields['customFields'][number]['fieldType'] }).value" :aria-label="tr('自定义字段 {0} 类型', { 0: index + 1 })">
+              <component :is="materialOptionTag" :selected.prop="String(custom.fieldType ?? '') === String('TEXT')" value="TEXT">{{ tr('文本') }}</component>
+              <component :is="materialOptionTag" :selected.prop="String(custom.fieldType ?? '') === String('HIDDEN')" value="HIDDEN">{{ tr('隐藏') }}</component>
+              <component :is="materialOptionTag" :selected.prop="String(custom.fieldType ?? '') === String('BOOLEAN')" value="BOOLEAN">{{ tr('布尔') }}</component>
+            </component></m3e-form-field>
+            <m3e-icon-button type="button" :aria-label="tr('删除自定义字段 {0}', { 0: index + 1 })" @click="removeCustomField(index)"><m3e-icon name="delete"></m3e-icon></m3e-icon-button>
           </div>
-          <m3e-button variant="text" type="button" @click="addCustomField"
-            ><m3e-icon slot="icon" name="add"></m3e-icon>{{ tr('添加字段') }}</m3e-button
-          >
-        </div></EditorContentSection><div v-if="item?.imagePaths?.length" class="boundary-row field-wide">
-          <m3e-icon name="image"></m3e-icon
-          ><span
-            >{{ tr('{0} 个 Android 图片引用已保留；图片字节继续保存在同步信封中。', { 0: item.imagePaths.length }) }}</span
-          >
-        </div><EditorContentSection :title="tr('备注')" icon="note" :summary="fields.notes ? tr('已配置') : tr('可选')"><m3e-form-field v-field-label variant="filled" hide-required-marker class="field field-wide"
-          ><label slot="label">{{ tr('备注') }}</label><textarea v-model="fields.notes" rows="3"></textarea>
-        </m3e-form-field></EditorContentSection><EditorContentSection :title="tr('更多选项')" icon="tune" :summary="fields.favorite ? tr('收藏并优先显示') : tr('可选')"><label v-choice-label class="favorite-row field-wide"
-          ><m3e-checkbox :checked.prop="fields.favorite" @input="fields.favorite = ($event.target as HTMLElement &amp; { checked: boolean }).checked"   /><span
-            >{{ tr('收藏并优先显示') }}</span
-          ></label
-        ></EditorContentSection></section></div>
+        </div>
+        <m3e-button variant="text" type="button" @click="addCustomField"><m3e-icon slot="icon" name="add"></m3e-icon>{{ tr('添加字段') }}</m3e-button>
+      </div>
+    </EditorContentSection>
+    <EditorContentSection v-if="showVaultExtra('notes')" v-model:open="extraDialogs.notes" :title="tr('备注')" icon="note" :summary="fields.notes.trim() ? tr('已配置') : ''">
+      <m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field field-wide">
+        <label slot="label">{{ tr('备注') }}</label>
+        <textarea v-model="fields.notes" rows="4"></textarea>
+      </m3e-form-field>
+    </EditorContentSection>
+  </section>
+  <m3e-dialog v-if="extraPickerOpen" v-material-dialog open dismissible class="material-dialog editor-content-picker-dialog" :close-label="tr('关闭')" @keydown="containPickerKey" @closed.self="extraPickerOpen = false">
+    <div slot="header" class="editor-dialog-heading">
+      <M3eIconBadge class="dialog-header-badge" tone="primary" size="38px" icon-size="20px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="add" aria-hidden="true" /></M3eIconBadge>
+      <h2>{{ tr('添加内容') }}</h2>
+    </div>
+    <div class="content-picker-body">
+      <div class="content-picker-list">
+        <button v-if="kind === 'billing-address'" type="button" class="content-picker-item" @click="openVaultExtra('profile')">
+          <M3eIconBadge tone="primary" size="36px" icon-size="18px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="contact_page" /></M3eIconBadge>
+          <span class="content-picker-copy"><strong>{{ tr('姓名与联系方式') }}</strong></span>
+          <m3e-icon class="content-picker-add" name="add" aria-hidden="true" />
+        </button>
+        <button v-if="kind !== 'totp'" type="button" class="content-picker-item" @click="openVaultExtra('custom')">
+          <M3eIconBadge tone="surface" size="36px" icon-size="18px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="edit_note" /></M3eIconBadge>
+          <span class="content-picker-copy"><strong>{{ tr('自定义字段') }}</strong><small>{{ tr('文本或隐藏字段') }}</small></span>
+          <m3e-icon class="content-picker-add" name="add" aria-hidden="true" />
+        </button>
+        <button type="button" class="content-picker-item" @click="openVaultExtra('notes')">
+          <M3eIconBadge tone="secondary" size="36px" icon-size="18px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="note" /></M3eIconBadge>
+          <span class="content-picker-copy"><strong>{{ tr('备注') }}</strong></span>
+          <m3e-icon class="content-picker-add" name="add" aria-hidden="true" />
+        </button>
+      </div>
+    </div>
+  </m3e-dialog>
+</template></div>
 
       </form>
 <footer slot="actions" end class="field-wide"><p v-if="error" class="form-error editor-footer-status" role="alert">{{ error }}</p>
@@ -1432,6 +1500,9 @@ const draftClose = useDraftClose(() => ({ fields, kind: kind.value, walletConten
 </template>
 
 <style scoped>
+.desktop-editor-top { display: grid; gap: 12px; min-width: 0; }
+.editor-pill-field { --m3e-form-field-container-shape: 24px; }
+.editor-add-content-btn { width: 100%; --m3e-button-container-height: 46px; --m3e-button-shape-round: 999px; }
 .wallet-pass-common-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .wallet-pass-common-grid m3e-form-field { width: 100%; min-width: 0; --m3e-form-field-container-shape: 18px; }
 .mafile-password-backdrop { z-index: 1500; }

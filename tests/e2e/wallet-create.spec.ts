@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import path from 'node:path';
 import { launchEdgeContext } from './fixtures/edge';
-import { chooseOption, dialogContent } from './fixtures/material';
+import { chooseOption, dialogContent, editorTypeControl, expectEditorType } from './fixtures/material';
 import type { VaultItem } from '../../src/core/model';
 
 async function send(page: Page, request: unknown): Promise<any> {
@@ -41,7 +41,7 @@ test('new menu groups barcode under security and creates all wallet passes with 
       await menu.getByRole('menuitem', { name: pass.label, exact: true }).click();
       const editor = dialogContent(page, { name: `添加${pass.label}`, exact: true });
       await expect(editor.getByLabel('名称 *', { exact: true })).toBeFocused();
-      await expect(editor.getByRole('combobox', { name: '卡包类型', exact: true })).toHaveJSProperty('value', pass.type);
+      await expectEditorType(editor, pass.type, '卡包类型');
       await editor.getByLabel('名称 *', { exact: true }).fill(`Synthetic ${pass.type}`);
       await editor.getByLabel('卡号或票号', { exact: true }).fill('000123007');
       await editor.getByLabel('持有人', { exact: true }).fill('  Synthetic Holder  ');
@@ -68,7 +68,7 @@ test('new menu groups barcode under security and creates all wallet passes with 
     // Cancelling a template must not make the next ordinary document a pass.
     await page.getByRole('button', { name: '选择新建类型', exact: true }).click();
     await page.getByRole('menuitem', { name: '会员卡', exact: true }).click();
-    await chooseOption(dialogContent(page).getByRole('combobox', { name: '卡包类型', exact: true }), 'REWARDS');
+    await chooseOption(editorTypeControl(dialogContent(page), '卡包类型'), 'REWARDS');
     await expect(dialogContent(page, { name: '添加积分卡', exact: true }).getByLabel('积分余额', { exact: true })).toBeVisible();
     await page.keyboard.press('Escape');
     await page.locator('[data-discard-dialog]').getByRole('button', { name: '放弃修改', exact: true }).click();
@@ -76,7 +76,7 @@ test('new menu groups barcode under security and creates all wallet passes with 
     await page.getByRole('button', { name: '选择新建类型', exact: true }).click();
     await page.getByRole('menuitem', { name: '证件', exact: true }).click();
     const identity = dialogContent(page, { name: '添加证件', exact: true });
-    await expect(identity.getByRole('combobox', { name: '卡包类型', exact: true })).toHaveJSProperty('value', 'identity');
+    await expectEditorType(identity, 'identity', '卡包类型');
     await expect(identity.locator('[data-wallet-pass-common]')).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(dialogContent(page)).toHaveCount(0);
@@ -129,7 +129,7 @@ test('fallback full chooser shares categories and opens selected wallet template
       await expect(picker.getByRole('button', { name: /^支付账号/ })).toHaveCount(0);
       await wallet.getByRole('button', { name: new RegExp(`^${pass.label}`) }).click();
       const editor = dialogContent(page, { name: `添加${pass.label}`, exact: true });
-      await expect(editor.getByRole('combobox', { name: '卡包类型', exact: true })).toHaveJSProperty('value', pass.type);
+      await expectEditorType(editor, pass.type, '卡包类型');
       await page.keyboard.press('Escape');
       await expect(dialogContent(page)).toHaveCount(0);
     }
