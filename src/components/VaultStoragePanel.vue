@@ -34,11 +34,23 @@ onMounted(load);
       </ul>
       <p v-else class="supporting">{{ tr('暂无恢复副本；后续修改前会自动保留检查点。') }}</p>
       <div class="source-actions"><m3e-button variant="text" :disabled="busy" @click="load">{{ tr('刷新状态') }}</m3e-button><m3e-button v-if="storageInfo.copies.length && !confirmClear" variant="text" :disabled="busy" @click="confirmClear = true">{{ tr('清理历史副本') }}</m3e-button></div>
-      <div v-if="confirmClear" role="group" :aria-label="tr('确认清理历史副本')"><p>{{ tr('只删除本机历史恢复副本，当前库和已下载的备份不受影响。确认清理？') }}</p><m3e-button variant="text" @click="confirmClear = false">{{ tr('取消') }}</m3e-button><m3e-button variant="filled" :disabled="busy" @click="clearHistory">{{ tr('确认清理历史副本') }}</m3e-button></div>
+      <div v-if="confirmClear" class="recovery-confirm-well" role="group" :aria-label="tr('确认清理历史副本')"><p>{{ tr('只删除本机历史恢复副本，当前库和已下载的备份不受影响。确认清理？') }}</p><div class="recovery-confirm-actions"><m3e-button variant="text" @click="confirmClear = false">{{ tr('取消') }}</m3e-button><m3e-button variant="filled" :disabled="busy" @click="clearHistory">{{ tr('确认清理历史副本') }}</m3e-button></div></div>
     </template>
     <p v-if="error" class="form-error" role="alert">{{ error }}</p>
   </section>
 </template>
 <style scoped>
-meter{width:100%;height:14px}.recovery-copies{list-style:none;padding:0;margin:0;display:grid;gap:4px}.recovery-copies li{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;background:var(--app-surface);border-radius:12px;padding:12px 16px}.recovery-copies small{display:block;color:var(--app-muted);margin-top:4px}p,span{overflow-wrap:anywhere}
+meter{width:100%;height:12px;border-radius:999px;overflow:hidden}
+.recovery-copies{list-style:none;padding:0;margin:0;display:grid;gap:3px}
+.recovery-copies li{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;background:var(--md-sys-color-surface-container-lowest,var(--app-surface));border-radius:6px;padding:12px 16px;transition:border-radius 220ms cubic-bezier(0.32,0.72,0,1),background-color 160ms cubic-bezier(0.2,0.7,0.2,1)}
+.recovery-copies li:first-child{border-start-start-radius:18px;border-start-end-radius:18px}
+.recovery-copies li:last-child{border-end-start-radius:18px;border-end-end-radius:18px}
+.recovery-copies li:only-child{border-radius:18px}
+.recovery-copies li:is(:hover,:focus-within){background:var(--md-sys-color-surface-container-high,var(--app-surface-high));border-radius:14px}
+.recovery-copies small{display:block;color:var(--md-sys-color-on-surface-variant,var(--app-muted));margin-top:2px;font-variant-numeric:tabular-nums}
+.recovery-confirm-well{display:grid;gap:12px;padding:14px 16px;border-radius:18px;background:var(--md-sys-color-error-container,#ffdad6);color:var(--md-sys-color-on-error-container,#410002)}
+.recovery-confirm-well p{margin:0;font-size:.875rem;line-height:1.5}
+.recovery-confirm-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}
+p,span{overflow-wrap:anywhere}
+@media (prefers-reduced-motion:reduce){.recovery-copies li{transition:none}}
 </style>

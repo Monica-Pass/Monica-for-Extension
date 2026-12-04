@@ -4401,5 +4401,9 @@
   "密码与验证码到期清理，锁库时提前清理": "Xóa mật khẩu và mã đã sao chép khi hết hạn hoặc khi khóa kho",
   "清理范围说明": "Chi tiết phạm vi dọn dẹp",
   "转换为设备密钥后可使用 Windows Hello。": "Chuyển sang bảo vệ bằng khóa thiết bị để dùng Windows Hello.",
-  "解锁机制说明": "Cách thức mở khóa"
+  "解锁机制说明": "Cách thức mở khóa",
+  "部分项目无法转换为此格式，请选择 Monica JSON。": "Không thể chuyển đổi một số mục sang định dạng này. Hãy chọn Monica JSON.",
+  "独立加密": "Mã hóa độc lập",
+  "读取范围": "Phạm vi đọc",
+  "仅状态": "Chỉ trạng thái"
 }

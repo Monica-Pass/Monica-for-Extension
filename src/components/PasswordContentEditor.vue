@@ -76,14 +76,14 @@ function containKey(event: KeyboardEvent) {
 </script>
 
 <template>
-  <EditorContentSection v-model:open="addOpen" :title="tr('添加内容')" icon="add" :summary="tr('添加内容类型')" :style="{order:10000}">
+  <EditorContentSection v-model:open="addOpen" neutral :title="tr('添加内容')" icon="add" :summary="tr('添加内容类型')" :style="{order:10000}">
     <div class="editor-content-list">
-      <EditorContentSection v-for="kind in Object.keys(BLOCK_EDITABLE_KEYS)" :key="kind" :title="labels[kind]" :icon="icons[kind]" :summary="tr('添加内容')" @activate="chooseBlock(kind)" />
-      <EditorContentSection v-for="kind in walletKinds" :key="kind" :title="walletLabels[kind]" :icon="icons[kind]" :summary="tr('添加完整副本')" @activate="chooseWallet(kind)" />
+      <EditorContentSection v-for="kind in Object.keys(BLOCK_EDITABLE_KEYS)" :key="kind" neutral :title="labels[kind]" :icon="icons[kind]" :summary="tr('添加内容')" @activate="chooseBlock(kind)" />
+      <EditorContentSection v-for="kind in walletKinds" :key="kind" neutral :title="walletLabels[kind]" :icon="icons[kind]" :summary="tr('添加完整副本')" @activate="chooseWallet(kind)" />
     </div>
     <p class="editor-hint">{{ tr('副本独立保存，不会修改原银行卡、证件或笔记。已有卡面与附件引用会完整保留。') }}</p>
   </EditorContentSection>
-  <EditorContentSection :title="tr('内容顺序')" icon="swap_vert" :summary="tr('拖动手柄调整顺序，也可使用上下方向键。')" :style="{order:10001}">
+  <EditorContentSection neutral :title="tr('内容顺序')" icon="swap_vert" :summary="tr('拖动手柄调整顺序，也可使用上下方向键。')" :style="{order:10001}">
     <ContentOrderList :tokens="tokens" :label="tokenLabel" @move="reorder" />
   </EditorContentSection>
   <p v-if="error && !activeBlock" role="alert" class="form-error" style="order:10002">{{ error }}</p>

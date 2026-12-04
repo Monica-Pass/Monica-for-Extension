@@ -4401,5 +4401,9 @@
   "密码与验证码到期清理，锁库时提前清理": "Borra contraseñas y códigos copiados al vencer o al bloquear la bóveda",
   "清理范围说明": "Detalles del alcance de limpieza",
   "转换为设备密钥后可使用 Windows Hello。": "Cambia a la protección con clave de dispositivo para usar Windows Hello.",
-  "解锁机制说明": "Cómo funciona el desbloqueo"
+  "解锁机制说明": "Cómo funciona el desbloqueo",
+  "部分项目无法转换为此格式，请选择 Monica JSON。": "Algunos elementos no se pueden convertir a este formato. Elige Monica JSON.",
+  "独立加密": "Cifrado independiente",
+  "读取范围": "Alcance de lectura",
+  "仅状态": "Solo estado"
 }

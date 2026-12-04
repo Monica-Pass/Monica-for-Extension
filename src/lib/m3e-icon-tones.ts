@@ -102,3 +102,23 @@ export function generatorStrengthTone(bits: number): IconTone {
   if (bits >= 40) return "secondary";
   return "error";
 }
+
+export function createItemTone(kind: string): IconTone {
+  switch (kind) {
+    case "PASSWORD":
+    case "SSH_KEY":
+    case "GPG_KEY":
+    case "TRAVEL":
+      return "primary";
+    case "API_KEY":
+    case "api-token":
+    case "totp":
+    case "card":
+    case "REWARDS":
+      return "tertiary";
+    case "BARCODE":
+      return "surface";
+    default:
+      return "secondary";
+  }
+}

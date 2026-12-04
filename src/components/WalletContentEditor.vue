@@ -3,6 +3,7 @@ import { computed, nextTick, ref } from 'vue';
 import { tr } from '../i18n';
 import { moveWalletContent, resolveWalletContentOrder } from '../core/wallet-content-order';
 import EditorContentSection from './EditorContentSection.vue';
+import M3eIconBadge from './M3eIconBadge.vue';
 const props = defineProps<{ modelValue?: string[]; sections: { key: string; title: string; icon: string }[]; disabled?: boolean }>();
 const emit = defineEmits<{ 'update:modelValue': [value: string[]] }>();
 const root = ref<HTMLElement>(), active = ref<string>();
@@ -43,16 +44,23 @@ async function move(key: string, offset: -1 | 1) {
       </EditorContentSection>
     </div>
     <m3e-dialog v-if="current" v-material-dialog open dismissible class="material-dialog material-editor-dialog wallet-content-dialog" :close-label="tr('返回')" @keydown="containKey" @closed.self="close">
-      <h2 slot="header">{{ tr(current.title) }}</h2>
+      <div slot="header" class="editor-dialog-heading">
+        <M3eIconBadge class="dialog-header-badge" tone="primary" size="40px" icon-size="20px" :animate-on-hover="false" aria-hidden="true"><m3e-icon :name="current.icon" aria-hidden="true" /></M3eIconBadge>
+        <h2>{{ tr(current.title) }}</h2>
+      </div>
       <div class="editor-fields structured-editor wallet-content-fields" :data-wallet-content-editor="current.key"><slot :name="current.key" /></div>
       <footer slot="actions" end><m3e-button type="button" variant="filled" @click="close">{{ tr('完成') }}</m3e-button></footer>
     </m3e-dialog>
   </section>
 </template>
 <style scoped>
-.wallet-content { min-width: 0; }
-h3 { margin: 0 0 12px; font-size: 1rem; }
-.wallet-content-list { display: grid; gap: 8px; }
+.wallet-content { min-width: 0; display: grid; gap: 10px; }
+h3 { margin: 0 4px; font-size: .8125rem; font-weight: 600; color: var(--md-sys-color-primary, var(--app-primary)); }
+.wallet-content-list { display: grid; gap: 3px; }
+.wallet-content-list > :deep(.editor-content-section) { --editor-row-radius: 6px; }
+.wallet-content-list > :deep(.editor-content-section:first-child) { --editor-row-radius: 22px 22px 6px 6px; }
+.wallet-content-list > :deep(.editor-content-section:last-child) { --editor-row-radius: 6px 6px 22px 22px; }
+.wallet-content-list > :deep(.editor-content-section:only-child) { --editor-row-radius: 22px; }
 .wallet-content-move { display: flex; flex: none; padding-inline-end: 8px; }
 .wallet-content-fields { min-width: 0; }
 @media (max-width: 420px) { .wallet-content-move { padding-inline-end: 4px; } }

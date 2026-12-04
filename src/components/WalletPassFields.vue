@@ -24,9 +24,12 @@ function update(key: string, value: string) {
   </div>
 </template>
 <style scoped>
-.wallet-pass-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; margin-top: 12px; }
-.wallet-pass-grid m3e-form-field { width: 100%; min-width: 0; --m3e-form-field-container-shape: 4px; }
-.wallet-pass-grid m3e-form-field:first-child { --m3e-form-field-container-shape: 24px 24px 4px 4px; }
-.wallet-pass-grid m3e-form-field:last-child { --m3e-form-field-container-shape: 4px 4px 24px 24px; }
-.wallet-pass-grid m3e-form-field:only-child { --m3e-form-field-container-shape: 24px; }
+.wallet-pass-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 4px; }
+.wallet-pass-grid m3e-form-field { width: 100%; min-width: 0; --m3e-form-field-container-shape: 18px; }
+@container vault-editor (max-width: 36rem) {
+  .wallet-pass-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 580px) {
+  .wallet-pass-grid { grid-template-columns: minmax(0, 1fr); }
+}
 </style>

@@ -114,10 +114,6 @@ img.brand-logo { display: block; flex: 0 0 44px; width: 44px; height: 44px; obje
 #root .material-dialog .editor-disclosure { margin: 0; background: transparent; }
 #root .material-dialog .editor-extras > h3 { margin: 0 0 4px; }
 #root .material-dialog .editor-extras > .field { margin: 8px 0; }
-#root .create-type-groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; margin-top: 20px; }
-#root .create-type-groups > section { min-width: 0; }
-#root .create-type-groups h3 { margin: 0 0 12px; font-size: .875rem; font-weight: 500; }
-#root .create-type-groups m3e-list-action { --m3e-list-item-three-line-height: 88px; }
 #root .settings-actions { width: 100%; }
 #root .settings-actions strong { font-weight: 500; }
 #root .settings-actions [slot='supporting-text'] { font-size: .82rem; }
@@ -143,7 +139,6 @@ img.brand-logo { display: block; flex: 0 0 44px; width: 44px; height: 44px; obje
 #root .attachment-transfer-mode m3e-radio-group { display: flex; flex-wrap: wrap; gap: 12px; }
 #root .attachment-transfer-mode label { border: 0; padding: 0; }
 @media (max-width: 620px) {
-  #root .create-type-groups { grid-template-columns: minmax(0, 1fr); }
   #root .material-dialog { --m3e-dialog-min-width: calc(100vw - 24px); --m3e-dialog-max-width: calc(100vw - 24px); }
 }
 /* Android's selected-note summary keeps the target visible beside the binding action. */

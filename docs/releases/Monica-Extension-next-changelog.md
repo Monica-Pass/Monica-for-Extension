@@ -4,6 +4,10 @@
 
 ## 中文
 
+- 重新整理新建项目选择和各类编辑表单：圆形图标、分组卡片、双栏字段及按需展开的补充信息。保留字段内容、保存与取消行为，并适配窄屏和大字号。
+- 统一备份、恢复副本、运行诊断与密码源卡片的层级；收紧自动填充排除项空状态，减少不必要的留白。
+- 修复库内包含仅有元数据的 Passkey 时导入导出设置页空白：不兼容的导出格式显示提示，可改选 Monica JSON，导入入口保持可用。
+
 - 精简「解锁与保护」页的常驻说明，以 Material 3 Expressive 控件整理自动锁定、剪贴板清理和 Windows Hello；详细说明按需展开，保留原有校验与确认流程。
 
 - 移除 CLI 联动开关、侧栏管理页及宿主连接。旧 CLI 数据库和待核对操作记录保留，不再连接或重发操作；MDBX、Wi-Fi、Windows Hello 及已导入项目的格式兼容保留。
@@ -71,6 +75,10 @@
 - 减少无变化时的重复写盘：解锁时若锁定自动填充缓存的内容与密码库摘要都未变，跳过重写；缓存损坏或内容变化仍自动重建，摘要绑定与最小化字段投影不变。自动同步重复失败不再改写密码源记录、不追加完全相同的诊断；队列中有待写修改时的重试计数、恢复回执与成功诊断同事务提交的语义保持不变。重新加载扩展并解锁后，无改动的本地库不再产生额外写入，重复同步失败不再刷穿诊断环形缓冲。
 
 ## English
+
+- Refine the create picker and item editors with circular icons, grouped cards, paired fields and supplemental sections. Preserve field values, save and discard behavior, and support narrow viewports and enlarged text.
+- Align backup, recovery copies, runtime diagnostics and provider cards, and reduce excessive empty space in autofill exclusions.
+- Keep file-transfer settings usable when a vault contains metadata-only Passkeys. Unsupported export formats show a compatibility message; Monica JSON and file import remain available.
 
 - Simplify always-visible copy in Unlock and protection, with Material 3 Expressive controls for automatic locking, clipboard cleanup and Windows Hello. Detailed guidance is available on demand; existing validation and confirmation flows remain in place.
 

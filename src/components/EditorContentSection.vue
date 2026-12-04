@@ -3,12 +3,12 @@ import { computed, nextTick, ref, useSlots } from 'vue';
 import { tr } from '../i18n';
 import M3eIconBadge from './M3eIconBadge.vue';
 
-const props = defineProps<{ title: string; icon: string; summary?: string; disabled?: boolean; actionLabel?: string }>();
+const props = defineProps<{ title: string; icon: string; summary?: string; disabled?: boolean; actionLabel?: string; neutral?: boolean }>();
 const emit = defineEmits<{ activate: [] }>();
 const open = defineModel<boolean>('open', { default: false });
 const slots = useSlots();
 const opener = ref<HTMLButtonElement>();
-const configured = computed(() => Boolean(props.summary && props.summary !== tr('可选') && props.summary !== tr('跟随网站')));
+const configured = computed(() => !props.neutral && Boolean(props.summary && props.summary !== tr('可选') && props.summary !== tr('跟随网站')));
 function activate() {
   if (slots.default) open.value = true;
   else emit('activate');
@@ -52,7 +52,7 @@ function containKey(event: KeyboardEvent) {
   display: flex;
   align-items: center;
   min-width: 0;
-  border-radius: 20px;
+  border-radius: var(--editor-row-radius, 20px);
   background: var(--md-sys-color-surface-container-lowest, var(--app-surface));
   transition:
     border-radius 220ms cubic-bezier(0.32, 0.72, 0, 1),
@@ -60,7 +60,7 @@ function containKey(event: KeyboardEvent) {
 }
 .editor-content-row:is(:hover, :focus-within) {
   background: var(--md-sys-color-surface-container-high, var(--app-surface-high));
-  border-radius: 16px;
+  border-radius: 14px;
 }
 .editor-content-open {
   display: flex;
@@ -69,8 +69,8 @@ function containKey(event: KeyboardEvent) {
   flex: 1;
   width: 100%;
   min-width: 0;
-  min-height: 68px;
-  padding: 12px 16px;
+  min-height: 62px;
+  padding: 10px 16px;
   border: 0;
   border-radius: inherit;
   font: inherit;

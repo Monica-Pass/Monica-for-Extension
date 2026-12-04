@@ -902,7 +902,7 @@ const draftClose = useDraftClose(() => ({ fields, kind: kind.value, walletConten
         <div class="editor-fields vault-item-form structured-editor"><section class="editor-section editor-basics" :aria-label="tr('基本信息')"><m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field editor-title-field"><label slot="label">{{ tr('名称 *') }}</label><input v-model="fields.title" autofocus autocomplete="off" /></m3e-form-field><div class="editor-meta-grid"><m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" v-if="canSwitchWallet" class="field">
           <label slot="label">{{ tr('卡包类型') }}</label><component :is="materialSelectTag" @input="selectWalletType(($event.target as any).value)">
             <component :is="materialOptionTag" v-for="option in walletCreateOptions()" :key="option.value" :value="option.value" :selected.prop="walletType === option.value">{{ option.label }}</component>
-          </component></m3e-form-field><m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="never" class="field"
+          </component></m3e-form-field><m3e-form-field v-field-label variant="filled" hide-required-marker :hide-subscript="kind === 'billing-address' || kind === 'payment-account' || kind === 'totp' ? 'never' : 'always'" class="field"
           ><label slot="label">{{ tr('保存到') }}</label><component :is="materialSelectTag" @input="fields.providerId = ($event.target as HTMLElement &amp; { value: string }).value"  :disabled="Boolean(item)">
             <component :is="materialOptionTag" :selected.prop="String(fields.providerId ?? '') === String(provider.id)"
               v-for="provider in eligibleProviders"
@@ -917,42 +917,41 @@ const draftClose = useDraftClose(() => ({ fields, kind: kind.value, walletConten
               kind === 'totp'
             "
             >{{ tr('Bitwarden 不支持该独立记录类型，因此不会显示为目标。') }}</small
-          ></m3e-form-field></div></section><section v-if="kind === 'card'" class="editor-section"><h3>{{ tr('银行卡信息') }}</h3><div class="editor-field-grid"><m3e-form-field v-field-label variant="filled" hide-required-marker class="field"
+          ></m3e-form-field></div></section><section v-if="kind === 'card'" class="editor-section"><div class="editor-section-head"><M3eIconBadge tone="tertiary" size="32px" icon-size="18px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="credit_card" aria-hidden="true" /></M3eIconBadge><h3>{{ tr('银行卡信息') }}</h3></div><div class="editor-field-grid"><m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field field-wide"
+            ><label slot="label">{{ tr('银行卡号 *') }}</label><input
+              v-model="fields.number"
+              inputmode="numeric"
+              autocomplete="cc-number" /></m3e-form-field><m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field"
+            ><label slot="label">{{ tr('持卡人') }}</label><input
+              v-model="fields.cardholderName"
+              autocomplete="cc-name" /></m3e-form-field><m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field"
             ><label slot="label">{{ tr('卡类型') }}</label><component :is="materialSelectTag" @input="fields.cardType = ($event.target as HTMLElement &amp; { value: EditorFields['cardType'] }).value" >
 
               <component :is="materialOptionTag" :selected.prop="String(fields.cardType ?? '') === String('DEBIT')" value="DEBIT">{{ tr('借记卡') }}</component>
               <component :is="materialOptionTag" :selected.prop="String(fields.cardType ?? '') === String('CREDIT')" value="CREDIT">{{ tr('信用卡') }}</component>
               <component :is="materialOptionTag" :selected.prop="String(fields.cardType ?? '') === String('PREPAID')" value="PREPAID">{{ tr('预付卡') }}</component>
-            </component></m3e-form-field><m3e-form-field v-field-label variant="filled" hide-required-marker class="field"
-            ><label slot="label">{{ tr('持卡人') }}</label><input
-              v-model="fields.cardholderName"
-              autocomplete="cc-name" /></m3e-form-field>
-<m3e-form-field v-field-label variant="filled" hide-required-marker class="field"
+            </component></m3e-form-field>
+<m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field"
             ><label slot="label">{{ tr('卡组织') }}</label><input v-model="fields.brand" autocomplete="cc-type" /></m3e-form-field>
-<m3e-form-field v-field-label variant="filled" hide-required-marker class="field field-wide"
-            ><label slot="label">{{ tr('银行卡号 *') }}</label><input
-              v-model="fields.number"
-              inputmode="numeric"
-              autocomplete="cc-number" /></m3e-form-field>
-<m3e-form-field v-field-label variant="filled" hide-required-marker class="field"
-            ><label slot="label">{{ tr('到期月') }}</label><input
-              v-model="fields.expiryMonth"
-              inputmode="numeric"
-              autocomplete="cc-exp-month" /></m3e-form-field>
-<m3e-form-field v-field-label variant="filled" hide-required-marker class="field"
-            ><label slot="label">{{ tr('到期年') }}</label><input
-              v-model="fields.expiryYear"
-              inputmode="numeric"
-              autocomplete="cc-exp-year" /></m3e-form-field>
-<m3e-form-field v-field-label variant="filled" hide-required-marker class="field"
+<m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field"
             ><label slot="label">{{ tr('安全码') }}</label><input
               v-model="fields.securityCode"
               type="password"
               inputmode="numeric"
-              autocomplete="cc-csc" /></m3e-form-field></div></section>
-<section v-if="item && kind === 'identity'" class="editor-section" data-wallet-template><m3e-form-field v-field-label variant="filled" class="field"><label slot="label">{{ tr('卡包模板') }}</label><component :is="materialSelectTag" :disabled.prop="unknownPass" @input="fields.walletTemplate = ($event.target as any).value"><component :is="materialOptionTag" value="" :selected.prop="!fields.walletTemplate">{{ tr('证件') }}</component><component :is="materialOptionTag" v-for="template in WALLET_TEMPLATES" :key="template" :value="template" :selected.prop="fields.walletTemplate === template">{{ tr(WALLET_TEMPLATE_LABELS[template]) }}</component><component v-if="unknownPass" :is="materialOptionTag" :value="fields.walletTemplate" :selected.prop="true">{{ fields.walletTemplate }}</component></component></m3e-form-field><p v-if="unknownPass" class="editor-hint">{{ tr('此卡包模板暂不支持，原始字段已保留。') }}</p></section>
-<section v-if="isPass" class="editor-section" data-wallet-pass-common><h3>{{ tr(WALLET_TEMPLATE_LABELS[fields.walletTemplate] || '卡包') }}</h3><div class="wallet-pass-common-grid"><m3e-form-field v-field-label variant="filled" hide-subscript="always" class="field"><label slot="label">{{ tr('卡号或票号') }}</label><input v-model="fields.documentNumber" autocomplete="off" /></m3e-form-field><m3e-form-field v-field-label variant="filled" hide-subscript="always" class="field"><label slot="label">{{ tr('持有人') }}</label><input v-model="fields.fullName" autocomplete="off" /></m3e-form-field><m3e-form-field v-field-label variant="filled" hide-subscript="always" class="field"><label slot="label">{{ tr('发行方') }}</label><input v-model="fields.issuedBy" /></m3e-form-field><m3e-form-field v-field-label variant="filled" hide-subscript="always" class="field"><label slot="label">{{ tr('有效期至') }}</label><input v-model="fields.expiryDate" /></m3e-form-field></div><WalletPassFields v-model="fields.walletFields" :template="fields.walletTemplate" /></section>
-<section v-if="kind === 'identity' && !isPass" class="editor-section"><h3>{{ tr('身份信息') }}</h3><div class="editor-field-grid"><m3e-form-field v-field-label variant="filled" hide-required-marker class="field"
+              autocomplete="cc-csc" /></m3e-form-field>
+<m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field"
+            ><label slot="label">{{ tr('到期月') }}</label><input
+              v-model="fields.expiryMonth"
+              inputmode="numeric"
+              autocomplete="cc-exp-month" /></m3e-form-field>
+<m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field"
+            ><label slot="label">{{ tr('到期年') }}</label><input
+              v-model="fields.expiryYear"
+              inputmode="numeric"
+              autocomplete="cc-exp-year" /></m3e-form-field></div></section>
+<section v-if="item && kind === 'identity'" class="editor-section" data-wallet-template><m3e-form-field v-field-label variant="filled" hide-subscript="always" class="field"><label slot="label">{{ tr('卡包模板') }}</label><component :is="materialSelectTag" :disabled.prop="unknownPass" @input="fields.walletTemplate = ($event.target as any).value"><component :is="materialOptionTag" value="" :selected.prop="!fields.walletTemplate">{{ tr('证件') }}</component><component :is="materialOptionTag" v-for="template in WALLET_TEMPLATES" :key="template" :value="template" :selected.prop="fields.walletTemplate === template">{{ tr(WALLET_TEMPLATE_LABELS[template]) }}</component><component v-if="unknownPass" :is="materialOptionTag" :value="fields.walletTemplate" :selected.prop="true">{{ fields.walletTemplate }}</component></component></m3e-form-field><p v-if="unknownPass" class="editor-hint">{{ tr('此卡包模板暂不支持，原始字段已保留。') }}</p></section>
+<section v-if="isPass" class="editor-section" data-wallet-pass-common><div class="editor-section-head"><M3eIconBadge tone="secondary" size="32px" icon-size="18px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="badge" aria-hidden="true" /></M3eIconBadge><h3>{{ tr(WALLET_TEMPLATE_LABELS[fields.walletTemplate] || '卡包') }}</h3></div><div class="wallet-pass-common-grid"><m3e-form-field v-field-label variant="filled" hide-subscript="always" class="field"><label slot="label">{{ tr('卡号或票号') }}</label><input v-model="fields.documentNumber" autocomplete="off" /></m3e-form-field><m3e-form-field v-field-label variant="filled" hide-subscript="always" class="field"><label slot="label">{{ tr('持有人') }}</label><input v-model="fields.fullName" autocomplete="off" /></m3e-form-field><m3e-form-field v-field-label variant="filled" hide-subscript="always" class="field"><label slot="label">{{ tr('发行方') }}</label><input v-model="fields.issuedBy" /></m3e-form-field><m3e-form-field v-field-label variant="filled" hide-subscript="always" class="field"><label slot="label">{{ tr('有效期至') }}</label><input v-model="fields.expiryDate" /></m3e-form-field></div><WalletPassFields v-model="fields.walletFields" :template="fields.walletTemplate" /></section>
+<section v-if="kind === 'identity' && !isPass" class="editor-section"><div class="editor-section-head"><M3eIconBadge tone="secondary" size="32px" icon-size="18px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="badge" aria-hidden="true" /></M3eIconBadge><h3>{{ tr('身份信息') }}</h3></div><div class="editor-field-grid"><m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field"
             ><label slot="label">{{ tr('证件类型') }}</label><component :is="materialSelectTag" @input="fields.documentType = ($event.target as HTMLElement &amp; { value: EditorFields['documentType'] }).value" >
               <component :is="materialOptionTag" :selected.prop="String(fields.documentType ?? '') === String('ID_CARD')" value="ID_CARD">{{ tr('身份证') }}</component>
               <component :is="materialOptionTag" :selected.prop="String(fields.documentType ?? '') === String('PASSPORT')" value="PASSPORT">{{ tr('护照') }}</component>
@@ -960,80 +959,80 @@ const draftClose = useDraftClose(() => ({ fields, kind: kind.value, walletConten
               <component :is="materialOptionTag" :selected.prop="String(fields.documentType ?? '') === String('SOCIAL_SECURITY')" value="SOCIAL_SECURITY">{{ tr('社会保障号') }}</component>
               <component :is="materialOptionTag" :selected.prop="String(fields.documentType ?? '') === String('OTHER')" value="OTHER">{{ tr('其他证件') }}</component>
             </component></m3e-form-field>
-<m3e-form-field v-field-label variant="filled" hide-required-marker class="field"
+<m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field"
             ><label slot="label">{{ tr('证件号码 *') }}</label><input v-model="fields.documentNumber" autocomplete="off" /></m3e-form-field>
-<m3e-form-field v-field-label variant="filled" hide-required-marker class="field"
-            ><label slot="label">{{ tr('完整姓名') }}</label><input v-model="fields.fullName" autocomplete="name" /></m3e-form-field><m3e-form-field v-field-label variant="filled" hide-required-marker class="field"
+<m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field"
+            ><label slot="label">{{ tr('完整姓名') }}</label><input v-model="fields.fullName" autocomplete="name" /></m3e-form-field><m3e-form-field v-field-label variant="filled" float-label="always" hide-required-marker hide-subscript="always" class="field"
             ><label slot="label">{{ tr('出生日期') }}</label><input
               v-model="fields.birthDate"
               type="date"
               autocomplete="bday" /></m3e-form-field>
-<m3e-form-field v-field-label variant="filled" hide-required-marker class="field"
+<m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field"
             ><label slot="label">{{ tr('国籍') }}</label><input
               v-model="fields.nationality"
               autocomplete="country-name" /></m3e-form-field>
-<m3e-form-field v-field-label variant="filled" hide-required-marker class="field"
+<m3e-form-field v-field-label variant="filled" float-label="always" hide-required-marker hide-subscript="always" class="field"
             ><label slot="label">{{ tr('签发日期') }}</label><input v-model="fields.issuedDate" type="date" /></m3e-form-field>
-<m3e-form-field v-field-label variant="filled" hide-required-marker class="field"
+<m3e-form-field v-field-label variant="filled" float-label="always" hide-required-marker hide-subscript="always" class="field"
             ><label slot="label">{{ tr('到期日期') }}</label><input v-model="fields.expiryDate" type="date" /></m3e-form-field>
-<m3e-form-field v-field-label variant="filled" hide-required-marker class="field"
+<m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field"
             ><label slot="label">{{ tr('签发机关') }}</label><input v-model="fields.issuedBy" /></m3e-form-field></div></section>
-<section v-if="kind === 'billing-address'" class="editor-section"><h3>{{ tr('地址信息') }}</h3><div class="editor-field-grid"><m3e-form-field v-field-label variant="filled" hide-required-marker class="field"
+<section v-if="kind === 'billing-address'" class="editor-section"><div class="editor-section-head"><M3eIconBadge tone="secondary" size="32px" icon-size="18px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="home_pin" aria-hidden="true" /></M3eIconBadge><h3>{{ tr('地址信息') }}</h3></div><div class="editor-field-grid"><m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field"
             ><label slot="label">{{ tr('收件人') }}</label><input v-model="fields.fullName" autocomplete="name" /></m3e-form-field>
-<m3e-form-field v-field-label variant="filled" hide-required-marker class="field"
+<m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field"
             ><label slot="label">{{ tr('公司') }}</label><input
               v-model="fields.company"
               autocomplete="organization" /></m3e-form-field>
-<m3e-form-field v-field-label variant="filled" hide-required-marker class="field field-wide"
+<m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field field-wide"
             ><label slot="label">{{ tr('街道地址 *') }}</label><input
               v-model="fields.streetAddress"
               autocomplete="street-address" /></m3e-form-field>
-<m3e-form-field v-field-label variant="filled" hide-required-marker class="field"
+<m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field"
             ><label slot="label">{{ tr('公寓/房间') }}</label><input
               v-model="fields.apartment"
               autocomplete="address-line2" /></m3e-form-field>
-<m3e-form-field v-field-label variant="filled" hide-required-marker class="field"
+<m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field"
             ><label slot="label">{{ tr('城市') }}</label><input
               v-model="fields.city"
               autocomplete="address-level2" /></m3e-form-field>
-<m3e-form-field v-field-label variant="filled" hide-required-marker class="field"
+<m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field"
             ><label slot="label">{{ tr('省/州') }}</label><input
               v-model="fields.stateProvince"
               autocomplete="address-level1" /></m3e-form-field>
-<m3e-form-field v-field-label variant="filled" hide-required-marker class="field"
+<m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field"
             ><label slot="label">{{ tr('邮编') }}</label><input
               v-model="fields.postalCode"
               autocomplete="postal-code" /></m3e-form-field>
-<m3e-form-field v-field-label variant="filled" hide-required-marker class="field"
+<m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field"
             ><label slot="label">{{ tr('国家') }}</label><input
               v-model="fields.country"
               autocomplete="country-name" /></m3e-form-field>
-<m3e-form-field v-field-label variant="filled" hide-required-marker class="field"
+<m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field"
             ><label slot="label">{{ tr('电话') }}</label><input
               v-model="fields.phone"
               type="tel"
               autocomplete="tel" /></m3e-form-field>
-<m3e-form-field v-field-label variant="filled" hide-required-marker class="field"
+<m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field field-wide"
             ><label slot="label">{{ tr('邮箱') }}</label><input
               v-model="fields.email"
               type="email"
               autocomplete="email" /></m3e-form-field></div></section>
-<section v-if="kind === 'payment-account'" class="editor-section"><h3>{{ tr('支付信息') }}</h3><div class="editor-field-grid"><m3e-form-field v-field-label variant="filled" hide-required-marker class="field"
+<section v-if="kind === 'payment-account'" class="editor-section"><div class="editor-section-head"><M3eIconBadge tone="tertiary" size="32px" icon-size="18px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="account_balance_wallet" aria-hidden="true" /></M3eIconBadge><h3>{{ tr('支付信息') }}</h3></div><div class="editor-field-grid"><m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field"
             ><label slot="label">{{ tr('支付类型') }}</label><input
               v-model="fields.paymentType"
               placeholder="BANK / PAYPAL / ALIPAY" /></m3e-form-field>
-<m3e-form-field v-field-label variant="filled" hide-required-marker class="field"
+<m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field"
             ><label slot="label">{{ tr('服务商') }}</label><input v-model="fields.paymentProvider" /></m3e-form-field>
-<m3e-form-field v-field-label variant="filled" hide-required-marker class="field"
+<m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field"
             ><label slot="label">{{ tr('账号名称') }}</label><input v-model="fields.accountName" /></m3e-form-field>
-<m3e-form-field v-field-label variant="filled" hide-required-marker class="field"
+<m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field"
             ><label slot="label">{{ tr('账户持有人') }}</label><input v-model="fields.accountHolderName" /></m3e-form-field>
-<m3e-form-field v-field-label variant="filled" hide-required-marker class="field"
+<m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field"
             ><label slot="label">{{ tr('账号 ID') }}</label><input v-model="fields.accountId" /></m3e-form-field>
-<m3e-form-field v-field-label variant="filled" hide-required-marker class="field"
+<m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field"
             ><label slot="label">{{ tr('显示账号') }}</label><input
               v-model="fields.maskedAccountNumber"
-              placeholder="**** 7890" /></m3e-form-field></div><m3e-expansion-panel class="editor-disclosure field-wide" :open="false"><span slot="header"><span>{{ tr('更多支付信息') }}</span></span><div class="editor-disclosure-body editor-field-grid"><m3e-form-field v-field-label variant="filled" hide-required-marker class="field"
+              placeholder="**** 7890" /></m3e-form-field></div><m3e-expansion-panel class="editor-disclosure field-wide" :open="false"><span slot="header" class="editor-disclosure-head"><m3e-icon name="tune" aria-hidden="true" /><span>{{ tr('更多支付信息') }}</span></span><div class="editor-disclosure-body editor-field-grid"><m3e-form-field v-field-label variant="filled" hide-required-marker class="field"
             ><label slot="label">{{ tr('路由号码') }}</label><input v-model="fields.routingNumber" inputmode="numeric" /></m3e-form-field>
 <m3e-form-field v-field-label variant="filled" hide-required-marker class="field"
             ><label slot="label">IBAN</label><input v-model="fields.iban" /></m3e-form-field>
@@ -1075,16 +1074,16 @@ const draftClose = useDraftClose(() => ({ fields, kind: kind.value, walletConten
             ></textarea></m3e-form-field>
 <m3e-form-field v-field-label variant="filled" hide-required-marker class="field field-wide"
             ><label slot="label">{{ tr('支付账户备注') }}</label><textarea v-model="fields.paymentNotes" rows="3"></textarea></m3e-form-field></div></m3e-expansion-panel></section>
-<section v-if="kind === 'secure-note'" class="editor-section"><h3>{{ tr('笔记内容') }}</h3><div class="editor-field-grid"><m3e-form-field v-field-label variant="filled" hide-required-marker class="field field-wide"
-            ><label slot="label">{{ tr('笔记内容 *') }}</label><textarea v-model="fields.content" rows="12"></textarea></m3e-form-field>
-<m3e-form-field v-field-label variant="filled" hide-required-marker class="field field-wide"
+<section v-if="kind === 'secure-note'" class="editor-section"><div class="editor-section-head"><M3eIconBadge tone="secondary" size="32px" icon-size="18px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="note_stack" aria-hidden="true" /></M3eIconBadge><h3>{{ tr('笔记内容') }}</h3></div><div class="editor-field-grid"><m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field field-wide"
+            ><label slot="label">{{ tr('笔记内容 *') }}</label><textarea v-model="fields.content" rows="10"></textarea></m3e-form-field>
+<m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field field-wide"
             ><label slot="label">{{ tr('标签') }}</label><input v-model="fields.tags" :placeholder="tr('工作, 项目')" /></m3e-form-field>
 <label v-choice-label class="favorite-row field-wide"
             ><m3e-checkbox :checked.prop="fields.isMarkdown" @input="fields.isMarkdown = ($event.target as HTMLElement &amp; { checked: boolean }).checked"   /><span
               >{{ tr('使用 Markdown') }}</span
             ></label
           ></div></section>
-<section v-if="kind === 'totp'" class="editor-section"><h3>{{ tr('验证器信息') }}</h3><div class="editor-field-grid"><m3e-form-field v-field-label variant="filled" hide-required-marker class="field"
+<section v-if="kind === 'totp'" class="editor-section"><div class="editor-section-head"><M3eIconBadge tone="tertiary" size="32px" icon-size="18px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="timer" aria-hidden="true" /></M3eIconBadge><h3>{{ tr('验证器信息') }}</h3></div><div class="editor-field-grid"><m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field" :class="{ 'field-wide': fields.otpType !== 'STEAM' }"
             ><label slot="label">{{ tr('验证码类型') }}</label><component :is="materialSelectTag" @input="fields.otpType = ($event.target as HTMLElement &amp; { value: EditorFields['otpType'] }).value" >
               <component :is="materialOptionTag" :selected.prop="String(fields.otpType ?? '') === String('TOTP')" value="TOTP">TOTP</component>
               <component :is="materialOptionTag" :selected.prop="String(fields.otpType ?? '') === String('HOTP')" value="HOTP">HOTP</component>
@@ -1092,7 +1091,7 @@ const draftClose = useDraftClose(() => ({ fields, kind: kind.value, walletConten
               <component :is="materialOptionTag" :selected.prop="String(fields.otpType ?? '') === String('YANDEX')" value="YANDEX">Yandex</component>
               <component :is="materialOptionTag" :selected.prop="String(fields.otpType ?? '') === String('MOTP')" value="MOTP">mOTP</component>
             </component></m3e-form-field>
-<m3e-form-field v-field-label variant="filled" hide-required-marker v-if="fields.otpType === 'STEAM'" class="field"
+<m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" v-if="fields.otpType === 'STEAM'" class="field"
             ><label slot="label">{{ tr('Steam 密钥编码') }}</label><component :is="materialSelectTag" @input="fields.steamSecretEncoding = ($event.target as HTMLElement &amp; { value: EditorFields['steamSecretEncoding'] }).value" >
               <component :is="materialOptionTag" :selected.prop="String(fields.steamSecretEncoding ?? '') === String('base64')" value="base64">Base64（maFile / Android）</component>
               <component :is="materialOptionTag" :selected.prop="String(fields.steamSecretEncoding ?? '') === String('base32')" value="base32">Base32（OTP URI）</component>
@@ -1111,14 +1110,14 @@ const draftClose = useDraftClose(() => ({ fields, kind: kind.value, walletConten
               :type="revealSecret ? 'text' : 'password'"
               autocomplete="off"
             /><m3e-button slot="suffix" variant="text" type="button" toggle :selected.prop="revealSecret" @beforeinput.prevent @click="revealSecret = !revealSecret">{{ revealSecret ? tr('隐藏') : tr('显示') }}</m3e-button><small slot="hint">{{ tr('密钥只保存在加密密码库中；二维码在本机生成。') }}</small></m3e-form-field>
-<m3e-form-field v-field-label variant="filled" hide-required-marker class="field"
+<m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field"
             ><label slot="label">{{ tr('签发方') }}</label><input v-model="fields.issuer" /></m3e-form-field>
-<m3e-form-field v-field-label variant="filled" hide-required-marker class="field"
+<m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field"
             ><label slot="label">{{ tr('账户') }}</label><input v-model="fields.accountName"
           /></m3e-form-field>
-<m3e-form-field v-field-label variant="filled" hide-required-marker v-if="fields.otpType === 'HOTP'" class="field"
+<m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" v-if="fields.otpType === 'HOTP'" class="field"
             ><label slot="label">{{ tr('计数器') }}</label><input v-model="fields.counter" type="text" inputmode="numeric" pattern="[0-9]+" /></m3e-form-field>
-<m3e-form-field v-field-label variant="filled" hide-required-marker
+<m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always"
             v-if="fields.otpType === 'MOTP' || fields.otpType === 'YANDEX'"
             class="field"
             ><label slot="label">PIN {{ fields.otpType === "YANDEX" ? tr('（4-16 位数字）') : "" }}</label><input
@@ -1127,11 +1126,11 @@ const draftClose = useDraftClose(() => ({ fields, kind: kind.value, walletConten
               inputmode="numeric"
               autocomplete="off"
           /></m3e-form-field>
-<m3e-form-field v-field-label variant="filled" hide-required-marker v-if="fields.otpType === 'YANDEX'" class="field"
+<m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" v-if="fields.otpType === 'YANDEX'" class="field"
             ><label slot="label">{{ tr('PIN 长度') }}</label><input v-model="fields.pinLength" type="number" min="4" max="16" inputmode="numeric"
-          /></m3e-form-field></div><m3e-expansion-panel class="editor-disclosure field-wide" :open="false"><span slot="header"><span>{{ tr('导入与导出验证器') }}</span></span><div class="editor-disclosure-body editor-field-grid"><fieldset class="editor-fieldset field-wide otp-transfer">
+          /></m3e-form-field></div><m3e-expansion-panel class="editor-disclosure field-wide" :open="false"><span slot="header" class="editor-disclosure-head"><m3e-icon name="qr_code_2" aria-hidden="true" /><span>{{ tr('导入与导出验证器') }}</span></span><div class="editor-disclosure-body editor-field-grid"><fieldset class="editor-fieldset field-wide otp-transfer">
             <legend>{{ tr('二维码与 URI') }}</legend>
-            <m3e-form-field v-field-label variant="filled" hide-required-marker class="field"
+            <m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field"
               ><label slot="label">OTP URI</label><textarea
                 v-model="otpTransferInput"
                 rows="3"
@@ -1167,7 +1166,7 @@ const draftClose = useDraftClose(() => ({ fields, kind: kind.value, walletConten
             <p v-if="otpTransferStatus" class="supporting" aria-live="polite">
               {{ otpTransferStatus }}
             </p>
-          </fieldset></div></m3e-expansion-panel><m3e-expansion-panel class="editor-disclosure field-wide" :open="false"><span slot="header"><span>{{ tr('验证器高级设置') }}</span></span><div class="editor-disclosure-body editor-field-grid"><m3e-form-field v-field-label variant="filled" hide-required-marker
+          </fieldset></div></m3e-expansion-panel><m3e-expansion-panel class="editor-disclosure field-wide" :open="false"><span slot="header" class="editor-disclosure-head"><m3e-icon name="tune" aria-hidden="true" /><span>{{ tr('验证器高级设置') }}</span></span><div class="editor-disclosure-body editor-field-grid"><m3e-form-field v-field-label variant="filled" hide-required-marker
             v-if="fields.otpType !== 'STEAM' && fields.otpType !== 'MOTP'"
             class="field"
             ><label slot="label">{{ tr('算法') }}</label><component :is="materialSelectTag" @input="fields.algorithm = ($event.target as HTMLElement &amp; { value: EditorFields['algorithm'] }).value" >
@@ -1230,7 +1229,7 @@ const draftClose = useDraftClose(() => ({ fields, kind: kind.value, walletConten
                 >{{ tr('未知字段保持原样，用于 Monica Android 与 maFile 写回。') }}</small
               ></m3e-form-field></template
           ></div></m3e-expansion-panel></section>
-<section v-if="['card','identity','billing-address'].includes(kind)" class="editor-section"><h3>{{ tr('卡面与附件') }}</h3><WalletCardFace :item="buildCandidate(fields.title)" :owner="props.item" /><label v-choice-label><m3e-checkbox :checked.prop="fields.cardFaceEnabled" @input="fields.cardFaceEnabled=($event.target as any).checked"/><span>{{ tr('使用卡面图片') }}</span></label><template v-if="fields.cardFaceEnabled"><CardFaceImagePicker v-model="fields.cardFaceName" :owner="props.item" :providers="props.providers" /><m3e-form-field v-field-label variant="filled"><label slot="label">{{ tr('卡面显示模式') }}</label><component :is="materialSelectTag" @input="fields.cardFaceMode=($event.target as any).value"><component :is="materialOptionTag" v-for="mode in ['ALL','CARD_NUMBER_ONLY','HIDDEN']" :key="mode" :value="mode" :selected.prop="fields.cardFaceMode===mode">{{({ALL:tr('显示全部'),CARD_NUMBER_ONLY:tr('只显示卡号'),HIDDEN:tr('隐藏信息')} as Record<string, string>)[mode]}}</component></component></m3e-form-field><label v-choice-label><m3e-checkbox :checked.prop="fields.cardFaceBrand" @input="fields.cardFaceBrand=($event.target as any).checked"/><span>{{ tr('显示卡组织图标') }}</span></label></template></section>
+<section v-if="['card','identity','billing-address'].includes(kind)" class="editor-section"><div class="editor-section-head"><M3eIconBadge tone="surface" size="32px" icon-size="18px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="style" aria-hidden="true" /></M3eIconBadge><h3>{{ tr('卡面与附件') }}</h3></div><WalletCardFace :item="buildCandidate(fields.title)" :owner="props.item" /><label v-choice-label><m3e-checkbox :checked.prop="fields.cardFaceEnabled" @input="fields.cardFaceEnabled=($event.target as any).checked"/><span>{{ tr('使用卡面图片') }}</span></label><template v-if="fields.cardFaceEnabled"><CardFaceImagePicker v-model="fields.cardFaceName" :owner="props.item" :providers="props.providers" /><m3e-form-field v-field-label variant="filled" hide-subscript="always"><label slot="label">{{ tr('卡面显示模式') }}</label><component :is="materialSelectTag" @input="fields.cardFaceMode=($event.target as any).value"><component :is="materialOptionTag" v-for="mode in ['ALL','CARD_NUMBER_ONLY','HIDDEN']" :key="mode" :value="mode" :selected.prop="fields.cardFaceMode===mode">{{({ALL:tr('显示全部'),CARD_NUMBER_ONLY:tr('只显示卡号'),HIDDEN:tr('隐藏信息')} as Record<string, string>)[mode]}}</component></component></m3e-form-field><label v-choice-label><m3e-checkbox :checked.prop="fields.cardFaceBrand" @input="fields.cardFaceBrand=($event.target as any).checked"/><span>{{ tr('显示卡组织图标') }}</span></label></template></section>
 
 
 <WalletContentEditor v-if="isOrderedWallet" :key="kind" v-model="walletContentOrder" :sections="walletSections" :disabled="saving">
@@ -1433,9 +1432,13 @@ const draftClose = useDraftClose(() => ({ fields, kind: kind.value, walletConten
 </template>
 
 <style scoped>
-.wallet-pass-common-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
-.wallet-pass-common-grid m3e-form-field { width: 100%; min-width: 0; --m3e-form-field-container-shape: 4px; }
-.wallet-pass-common-grid m3e-form-field:first-child { --m3e-form-field-container-shape: 24px 24px 4px 4px; }
-.wallet-pass-common-grid m3e-form-field:last-child { --m3e-form-field-container-shape: 4px 4px 24px 24px; }
+.wallet-pass-common-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.wallet-pass-common-grid m3e-form-field { width: 100%; min-width: 0; --m3e-form-field-container-shape: 18px; }
 .mafile-password-backdrop { z-index: 1500; }
+@container vault-editor (max-width: 36rem) {
+  .wallet-pass-common-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 580px) {
+  .wallet-pass-common-grid { grid-template-columns: minmax(0, 1fr); }
+}
 </style>

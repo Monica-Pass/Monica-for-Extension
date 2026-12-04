@@ -741,13 +741,35 @@ m3e-theme > * {
   background: var(--md-sys-color-surface-container-lowest);
 }
 #root .material-editor-form .editor-basics {
-  background: color-mix(in srgb, var(--md-sys-color-primary-container) 12%, var(--md-sys-color-surface-container-lowest));
+  background: var(--md-sys-color-surface-container-lowest);
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-primary) 20%, transparent);
 }
-#root .material-editor-form .editor-extras.editor-content-list { padding: 0; background: transparent; gap: 8px; }
+#root .material-editor-form .editor-extras.editor-content-list { padding: 0; background: transparent; gap: 6px; }
+#root .material-editor-form .editor-extras.editor-content-list > h3 {
+  padding: 4px 4px 2px;
+  font-size: .8125rem;
+  font-weight: 600;
+  color: var(--md-sys-color-primary);
+}
+#root .material-editor-form m3e-expansion-panel.editor-disclosure {
+  margin: 0;
+  border-radius: 18px;
+  overflow: hidden;
+  background: var(--md-sys-color-surface-container-low);
+  --m3e-expansion-panel-container-color: transparent;
+  --m3e-expansion-panel-shape: 18px;
+  --m3e-expansion-panel-open-shape: 18px;
+  --m3e-expansion-panel-content-padding: 0 16px 14px;
+  transition: border-radius var(--m3e-spring-spatial);
+}
+#root .material-editor-form m3e-expansion-panel.editor-disclosure[open] {
+  border-radius: 20px;
+}
 #root .editor-section-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
 #root .editor-section-head h3 { font-size: .875rem; font-weight: 600; color: var(--md-sys-color-primary); }
 #root .material-editor-form :is(.editor-field-grid, .editor-meta-grid) { gap: 12px; }
-#root .material-editor-form m3e-form-field { --m3e-form-field-container-shape: 20px; }
+#root .material-editor-form m3e-form-field { --m3e-form-field-container-shape: 18px; }
+#root .material-editor-form .editor-well m3e-form-field { --m3e-form-field-container-shape: 16px; }
 
 #root .filter-dialog {
   border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 65%, transparent);
@@ -836,8 +858,155 @@ m3e-theme > * {
 #root [data-settings-page="protection"] m3e-expansion-panel.protection-disclosure[open] {
   border-radius: 20px;
 }
+/* ---------------------------------------------------------------------------
+   Provider Source Card Header & Status Pill + Backup Settings Card
+   --------------------------------------------------------------------------- */
+#root .source-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px 16px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+#root .source-card-head > .source-title {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+#root .source-card .state {
+  flex: 0 0 auto;
+  width: fit-content;
+  justify-self: start;
+  align-self: flex-start;
+  padding: 5px 12px;
+}
+
+#root .backup-settings-card {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+#root .backup-card-head {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+#root .backup-card-copy {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+#root .backup-card-copy h2 {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  overflow-wrap: anywhere;
+}
+#root .backup-card-copy p {
+  margin: 0;
+  font-size: .875rem;
+  line-height: 1.45;
+  color: var(--md-sys-color-on-surface-variant);
+  overflow-wrap: anywhere;
+}
+#root .backup-status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--md-sys-color-tertiary-container);
+  color: var(--md-sys-color-on-tertiary-container);
+  font-size: .8125rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+#root .backup-primary-well {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 20px;
+  background: var(--md-sys-color-surface-container-low);
+}
+#root .backup-primary-well > m3e-button {
+  max-width: 100%;
+}
+#root .backup-legacy-disclosure {
+  margin: 0;
+  border-radius: 18px;
+  background: var(--md-sys-color-surface-container-low);
+  overflow: hidden;
+  transition: border-radius var(--m3e-spring-spatial);
+}
+#root .backup-legacy-disclosure[open] {
+  border-radius: 20px;
+}
+#root .backup-legacy-disclosure > summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px;
+  min-height: 52px;
+  font-size: .875rem;
+  font-weight: 500;
+  color: var(--md-sys-color-on-surface-variant);
+  cursor: pointer;
+  transition: background-color var(--m3e-ease-effects), color var(--m3e-ease-effects);
+}
+#root .backup-legacy-disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+#root .backup-legacy-disclosure > summary:hover {
+  background: var(--md-sys-color-surface-container-high);
+  color: var(--md-sys-color-on-surface);
+}
+#root .backup-legacy-disclosure > summary > span {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+#root .backup-disclosure-icon,
+#root .backup-disclosure-chevron {
+  --m3e-icon-size: 20px;
+  flex: 0 0 auto;
+}
+#root .backup-disclosure-chevron {
+  transition: transform var(--m3e-spring-spatial);
+}
+#root .backup-legacy-disclosure[open] > summary .backup-disclosure-chevron {
+  transform: rotate(180deg);
+}
+#root .backup-legacy-body {
+  display: grid;
+  gap: 20px;
+  padding: 4px 16px 18px;
+}
+#root .backup-legacy-body > .settings-content + .settings-content {
+  padding-top: 18px;
+  border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 65%, transparent);
+}
+@media (max-width: 520px) {
+  #root .backup-card-head {
+    grid-template-columns: 44px minmax(0, 1fr);
+  }
+  #root .backup-status-pill {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+  #root .backup-primary-well > m3e-button {
+    width: 100%;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
-  #root [data-settings-page="protection"] m3e-expansion-panel.protection-disclosure {
+  #root [data-settings-page="protection"] m3e-expansion-panel.protection-disclosure,
+  #root .material-editor-form m3e-expansion-panel.editor-disclosure,
+  #root .backup-legacy-disclosure,
+  #root .backup-legacy-disclosure > summary,
+  #root .backup-disclosure-chevron {
     transition: none;
   }
 }

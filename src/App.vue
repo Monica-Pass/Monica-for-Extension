@@ -3236,8 +3236,8 @@ function errorCode(error: unknown): string | undefined {
           <PasswordProjectPendingRestores :providers="providers" :runtime-statuses="mdbx2RuntimeStatuses" :revision="removalRevision" @unlock="openMdbx2Dialog" @completed="handleMdbx2BatchTransferCompleted" />
           <div class="provider-list" :aria-label="tr('已连接的密码源')">
             <m3e-card v-for="provider in mdbx2Providers" :key="provider.id" variant="filled" class="motion-card source-card" :data-home-provider-id="provider.id" tabindex="-1"><div slot="content" class="stack">
-              <div class="source-title"><M3eIconBadge class="source-icon" :tone="providerTone('mdbx2')" size="48px" icon-size="24px" aria-hidden="true"><m3e-icon name="database"></m3e-icon></M3eIconBadge><div><h2>{{ provider.name }}</h2><p>{{ String(provider.config.remotePath || tr('本机加密工作副本')) }}</p></div></div>
-              <span class="state" :class="mdbx2StateClass(provider)">{{ mdbx2StateLabel(provider) }}</span>
+              <div class="source-card-head"><div class="source-title"><M3eIconBadge class="source-icon" :tone="providerTone('mdbx2')" size="48px" icon-size="24px" aria-hidden="true"><m3e-icon name="database"></m3e-icon></M3eIconBadge><div><h2>{{ provider.name }}</h2><p>{{ String(provider.config.remotePath || tr('本机加密工作副本')) }}</p></div></div>
+              <span class="state" :class="mdbx2StateClass(provider)">{{ mdbx2StateLabel(provider) }}</span></div>
               <p v-if="provider.lastError" class="form-error">{{ provider.lastError }}</p>
               <div class="mdbx2-card-facts" :aria-label="tr('MDBX2 状态摘要')">
                 <span><strong>{{ mdbx2RuntimeFor(provider.id)?.open ? tr('已解锁') : tr('已锁定') }}</strong><small>{{ tr('本机副本') }}</small></span>
@@ -3264,8 +3264,8 @@ function errorCode(error: unknown): string | undefined {
               </div>
             </div></m3e-card>
             <m3e-card v-for="provider in webDavProviders" :key="provider.id" variant="filled" class="motion-card source-card" :data-home-provider-id="provider.id" tabindex="-1"><div slot="content" class="stack">
-              <div class="source-title"><M3eIconBadge class="source-icon" :tone="providerTone('webdav')" size="48px" icon-size="24px" aria-hidden="true"><m3e-icon name="folder_copy"></m3e-icon></M3eIconBadge><div><h2>{{ provider.name }}</h2><p>{{ webDavEndpointLabel(provider) }}</p></div></div>
-              <span class="state" :class="provider.lastError || conflictsFor(provider.id).length ? 'state-attention' : 'state-healthy'">{{ conflictsFor(provider.id).length ? tr('{0} 个冲突', { 0: conflictsFor(provider.id).length }) : provider.lastError ? tr('需要处理') : provider.lastSyncAt ? tr('已同步') : tr('已连接') }}</span>
+              <div class="source-card-head"><div class="source-title"><M3eIconBadge class="source-icon" :tone="providerTone('webdav')" size="48px" icon-size="24px" aria-hidden="true"><m3e-icon name="folder_copy"></m3e-icon></M3eIconBadge><div><h2>{{ provider.name }}</h2><p>{{ webDavEndpointLabel(provider) }}</p></div></div>
+              <span class="state" :class="provider.lastError || conflictsFor(provider.id).length ? 'state-attention' : 'state-healthy'">{{ conflictsFor(provider.id).length ? tr('{0} 个冲突', { 0: conflictsFor(provider.id).length }) : provider.lastError ? tr('需要处理') : provider.lastSyncAt ? tr('已同步') : tr('已连接') }}</span></div>
               <p v-if="provider.lastError" class="form-error">{{ provider.lastError }}</p>
               <p v-if="queueFor(provider.id)" class="supporting">{{ tr('同步队列：{0} 项', { 0: queueFor(provider.id)?.pending ?? 0 }) }}<span v-if="queueFor(provider.id)?.failed">{{ tr('· {0} 项失败 · 已尝试 {1}/5 次', { 0: queueFor(provider.id)?.failed, 1: queueFor(provider.id)?.maxAttempts }) }}</span></p>
               <div v-for="conflict in conflictsFor(provider.id)" :key="conflict.id" class="provider-conflict"><strong>{{ conflictTitle(conflict) }}</strong><p>{{ tr(conflict.reason) }}</p><small>{{ tr('检测于 {0}；敏感字段不在此处显示。', { 0: new Date(conflict.detectedAt).toLocaleString(locale) }) }}</small><NativeRecoveryActions v-if="conflict.nativeReview" :conflict="conflict" :busy="Boolean(webDavBusy)" @inspect="inspectNativeDraft(conflict)" @resolve="resolveProviderConflict(conflict, $event)" /><div v-else-if="conflict.local || conflict.remote" class="conflict-actions"><m3e-button v-if="conflict.local" variant="tonal" :disabled="Boolean(webDavBusy)" @click="resolveProviderConflict(conflict, 'keep-local')">{{ tr('保留浏览器版本') }}</m3e-button><m3e-button variant="text" :disabled="Boolean(webDavBusy)" @click="resolveProviderConflict(conflict, 'use-remote')">{{ conflict.remote ? tr('采用 Android 版本') : tr('接受远端删除') }}</m3e-button></div></div>
@@ -3273,8 +3273,8 @@ function errorCode(error: unknown): string | undefined {
               <div class="source-actions"><m3e-button v-if="activeSyncProviderId === provider.id" variant="text" @click="cancelProviderSync(provider)"><m3e-icon slot="icon" name="cancel"></m3e-icon>{{ tr('取消同步') }}</m3e-button><m3e-button v-else variant="tonal" :disabled="Boolean(webDavBusy)" @click="syncProvider(provider)"><m3e-icon slot="icon" name="sync"></m3e-icon>{{ queueFor(provider.id)?.failed ? tr('重试同步') : tr('立即同步') }}</m3e-button><m3e-icon-button :aria-label="tr('编辑 WebDAV')" @click="editWebDav(provider)"><m3e-icon name="edit"></m3e-icon></m3e-icon-button><m3e-icon-button :aria-label="tr('移除 WebDAV')" @click="removeProvider(provider)"><m3e-icon name="delete"></m3e-icon></m3e-icon-button></div>
             </div></m3e-card>
             <m3e-card v-for="provider in keePassProviders" :key="provider.id" variant="filled" class="motion-card source-card" :data-home-provider-id="provider.id" tabindex="-1"><div slot="content" class="stack" :aria-busy="activeKeePassProviderId === provider.id && Boolean(keePassBusy)">
-              <div class="source-title"><M3eIconBadge class="source-icon" :tone="providerTone(provider.config.sourceMode === 'onedrive' ? 'onedrive' : 'keepass')" size="48px" icon-size="24px" aria-hidden="true"><m3e-icon :name="provider.config.sourceMode === 'onedrive' ? 'cloud' : 'key'"></m3e-icon></M3eIconBadge><div><h2>{{ provider.name }}</h2><p>{{ String(provider.config.sourceMode === 'onedrive' ? provider.config.fileName || 'OneDrive KDBX' : isRemoteKeePass(provider) ? provider.config.remotePath || 'WebDAV KDBX' : provider.config.fileName || tr('请选择 .kdbx 文件')) }}</p></div></div>
-              <span class="state" :class="keePassStateClass(provider)" aria-live="polite">{{ keePassStateLabel(provider) }}</span>
+              <div class="source-card-head"><div class="source-title"><M3eIconBadge class="source-icon" :tone="providerTone(provider.config.sourceMode === 'onedrive' ? 'onedrive' : 'keepass')" size="48px" icon-size="24px" aria-hidden="true"><m3e-icon :name="provider.config.sourceMode === 'onedrive' ? 'cloud' : 'key'"></m3e-icon></M3eIconBadge><div><h2>{{ provider.name }}</h2><p>{{ String(provider.config.sourceMode === 'onedrive' ? provider.config.fileName || 'OneDrive KDBX' : isRemoteKeePass(provider) ? provider.config.remotePath || 'WebDAV KDBX' : provider.config.fileName || tr('请选择 .kdbx 文件')) }}</p></div></div>
+              <span class="state" :class="keePassStateClass(provider)" aria-live="polite">{{ keePassStateLabel(provider) }}</span></div>
 
               <template v-if="isRemoteKeePass(provider)">
                 <KeePassSourceStatus :status="keePassRemoteStatusFor(provider.id)" />
@@ -3341,7 +3341,7 @@ function errorCode(error: unknown): string | undefined {
               @logout="logoutBitwarden"
               @remove="removeProvider"
             />
-            <m3e-card variant="filled" class="motion-card source-card" data-home-provider-id="local" tabindex="-1"><div slot="content" class="stack"><div class="source-title"><M3eIconBadge class="source-icon" :tone="providerTone('local')" size="48px" icon-size="24px" aria-hidden="true"><m3e-icon name="database"></m3e-icon></M3eIconBadge><div><h2>{{ tr('Monica 本地库') }}</h2><p>{{ tr('仅保存在此浏览器，内容已加密。') }}</p></div></div><p class="supporting">{{ externalProviders.length ? tr('可与外部密码源并存。') : tr('当前唯一的密码源。') }}</p><span class="state state-healthy">{{ tr('已连接') }}</span><div class="source-actions"><m3e-button variant="tonal" @click="openMdbx2BatchTransfer()"><m3e-icon slot="icon" name="drive_file_move" />{{ tr('批量传输') }}</m3e-button><m3e-button variant="text" :disabled="diagnosticBusy" @click="exportProviderDiagnostics"><m3e-icon slot="icon" name="download"></m3e-icon>{{ diagnosticBusy ? tr('正在导出…') : tr('导出脱敏诊断') }}</m3e-button></div></div></m3e-card>
+            <m3e-card variant="filled" class="motion-card source-card" data-home-provider-id="local" tabindex="-1"><div slot="content" class="stack"><div class="source-card-head"><div class="source-title"><M3eIconBadge class="source-icon" :tone="providerTone('local')" size="48px" icon-size="24px" aria-hidden="true"><m3e-icon name="database"></m3e-icon></M3eIconBadge><div><h2>{{ tr('Monica 本地库') }}</h2><p>{{ tr('仅保存在此浏览器，内容已加密。') }}</p></div></div><span class="state state-healthy">{{ tr('已连接') }}</span></div><p class="supporting">{{ externalProviders.length ? tr('可与外部密码源并存。') : tr('当前唯一的密码源。') }}</p><div class="source-actions"><m3e-button variant="tonal" @click="openMdbx2BatchTransfer()"><m3e-icon slot="icon" name="drive_file_move" aria-hidden="true" />{{ tr('批量传输') }}</m3e-button><m3e-button variant="text" :disabled="diagnosticBusy" @click="exportProviderDiagnostics"><m3e-icon slot="icon" name="download" aria-hidden="true"></m3e-icon>{{ diagnosticBusy ? tr('正在导出…') : tr('导出脱敏诊断') }}</m3e-button></div></div></m3e-card>
           </div>
         </section>
 
@@ -3390,17 +3390,38 @@ function errorCode(error: unknown): string | undefined {
               @refresh="refreshWindowsHelloStatus"
             />
           </template>
-          <template #backup><p class="supporting">{{ tr('备份全部数据，并核对各密码库的包含范围。') }}</p><m3e-button variant="filled" type="button" @click="unifiedBackupDialogOpen = true">{{ tr('备份全部数据与恢复') }}</m3e-button><details class="legacy-backup-options"><summary>{{ tr('其他备份格式与本机恢复') }}</summary><section class="settings-content" aria-labelledby="settings-backup-heading"><h2 id="settings-backup-heading">{{ tr('加密整库备份') }}</h2><p class="supporting">{{ tr('使用独立密码加密备份。') }}</p>
-            <m3e-button variant="tonal" :aria-label="tr('导出加密整库备份')" :disabled="Boolean(securityBusy)" @click="openExportBackupDialog"><m3e-icon slot="icon" name="encrypted"></m3e-icon>{{ securityBusy === 'export' ? tr('正在导出…') : tr('导出备份') }}</m3e-button>
-            <label class="file-action"><m3e-icon name="upload"></m3e-icon><span>{{ tr('选择加密整库备份') }}</span><input type="file" accept="application/json,.json" @change="selectEncryptedBackup" /></label>
-            <template v-if="selectedEncryptedBackup">
-              <p class="supporting">{{ tr('已选择：{0}', { 0: selectedEncryptedBackupName }) }}</p>
-              <SettingsPasswordField v-model="restoreForm.backupPassword" :label="tr('备份密码')" autocomplete="current-password" />
-              <SettingsPasswordField v-model="restoreForm.currentPassword" :label="tr('恢复前的当前主密码')" autocomplete="current-password" :hint="restoreCurrentPasswordHint" />
-              <m3e-button variant="filled" :disabled="Boolean(securityBusy)" @click="restoreEncryptedVault">{{ securityBusy === 'restore' ? tr('正在验证并恢复…') : tr('验证并替换当前密码库') }}</m3e-button>
-            </template><p v-if="securityError" class="form-error" role="alert">{{ securityError }}</p></section>
-<VaultStoragePanel @export-recovery="exportRecoveryCopy" />
-</details></template>
+          <template #backup>
+            <section class="settings-content backup-settings-card" aria-labelledby="unified-backup-heading">
+              <header class="backup-card-head">
+                <M3eIconBadge class="backup-card-badge" tone="tertiary" size="44px" icon-size="22px" :animate-on-hover="false" aria-hidden="true">
+                  <m3e-icon name="encrypted" aria-hidden="true" />
+                </M3eIconBadge>
+                <div class="backup-card-copy">
+                  <h2 id="unified-backup-heading">{{ tr('统一加密备份与恢复') }}</h2>
+                  <p>{{ tr('备份全部数据，并核对各密码库的包含范围。') }}</p>
+                </div>
+                <span class="backup-status-pill">{{ tr('独立加密') }}</span>
+              </header>
+              <div class="backup-primary-well">
+                <m3e-button variant="filled" type="button" @click="unifiedBackupDialogOpen = true"><m3e-icon slot="icon" name="backup" aria-hidden="true" />{{ tr('备份全部数据与恢复') }}</m3e-button>
+              </div>
+              <details class="legacy-backup-options backup-legacy-disclosure">
+                <summary><m3e-icon class="backup-disclosure-icon" name="restore_page" aria-hidden="true" /><span>{{ tr('其他备份格式与本机恢复') }}</span><m3e-icon class="backup-disclosure-chevron" name="expand_more" aria-hidden="true" /></summary>
+                <div class="backup-legacy-body">
+                  <section class="settings-content" aria-labelledby="settings-backup-heading"><h2 id="settings-backup-heading">{{ tr('加密整库备份') }}</h2><p class="supporting">{{ tr('使用独立密码加密备份。') }}</p>
+                    <m3e-button variant="tonal" :aria-label="tr('导出加密整库备份')" :disabled="Boolean(securityBusy)" @click="openExportBackupDialog"><m3e-icon slot="icon" name="encrypted" aria-hidden="true"></m3e-icon>{{ securityBusy === 'export' ? tr('正在导出…') : tr('导出备份') }}</m3e-button>
+                    <label class="file-action"><m3e-icon name="upload" aria-hidden="true"></m3e-icon><span>{{ tr('选择加密整库备份') }}</span><input type="file" accept="application/json,.json" @change="selectEncryptedBackup" /></label>
+                    <template v-if="selectedEncryptedBackup">
+                      <p class="supporting">{{ tr('已选择：{0}', { 0: selectedEncryptedBackupName }) }}</p>
+                      <SettingsPasswordField v-model="restoreForm.backupPassword" :label="tr('备份密码')" autocomplete="current-password" />
+                      <SettingsPasswordField v-model="restoreForm.currentPassword" :label="tr('恢复前的当前主密码')" autocomplete="current-password" :hint="restoreCurrentPasswordHint" />
+                      <m3e-button variant="filled" :disabled="Boolean(securityBusy)" @click="restoreEncryptedVault">{{ securityBusy === 'restore' ? tr('正在验证并恢复…') : tr('验证并替换当前密码库') }}</m3e-button>
+                    </template><p v-if="securityError" class="form-error" role="alert">{{ securityError }}</p></section>
+                  <VaultStoragePanel @export-recovery="exportRecoveryCopy" />
+                </div>
+              </details>
+            </section>
+          </template>
         </SettingsNavigation>
         <ListPagination :page="listPagination.page.value" :total="listTotal" target="main-content" @change="listPagination.change" />
         </div>
