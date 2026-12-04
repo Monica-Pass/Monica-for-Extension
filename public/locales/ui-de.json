@@ -4387,5 +4387,19 @@
   "在下方显示邀请，或输入另一台设备的邀请。": "Zeigen Sie unten eine Einladung an oder geben Sie die des anderen Geräts ein.",
   "同步与接收": "Synchronisieren und empfangen",
   "配对后选择设备开始同步；接收前核对并确认内容。": "Wählen Sie nach dem Koppeln ein Gerät zur Synchronisierung. Prüfen und bestätigen Sie Inhalte vor dem Empfang.",
-  "本次同步已完成。": "Diese Synchronisierung ist abgeschlossen."
+  "本次同步已完成。": "Diese Synchronisierung ist abgeschlossen.",
+  "显示密码": "Passwort anzeigen",
+  "隐藏密码": "Passwort ausblenden",
+  "当前为设备密钥保护": "Derzeit mit Geräteschlüssel geschützt",
+  "当前为主密码保护": "Derzeit mit Master-Passwort geschützt",
+  "管理密码库保护方式": "Tresor-Schutzmodus verwalten",
+  "保护方式说明": "Hinweise zum Schutzmodus",
+  "留空新主密码并保存可切换为设备密钥模式。": "Lassen Sie das neue Master-Passwort leer und speichern Sie, um zum Geräteschlüssel-Modus zu wechseln.",
+  "无操作超时后自动锁定": "Bei Inaktivität automatisch sperren",
+  "常用锁定时间": "Häufige Sperrzeiten",
+  "计时说明": "Hinweise zum Timer",
+  "密码与验证码到期清理，锁库时提前清理": "Löscht kopierte Passwörter und Codes bei Ablauf oder Tresorsperre",
+  "清理范围说明": "Hinweise zum Bereinigungsumfang",
+  "转换为设备密钥后可使用 Windows Hello。": "Wechseln Sie zum Geräteschlüssel-Schutz, um Windows Hello zu verwenden.",
+  "解锁机制说明": "So funktioniert das Entsperren"
 }

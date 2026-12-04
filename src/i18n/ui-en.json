@@ -4387,5 +4387,19 @@
   "在下方显示邀请，或输入另一台设备的邀请。": "Show an invitation below, or enter one from the other device.",
   "同步与接收": "Sync and receive",
   "配对后选择设备开始同步；接收前核对并确认内容。": "After pairing, select a device to sync. Review and confirm content before receiving.",
-  "本次同步已完成。": "This sync is complete."
+  "本次同步已完成。": "This sync is complete.",
+  "显示密码": "Show password",
+  "隐藏密码": "Hide password",
+  "当前为设备密钥保护": "Protected with device key",
+  "当前为主密码保护": "Protected with master password",
+  "管理密码库保护方式": "Manage vault protection mode",
+  "保护方式说明": "Protection details",
+  "留空新主密码并保存可切换为设备密钥模式。": "Leave the new master password blank and save to switch to device-key mode.",
+  "无操作超时后自动锁定": "Lock automatically after inactivity",
+  "常用锁定时间": "Quick lock presets",
+  "计时说明": "Timer details",
+  "密码与验证码到期清理，锁库时提前清理": "Clears copied passwords and codes on expiry or vault lock",
+  "清理范围说明": "Cleanup scope details",
+  "转换为设备密钥后可使用 Windows Hello。": "Switch to device-key protection to use Windows Hello.",
+  "解锁机制说明": "How unlocking works"
 }

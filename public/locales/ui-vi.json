@@ -4387,5 +4387,19 @@
   "在下方显示邀请，或输入另一台设备的邀请。": "Hiển thị lời mời bên dưới hoặc nhập lời mời từ thiết bị kia.",
   "同步与接收": "Đồng bộ và nhận",
   "配对后选择设备开始同步；接收前核对并确认内容。": "Sau khi ghép đôi, chọn thiết bị để đồng bộ. Kiểm tra và xác nhận nội dung trước khi nhận.",
-  "本次同步已完成。": "Lần đồng bộ này đã hoàn tất."
+  "本次同步已完成。": "Lần đồng bộ này đã hoàn tất.",
+  "显示密码": "Hiện mật khẩu",
+  "隐藏密码": "Ẩn mật khẩu",
+  "当前为设备密钥保护": "Đang bảo vệ bằng khóa thiết bị",
+  "当前为主密码保护": "Đang bảo vệ bằng mật khẩu chính",
+  "管理密码库保护方式": "Quản lý chế độ bảo vệ kho",
+  "保护方式说明": "Chi tiết chế độ bảo vệ",
+  "留空新主密码并保存可切换为设备密钥模式。": "Để trống mật khẩu chính mới và lưu để chuyển sang chế độ khóa thiết bị.",
+  "无操作超时后自动锁定": "Tự động khóa khi không hoạt động",
+  "常用锁定时间": "Mốc thời gian khóa nhanh",
+  "计时说明": "Chi tiết bộ hẹn giờ",
+  "密码与验证码到期清理，锁库时提前清理": "Xóa mật khẩu và mã đã sao chép khi hết hạn hoặc khi khóa kho",
+  "清理范围说明": "Chi tiết phạm vi dọn dẹp",
+  "转换为设备密钥后可使用 Windows Hello。": "Chuyển sang bảo vệ bằng khóa thiết bị để dùng Windows Hello.",
+  "解锁机制说明": "Cách thức mở khóa"
 }

@@ -815,3 +815,29 @@ m3e-theme > * {
   #root .filter-dialog { max-inline-size: calc(100vw - 16px); max-block-size: calc(100dvh - 16px); }
   #root :is(.editor-dialog-heading, .filter-dialog-heading) { gap: 10px; }
 }
+
+/* ---------------------------------------------------------------------------
+   Protection Settings Page (Expressive Cards, Inset Wells & Disclosures)
+   --------------------------------------------------------------------------- */
+#root .auto-lock-field input[type="number"] {
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+#root .auto-lock-field input[type="number"]::-webkit-outer-spin-button,
+#root .auto-lock-field input[type="number"]::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+#root [data-settings-page="protection"] m3e-expansion-panel.protection-disclosure {
+  border-radius: 18px;
+  overflow: hidden;
+  transition: border-radius var(--m3e-spring-spatial);
+}
+#root [data-settings-page="protection"] m3e-expansion-panel.protection-disclosure[open] {
+  border-radius: 20px;
+}
+@media (prefers-reduced-motion: reduce) {
+  #root [data-settings-page="protection"] m3e-expansion-panel.protection-disclosure {
+    transition: none;
+  }
+}

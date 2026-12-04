@@ -84,6 +84,15 @@ if (FilterChip && Array.isArray(FilterChip.elementStyles)) {
       .wrapper {
         min-width: 0;
       }
+      /* Keep the reserved checkmark column fixed throughout selection. The
+         upstream margin transition otherwise briefly changes the chip width. */
+      :host(:not(:is(:state(--with-icon), :--with-icon))) .wrapper {
+        padding-inline-start: var(--m3e-chip-with-icon-padding-start, 0.5rem);
+      }
+      :host(:not(:is(:state(--with-icon), :--with-icon))) .icon {
+        margin-inline-start: 0;
+        transition: none;
+      }
       .icon {
         width: var(--m3e-chip-icon-size, 18px);
         height: var(--m3e-chip-icon-size, 18px);

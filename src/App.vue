@@ -38,6 +38,8 @@ import AutomaticSyncSettings from "./components/AutomaticSyncSettings.vue";
 import AuthenticatedExportDialog from './components/AuthenticatedExportDialog.vue';
 import ClipboardSettings from './components/ClipboardSettings.vue';
 import AutoLockSettings from './components/AutoLockSettings.vue';
+import ProtectionModeCard from './components/ProtectionModeCard.vue';
+import WindowsHelloCard from './components/WindowsHelloCard.vue';
 import VaultStoragePanel from './components/VaultStoragePanel.vue';
 import RuntimeDiagnostics from './components/RuntimeDiagnostics.vue';
 import ExtensionUpdates from './components/ExtensionUpdates.vue';
@@ -3365,23 +3367,29 @@ function errorCode(error: unknown): string | undefined {
           </template>
           <template #transfer><ImportExportSettings :items="vaultItems" :mode="protectionMode" :hello-available="Boolean(windowsHelloStatus?.unlockAvailable)" @imported="refreshItems" @busy="settingsChildBusy = $event" @backup="settingsPage = 'backup'" @mdbx="openMdbx2Dialog(undefined, 'local')" /></template>
           <template #exclusions><AutofillSitePolicyPage @close="settingsPage = 'home'" @saved="refreshAutofillSitePolicy" @busy="settingsChildBusy = $event" /></template>
-          <template #protection><section class="settings-content" aria-labelledby="settings-protection-heading"><h2 id="settings-protection-heading">{{ tr('更改保护方式') }}</h2><p class="settings-safety-note">{{ tr('建议使用长而独立的主密码；设备密钥模式依赖浏览器与操作系统保护。') }}</p>
-                <SettingsPasswordField v-model="passwordChange.currentPassword" :label="tr('当前主密码（设备密钥模式留空）')" autocomplete="current-password" />
-                <SettingsPasswordField v-model="passwordChange.newPassword" :label="tr('新主密码（可选）')" :minlength="passwordChange.newPassword ? MIN_MASTER_PASSWORD_LENGTH : undefined" autocomplete="new-password" />
-                <SettingsPasswordField v-model="passwordChange.confirmation" :label="tr('确认新主密码')" :minlength="passwordChange.confirmation ? MIN_MASTER_PASSWORD_LENGTH : undefined" autocomplete="new-password" />
-                <m3e-button variant="filled" :disabled="Boolean(securityBusy)" @click="changeMasterPassword">{{ securityBusy === 'password' ? tr('正在重新加密…') : tr('更改主密码') }}</m3e-button>
-                <p v-if="securityError" class="form-error" role="alert">{{ securityError }}</p></section>
-<section class="settings-content"><AutoLockSettings @busy="settingsChildBusy = $event" /></section>
-<section class="settings-content"><ClipboardSettings /></section>
-<section class="settings-content windows-hello-card" aria-labelledby="settings-hello-heading"><h2 id="settings-hello-heading">Windows Hello</h2><p class="supporting">{{ tr('使用 Windows Hello 保护设备密钥；私钥不离开本机。') }}</p>
-            <div v-if="windowsHelloStatus" class="hello-status-grid" aria-live="polite"><span><strong>{{ windowsHelloStatus.native.available ? tr('设备可用') : tr('设备不可用') }}</strong><small>{{ tr('平台验证器') }}</small></span><span><strong>{{ windowsHelloStatus.vaultEnrolled ? windowsHelloStatus.bindingConsistent ? tr('已注册') : tr('绑定异常') : tr('未注册') }}</strong><small>{{ tr('当前密码库') }}</small></span><span><strong>{{ windowsHelloStatus.protectionMode === 'device-key' ? tr('设备密钥') : windowsHelloStatus.protectionMode === 'master-password' ? tr('主密码') : tr('未知') }}</strong><small>{{ tr('保护方式') }}</small></span></div>
-            <p v-if="windowsHelloStatus && !windowsHelloStatus.native.available" class="supporting">{{ tr('Windows Hello Host 或平台验证器当前不可用。') }}</p>
-            <p v-else-if="windowsHelloStatus?.protectionMode === 'master-password'" class="supporting">{{ tr('当前使用主密码保护。转换为设备密钥后才能使用 Windows Hello 免输入解锁。') }}</p>
-            <p v-else-if="windowsHelloStatus?.vaultEnrolled && !windowsHelloStatus.bindingConsistent" class="supporting">{{ tr('加密密码库记录与 Native Host 本机凭据不一致。当前保持锁定；撤销失效绑定后可重新注册。') }}</p>
-            <p v-else-if="windowsHelloStatus?.vaultEnrolled" class="supporting">{{ tr('每次自动锁定后需要重新完成系统验证；取消、超时和 Native Host 异常均保持锁定。') }}</p>
-            <p v-else class="supporting">{{ tr('解锁密码库后即可注册本机凭据。') }}</p>
-            <div class="source-actions"><m3e-button v-if="!windowsHelloStatus?.vaultEnrolled" variant="filled" :aria-label="tr('注册 Windows Hello 本机凭据')" :disabled="Boolean(windowsHelloBusy) || windowsHelloStatus?.protectionMode !== 'device-key' || !windowsHelloStatus?.native.available" @click="enrollWindowsHello"><m3e-icon slot="icon" name="fingerprint"></m3e-icon>{{ windowsHelloBusy === 'enroll' ? tr('正在注册…') : tr('注册本机凭据') }}</m3e-button><m3e-button v-else variant="text" :disabled="Boolean(windowsHelloBusy)" @click="revokeWindowsHello"><m3e-icon slot="icon" name="delete"></m3e-icon>{{ windowsHelloBusy === 'revoke' ? tr('正在撤销…') : tr('撤销本机绑定') }}</m3e-button><m3e-button variant="text" :disabled="Boolean(windowsHelloBusy)" @click="refreshWindowsHelloStatus"><m3e-icon slot="icon" name="refresh"></m3e-icon>{{ tr('刷新状态') }}</m3e-button></div>
-            <p v-if="windowsHelloError" class="form-error" role="alert">{{ windowsHelloError }}</p></section></template>
+          <template #protection>
+            <ProtectionModeCard
+              v-model:current-password="passwordChange.currentPassword"
+              v-model:new-password="passwordChange.newPassword"
+              v-model:confirmation="passwordChange.confirmation"
+              :mode="windowsHelloProtectionMode"
+              :min-length="MIN_MASTER_PASSWORD_LENGTH"
+              :busy="Boolean(securityBusy)"
+              :saving="securityBusy === 'password'"
+              :error="securityError"
+              @submit="changeMasterPassword"
+            />
+            <AutoLockSettings @busy="settingsChildBusy = $event" />
+            <ClipboardSettings />
+            <WindowsHelloCard
+              :status="windowsHelloStatus"
+              :busy="windowsHelloBusy"
+              :error="windowsHelloError"
+              @enroll="enrollWindowsHello"
+              @revoke="revokeWindowsHello"
+              @refresh="refreshWindowsHelloStatus"
+            />
+          </template>
           <template #backup><p class="supporting">{{ tr('备份全部数据，并核对各密码库的包含范围。') }}</p><m3e-button variant="filled" type="button" @click="unifiedBackupDialogOpen = true">{{ tr('备份全部数据与恢复') }}</m3e-button><details class="legacy-backup-options"><summary>{{ tr('其他备份格式与本机恢复') }}</summary><section class="settings-content" aria-labelledby="settings-backup-heading"><h2 id="settings-backup-heading">{{ tr('加密整库备份') }}</h2><p class="supporting">{{ tr('使用独立密码加密备份。') }}</p>
             <m3e-button variant="tonal" :aria-label="tr('导出加密整库备份')" :disabled="Boolean(securityBusy)" @click="openExportBackupDialog"><m3e-icon slot="icon" name="encrypted"></m3e-icon>{{ securityBusy === 'export' ? tr('正在导出…') : tr('导出备份') }}</m3e-button>
             <label class="file-action"><m3e-icon name="upload"></m3e-icon><span>{{ tr('选择加密整库备份') }}</span><input type="file" accept="application/json,.json" @change="selectEncryptedBackup" /></label>

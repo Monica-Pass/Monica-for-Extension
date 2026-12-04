@@ -117,7 +117,18 @@ test('common settings act directly while grouped configuration pages retain focu
       await home.locator(`[data-settings-entry="${id}"]`).click();
       const secondary = page.locator(`[data-settings-page="${id}"]`);
       await expect(secondary).toBeVisible(); await expect(secondary.locator('h1')).toBeFocused();
-      await expect(secondary.locator('m3e-expansion-panel,m3e-dialog,[role="dialog"]')).toHaveCount(0);
+      await expect(secondary.locator('m3e-dialog,[role="dialog"]')).toHaveCount(0);
+      if (id === 'protection') {
+        const details = secondary.locator('m3e-expansion-panel');
+        await expect(details).toHaveCount(4);
+        await expect(secondary.locator('m3e-expansion-panel[open]')).toHaveCount(0);
+        // Settings remain immediately usable; only explanatory text is folded.
+        await expect(details.locator('input,m3e-button,m3e-switch,m3e-filter-chip')).toHaveCount(0);
+        await expect(secondary.getByLabel('新主密码（可选）', {exact: true})).toBeVisible();
+        await expect(secondary.getByText('留空新主密码并保存可切换为设备密钥模式。')).toBeVisible();
+      } else {
+        await expect(secondary.locator('m3e-expansion-panel')).toHaveCount(0);
+      }
       await secondary.locator('[data-settings-back]').click();
       await expect(home.locator(`[data-settings-entry="${id}"]`)).toBeFocused();
     }

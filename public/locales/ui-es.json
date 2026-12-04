@@ -4387,5 +4387,19 @@
   "在下方显示邀请，或输入另一台设备的邀请。": "Muestra una invitación abajo o introduce la del otro dispositivo.",
   "同步与接收": "Sincronizar y recibir",
   "配对后选择设备开始同步；接收前核对并确认内容。": "Tras emparejar, selecciona un dispositivo para sincronizar. Revisa y confirma el contenido antes de recibirlo.",
-  "本次同步已完成。": "Esta sincronización ha finalizado."
+  "本次同步已完成。": "Esta sincronización ha finalizado.",
+  "显示密码": "Mostrar contraseña",
+  "隐藏密码": "Ocultar contraseña",
+  "当前为设备密钥保护": "Protegido con clave de dispositivo",
+  "当前为主密码保护": "Protegido con contraseña maestra",
+  "管理密码库保护方式": "Administrar modo de protección de la bóveda",
+  "保护方式说明": "Detalles de protección",
+  "留空新主密码并保存可切换为设备密钥模式。": "Deja en blanco la nueva contraseña maestra y guarda para cambiar al modo de clave de dispositivo.",
+  "无操作超时后自动锁定": "Bloquear automáticamente tras inactividad",
+  "常用锁定时间": "Tiempos de bloqueo rápidos",
+  "计时说明": "Detalles del temporizador",
+  "密码与验证码到期清理，锁库时提前清理": "Borra contraseñas y códigos copiados al vencer o al bloquear la bóveda",
+  "清理范围说明": "Detalles del alcance de limpieza",
+  "转换为设备密钥后可使用 Windows Hello。": "Cambia a la protección con clave de dispositivo para usar Windows Hello.",
+  "解锁机制说明": "Cómo funciona el desbloqueo"
 }
