@@ -13,7 +13,7 @@
 - [ANDROID_BACKUP_COMPATIBILITY.md](ANDROID_BACKUP_COMPATIBILITY.md) — Android WebDAV 备份格式兼容契约：功能组状态矩阵、字段保留要求与验收证据，改备份编解码时核对。
 - [ARCHITECTURE.md](ARCHITECTURE.md) — 信任边界、加密信封、后台/内容脚本数据流等核心架构约定；排查填充、锁定、帧校验或加解密行为时先查此篇。
 - [BITWARDEN_INTEROPERABILITY.md](BITWARDEN_INTEROPERABILITY.md) — Bitwarden/Vaultwarden 服务端合同验收差异清单；跑互操作测试或改同步协议时核对。
-- [CLI-INTEGRATION.md](CLI-INTEGRATION.md) — CLI 联动开关、本机助手安装、可管理范围与会话/回执安全边界；中英对照，接入或排查 CLI 宿主时查。
+- [CLI-INTEGRATION.md](CLI-INTEGRATION.md) — CLI 联动移除说明、旧配置与待核对操作记录的保留边界。
 - [COMMERCIAL_ACCEPTANCE.md](COMMERCIAL_ACCEPTANCE.md) — 商业需求逐条追踪矩阵：实现/自动化证据、审计快照与已知边界；验收发布候选或核对原始需求覆盖时查。
 - [DATA_SAFETY.md](DATA_SAFETY.md) — Chrome/Edge 商店数据安全问卷的申报底稿：数据类别、传输共享与安全实践表述；提交商店或改数据行为后更新。
 - [FIREFOX.md](FIREFOX.md) — Firefox 构建、签名与附加组件 ID、本机助手及 OneDrive 回调差异，test:firefox 验证范围。

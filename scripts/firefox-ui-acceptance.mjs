@@ -28,7 +28,7 @@ const webServer=createServer((req,res)=>{res.writeHead(200,{'content-type':'text
 await new Promise(r=>webServer.listen(0,'127.0.0.1',r));
 try{
   await ff.goto(ff.url+'index.html');const manager=await ff.call('GET','/window');
-  await send({type:'VAULT_SETUP',masterPassword:'synthetic-ui-password'});await ff.asyncEval(`await chrome.storage.local.set({'monica.locale':'zh-CN'});return true;`);
+  await send({type:'VAULT_SETUP',masterPassword:'synthetic-ui-password'});await ff.asyncEval(`await chrome.storage.local.set({'monica.locale':'zh-CN','monica.cli.integration.enabled':true});return true;`);
   const now=new Date().toISOString(),base={favorite:false,notes:'',createdAt:now,updatedAt:now,providerRefs:[]};
   await send({type:'VAULT_IMPORT_ITEMS',items:[{...base,id:'ui-login',kind:'login',title:'Firefox UI account',username:'synthetic',password:'synthetic',uris:[],customFields:[]},{...base,id:'ui-otp',kind:'totp',title:'Firefox OTP',secret:'JBSWY3DPEHPK3PXP',issuer:'Synthetic',accountName:'test'}]});
   await ff.goto(ff.url+'index.html');await wait('return document.body.innerText.includes("Firefox UI account");');
@@ -36,7 +36,12 @@ try{
   await wait('return !!document.querySelector("[data-item-selection-toolbar]");');await key('\uE00C');await wait('return !document.querySelector("[data-item-selection-toolbar]");');
   mark('rendered manager, imported OTP and real right-click multi-selection/Escape');
   await ff.evaluate(`const b=[...document.querySelectorAll('#primary-navigation button')].find(b=>/设置与备份|Settings and backup/.test(b.textContent));if(b)b.dataset.testSettings='';return true;`);
-  await click('[data-test-settings]');await click('[data-settings-entry="updates"]');
+  await click('[data-test-settings]');
+  assert.equal(await ff.evaluate('return document.querySelectorAll("#primary-navigation .nav-item").length;'),13);
+  assert.equal(await ff.evaluate('return document.querySelectorAll("[data-cli-management], .cli-integration-setting").length;'),0);
+  assert.equal(await ff.evaluate('return document.body.innerText.includes("CLI 联动") || document.body.innerText.includes("CLI 内容管理");'),false);
+  mark('removed CLI UI stays absent in Firefox with a legacy enabled preference');
+  await click('[data-settings-entry="updates"]');
   await ff.evaluate(`window.__updateMode='new';window.__updateCalls=0;const original=window.fetch.bind(window);window.fetch=async(input,init)=>{if(String(input).includes('api.github.com/repos/Monica-Pass/Monica-for-Extension/releases/latest')){__updateCalls++;if(__updateMode==='limited')return new Response('{}',{status:403});if(__updateMode==='none')return new Response('{}',{status:404});if(__updateMode==='bad')return new Response('<html>');return Response.json({tag_name:__updateMode==='same'?'v${currentVersion}':'v${nextVersion}',draft:false,prerelease:false,html_url:'https://evil.invalid'});}return original(input,init)};return true;`);
   assert.equal(await ff.evaluate('return window.__updateCalls;'),0);
   for(const [mode,text]of [['new',`发现新版本 ${nextVersion}`],['same',`未发现更新（GitHub 最新发布 ${currentVersion}）。`],['limited','GitHub 请求过于频繁，请稍后重试。'],['none','GitHub 暂无正式发布版本。'],['bad','无法识别 GitHub 发布信息，请打开发布页查看。']]){
@@ -70,19 +75,6 @@ try{
   execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-File',ps],{windowsHide:true});
   const hello=await ff.asyncEval(`return await browser.runtime.sendNativeMessage(arguments[0],{protocol:2,requestId:'firefox-probe',method:'host.hello',params:{}});`,[hostName]);assert.equal(hello.ok,true,JSON.stringify(hello));assert.equal(hello.result.nearbyTransportVersion,2);
   mark('actual Firefox Native Messaging launches bundled Windows helper using exact add-on ID and isolated helper data');
-  // Copy the CLI helper into the synthetic profile to exclude portable data
-  // beside the developer's original executable as well as personal appdata.
-  if (process.env.MONICA_FIREFOX_SKIP_CLI === '1') {
-    const reason='CLI helper acceptance explicitly excluded from this extension-only run; no CLI executable available.';
-    evidence.skipped.push(reason); console.log('SKIP',reason);
-  } else {
-  const cliHost=path.join(ff.profile,'monica-browser-host.exe');
-  await cp(path.resolve(process.env.MONICA_FIREFOX_CLI_HOST || path.join(root,'../monica-pass-cli/target/release/monica-browser-host.exe')),cliHost);
-  await writeFile(nativeManifest,JSON.stringify({name:hostName,description:'Synthetic Firefox CLI probe',path:cliHost,type:'stdio',allowed_extensions:[ff.id]}));
-  const cliHello=await ff.asyncEval(`return await browser.runtime.sendNativeMessage(arguments[0],{id:1,protocol:2,op:'hello'});`,[hostName]);
-  assert.equal(cliHello.ok,true,JSON.stringify(cliHello));assert.equal(cliHello.data.protocol,2);assert.equal(cliHello.data.unlocked,false);assert.deepEqual(cliHello.data.databases,[]);
-  mark('actual Firefox launches updated CLI native helper with fixed add-on ID and empty isolated configuration');
-  }
   assert.equal(await ff.evaluate('return browser.identity.getRedirectURL("onedrive");'),'https://f8bbc9f1d8ddc2cfc3d3e3082d3d44219d7d3b9b.extensions.allizom.org/onedrive');
   mark('Firefox OneDrive identity redirect matches the exact callback allowlist');
   const web=(await ff.call('POST','/window/new',{type:'tab'})).handle;await ff.call('POST','/window',{handle:web});

@@ -22,7 +22,7 @@ Firefox 使用自己的侧栏 API。内置 MDBX 引擎运行于私有后台 ifra
 
 可选 MDBX/Windows Hello 助手和 Windows Wi-Fi 组件的安装脚本接受 `-FirefoxExtensionId 'monica@monica-pass.github.io'`，可与原有 Edge/Chrome 注册共存。Windows Hello 本机硬件验证未在这次验收中执行。
 
-CLI 联动仍默认关闭，开启入口继续标注“不完善”。CLI 辅助程序需包含 Firefox 启动支持（集成修订 2），使用 CLI 项目的 `scripts/install-browser.ps1 -FirefoxExtensionId 'monica@monica-pass.github.io'` 安装；完整参数以设置页命令和 [CLI 联动说明](CLI-INTEGRATION.md)为准。旧版辅助程序需要更新。
+扩展已移除 CLI 联动，不再安装或连接 CLI 浏览器宿主。已有 CLI 数据库和待核对操作记录保留，后续直接在 CLI 中处理；详见 [CLI 联动移除说明](CLI-INTEGRATION.md)。
 
 OneDrive 的 Microsoft 应用必须将以下地址注册为 SPA 重定向 URI：
 
@@ -34,7 +34,7 @@ https://f8bbc9f1d8ddc2cfc3d3e3082d3d44219d7d3b9b.extensions.allizom.org/onedrive
 
 ## 验证
 
-`npm run test:firefox` 构建并启动全新的任务测试配置，依次执行生产功能和 UI 验收。Windows 需安装 Firefox，并在工作区 `.tools/geckodriver/geckodriver.exe` 提供 geckodriver。UI 验收的本机握手还需要本扩展与 CLI 项目构建好的 Windows release 辅助程序。测试不会读取个人 Firefox 配置或密码，剪贴板测试使用内存替身。
+`npm run test:firefox` 构建并启动全新的任务测试配置，依次执行生产功能和 UI 验收。Windows 需安装 Firefox，并在工作区 `.tools/geckodriver/geckodriver.exe` 提供 geckodriver。UI 验收的本机握手还需要本扩展构建好的 Windows release 辅助程序。测试不会读取个人 Firefox 配置或密码，剪贴板测试使用内存替身。
 
 更多范围与限制见 [Firefox 验证记录](verification/firefox-20261021.md)。
 

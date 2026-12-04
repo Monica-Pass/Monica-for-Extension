@@ -33,9 +33,6 @@ import AutofillSitePolicyPage from "./components/AutofillSitePolicyPage.vue";
 import SettingsNavigation from "./components/SettingsNavigation.vue";
 import GroupedSettingsList from "./components/GroupedSettingsList.vue";
 import NearbySyncSettings from "./components/NearbySyncSettings.vue";
-import CliManagement from "./components/CliManagement.vue";
-import CliIntegrationSettings from "./components/CliIntegrationSettings.vue";
-import { useCliIntegrationPreference } from './cli/preferences';
 import InlineAutofillSettings from "./components/InlineAutofillSettings.vue";
 import AutomaticSyncSettings from "./components/AutomaticSyncSettings.vue";
 import AuthenticatedExportDialog from './components/AuthenticatedExportDialog.vue';
@@ -128,7 +125,7 @@ import type { KeePassRemoteManagerStatus, KeePassSessionSummary, Mdbx2ManagerSyn
 import { MIN_MASTER_PASSWORD_LENGTH } from "./security/master-password-policy";
 import type { EncryptedVaultBackup, VaultLifecycleStatus } from "./security/secure-vault-service";
 
-type Section = "vault" | VaultManagerSection | "steam" | "sends" | "archive" | "trash" | "generator" | "providers" | "cli" | "settings";
+type Section = "vault" | VaultManagerSection | "steam" | "sends" | "archive" | "trash" | "generator" | "providers" | "settings";
 type LoginType = NonNullable<LoginItem["loginType"]>;
 type KeePassSourceMode = "local-file" | "webdav";
 
@@ -179,13 +176,6 @@ const providerQueues = ref<Array<{ providerId: string; pending: number; failed: 
 const providerConflicts = ref<ProviderConflictSummary[]>([]);
 const lifecycle = ref<VaultLifecycleStatus>("locked");
 const activeSection = ref<Section>("vault");
-const { enabled: cliIntegrationEnabled, ready: cliIntegrationReady, saving: cliIntegrationSaving, error: cliIntegrationError, toggle: toggleCliIntegration } = useCliIntegrationPreference();
-watch(cliIntegrationEnabled, enabled => {
-  if (!enabled && activeSection.value === 'cli') {
-    settingsPage.value = 'home';
-    navigate('settings');
-  }
-});
 const query = ref("");
 type AndroidQuickFilter = "favorite" | "two-fa" | "notes" | "passkey" | "uncategorized" | "local-only" | "attachments";
 const activeQuickFilters = ref<AndroidQuickFilter[]>([]);
@@ -1172,7 +1162,6 @@ function webDavEndpointLabel(provider: ProviderAccount): string {
 }
 
 function navigate(section: Section) {
-  if (section === 'cli' && !cliIntegrationEnabled.value) return;
   settingsPage.value = 'home';
   if (section !== activeSection.value) kindFilter.value = undefined;
   if (section !== activeSection.value) {
@@ -1195,11 +1184,11 @@ function clearManagerFilters() {
 }
 
 function sectionTitle(section: Section): string {
-  return ({ vault: tr('全部项目'), 'api-tokens': tr('API 密钥'), passwords: tr('登录项'), wallet: tr('钱包与身份'), notes: tr('安全笔记'), totp: tr('动态验证码'), steam: "Steam", passkeys: "Passkey", sends: tr('安全发送'), archive: tr('归档'), trash: tr('回收站'), generator: tr('生成器'), providers: tr('密码源'), cli: tr('CLI 内容管理'), settings: tr('设置与备份') } as const)[section];
+  return ({ vault: tr('全部项目'), 'api-tokens': tr('API 密钥'), passwords: tr('登录项'), wallet: tr('钱包与身份'), notes: tr('安全笔记'), totp: tr('动态验证码'), steam: "Steam", passkeys: "Passkey", sends: tr('安全发送'), archive: tr('归档'), trash: tr('回收站'), generator: tr('生成器'), providers: tr('密码源'), settings: tr('设置与备份') } as const)[section];
 }
 
 function sectionDescription(section: Section): string {
-  return ({ vault: tr('浏览当前范围内的全部项目。'), 'api-tokens': tr('管理服务商密钥、访问令牌与补充信息。'), passwords: tr('登录密码只在解锁后显示和编辑。'), wallet: tr('管理证件、账单地址、银行卡与支付账号。'), notes: tr('只管理加密安全笔记，不混入验证码。'), totp: tr('管理 TOTP、HOTP、Yandex、mOTP 和 Steam Guard 验证器。'), steam: tr('管理 Steam 登录批准、交易确认、库存、市场与授权设备。'), passkeys: tr('查看 Passkey 来源与使用状态；私钥始终保持隐藏。'), sends: tr('创建和管理 Bitwarden 文本与文件 Send；内容只在选择后由后台解密。'), archive: tr('归档项目从普通分类、自动填充和 Passkey 候选中隐藏，取消归档后恢复使用。'), trash: tr('已删除的项目可在此恢复，不会自动永久删除。'), generator: tr('使用浏览器加密随机源生成密码、PIN 与密码短语。'), providers: tr('连接 MDBX2、Monica Android WebDAV、KeePass、Bitwarden 或使用本地库。'), cli: tr('管理本机 CLI 数据库、目录、密码与 AI 授权'), settings: tr('管理外观、导入导出与安全边界。') } as const)[section];
+  return ({ vault: tr('浏览当前范围内的全部项目。'), 'api-tokens': tr('管理服务商密钥、访问令牌与补充信息。'), passwords: tr('登录密码只在解锁后显示和编辑。'), wallet: tr('管理证件、账单地址、银行卡与支付账号。'), notes: tr('只管理加密安全笔记，不混入验证码。'), totp: tr('管理 TOTP、HOTP、Yandex、mOTP 和 Steam Guard 验证器。'), steam: tr('管理 Steam 登录批准、交易确认、库存、市场与授权设备。'), passkeys: tr('查看 Passkey 来源与使用状态；私钥始终保持隐藏。'), sends: tr('创建和管理 Bitwarden 文本与文件 Send；内容只在选择后由后台解密。'), archive: tr('归档项目从普通分类、自动填充和 Passkey 候选中隐藏，取消归档后恢复使用。'), trash: tr('已删除的项目可在此恢复，不会自动永久删除。'), generator: tr('使用浏览器加密随机源生成密码、PIN 与密码短语。'), providers: tr('连接 MDBX2、Monica Android WebDAV、KeePass、Bitwarden 或使用本地库。'), settings: tr('管理外观、导入导出与安全边界。') } as const)[section];
 }
 
 function filterManagerItems(items: VaultItem[]): VaultItem[] {
@@ -3121,7 +3110,6 @@ function errorCode(error: unknown): string | undefined {
           </section>
           <section>
             <p class="nav-title">{{ tr('插件') }}</p>
-            <button v-if="cliIntegrationEnabled" class="nav-item" :class="{ selected: activeSection === 'cli' }" :aria-current="activeSection === 'cli' ? 'page' : undefined" type="button" @click="navigate('cli')"><m3e-icon name="terminal"></m3e-icon><span>{{ tr('CLI 内容管理') }}</span><span class="nav-count">{{ tr('不完善') }}</span></button>
             <button class="nav-item" :class="{ selected: activeSection === 'settings' }" :aria-current="activeSection === 'settings' ? 'page' : undefined" type="button" @click="navigate('settings')"><m3e-icon name="settings"></m3e-icon><span>{{ tr('设置与备份') }}</span></button>
             <button class="nav-item" :class="{ selected: activeSection === 'generator' }" :aria-current="activeSection === 'generator' ? 'page' : undefined" type="button" @click="navigate('generator')"><m3e-icon name="tune"></m3e-icon><span>{{ tr('生成器') }}</span></button>
           </section>
@@ -3135,7 +3123,7 @@ function errorCode(error: unknown): string | undefined {
       <main id="main-content" :class="{ 'settings-main': activeSection === 'settings', 'item-selection-page': selectionAvailable && selectingItems }" :inert="narrowNavigation && mobileNavOpen" tabindex="-1">
         <header class="page-appbar">
           <m3e-icon-button class="mobile-menu" :aria-label="tr('打开导航')" aria-controls="primary-navigation" :aria-expanded="mobileNavOpen" @click="openNavigation"><m3e-icon name="menu"></m3e-icon></m3e-icon-button>
-          <div v-if="activeSection !== 'settings' && activeSection !== 'cli'" class="appbar-trailing">
+          <div v-if="activeSection !== 'settings'" class="appbar-trailing">
             <m3e-search-bar class="appbar-search" clearable :clear-label="tr('清除搜索')" @clear="query = ''"><m3e-icon slot="leading" name="search"></m3e-icon><input slot="input" v-model="query" type="search" autocomplete="off" :spellcheck="false" :aria-label="tr('搜索密码库')" :placeholder="tr('搜索当前分类')" /></m3e-search-bar>
             <div class="appbar-actions">
               <m3e-button v-if="activeSection === 'providers' && syncableBitwardenProviders.length > 1" variant="tonal" :disabled="syncingAllBitwarden || Boolean(activeSyncProviderId)" @click="syncAllBitwarden"><m3e-icon slot="icon" name="sync"></m3e-icon>{{ syncingAllBitwarden ? tr('正在同步') : tr('同步全部') }}</m3e-button>
@@ -3169,9 +3157,6 @@ function errorCode(error: unknown): string | undefined {
           </div>
           <div v-else class="empty-state tile-page-empty"><M3eIconBadge class="empty-state-badge" :tone="emptyStateTone(activeSection)" size="72px" icon-size="32px" aria-hidden="true"><m3e-icon :name="activeSection === 'steam' ? 'sports_esports' : activeSection === 'wallet' ? 'wallet' : 'timer'" /></M3eIconBadge><h2>{{ query || hasActiveManagerFilter ? tr('没有匹配项目') : activeSection === 'steam' ? tr('还没有 Steam 验证器') : tr('还没有{0}', { 0: sectionTitle(activeSection) }) }}</h2><p>{{ query ? tr('换一个关键词试试。') : hasActiveManagerFilter ? tr('调整分类或快捷筛选条件。')  : tr('从密码源同步，或使用右上角的添加操作。') }}</p><m3e-button v-if="activeSection === 'steam' && !query && !hasActiveManagerFilter" variant="filled" :aria-label="tr('添加 Steam Guard 验证器')" @click="openVaultCreate('totp')">{{ tr('添加 Steam') }}</m3e-button></div>
         </section>
-
-        <CliManagement v-else-if="activeSection === 'cli' && cliIntegrationEnabled" />
-
         <GeneratorPanel v-else-if="activeSection === 'generator'" :providers="webDavProviders" />
 
         <BitwardenSendsPanel v-else-if="activeSection === 'sends'" :providers="providers" :query="query" />
@@ -3362,7 +3347,6 @@ function errorCode(error: unknown): string | undefined {
           <template #home-general>
             <div class="settings-control"><M3eIconBadge class="settings-control-icon" :tone="settingsEntryTone('language')" size="42px" icon-size="22px" aria-hidden="true"><m3e-icon name="language" /></M3eIconBadge><LanguagePicker :label="tr('界面语言')" /></div>
             <div class="settings-control"><M3eIconBadge class="settings-control-icon" :tone="settingsEntryTone('display-mode')" size="42px" icon-size="22px" aria-hidden="true"><m3e-icon name="palette" /></M3eIconBadge><DisplayModePicker /></div>
-            <div class="settings-control"><M3eIconBadge class="settings-control-icon" :tone="settingsEntryTone('cli')" size="42px" icon-size="22px" aria-hidden="true"><m3e-icon name="terminal" /></M3eIconBadge><CliIntegrationSettings :enabled="cliIntegrationEnabled" :ready="cliIntegrationReady" :saving="cliIntegrationSaving" :error="cliIntegrationError" @toggle="toggleCliIntegration" /></div>
           </template>
           <template #home-filling>
             <div class="settings-control"><M3eIconBadge class="settings-control-icon" :tone="settingsEntryTone('auto-sync')" size="42px" icon-size="22px" aria-hidden="true"><m3e-icon name="sync" /></M3eIconBadge><AutomaticSyncSettings /></div>

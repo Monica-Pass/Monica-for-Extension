@@ -50,8 +50,6 @@ export function settingsEntryTone(id: string): IconTone {
       return "primary";
     case "display-mode":
       return "tertiary";
-    case "cli":
-      return "secondary";
     case "appearance":
       return "tertiary";
     case "diagnostics":

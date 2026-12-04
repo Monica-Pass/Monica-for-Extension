@@ -4,6 +4,8 @@
 
 ## 中文
 
+- 移除 CLI 联动开关、侧栏管理页及宿主连接。旧 CLI 数据库和待核对操作记录保留，不再连接或重发操作；MDBX、Wi-Fi、Windows Hello 及已导入项目的格式兼容保留。
+
 - 修复 CI 依赖审计失败：更新 ws、cross-spawn、minimatch 及其必要依赖；提交与源码匹配的构建标识，并在 Linux/Windows 耗时构建前只读校验。正式打包继续拒绝未提交源码。
 
 - 重整筛选和新建项目弹窗：官方 M3E Filter Chip、色调分组表单、圆形图标与局部形变反馈。修复快捷筛选按下时按钮组重排引起的弹窗跳动，保留键盘操作、减少动态效果及窄屏大字号适配。
@@ -67,6 +69,8 @@
 - 减少无变化时的重复写盘：解锁时若锁定自动填充缓存的内容与密码库摘要都未变，跳过重写；缓存损坏或内容变化仍自动重建，摘要绑定与最小化字段投影不变。自动同步重复失败不再改写密码源记录、不追加完全相同的诊断；队列中有待写修改时的重试计数、恢复回执与成功诊断同事务提交的语义保持不变。重新加载扩展并解锁后，无改动的本地库不再产生额外写入，重复同步失败不再刷穿诊断环形缓冲。
 
 ## English
+
+- Remove the CLI integration toggle, manager page and native connection. Existing CLI databases and pending-operation metadata remain intact without connecting or replaying requests; MDBX, Wi-Fi, Windows Hello and imported item compatibility remain available.
 
 - Fix CI dependency audits by updating ws, cross-spawn, minimatch and its required dependency. Commit the matching source build identity and check it without rewriting files before expensive Linux/Windows builds; trusted packaging still rejects uncommitted source.
 

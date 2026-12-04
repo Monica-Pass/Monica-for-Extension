@@ -17,7 +17,7 @@ import globals from "globals";
 // is deliberately narrow (src/i18n/index.ts persists the manager locale, not
 // runtime.ts/locales.ts). The dist audit keeps verifying that exempt surfaces'
 // tokens never leak into background.js/content.js/main-world.js.
-const storageBanExemptions = ["**/*.test.ts", "src/cli/**", "src/i18n/index.ts", "src/lib/**"];
+const storageBanExemptions = ["**/*.test.ts", "src/i18n/index.ts", "src/lib/**"];
 
 // Shared so the trusted-graph block and the content/passkey block cannot drift:
 // with flat config the later definition of a rule wins per file, so the

@@ -119,7 +119,7 @@ for (const language of extraLanguages) {
         await expect(manager.locator('#main-content')).toBeVisible();
       };
       const pages = await manager.locator(".sidebar .nav-item").count();
-      // CLI navigation is opt-in and hidden in a newly created vault.
+      // The supported manager sections are consistent across locales.
       expect(pages).toBe(13);
       for (const [width, height, scale] of [[390, 640, 100], [320, 480, 200]]) {
         await manager.setViewportSize({ width, height });
