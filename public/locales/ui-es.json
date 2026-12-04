@@ -4405,5 +4405,11 @@
   "部分项目无法转换为此格式，请选择 Monica JSON。": "Algunos elementos no se pueden convertir a este formato. Elige Monica JSON.",
   "独立加密": "Cifrado independiente",
   "读取范围": "Alcance de lectura",
-  "仅状态": "Solo estado"
+  "仅状态": "Solo estado",
+  "解锁说明": "Detalles de desbloqueo",
+  "Passkey 说明": "Detalles de Passkey",
+  "免解锁填写说明": "Detalles de relleno sin desbloquear",
+  "暂不可自动填充": "Autorrelleno no disponible",
+  "非 HTTPS 页面": "Página sin HTTPS",
+  "Windows Hello 仅在管理页验证": "Windows Hello solo se verifica en el gestor."
 }

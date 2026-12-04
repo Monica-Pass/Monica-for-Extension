@@ -13,28 +13,35 @@ body.popup-body {
 }
 
 .popup-shell {
-  --popup-action-color: var(--app-primary);
+  --popup-action-color: var(--md-sys-color-primary, var(--app-primary));
+  --popup-spring: var(--m3e-spring-spatial, 240ms cubic-bezier(0.32, 0.72, 0, 1));
+  --popup-ease: var(--m3e-ease-effects, 150ms cubic-bezier(0.2, 0.7, 0.2, 1));
   width: 100%;
   max-width: 390px;
   min-width: 0;
+  min-height: 520px;
   max-height: 600px;
   overflow-y: auto;
-  min-height: 520px;
-  padding: 14px;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 12px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  color: var(--app-text);
-  background: var(--app-bg);
+  gap: 10px;
+  font-family: var(--font-ui);
+  color: var(--md-sys-color-on-surface, var(--app-text));
+  background: var(--md-sys-color-surface, var(--app-bg));
 }
 
 .popup-shell > * {
   flex-shrink: 0;
+  min-width: 0;
 }
 
 .popup-shell m3e-button {
   --m3e-button-icon-size: var(--app-icon-medium);
   min-height: 44px;
+  max-width: 100%;
 }
 
 /* M3E projects the icon slot with `font-size: inherit !important`. Keep the
@@ -51,104 +58,111 @@ body.popup-body {
   overflow: clip;
 }
 
-.popup-header,
-.popup-brand,
-.site-summary,
-.section-title,
-.popup-footer,
-.popup-footer button,
-.inline-warning {
+/* ---------------------------------------------------------------------------
+   Top Header (Compact brand mark + live vault status pill + settings button)
+   --------------------------------------------------------------------------- */
+.popup-header {
   display: flex;
   align-items: center;
-}
-
-.frame-picker {
-  min-height: 48px;
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  gap: 10px;
-  border-radius: var(--app-shape-card);
-  padding: 6px 10px 6px 12px;
-  background: color-mix(in srgb, var(--app-surface) 90%, var(--app-bg));
-  color: var(--app-muted);
-  font-size: 0.78rem;
-}
-
-.frame-picker select {
-  min-width: 0;
-  min-height: 44px;
-  border: 0;
-  border-radius: var(--app-shape-field);
-  outline: 0;
-  padding: 0 10px;
-  color: var(--app-text);
-  background: var(--app-surface-high);
-  font: inherit;
-}
-
-.frame-picker select:focus-visible {
-  box-shadow: inset 0 0 0 2px var(--popup-action-color);
-}
-
-.popup-header {
   justify-content: space-between;
-  min-height: 48px;
+  gap: 8px;
+  min-height: 44px;
+  padding-inline: 2px 0;
 }
 
 .popup-brand {
-  gap: 10px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  min-width: 0;
+  flex: 1 1 auto;
 }
 
-.popup-brand img {
-  width: 36px;
-  height: 36px;
+.popup-brand .brand-logo {
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
   object-fit: contain;
 }
 
-.popup-brand strong,
-.popup-brand small,
-.site-summary strong,
-.site-summary small {
-  display: block;
+.popup-wordmark {
+  font: 700 1.125rem/1.15 var(--font-ui);
+  letter-spacing: -0.025em;
+  color: var(--md-sys-color-on-surface, var(--app-text));
 }
 
-.popup-brand strong {
-  font-size: 0.95rem;
+.popup-vault-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--md-sys-color-surface-container-high, var(--app-surface-high));
+  color: var(--md-sys-color-on-surface-variant, var(--app-muted));
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+  transition: background-color var(--popup-ease), color var(--popup-ease);
 }
 
-.popup-brand small,
-.site-summary small,
-.popup-state small,
-.popup-footer span {
-  color: var(--app-muted);
-  font-size: 0.78rem;
+.popup-vault-pill-unlocked {
+  background: var(--md-sys-color-secondary-container, var(--app-selected));
+  color: var(--md-sys-color-on-secondary-container, var(--app-text));
 }
 
+.popup-vault-pill m3e-icon {
+  --m3e-icon-size: 14px;
+  width: 14px;
+  height: 14px;
+  font-size: 14px;
+  flex: 0 0 14px;
+}
+
+/* ---------------------------------------------------------------------------
+   Smart Site Context Strip (Deduplicated host/title + circular site badge)
+   --------------------------------------------------------------------------- */
 .site-summary {
-  min-height: 62px;
-  gap: 12px;
-  border-radius: var(--app-shape-card);
-  padding: 10px 12px;
-  background: color-mix(in srgb, var(--app-surface) 88%, var(--app-bg));
-  box-shadow: none;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  min-height: 52px;
+  padding: 7px 10px;
+  border-radius: 18px;
+  background: var(--md-sys-color-surface-container-low, var(--app-surface));
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 42%, transparent);
 }
 
-.site-summary > div {
+.site-summary-copy {
   min-width: 0;
-  flex: 1;
+  flex: 1 1 6rem;
+  display: grid;
+  gap: 1px;
 }
 
-.site-summary strong,
-.site-summary small {
+.site-summary-copy strong,
+.site-summary-copy small {
+  display: block;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.site-summary strong,
-.popup-state strong {
-  font-size: 0.95rem;
+.site-summary-copy strong {
+  font-size: 0.875rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.35;
+  color: var(--md-sys-color-on-surface, var(--app-text));
+}
+
+.site-summary-copy small {
+  font-size: 0.75rem;
+  line-height: 1.35;
+  color: var(--md-sys-color-on-surface-variant, var(--app-muted));
 }
 
 .site-icon,
@@ -156,146 +170,214 @@ body.popup-body {
   flex: 0 0 auto;
   display: grid;
   place-items: center;
-  color: var(--md-sys-color-on-primary-container, var(--app-text));
-  background: var(--md-sys-color-primary-container, var(--app-selected));
-}
-
-.site-icon {
-  width: 38px;
-  height: 38px;
-  border-radius: var(--app-shape-card);
 }
 
 .ready-badge {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  max-width: 100%;
   border-radius: 999px;
-  padding: 5px 8px;
-  color: #0b5d36;
-  background: #cfe9d8;
+  padding: 4px 9px;
+  background: var(--md-sys-color-tertiary-container, var(--app-selected));
+  color: var(--md-sys-color-on-tertiary-container, var(--app-text));
   font-size: 0.72rem;
-  font-weight: 700;
-  white-space: nowrap;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
 }
 
 .ready-badge m3e-icon {
-  --m3e-icon-size: 16px;
-  width: 16px;
-  height: 16px;
-  font-size: 16px;
+  --m3e-icon-size: 14px;
+  width: 14px;
+  height: 14px;
+  font-size: 14px;
+  flex: 0 0 14px;
 }
 
+/* ---------------------------------------------------------------------------
+   Frame Picker (Connected control below site strip when multiple frames exist)
+   --------------------------------------------------------------------------- */
+.frame-picker {
+  width: 100%;
+  min-width: 0;
+  --m3e-form-field-container-shape: 16px;
+}
+
+.frame-picker select {
+  min-width: 0;
+  min-height: 44px;
+  border: 0;
+  border-radius: 14px;
+  outline: 0;
+  padding: 0 10px;
+  color: var(--md-sys-color-on-surface, var(--app-text));
+  background: var(--md-sys-color-surface-container-high, var(--app-surface-high));
+  font: inherit;
+}
+
+.frame-picker select:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--popup-action-color);
+}
+
+/* ---------------------------------------------------------------------------
+   Hero State Cards (Loading, Uninitialized, Empty, Error / Runtime Reload)
+   --------------------------------------------------------------------------- */
 .popup-state {
-  min-height: 210px;
+  flex: 0 0 auto;
+  min-height: 224px;
   display: grid;
   place-items: center;
   align-content: center;
   gap: 10px;
-  padding: 22px;
+  padding: 20px 16px;
+  border-radius: 22px;
+  background: var(--md-sys-color-surface-container-lowest, var(--app-surface));
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 36%, transparent);
   text-align: center;
 }
 
-.popup-state > m3e-icon {
-  --m3e-icon-size: 38px;
-  width: 38px;
-  height: 38px;
-  font-size: 38px;
-  color: var(--app-primary);
+.popup-state.empty-popup {
+  min-height: 184px;
+  padding: 18px 16px;
 }
 
-.popup-unlock {
-  min-height: 210px;
-  display: grid;
-  grid-template-columns: 52px minmax(0, 1fr);
-  gap: 12px;
-  align-content: center;
-  padding: 18px 10px;
+.popup-state strong {
+  font-size: 0.95rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--md-sys-color-on-surface, var(--app-text));
 }
 
-.unlock-icon {
-  grid-row: span 1;
-  width: 52px;
-  height: 52px;
-  display: grid;
-  place-items: center;
-  border-radius: var(--app-shape-card);
-  color: var(--md-sys-color-on-primary-container, var(--app-text));
-  background: var(--md-sys-color-primary-container, var(--app-selected));
-}
-
-.popup-unlock > div {
-  display: grid;
-  align-content: center;
-  gap: 4px;
-}
-
-.popup-unlock small,
-.popup-unlock label > span {
-  color: var(--app-muted);
+.popup-state small {
+  color: var(--md-sys-color-on-surface-variant, var(--app-muted));
   font-size: 0.78rem;
+  line-height: 1.5;
+  max-width: 32ch;
 }
 
-.popup-unlock label {
-  grid-column: 1 / -1;
-  display: grid;
-  gap: 6px;
-}
-
-.popup-unlock input {
+.popup-state-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
   width: 100%;
-  min-height: 48px;
-  border: 0;
-  border-radius: var(--app-shape-field);
-  outline: 0;
-  padding: 0 14px;
-  color: var(--app-text);
-  background: var(--app-surface-high);
+  margin-top: 4px;
 }
 
-.popup-unlock input:focus {
-  box-shadow: inset 0 0 0 2px var(--popup-action-color);
+.popup-state-actions > m3e-button {
+  flex: 1 1 8rem;
+}
+
+/* ---------------------------------------------------------------------------
+   Unlock Card (Compact M3E sheet that fits comfortably inside 600px with dock)
+   --------------------------------------------------------------------------- */
+.popup-unlock {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 22px;
+  background: var(--md-sys-color-surface-container-lowest, var(--app-surface));
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 38%, transparent);
+}
+
+.popup-unlock-compact {
+  padding: 12px;
+  gap: 9px;
+}
+
+.popup-unlock-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  min-width: 0;
+  width: 100%;
+}
+
+.popup-unlock-copy {
+  min-width: 0;
+  flex: 1 1 6rem;
+  display: grid;
+  gap: 2px;
+}
+
+.popup-unlock-copy strong {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1.3;
+  color: var(--md-sys-color-on-surface, var(--app-text));
+}
+
+.popup-unlock-copy small {
+  color: var(--md-sys-color-on-surface-variant, var(--app-muted));
+  font-size: 0.75rem;
+  line-height: 1.45;
+  white-space: normal;
+}
+
+.popup-help-toggle,
+.section-help-btn {
+  color: var(--md-sys-color-on-surface-variant, var(--app-muted));
+}
+
+.popup-help-toggle[aria-expanded="true"],
+.section-help-btn[aria-expanded="true"] {
+  color: var(--popup-action-color);
+}
+
+.popup-disclosure-well {
+  margin: 0;
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--md-sys-color-surface-container-low, var(--app-surface-high));
+  color: var(--md-sys-color-on-surface-variant, var(--app-muted));
+  font-size: 0.75rem;
+  line-height: 1.5;
+  animation: popup-settle var(--popup-spring);
+}
+
+.popup-unlock m3e-form-field {
+  width: 100%;
+  min-width: 0;
 }
 
 .popup-unlock m3e-button {
-  grid-column: 1 / -1;
+  width: 100%;
+  min-width: 0;
 }
 
-.error-state > m3e-icon {
-  color: var(--md-sys-color-error, #b3261e);
+.popup-password-toggle {
+  --m3e-icon-button-icon-size: 20px;
 }
 
-.spinner {
-  width: 34px;
-  height: 34px;
-  border: 3px solid color-mix(in srgb, var(--app-primary) 18%, transparent);
-  border-top-color: var(--app-primary);
-  border-radius: 50%;
-  animation: spin 700ms linear infinite;
+.popup-hello-button m3e-icon[slot="trailing-icon"] {
+  opacity: 0.78;
 }
 
+/* ---------------------------------------------------------------------------
+   Banners & Field Policy Strip
+   --------------------------------------------------------------------------- */
 .inline-warning {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   min-height: 44px;
-  gap: 8px;
-  border-radius: var(--app-shape-card);
+  border-radius: 16px;
   padding: 8px 12px;
-  color: #6f4a00;
-  background: #ffe1a6;
-  font-size: 0.78rem;
+  background: var(--md-sys-color-surface-container, var(--app-surface-high));
+  color: var(--md-sys-color-on-surface-variant, var(--app-muted));
+  font-size: 0.76rem;
 }
 
-.inline-warning m3e-icon {
-  --m3e-icon-size: 20px;
-  width: 20px;
-  height: 20px;
-  flex: 0 0 auto;
-  align-self: center;
-}
-
-.inline-warning span {
+.inline-warning > span:last-child {
   min-width: 0;
   flex: 1;
-  line-height: 1.5;
+  line-height: 1.45;
 }
 
 .danger-warning {
@@ -303,33 +385,71 @@ body.popup-body {
   background: var(--md-sys-color-error-container, #ffdad6);
 }
 
-.section-title {
+.field-policy-row,
+.field-policy-bar {
+  display: flex;
+  align-items: center;
   justify-content: space-between;
-  padding: 0 4px;
-}
-
-.section-title h2 {
-  margin: 0;
-  font-size: 0.92rem;
-  font-weight: 700;
-}
-
-.section-title span {
-  min-width: 26px;
-  border-radius: 13px;
-  padding: 3px 8px;
-  color: var(--popup-action-color);
-  background: color-mix(in srgb, var(--popup-action-color) 16%, transparent);
-  text-align: center;
-  font-size: 0.75rem;
-  font-weight: 700;
-}
-
-.match-section,
-.match-list {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  flex-wrap: wrap;
   gap: 8px;
+  min-height: 48px;
+  border-radius: 16px;
+  padding: 4px 6px 4px 10px;
+  background: var(--md-sys-color-surface-container-low, var(--app-surface));
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 38%, transparent);
+}
+
+.field-policy-lead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 7rem;
+}
+
+.field-policy-copy {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.field-policy-copy strong {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--md-sys-color-on-surface, var(--app-text));
+}
+
+.field-policy-copy small {
+  font-size: 0.72rem;
+  color: var(--md-sys-color-on-surface-variant, var(--app-muted));
+}
+
+.field-policy-role-icon {
+  --m3e-icon-size: 18px;
+  width: 18px;
+  height: 18px;
+  font-size: 18px;
+  flex: 0 0 18px;
+  color: var(--popup-action-color);
+}
+
+.field-policy-role-label {
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--md-sys-color-on-surface-variant, var(--app-muted));
+  overflow-wrap: anywhere;
+}
+
+.field-policy-action {
+  flex: 0 1 auto;
+}
+
+/* ---------------------------------------------------------------------------
+   Search Bar & Connected Sections
+   --------------------------------------------------------------------------- */
+.popup-search-bar {
+  --m3e-search-bar-container-color: var(--md-sys-color-surface-container-high, var(--app-surface-high));
+  --m3e-search-bar-container-height: 48px;
 }
 
 #popup-root .popup-search-bar > input {
@@ -337,19 +457,68 @@ body.popup-body {
   box-shadow: none;
 }
 
+.section-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 2px 0 4px;
+}
+
+.section-title-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.section-title h2 {
+  margin: 0;
+  font: 600 0.8125rem/1.4 var(--font-ui);
+  letter-spacing: 0.01em;
+  color: var(--popup-action-color);
+}
+
+.section-count {
+  min-width: 24px;
+  border-radius: 999px;
+  padding: 2px 8px;
+  background: var(--md-sys-color-secondary-container, var(--app-selected));
+  color: var(--md-sys-color-on-secondary-container, var(--app-text));
+  text-align: center;
+  font-size: 0.72rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.match-section,
+.locked-autofill-section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+
 .match-list {
-  --m3e-list-item-one-line-height: 64px;
-  --m3e-list-item-two-line-height: 64px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 3px;
+  min-width: 0;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--md-sys-color-on-surface, var(--app-text));
+  --m3e-list-item-one-line-height: 60px;
+  --m3e-list-item-two-line-height: 62px;
   --m3e-list-item-three-line-height: 76px;
   --m3e-list-item-between-space: 12px;
-  --m3e-list-item-leading-space: 8px;
-  --m3e-list-item-trailing-space: 8px;
-  --m3e-list-item-font-size: .875rem;
-  --m3e-list-item-font-weight: 500;
-  --m3e-list-item-line-height: 1.45;
-  --m3e-list-item-tracking: 0;
-  --m3e-list-item-supporting-text-font-size: .75rem;
-  --m3e-list-item-supporting-text-line-height: 1.5;
+  --m3e-list-item-leading-space: 10px;
+  --m3e-list-item-trailing-space: 10px;
+  --m3e-list-item-font-size: 0.875rem;
+  --m3e-list-item-font-weight: 600;
+  --m3e-list-item-line-height: 1.4;
+  --m3e-list-item-tracking: -0.01em;
+  --m3e-list-item-supporting-text-font-size: 0.75rem;
+  --m3e-list-item-supporting-text-line-height: 1.45;
   --m3e-list-item-supporting-text-tracking: 0;
   --m3e-list-item-container-shape: 12px;
   --m3e-list-item-container-color: transparent;
@@ -357,14 +526,36 @@ body.popup-body {
   --m3e-list-item-focus-container-shape: 12px;
   --m3e-segmented-list-item-container-color: transparent;
   --m3e-segmented-list-item-container-shape: 12px;
-  --m3e-segmented-list-segment-gap: 2px;
-  --m3e-segmented-list-container-shape: 16px;
-  min-width: 0;
-  padding: 4px;
-  gap: 2px;
+  --m3e-segmented-list-segment-gap: 3px;
+  --m3e-segmented-list-container-shape: 20px;
+}
+
+.match-list > :is(.credential-card, .passkey-card, .wallet-row) {
+  border-radius: 6px;
+  background: var(--md-sys-color-surface-container-lowest, var(--app-surface));
+  overflow: hidden;
+  transition:
+    border-radius var(--popup-spring),
+    background-color var(--popup-ease);
+}
+
+.match-list > :first-child {
+  border-start-start-radius: 20px;
+  border-start-end-radius: 20px;
+}
+
+.match-list > :last-child {
+  border-end-start-radius: 20px;
+  border-end-end-radius: 20px;
+}
+
+.match-list > :only-child {
   border-radius: 20px;
-  background: var(--app-surface);
-  color: var(--app-text);
+}
+
+.match-list > :is(.credential-card, .passkey-card, .wallet-row):is(:hover, :focus-within) {
+  background: var(--md-sys-color-surface-container-high, var(--app-surface-high));
+  border-radius: 14px;
 }
 
 .login-row {
@@ -389,8 +580,17 @@ body.popup-body {
   display: inline-flex;
   flex: 0 0 auto;
   align-items: center;
-  padding-inline-end: 4px;
+  padding-inline-end: 2px;
   gap: 0;
+}
+
+.popup-copy-btn {
+  color: var(--md-sys-color-on-surface-variant, var(--app-muted));
+  transition: color var(--popup-ease);
+}
+
+.login-row:is(:hover, :focus-within) .popup-copy-btn {
+  color: var(--md-sys-color-on-surface, var(--app-text));
 }
 
 /* Slotted text must not contribute an unbreakable minimum width to M3E's
@@ -409,7 +609,7 @@ body.popup-body {
   -webkit-line-clamp: 2;
   overflow: hidden;
   overflow-wrap: anywhere;
-  color: var(--app-text);
+  color: var(--md-sys-color-on-surface, var(--app-text));
 }
 
 .popup-item-subtitle {
@@ -418,6 +618,12 @@ body.popup-body {
   min-width: 0;
   gap: 6px;
   margin-block-start: 2px;
+}
+
+.popup-item-account {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
 }
 
 .popup-item-username {
@@ -429,22 +635,20 @@ body.popup-body {
   overflow-wrap: anywhere;
 }
 
-.popup-item-account {
-  display: grid;
-  min-width: 0;
-  gap: 2px;
-}
-
 .popup-credential-identity {
   white-space: normal;
   overflow-wrap: anywhere;
-  color: var(--app-text);
+  color: var(--md-sys-color-on-surface, var(--app-text));
+  font-weight: 500;
 }
 
 .popup-totp-icon {
   --m3e-icon-size: 14px;
+  width: 14px;
+  height: 14px;
+  font-size: 14px;
   flex: 0 0 14px;
-  color: var(--app-muted);
+  color: var(--popup-action-color);
 }
 
 .wallet-row,
@@ -456,33 +660,29 @@ body.popup-body {
 .popup-passkey-support {
   display: grid;
   gap: 4px;
+  margin-block-start: 2px;
+}
+
+.popup-passkey-meta {
+  overflow-wrap: anywhere;
 }
 
 .passkey-state {
   min-width: 0;
+  width: fit-content;
+  max-width: 100%;
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  max-width: none;
-  color: var(--app-muted);
-  font-size: 0.72rem;
-  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--md-sys-color-surface-container-highest, var(--app-surface-high));
+  color: var(--md-sys-color-on-surface-variant, var(--app-muted));
+  font-size: 0.7rem;
+  font-weight: 600;
   line-height: 1.35;
   text-align: left;
 }
-
-.field-policy-row,
-.field-policy-row > span,
-.field-policy-action { display: flex; align-items: center; }
-.field-policy-row { min-height: 52px; justify-content: space-between; gap: 8px; border-radius: 8px; padding: 4px 6px 4px 12px; background: var(--md-sys-color-surface-container, var(--app-surface)); }
-.field-policy-row > span { min-width: 0; gap: 8px; }
-.field-policy-row strong, .field-policy-row small { display: block; }
-.field-policy-row small { color: var(--app-muted); font-size: .75rem; }
-.field-policy-row button, .field-policy-action { min-height: 44px; border: 0; border-radius: 22px; color: var(--popup-action-color); background: transparent; font: inherit; font-weight: 700; cursor: pointer; }
-.field-policy-row button { padding: 0 12px; white-space: nowrap; }
-.field-policy-action { width: 100%; justify-content: center; gap: 8px; padding: 0 12px; }
-.field-policy-action:hover, .field-policy-row button:hover { background: color-mix(in srgb, var(--app-selected) 60%, transparent); }
-.field-policy-action:disabled, .field-policy-row button:disabled { opacity: .55; cursor: wait; }
 
 .passkey-state span {
   min-width: 0;
@@ -490,30 +690,16 @@ body.popup-body {
 }
 
 .passkey-state.ready {
-  color: var(--popup-action-color);
+  background: var(--md-sys-color-tertiary-container, var(--app-selected));
+  color: var(--md-sys-color-on-tertiary-container, var(--app-text));
 }
 
 .passkey-state m3e-icon {
-  --m3e-icon-size: 18px;
-  width: 18px;
-  height: 18px;
-  flex: 0 0 auto;
-  font-size: 18px;
-}
-
-.section-support {
-  margin: 0;
-  padding: 0 4px;
-  color: var(--app-muted);
-  font-size: 0.75rem;
-  line-height: 1.45;
-}
-
-.credential-icon {
-  flex: 0 0 36px;
-  width: 36px;
-  height: 36px;
-  border-radius: 12px;
+  --m3e-icon-size: 14px;
+  width: 14px;
+  height: 14px;
+  font-size: 14px;
+  flex: 0 0 14px;
 }
 
 .fill-action {
@@ -521,70 +707,165 @@ body.popup-body {
   flex: 0 0 auto;
   align-items: center;
   align-self: center;
-  flex-wrap: wrap;
-  max-width: 4.5em;
-  gap: 2px;
-  color: var(--popup-action-color);
-  font-size: .75rem;
-  font-weight: 500;
+  gap: 3px;
+  max-width: 5.5em;
+  padding: 5px 9px;
+  border-radius: 999px;
+  background: var(--md-sys-color-secondary-container, var(--app-selected));
+  color: var(--md-sys-color-on-secondary-container, var(--popup-action-color));
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.2;
   white-space: normal;
+  transition: background-color var(--popup-ease), color var(--popup-ease);
 }
 
 .fill-action m3e-icon {
-  --m3e-icon-size: 18px;
-  width: 18px;
-  height: 18px;
-  font-size: 18px;
+  --m3e-icon-size: 15px;
+  width: 15px;
+  height: 15px;
+  font-size: 15px;
+  flex: 0 0 15px;
+  transition: transform var(--popup-spring);
+}
+
+.match-list > :is(.credential-card, .wallet-row):is(:hover, :focus-within) .fill-action {
+  background: var(--md-sys-color-primary, var(--app-primary));
+  color: var(--md-sys-color-on-primary, var(--app-on-primary));
+}
+
+.match-list > :is(.credential-card, .wallet-row):is(:hover, :focus-within) .fill-action m3e-icon {
+  transform: translateX(2px);
+}
+
+/* ---------------------------------------------------------------------------
+   Progressive Loading, Status Toast & Bottom Dock
+   --------------------------------------------------------------------------- */
+.popup-supplement-loading {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--md-sys-color-surface-container-low, var(--app-surface));
+  color: var(--md-sys-color-on-surface-variant, var(--app-muted));
+  font-size: 0.78rem;
 }
 
 .popup-status {
-  min-height: 20px;
-  color: var(--popup-action-color);
-  text-align: center;
-  font-size: 0.8rem;
+  margin: 0;
+  font-size: 0.76rem;
   font-weight: 600;
+  line-height: 1.45;
+  text-align: left;
+  overflow-wrap: anywhere;
+  color: var(--md-sys-color-on-secondary-container, var(--popup-action-color));
 }
 
 .popup-status:empty {
   display: none;
 }
 
+.popup-status:not(:empty) {
+  padding: 9px 12px;
+  border-radius: 14px;
+  background: var(--md-sys-color-secondary-container, var(--app-surface-high));
+  animation: popup-settle var(--popup-spring);
+}
+
 .popup-footer {
-  min-height: 48px;
-  justify-content: space-between;
-  border-top: 1px solid color-mix(in srgb, var(--app-muted) 20%, transparent);
-  padding: 8px 4px 0;
-  gap: 8px;
+  display: flex;
+  align-items: center;
   flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 18px;
+  background: var(--md-sys-color-surface-container-low, var(--app-surface));
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 42%, transparent);
 }
 
-.popup-footer button {
-  min-height: 44px;
-  gap: 6px;
-  border: 0;
-  border-radius: 22px;
-  padding: 0 12px;
-  color: var(--popup-action-color);
-  background: transparent;
-  cursor: pointer;
-  font-weight: 700;
+.popup-dock-btn {
+  flex: 1 1 8.5rem;
+  min-width: 0;
+  --m3e-button-leading-space: 10px;
+  --m3e-button-trailing-space: 10px;
+  --m3e-button-small-leading-space: 10px;
+  --m3e-button-small-trailing-space: 10px;
 }
 
-.popup-footer button:hover {
-  background: color-mix(in srgb, var(--app-selected) 60%, transparent);
+.popup-footer-single {
+  justify-content: space-between;
+  padding-inline-end: 12px;
 }
 
-@keyframes spin {
-  to { transform: rotate(360deg); }
+.popup-footer-single .popup-dock-btn {
+  flex: 0 1 auto;
 }
 
-.popup-supplement-loading { padding: 12px; color: var(--app-muted); font-size: .8125rem; }
+.popup-footer-note {
+  color: var(--md-sys-color-on-surface-variant, var(--app-muted));
+  font-size: 0.72rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* ---------------------------------------------------------------------------
+   Short Expressive Arrival Motion & Reduced Motion / Forced Colors Safeguards
+   --------------------------------------------------------------------------- */
+.popup-stage-card {
+  animation: popup-settle var(--popup-spring);
+}
+
+.popup-stage-flow {
+  animation: popup-fade var(--popup-ease);
+}
+
+@keyframes popup-settle {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes popup-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
 
 @media (prefers-reduced-motion: reduce) {
-  .spinner { animation: none !important; }
+  .popup-stage-card,
+  .popup-stage-flow,
+  .popup-disclosure-well,
+  .popup-status {
+    animation: none !important;
+  }
+  .popup-vault-pill,
+  .match-list > :is(.credential-card, .passkey-card, .wallet-row),
+  .popup-copy-btn,
+  .fill-action,
+  .fill-action m3e-icon {
+    transition: none !important;
+    transform: none !important;
+  }
 }
 
-@media (max-width: 380px) {
-  .popup-shell { padding: 12px; }
-  .ready-badge { display: none; }
+@media (forced-colors: active) {
+  .site-summary,
+  .popup-unlock,
+  .popup-state,
+  .popup-footer,
+  .match-list > :is(.credential-card, .passkey-card, .wallet-row) {
+    border: 1px solid CanvasText;
+  }
+}
+
+@media (max-width: 360px) {
+  .popup-shell {
+    padding: 10px;
+  }
 }

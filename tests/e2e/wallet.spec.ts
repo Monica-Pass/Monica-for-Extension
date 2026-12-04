@@ -128,6 +128,7 @@ test("manager preserves complete Android card fields and Markdown note metadata"
     await manager.getByLabel("名称 *").fill("Android Complete Card");
     await manager.getByLabel("银行卡号 *").fill("4111111111111111");
     await manager.getByLabel("持卡人").fill("JOY LIN");
+    await chooseOption(manager.getByLabel("卡类型", { exact: true }), "CREDIT");
     await manager.getByLabel("到期月").fill("12");
     await manager.getByLabel("到期年").fill("2030");
     await manager.getByLabel("安全码").fill("123");

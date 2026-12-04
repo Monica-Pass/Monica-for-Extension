@@ -85,6 +85,14 @@ try {
   assert(metrics.shellHeight === 600, `Action Popup must reserve its full list height on first paint; received ${metrics.shellHeight}px.`);
   assert(metrics.scrollWidth <= metrics.clientWidth + 1, `Action Popup has horizontal overflow: client=${metrics.clientWidth}px scroll=${metrics.scrollWidth}px.`);
   assert(metrics.text.includes("Monica") && metrics.text.includes("密码库已锁定") && metrics.text.includes("管理密码库"), "Action Popup did not render the expected locked Monica controls.");
+  const firstPaintActions = await popup.evaluate(() => {
+    const selectors = ['.popup-unlock m3e-button:not(.popup-hello-button)', '.popup-hello-button', '.popup-footer'];
+    return selectors.map((selector) => {
+      const rect = document.querySelector(selector)?.getBoundingClientRect();
+      return { selector, visible: Boolean(rect && rect.height > 0 && rect.top >= 0 && rect.bottom <= innerHeight + 1) };
+    });
+  });
+  assert(firstPaintActions.every((action) => action.visible), `Action Popup hides locked-state actions below the initial viewport: ${firstPaintActions.filter((action) => !action.visible).map((action) => action.selector).join(', ')}.`);
   if (process.env.MONICA_POPUP_SCREENSHOT_NORMAL) {
     const screenshotPath = resolve(root, process.env.MONICA_POPUP_SCREENSHOT_NORMAL);
     await mkdir(dirname(screenshotPath), { recursive: true });

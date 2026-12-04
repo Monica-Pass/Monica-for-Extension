@@ -269,11 +269,11 @@ body.popup-body .popup-shell {
   max-height: min(600px, 100dvh);
   width: 100%;
   max-width: 100%;
-  padding: 16px;
+  padding: 12px;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
-  gap: 12px;
+  gap: 10px;
 }
 /* Give the toolbar popup its full height on first paint. Its viewport is
    derived from the document, so dvh cannot grow it after the loading view. */
@@ -281,19 +281,7 @@ html.action-popup body.popup-body .popup-shell {
   min-height: 600px;
   max-height: 600px;
 }
-#popup-root .popup-header { gap: 12px; }
-#popup-root .popup-brand { min-width: 0; }
-#popup-root .site-summary { flex-wrap: wrap; gap: 8px; padding: 0; background: transparent; }
-#popup-root .site-summary > div { flex: 1 1 0; min-width: 0; }
-#popup-root .site-summary .ready-badge { margin-inline-start: 46px; max-width: calc(100% - 46px); }
-#popup-root .popup-unlock { grid-template-columns: minmax(0, 1fr); padding: 16px; min-height: 0; }
-#popup-root .popup-unlock > div { min-width: 0; }
-#popup-root .popup-unlock > .unlock-icon { display: none; }
-#popup-root .popup-footer { gap: 8px 12px; margin-top: auto; padding-inline: 0; }
-#popup-root .popup-footer > button { flex-wrap: wrap; max-width: 100%; color: var(--app-text); padding: 8px 12px; line-height: 1.4; }
-#popup-root .popup-footer > span { width: 100%; text-align: end; }
 
 @media (max-width: 360px) {
-  body.popup-body .popup-shell { padding: 12px; }
-  #popup-root .popup-footer > button { width: 100%; justify-content: center; border: 1px solid var(--app-outline); }
+  body.popup-body .popup-shell { padding: 10px; }
 }
