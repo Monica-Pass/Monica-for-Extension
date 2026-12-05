@@ -4,6 +4,8 @@
 
 ## 中文
 
+- 表单旁新增「选择其他账号」：独立窗口搜索和分页查看全部登录项，网站没有推荐项也可选择后填写原表单。支持可选关联当前网站，默认不勾选；保留原网站和账号内容，仅追加来源地址。页面改变、锁定、取消及请求过期后停止填写，原有网站匹配和免解锁权限不变。
+
 - 重整管理页导航与上下文工具栏，让已启用筛选直接可见并可逐项移除；项目列表改为紧凑行，编辑、复制、附件、历史和恢复操作收进右键／更多菜单，支持键盘、触屏入口和多选。修复菜单进入编辑后焦点丢失、解锁后普通刷新误关菜单，以及迟到密码读取跨锁定写剪贴板的问题；保留窄屏 Passkey 状态、验证码和锁定提示。修正导入导出页备份入口的图标拉伸，统一使用正式图标，不使用 emoji 占位。
 
 - 进一步精简设置、生成器、密码源和钱包编辑器：低频说明与高级选项按需展开，MDBX 管理按连接、数据、历史和诊断分区；钱包卡面改为紧凑入口，打开后编辑预览、图片及显示方式。统一圆形图标与操作层级，保留已有配置和附件。
@@ -83,6 +85,8 @@
 - 减少无变化时的重复写盘：解锁时若锁定自动填充缓存的内容与密码库摘要都未变，跳过重写；缓存损坏或内容变化仍自动重建，摘要绑定与最小化字段投影不变。自动同步重复失败不再改写密码源记录、不追加完全相同的诊断；队列中有待写修改时的重试计数、恢复回执与成功诊断同事务提交的语义保持不变。重新加载扩展并解锁后，无改动的本地库不再产生额外写入，重复同步失败不再刷穿诊断环形缓冲。
 
 ## English
+
+- Added an inline “Choose another account” window with searchable, paginated access to all logins for explicit filling when no site recommendation exists. Optional website association is off by default and appends only the origin. Navigation, locking, cancellation and expiry invalidate the original target; ordinary matching and locked-autofill grants remain unchanged.
 
 - Reorganize manager navigation and contextual tools, with removable active filters and compact item rows. Editing, copying, attachments, history and recovery are available through context/More menus, with keyboard, touch and selection support. Fix focus return after editing, menus dismissed by unchanged refreshes after unlock, and late password reads crossing a lock cycle. Preserve narrow-screen Passkey status, verification codes and protection indicators. Fix stretched backup-entry icons; use consistent icons without emoji placeholders.
 

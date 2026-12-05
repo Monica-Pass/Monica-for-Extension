@@ -108,7 +108,7 @@ interface ControlTarget { input: AutofillFormControl; value: string; checked?: b
 const isInput = (input: AutofillFormControl): input is HTMLInputElement => input.tagName === 'INPUT';
 const isSelect = (input: AutofillFormControl): input is HTMLSelectElement => input.tagName === 'SELECT';
 
-function currentInputGuard(input: AutofillFormControl, root: Document): () => boolean {
+export function currentInputGuard(input: AutofillFormControl, root: Document): () => boolean {
   const scope = loginFieldScope(input, root);
   const originalForm = input.form;
   const originalOptions = isSelect(input) ? Array.from(input.options) : [];

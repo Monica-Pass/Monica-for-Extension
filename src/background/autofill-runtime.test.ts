@@ -16,6 +16,14 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('bounded explicit popup reads', () => {
+  it('keeps ordinary popup fill restricted to matching websites', async () => {
+    const item = createLoginItem({ title: 'Unrelated', password: 'synthetic', uris: ['https://different.example.net'] });
+    const service = { readAutofillContext: vi.fn(async () => ({ items: [item], locked: false, blockedHosts: [], blockedFieldSignatures: [] })),
+      dispatchAutofill: vi.fn() };
+    const runtime = createAutofillRuntime({ service } as unknown as Parameters<typeof createAutofillRuntime>[0]);
+    await expect(runtime.handlers.VAULT_FILL_LOGIN({ type: 'VAULT_FILL_LOGIN', itemId: item.id, tabId: 4, documentId }, sender, false)).rejects.toThrow('不匹配');
+    expect(service.dispatchAutofill).not.toHaveBeenCalled();
+  });
   it.each([false, true])('reads only the selected login and rejects archived rows: %s', async archived => {
     const item = { ...createLoginItem({ title: 'Synthetic', password: 'synthetic', uris: [url] }), ...(archived ? { archivedAt: '2026-11-12T00:00:00.000Z' } : {}) };
     const service = { getItem: vi.fn(async () => item), listItems: vi.fn(async () => [item]) };

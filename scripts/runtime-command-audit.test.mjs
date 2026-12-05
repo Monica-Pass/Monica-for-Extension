@@ -7,8 +7,8 @@ const sources = await readRuntimeAuditSources(fileURLToPath(new URL('..', import
 test('all declared commands have exactly one wired handler', () => {
   const result = auditRuntimeCommands(sources);
   assert.equal(result.handlers.size, result.declaredTypes.size);
-  assert.equal(result.handlers.size, 236);
-  assert.equal(result.wiredModules.size, 18);
+  assert.equal(result.handlers.size, 241);
+  assert.equal(result.wiredModules.size, 19);
 });
 
 for (const [name, key, before, after] of [
@@ -31,6 +31,9 @@ for (const [name, key, before, after] of [
   ['lifecycle function wiring', 'composition', 'clearPendingPasskeyRequests: passkeyRuntime.clearPendingPasskeyRequests', 'clearPendingPasskeyRequests: async () => undefined'],
   ['navigation cancellation', 'composition', 'chrome.webNavigation.onCommitted.addListener(passkeyRuntime.navigationCommitted);', ''],
   ['tab cancellation', 'composition', 'chrome.tabs.onRemoved.addListener(passkeyRuntime.tabRemoved);', ''],
+  ['manual navigation cancellation', 'composition', 'chrome.webNavigation.onCommitted.addListener(autofillPickerRuntime.navigationCommitted);', ''],
+  ['manual tab cancellation', 'composition', 'chrome.tabs.onRemoved.addListener(autofillPickerRuntime.tabRemoved);', ''],
+  ['manual session cancellation', 'composition', 'chrome.storage.onChanged.addListener(autofillPickerRuntime.storageChanged);', ''],
   ['session cancellation', './events', "deps.nearbyOwner.close('session-changed');", 'void 0;'],
   ['manager restriction', './attachment-runtime', 'assertManagerPage(sender);', 'void sender;'],
   ['synchronization manager restriction', './provider-sync-runtime', 'assertManagerPage(sender);', 'void sender;'],

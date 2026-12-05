@@ -20,11 +20,30 @@ void initializeUiLocale().catch(() => undefined);
 const inlineAutofill = installInlineAutofill({
   query: sessionId => sendRuntime<InlineAutofillResult>({ type: "AUTOFILL_INLINE_QUERY", sessionId }),
   fill: (sessionId, itemId) => sendRuntime({ type: "AUTOFILL_INLINE_FILL", sessionId, itemId }),
-  openManager: sessionId => sendRuntime({ type: "AUTOFILL_INLINE_OPEN", sessionId })
+  openManager: sessionId => sendRuntime({ type: "AUTOFILL_INLINE_OPEN", sessionId }),
+  openPicker: sessionId => sendRuntime({ type: "AUTOFILL_PICKER_OPEN", sessionId })
 });
 
 chrome.runtime.onMessage.addListener((message: { type?: string; credential?: FillCredentialInput; context?: SavePromptContext | null; wallet?: WalletFillPayload; expectedOrigin?: string; candidateId?: string; sessionId?: string }, sender, sendResponse) => {
   if (sender.id !== chrome.runtime.id || !sender.url?.startsWith(chrome.runtime.getURL("")) || sender.tab !== undefined) return false;
+  if (message?.type === "MONICA_INLINE_HOLD" && message.sessionId) {
+    sendResponse({ ok: inlineAutofill.holdForPicker(message.sessionId) });
+    return false;
+  }
+  if (message?.type === "MONICA_PICKER_CONTEXT" && message.sessionId) {
+    void inlineAutofill.pickerContext(message.sessionId).then(context => sendResponse({ ok: Boolean(context), context })).catch(() => sendResponse({ ok: false }));
+    return true;
+  }
+  if (message?.type === "MONICA_PICKER_CANCEL" && message.sessionId) {
+    inlineAutofill.cancelPicker(message.sessionId);
+    sendResponse({ ok: true });
+    return false;
+  }
+  if (message?.type === "MONICA_FILL_PICKER_CREDENTIAL" && message.sessionId) {
+    if (message.expectedOrigin !== location.origin) return void sendResponse({ ok: false });
+    sendResponse(inlineAutofill.applyPickerCredential(message.sessionId, message.credential || {}));
+    return false;
+  }
   if (message?.type === "MONICA_INLINE_INVALIDATE") {
     inlineAutofill.dismiss();
     return false;

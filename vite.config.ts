@@ -20,7 +20,8 @@ export default defineConfig({
       input: {
         manager: resolve(__dirname, "index.html"),
         popup: resolve(__dirname, "popup.html"),
-        passkeyVerify: resolve(__dirname, "passkey-verify.html")
+        passkeyVerify: resolve(__dirname, "passkey-verify.html"),
+        autofillPicker: resolve(__dirname, "autofill-picker.html")
       }
     }
   },

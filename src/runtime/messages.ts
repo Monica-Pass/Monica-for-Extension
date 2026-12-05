@@ -1,3 +1,4 @@
+import type { LoginSummaryQuery } from '../autofill/login-summaries';
 import type { LoginItem, ProviderAccount, ProviderConflict, ProviderConflictResolution, ProviderDiagnosticExport, VaultItem } from "../core/model";
 export type { Mdbx2PendingMove } from "../providers/mdbx2/mdbx2-batch-transfer-coordinator";
 export type { Mdbx2FileExportBegin, Mdbx2FileExportChunk } from "../providers/mdbx2/local-file-export";
@@ -358,6 +359,11 @@ export type ExtensionRequest =
   | { type: "AUTOFILL_INLINE_QUERY"; sessionId: string }
   | { type: "AUTOFILL_INLINE_FILL"; sessionId: string; itemId: string }
   | { type: "AUTOFILL_INLINE_OPEN"; sessionId: string }
+  | { type: "AUTOFILL_PICKER_OPEN"; sessionId: string }
+  | { type: "AUTOFILL_PICKER_LIST"; requestId: string; query?: LoginSummaryQuery }
+  | { type: "AUTOFILL_PICKER_FILL"; requestId: string; itemId: string; associateOrigin: boolean }
+  | { type: "AUTOFILL_PICKER_CANCEL"; requestId: string }
+  | { type: "AUTOFILL_PICKER_CHECK"; requestId: string }
   | { type: "VAULT_LIST_LOGIN_SUMMARIES"; query?: import('../autofill/login-summaries').LoginSummaryQuery }
   | { type: "VAULT_LOGIN_SECRET"; itemId: string; field: "username" | "password" }
   | { type: "VAULT_MATCH_PASSKEYS"; pageUrl: string }

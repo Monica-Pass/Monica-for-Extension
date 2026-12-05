@@ -86,7 +86,13 @@ export function auditRuntimeCommands(sources) {
     mdbx2Provider: 'mdbxRuntime.mdbx2Provider', mdbx2NativeClient: 'mdbxRuntime.mdbx2NativeClient', providerSync: 'providerSync',
     clearTransferSessions: 'transferRuntime.clearTransferSessions', clearTransferStatuses: 'transferRuntime.clearTransferStatuses'
   })) if (inputValue(eventInput, name, entry) !== value) fail(`actual lifecycle dependency ${name} is not wired`);
-  for (const [event, method] of [['chrome.webNavigation.onCommitted.addListener', 'passkeyRuntime.navigationCommitted'], ['chrome.tabs.onRemoved.addListener', 'passkeyRuntime.tabRemoved']]) {
+  for (const [event, method] of [['chrome.webNavigation.onCommitted.addListener', 'passkeyRuntime.navigationCommitted'], ['chrome.tabs.onRemoved.addListener', 'passkeyRuntime.tabRemoved'],
+    ['chrome.webNavigation.onCommitted.addListener', 'autofillPickerRuntime.navigationCommitted'],
+    ['chrome.webNavigation.onHistoryStateUpdated.addListener', 'autofillPickerRuntime.navigationCommitted'],
+    ['chrome.webNavigation.onReferenceFragmentUpdated.addListener', 'autofillPickerRuntime.navigationCommitted'],
+    ['chrome.tabs.onRemoved.addListener', 'autofillPickerRuntime.tabRemoved'],
+    ['chrome.tabs.onActivated.addListener', 'autofillPickerRuntime.tabActivated'],
+    ['chrome.storage.onChanged.addListener', 'autofillPickerRuntime.storageChanged']]) {
     if (!composed.some(node => ts.isExpressionStatement(node) && ts.isCallExpression(node.expression)
       && node.expression.expression.getText(entry) === event && node.expression.arguments[0]?.getText(entry) === method)) fail(`${event} must register the actual cancellation method`);
   }

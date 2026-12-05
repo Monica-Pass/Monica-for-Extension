@@ -28,7 +28,7 @@ export async function createFieldContextsForRoot(root: ParentNode, rootDocument:
   return contexts.filter((context): context is AutofillFieldContext => Boolean(context));
 }
 
-async function createFieldContext(active: AutofillControl, rootDocument: Document, pageLocation: Location): Promise<AutofillFieldContext | undefined> {
+export async function createFieldContext(active: AutofillControl, rootDocument: Document, pageLocation: Location): Promise<AutofillFieldContext | undefined> {
   const role = fieldRole(active, rootDocument);
   if (!role) return undefined;
 

@@ -24,6 +24,7 @@ export const INLINE_AUTOFILL_STYLES = `
   .empty { min-height:64px; display:flex; align-items:center; }
   .status { color:#ba151c; }
   [hidden] { display:none!important; }
+  .open-picker { width:100%; min-height:44px; padding:10px 12px; border-top:1px solid var(--line); font-size:13px; font-weight:600; }
   .open-manager { width:100%; min-height:44px; padding:10px 12px; border-top:1px solid var(--line); font-size:12px; font-weight:500; }
   @media(prefers-color-scheme:dark) { :host { --surface:#111; --surface-hover:#252525; --text:#eee; --muted:#aaa; --line:#414141; } .status { color:#ff7478; } }
 `;
