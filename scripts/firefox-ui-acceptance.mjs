@@ -2,11 +2,12 @@
 // synthetic in-memory fixture: never inspect the real OS/browser clipboard.
 import { launchFirefox,root,scratch } from './firefox-harness.mjs';
 import { createServer } from 'node:http';
-import { cp,readFile,writeFile,mkdtemp } from 'node:fs/promises';
+import { cp,readFile,writeFile,mkdtemp,mkdir } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import assert from 'node:assert/strict';
+await mkdir(scratch,{recursive:true});
 const directory=await mkdtemp(path.join(scratch,'permission-fixture-'));
 await cp(path.resolve(process.env.MONICA_FIREFOX_DIST || path.join(root,'dist-firefox')),directory,{recursive:true});
 const manifestFile=path.join(directory,'manifest.json'),manifest=JSON.parse(await readFile(manifestFile,'utf8'));
@@ -33,8 +34,10 @@ try{
   await send({type:'VAULT_IMPORT_ITEMS',items:[{...base,id:'ui-login',kind:'login',title:'Firefox UI account',username:'synthetic',password:'synthetic',uris:[],customFields:[]},{...base,id:'ui-otp',kind:'totp',title:'Firefox OTP',secret:'JBSWY3DPEHPK3PXP',issuer:'Synthetic',accountName:'test'}]});
   await ff.goto(ff.url+'index.html');await wait('return document.body.innerText.includes("Firefox UI account");');
   await ff.call('POST','/actions',{actions:[{type:'pointer',id:'mouse',parameters:{pointerType:'mouse'},actions:[{type:'pointerMove',origin:await ff.call('POST','/element',{using:'css selector',value:'.item-card'}),x:0,y:0},{type:'pointerDown',button:2},{type:'pointerUp',button:2}]}]});
+  await wait('return !!document.querySelector(".vault-ctx-menu");');
+  await click('[data-context-action="select"]');
   await wait('return !!document.querySelector("[data-item-selection-toolbar]");');await key('\uE00C');await wait('return !document.querySelector("[data-item-selection-toolbar]");');
-  mark('rendered manager, imported OTP and real right-click multi-selection/Escape');
+  mark('rendered manager, imported OTP and real right-click menu selection/Escape');
   await ff.evaluate(`const b=[...document.querySelectorAll('#primary-navigation button')].find(b=>/设置与备份|Settings and backup/.test(b.textContent));if(b)b.dataset.testSettings='';return true;`);
   await click('[data-test-settings]');
   assert.equal(await ff.evaluate('return document.querySelectorAll("#primary-navigation .nav-item").length;'),13);
