@@ -86,7 +86,7 @@ test('settings UI pairs, discovers, synchronizes and cancels using actual Native
     const bId=await a.locator('[data-nearby-sync]').getAttribute('data-nearby-sync');
     const listener=aId! > bId! ? a : b, dialer=listener===a ? b : a;
     await listener.locator('[data-nearby-sync]').click();
-    await expect(listener.locator('[data-nearby-phase]')).toContainText('等待手机连接', { timeout: 15000 });
+    await expect(listener.locator('[data-nearby-phase]')).toContainText('等待手机就绪', { timeout: 15000 });
     await dialer.getByRole('button', { name: '查找附近设备', exact: true }).click();
     await expect(dialer.getByText('找到 1 台已配对设备', { exact: true })).toBeVisible({ timeout: 15000 });
     await dialer.locator('[data-nearby-sync]').click();
