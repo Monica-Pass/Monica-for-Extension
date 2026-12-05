@@ -571,12 +571,13 @@ test("MDBX2 conflict manager is flat explicit and usable at 375px with large tex
     await page.getByRole("button", { name: "管理 MDBX2" }).click();
 
     const dialog = dialogContent(page, { name: "管理 冲突演示库" });
+    await dialog.getByRole("tab", { name: "冲突与历史", exact: true }).click();
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole("button", { name: /工作账号/ })).toBeVisible();
     await expect(dialog).not.toContainText("22222222-2222-4222-8222-222222222222");
     await expect(dialog).not.toContainText("33333333-3333-4333-8333-333333333333");
     const panel = dialog.locator(".mdbx2-conflict-panel");
-    await expect(panel).toHaveCSS("border-radius", "8px");
+    await expect(panel).toHaveCSS("border-radius", "20px");
     await expect(panel).toHaveCSS("background-image", "none");
     await expectCentered(dialog.locator(".mdbx2-conflict-icon"), dialog.locator(".mdbx2-conflict-icon m3e-icon"));
     const closeButton = dialog.getByRole("button", { name: "关闭 MDBX2 设置" });
@@ -684,9 +685,10 @@ test("MDBX2 snapshot manager is flat bounded and usable at 375px with large text
     await page.getByRole("button", { name: "管理 MDBX2" }).click();
 
     const dialog = dialogContent(page, { name: "管理 快照演示库" });
+    await dialog.getByRole("tab", { name: "文件夹与快照", exact: true }).click();
     const panel = dialog.locator(".mdbx2-snapshot-panel");
     await expect(panel).toBeVisible();
-    await expect(panel).toHaveCSS("border-radius", "8px");
+    await expect(panel).toHaveCSS("border-radius", "20px");
     await expect(panel).toHaveCSS("background-image", "none");
     await expect(dialog.getByText("发布前", { exact: true })).toBeVisible();
     await expect(dialog).not.toContainText("22222222-2222-4222-8222-222222222222");

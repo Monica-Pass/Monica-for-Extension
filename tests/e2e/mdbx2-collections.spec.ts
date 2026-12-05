@@ -1,5 +1,6 @@
+import { launchTestContext } from './fixtures/edge';
 import { chooseOption, dialogContent } from "./fixtures/material";
-import { chromium, expect, test, type BrowserContext, type Locator } from "@playwright/test";
+import { expect, test, type BrowserContext, type Locator } from "@playwright/test";
 import path from "node:path";
 import { installMdbx2TigaMock } from "./fixtures/mdbx2";
 import { expectNoHorizontalOverflow } from "./fixtures/layout";
@@ -17,7 +18,7 @@ test("MDBX2 folders preserve Android hierarchy and retry one uncertain move inte
   const personalId = "11111111-1111-4111-8111-111111111111";
   let context: BrowserContext | undefined;
   try {
-    context = await chromium.launchPersistentContext(testInfo.outputPath("mdbx2-collections-profile"), {
+    context = await launchTestContext(testInfo.outputPath("mdbx2-collections-profile"), {
       channel: "chromium",
       headless: true, locale: "zh-CN",
       colorScheme: "dark",
@@ -127,9 +128,10 @@ test("MDBX2 folders preserve Android hierarchy and retry one uncertain move inte
     await page.getByRole("button", { name: "管理 MDBX2" }).click();
 
     const dialog = dialogContent(page, { name: "管理 目录演示库" });
+    await dialog.getByRole("tab", { name: "文件夹与快照", exact: true }).click();
     const panel = dialog.locator(".mdbx2-collection-panel");
     await expect(panel).toBeVisible();
-    await expect(panel).toHaveCSS("border-radius", "8px");
+    await expect(panel).toHaveCSS("border-radius", "20px");
     await expect(panel).toHaveCSS("background-image", "none");
     await expect(dialog.getByText("个人 / 账号", { exact: true })).toBeVisible();
     await expect(dialog).not.toContainText(personalId);

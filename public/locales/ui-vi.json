@@ -4426,5 +4426,22 @@
   "免解锁填写与归档": "Tự điền nhanh & lưu trữ",
   "密钥与内容块": "Khóa & khối nội dung",
   "独立完整副本": "Bản sao đầy đủ độc lập",
-  "凭据与排序": "Thông tin đăng nhập & thứ tự"
+  "凭据与排序": "Thông tin đăng nhập & thứ tự",
+  "备份与同步说明": "Lưu ý sao lưu & đồng bộ",
+  "兼容性与存储说明": "Lưu ý tương thích & lưu trữ",
+  "企业 SSO 与说明": "SSO doanh nghiệp & lưu ý",
+  "访问策略与更多选项": "Chính sách truy cập & tùy chọn khác",
+  "手动更新步骤": "Các bước cập nhật thủ công",
+  "高级规则与符号": "Quy tắc nâng cao & ký hiệu",
+  "已自定义": "Đã tùy chỉnh",
+  "分隔符与分段": "Dấu phân cách & phân đoạn",
+  "支持的格式说明": "Định dạng được hỗ trợ",
+  "管理分区": "Mục quản lý",
+  "连接与设置": "Kết nối & cài đặt",
+  "文件夹与快照": "Thư mục & bản chụp",
+  "冲突与历史": "Xung đột & lịch sử",
+  "诊断与安全": "Chẩn đoán & bảo mật",
+  "诊断范围与排错说明": "Phạm vi chẩn đoán & khắc phục sự cố",
+  "备份范围与限制": "Phạm vi & giới hạn sao lưu",
+  "恢复副本说明": "Lưu ý bản sao khôi phục"
 }

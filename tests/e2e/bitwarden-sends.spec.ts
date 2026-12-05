@@ -73,7 +73,7 @@ test("Bitwarden Send text and file operations are encrypted, manager-only, and r
     await expect(manager.getByRole("heading", { name: "安全发送", exact: true }).first()).toBeVisible();
     await expect(manager.getByRole("option", { name: /Initial secure text/ })).toBeVisible();
     await expect(manager.getByText("Initial text content", { exact: true })).toBeVisible();
-    await expect(manager.locator(".send-workspace")).toHaveCSS("border-radius", "8px");
+    await expect(manager.locator(".send-workspace")).toHaveCSS("border-radius", "24px");
     await expectNoGradients(manager.locator(".send-panel"));
     await expectNoHorizontalOverflow(manager.locator("html"));
 
@@ -88,6 +88,7 @@ test("Bitwarden Send text and file operations are encrypted, manager-only, and r
     await expect(textDialog).toHaveCSS("border-radius", "16px");
     await textDialog.getByLabel("标题 *").fill("Created secure text");
     await textDialog.getByLabel("文本内容 *").fill("created plaintext must be encrypted");
+    await textDialog.locator('.send-policy-disclosure [slot="header"]').click();
     await textDialog.getByLabel("备注").fill("created private note");
     await textDialog.getByLabel("访问密码（可选）").fill("send-access-password");
     await textDialog.getByRole("button", { name: "加密并创建" }).click();

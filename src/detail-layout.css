@@ -39,7 +39,7 @@
 }
 
 #root .detail-heading { gap: 16px; align-items: flex-start; }
-#root .detail-heading > .row-icon { flex: 0 0 56px; width: 56px; height: 56px; margin-top: 4px; border-radius: 20px; background: var(--app-selected); }
+#root .detail-heading > .row-icon { flex: 0 0 56px; width: 56px; height: 56px; margin-top: 4px; border-radius: 999px; background: var(--app-selected); }
 #root .detail-title-block { min-width: 0; max-height: min(28dvh, 14rem); overflow: auto; }
 #root .detail-title-block h2 { margin: 4px 0 10px; font: 500 var(--detail-display)/1.2 var(--font-ui); letter-spacing: -.02em; overflow-wrap: anywhere; }
 #root .detail-header > m3e-icon-button { flex: none; }
@@ -115,7 +115,7 @@
 #root .detail-note pre,
 #root .detail-notes-line { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 400 var(--detail-body)/1.8 var(--font-ui); }
 #root .detail-tags { margin-top: 8px; gap: 8px; }
-#root .detail-tag { padding: 4px 10px; border: 0; background: var(--app-surface-high); border-radius: 8px; color: var(--app-muted); font: 400 var(--detail-caption)/1.5 var(--font-data); overflow-wrap: anywhere; }
+#root .detail-tag { padding: 4px 12px; border: 0; background: var(--app-surface-high); border-radius: 999px; color: var(--app-muted); font: 400 var(--detail-caption)/1.5 var(--font-data); overflow-wrap: anywhere; }
 #root .detail-context-note { margin: 0; padding: 16px 0 0; border-top: 1px solid var(--app-outline); font-size: var(--detail-caption); line-height: 1.7; color: var(--app-muted); }
 #root .detail-empty { margin: 0; padding-block: 24px; font-size: var(--detail-body); color: var(--app-muted); }
 #root .detail-sidebar { min-width: 0; padding: 20px; border: 0; border-radius: 20px; background: var(--app-surface-high); }
@@ -150,7 +150,7 @@
 @container item-detail (max-width: 36rem) {
   #root .detail-grid { grid-template-columns: minmax(0, 1fr); gap: 20px; }
   #root .detail-heading > .row-icon { display: none; }
-  #root .detail-heading > .row-icon.website-icon--custom { display: grid; flex: 0 0 40px; width: 40px; height: 40px; border-radius: 14px; }
+  #root .detail-heading > .row-icon.website-icon--custom { display: grid; flex: 0 0 40px; width: 40px; height: 40px; border-radius: 999px; }
 }
 
 @container item-detail (max-width: 20rem) {

@@ -4426,5 +4426,22 @@
   "免解锁填写与归档": "Ohne Entsperren ausfüllen & Archiv",
   "密钥与内容块": "Schlüssel & Inhaltsblöcke",
   "独立完整副本": "Eigenständige vollständige Kopien",
-  "凭据与排序": "Zugangsdaten & Reihenfolge"
+  "凭据与排序": "Zugangsdaten & Reihenfolge",
+  "备份与同步说明": "Hinweise zu Sicherung & Sync",
+  "兼容性与存储说明": "Hinweise zu Kompatibilität & Speicher",
+  "企业 SSO 与说明": "Unternehmens-SSO & Hinweise",
+  "访问策略与更多选项": "Zugriffsrichtlinie & weitere Optionen",
+  "手动更新步骤": "Schritte für manuelles Update",
+  "高级规则与符号": "Erweiterte Regeln & Symbole",
+  "已自定义": "Angepasst",
+  "分隔符与分段": "Trennzeichen & Segmente",
+  "支持的格式说明": "Unterstützte Formate",
+  "管理分区": "Verwaltungsbereiche",
+  "连接与设置": "Verbindung & Einstellungen",
+  "文件夹与快照": "Ordner & Schnappschüsse",
+  "冲突与历史": "Konflikte & Verlauf",
+  "诊断与安全": "Diagnose & Sicherheit",
+  "诊断范围与排错说明": "Diagnoseumfang & Fehlerbehebung",
+  "备份范围与限制": "Sicherungsumfang & Grenzen",
+  "恢复副本说明": "Hinweise zu Wiederherstellungskopien"
 }

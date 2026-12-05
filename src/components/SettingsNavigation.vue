@@ -33,7 +33,7 @@ watch(() => props.modelValue, async (page, previous) => {
   <section ref="root" class="settings-page settings-navigation" :data-settings-page="modelValue" aria-labelledby="settings-page-heading">
     <header class="settings-page-header">
       <m3e-icon-button v-if="selected" :aria-label="tr('返回')" :disabled="busy" data-settings-back @click="open('home')"><m3e-icon name="arrow_back" /></m3e-icon-button>
-      <M3eIconBadge v-if="selected" class="settings-subpage-badge" :tone="settingsEntryTone(selected.id)" :animate-on-hover="false" size="44px" icon-size="22px" aria-hidden="true"><m3e-icon :name="selected.icon" /></M3eIconBadge>
+      <M3eIconBadge v-if="selected" class="settings-subpage-badge" :tone="settingsEntryTone(selected.id)" :animate-on-hover="false" size="40px" icon-size="20px" aria-hidden="true"><m3e-icon :name="selected.icon" /></M3eIconBadge>
       <div><h1 id="settings-page-heading" ref="heading" tabindex="-1">{{ selected?.title || tr('设置与备份') }}</h1><p v-if="selected">{{ selected.description }}</p></div>
     </header>
     <div v-if="!selected" class="settings-home">
@@ -55,18 +55,18 @@ watch(() => props.modelValue, async (page, previous) => {
 
 <style scoped>
 .settings-navigation { width: 100%; max-width: 900px; min-width: 0; padding-bottom: 24px; }
-.settings-page-header { display: flex; align-items: flex-start; gap: 12px; padding: 8px 0 16px; }
+.settings-page-header { display: flex; align-items: center; gap: 12px; padding: 6px 0 14px; }
 .settings-page-header > div { min-width: 0; }
-.settings-page-header h1 { margin: 0; font-size: 1.75rem; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; outline: none; }
-.settings-page-header p { margin: 6px 0 0; color: var(--md-sys-color-on-surface-variant); line-height: 1.5; font-size: .875rem; overflow-wrap: anywhere; }
+.settings-page-header h1 { margin: 0; font-size: 1.5rem; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; outline: none; }
+.settings-page-header p { margin: 4px 0 0; color: var(--md-sys-color-on-surface-variant); line-height: 1.45; font-size: .84rem; overflow-wrap: anywhere; }
 .settings-page-header m3e-icon-button { flex: 0 0 auto; }
 .settings-home { display: grid; gap: 20px; }
 .settings-group { min-width: 0; }
 .settings-group h2 { margin: 0 16px 8px; font-size: .875rem; font-weight: 600; color: var(--md-sys-color-on-surface-variant); }
-.settings-detail { display: grid; gap: 16px; min-width: 0; }
-.settings-detail > :deep(*) { padding: 24px; background: var(--md-sys-color-surface-container-low); border-radius: 24px; }
-.settings-detail :deep(.settings-content) { display: grid; gap: 16px; min-width: 0; }
-.settings-detail :deep(h2) { font-size: 1.125rem; margin: 0; font-weight: 600; }
+.settings-detail { display: grid; gap: 12px; min-width: 0; }
+.settings-detail > :deep(*) { padding: 20px; background: var(--md-sys-color-surface-container-low); border-radius: 24px; }
+.settings-detail :deep(.settings-content) { display: grid; gap: 14px; min-width: 0; }
+.settings-detail :deep(h2) { font-size: 1.05rem; margin: 0; font-weight: 600; }
 .settings-detail :deep(.settings-safety-note) { margin: 0; line-height: 1.6; color: var(--md-sys-color-on-surface-variant); font-size: .875rem; }
 .settings-detail :deep(p) { overflow-wrap: anywhere; }
 .settings-detail :deep(.settings-content > p) { margin: 0; }

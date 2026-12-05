@@ -4426,5 +4426,22 @@
   "免解锁填写与归档": "Autocompletado rápido y archivo",
   "密钥与内容块": "Claves y bloques de contenido",
   "独立完整副本": "Copias completas independientes",
-  "凭据与排序": "Credenciales y orden"
+  "凭据与排序": "Credenciales y orden",
+  "备份与同步说明": "Notas de copia de seguridad y sincronización",
+  "兼容性与存储说明": "Notas de compatibilidad y almacenamiento",
+  "企业 SSO 与说明": "SSO empresarial y notas",
+  "访问策略与更多选项": "Política de acceso y más opciones",
+  "手动更新步骤": "Pasos de actualización manual",
+  "高级规则与符号": "Reglas avanzadas y símbolos",
+  "已自定义": "Personalizado",
+  "分隔符与分段": "Separador y segmentos",
+  "支持的格式说明": "Formatos compatibles",
+  "管理分区": "Secciones de gestión",
+  "连接与设置": "Conexión y ajustes",
+  "文件夹与快照": "Carpetas e instantáneas",
+  "冲突与历史": "Conflictos e historial",
+  "诊断与安全": "Diagnóstico y seguridad",
+  "诊断范围与排错说明": "Alcance del diagnóstico y solución de problemas",
+  "备份范围与限制": "Alcance y límites de la copia de seguridad",
+  "恢复副本说明": "Notas sobre copias de recuperación"
 }

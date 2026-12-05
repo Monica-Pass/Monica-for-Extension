@@ -1,6 +1,7 @@
+import { launchTestContext } from './fixtures/edge';
 import { dialogContent } from "./fixtures/material";
 import AxeBuilder from "@axe-core/playwright";
-import { chromium, expect, test, type BrowserContext, type Locator, type Page, type TestInfo } from "@playwright/test";
+import { expect, test, type BrowserContext, type Locator, type Page, type TestInfo } from "@playwright/test";
 import path from "node:path";
 import { installMdbx2TigaMock } from "./fixtures/mdbx2";
 import { expectNoHorizontalOverflow } from "./fixtures/layout";
@@ -12,7 +13,7 @@ const SECOND_ITEM_HANDLE = "33333333-3333-4333-8333-333333333333";
 
 async function launchManager(testInfo: TestInfo, profileName: string): Promise<{ context: BrowserContext; page: Page }> {
   const extensionPath = path.resolve("dist");
-  const context = await chromium.launchPersistentContext(testInfo.outputPath(profileName), {
+  const context = await launchTestContext(testInfo.outputPath(profileName), {
     channel: "chromium",
     headless: true, locale: "zh-CN",
     colorScheme: "dark",
@@ -41,6 +42,7 @@ async function openMdbx2Manager(page: Page): Promise<Locator> {
   await page.getByRole("button", { name: "密码源" }).click();
   await page.getByRole("button", { name: "管理 MDBX2" }).click();
   const dialog = dialogContent(page, { name: "管理 健康修复演示库" });
+    await dialog.getByRole("tab", { name: "诊断与安全", exact: true }).click();
   await expect(dialog).toBeVisible();
   return dialog;
 }

@@ -4,7 +4,6 @@ import { tr } from '../i18n';
 import { vaultClient } from '../runtime/client';
 import { runtimeInfo, type RuntimeInfo } from '../runtime/version';
 import { diagnosticReport } from '../runtime/diagnostics';
-import M3eIconBadge from './M3eIconBadge.vue';
 const report=ref(diagnosticReport()), busy=ref(false), checked=ref(false), failed=ref(false);
 async function inspect() {
   busy.value=true; failed.value=false;
@@ -21,22 +20,11 @@ function download() {
 }
 </script>
 <template>
-  <section class="settings-content diagnostics-card" aria-labelledby="runtime-diagnostics-title">
-    <header class="diagnostics-head">
-      <M3eIconBadge class="diagnostics-badge" tone="secondary" size="44px" icon-size="22px" :animate-on-hover="false" aria-hidden="true">
-        <m3e-icon name="monitoring" aria-hidden="true" />
-      </M3eIconBadge>
-      <div class="diagnostics-head-copy">
-        <h2 id="runtime-diagnostics-title">{{ tr('运行诊断') }}</h2>
-        <p>{{ tr('按需检查当前页面、后台、浏览器数据库引擎和系统验证组件。不打开数据库，不读取密码项目。') }}</p>
-      </div>
-      <span class="diagnostics-version-pill">v{{ runtimeInfo.version }}</span>
-    </header>
-
+  <section class="settings-content diagnostics-card" :aria-label="tr('运行诊断')">
     <dl class="diagnostics-metrics">
       <div class="diagnostics-metric">
         <dt>{{ tr('扩展版本') }}</dt>
-        <dd>{{ runtimeInfo.version }}</dd>
+        <dd>v{{ runtimeInfo.version }}</dd>
       </div>
       <div class="diagnostics-metric">
         <dt>{{ tr('构建标识') }}</dt>
@@ -68,53 +56,35 @@ function download() {
       <p v-if="failed" role="alert" class="diagnostics-alert-line">{{ tr('部分组件未能完成检查。请先确认本机辅助程序安装状态，再重新检查；不要删除浏览器配置来排错。') }}</p>
     </div>
 
-    <div class="diagnostics-notes">
-      <p class="supporting">{{ tr('加载异常时，先保存独立加密备份；重新加载扩展后再打开 Monica。ZIP 解压加载的目录需要保留在固定位置。') }}</p>
-      <p class="supporting">{{ tr('诊断仅包含版本和白名单状态，不含项目、密码、站点、路径、设备标识或服务端地址。') }}</p>
-    </div>
+    <m3e-expansion-panel class="diagnostics-disclosure">
+      <span slot="header" class="diagnostics-disclosure-header">
+        <m3e-icon name="info" aria-hidden="true" />
+        <span>{{ tr('诊断范围与排错说明') }}</span>
+      </span>
+      <div class="diagnostics-notes">
+        <p class="supporting">{{ tr('按需检查当前页面、后台、浏览器数据库引擎和系统验证组件。不打开数据库，不读取密码项目。') }}</p>
+        <p class="supporting">{{ tr('加载异常时，先保存独立加密备份；重新加载扩展后再打开 Monica。ZIP 解压加载的目录需要保留在固定位置。') }}</p>
+        <p class="supporting">{{ tr('诊断仅包含版本和白名单状态，不含项目、密码、站点、路径、设备标识或服务端地址。') }}</p>
+      </div>
+    </m3e-expansion-panel>
   </section>
 </template>
 <style scoped>
-.diagnostics-card { display: grid; gap: 16px; min-width: 0; }
-.diagnostics-head {
-  display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 14px;
-  min-width: 0;
-}
-.diagnostics-head-copy { min-width: 0; display: grid; gap: 2px; }
-.diagnostics-head-copy h2 { margin: 0; font-size: 1.125rem; font-weight: 600; letter-spacing: -0.015em; overflow-wrap: anywhere; }
-.diagnostics-head-copy p { margin: 0; font-size: .875rem; line-height: 1.5; color: var(--md-sys-color-on-surface-variant, var(--app-muted)); overflow-wrap: anywhere; }
-.diagnostics-version-pill {
-  display: inline-flex;
-  align-items: center;
-  padding: 5px 12px;
-  border-radius: 999px;
-  background: var(--md-sys-color-secondary-container, var(--app-selected));
-  color: var(--md-sys-color-on-secondary-container, var(--app-text));
-  font-size: .8125rem;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
+.diagnostics-card { display: grid; gap: 14px; min-width: 0; }
 .diagnostics-metrics {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 3px;
+  gap: 8px 16px;
   margin: 0;
+  padding-bottom: 12px;
+  border-bottom: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 55%, transparent);
   min-width: 0;
 }
 .diagnostics-metric {
   display: grid;
-  gap: 4px;
-  padding: 12px 14px;
+  gap: 3px;
   min-width: 0;
-  border-radius: 6px;
-  background: var(--md-sys-color-surface-container-low, var(--app-bg));
 }
-.diagnostics-metric:first-child { border-start-start-radius: 18px; border-end-start-radius: 18px; }
-.diagnostics-metric:last-child { border-start-end-radius: 18px; border-end-end-radius: 18px; }
 .diagnostics-metric dt { font-size: .75rem; color: var(--md-sys-color-on-surface-variant, var(--app-muted)); }
 .diagnostics-metric dd { margin: 0; font-size: .875rem; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .diagnostics-build-id { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-size: .8125rem; }
@@ -124,7 +94,7 @@ function download() {
   display: grid;
   gap: 8px;
   padding: 14px 16px;
-  border-radius: 18px;
+  border-radius: 16px;
   background: var(--md-sys-color-secondary-container, var(--app-selected));
   color: var(--md-sys-color-on-secondary-container, var(--app-text));
 }
@@ -137,22 +107,30 @@ function download() {
 .diagnostics-status-line m3e-icon { --m3e-icon-size: 20px; flex: 0 0 auto; margin-top: 1px; }
 .diagnostics-detail-line { opacity: .9; }
 .diagnostics-alert-line { font-weight: 500; }
-.diagnostics-notes {
-  display: grid;
-  gap: 6px;
-  padding: 14px 16px;
-  border-radius: 18px;
-  background: var(--md-sys-color-surface-container-low, var(--app-bg));
+.diagnostics-disclosure {
+  border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 55%, transparent);
+  background: transparent;
+  --m3e-expansion-panel-container-color: transparent;
+  --m3e-expansion-panel-shape: 12px;
+  --m3e-expansion-panel-open-shape: 12px;
+  --m3e-expansion-panel-header-padding: 8px 4px;
+  --m3e-expansion-panel-content-padding: 0 4px 8px;
 }
+.diagnostics-disclosure-header {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: .875rem;
+  font-weight: 500;
+  color: var(--md-sys-color-on-surface-variant, var(--app-muted));
+}
+.diagnostics-disclosure-header m3e-icon { --m3e-icon-size: 18px; flex: 0 0 auto; }
+.diagnostics-notes { display: grid; gap: 6px; }
 .diagnostics-notes p { margin: 0; font-size: .8125rem; line-height: 1.55; color: var(--md-sys-color-on-surface-variant, var(--app-muted)); }
 @media (max-width: 640px) {
-  .diagnostics-metrics { grid-template-columns: minmax(0, 1fr); }
-  .diagnostics-metric:first-child { border-radius: 18px 18px 6px 6px; }
-  .diagnostics-metric:last-child { border-radius: 6px 6px 18px 18px; }
+  .diagnostics-metrics { grid-template-columns: minmax(0, 1fr); gap: 10px; }
 }
 @media (max-width: 520px) {
-  .diagnostics-head { grid-template-columns: 44px minmax(0, 1fr); }
-  .diagnostics-version-pill { grid-column: 1 / -1; justify-self: start; }
   .diagnostics-actions m3e-button { width: 100%; }
 }
 </style>

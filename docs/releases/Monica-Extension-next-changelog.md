@@ -4,6 +4,8 @@
 
 ## 中文
 
+- 进一步精简设置、生成器、密码源和钱包编辑器：低频说明与高级选项按需展开，MDBX 管理按连接、数据、历史和诊断分区；钱包卡面改为紧凑入口，打开后编辑预览、图片及显示方式。统一圆形图标与操作层级，保留已有配置和附件。
+
 - 按桌面端重整新建密码页：紧凑存储位置、顶部类型与收藏、连续账号字段，补充信息按需添加；已有内容自动显示。数据库选择改用独立 M3E 菜单，展开不再挤动表单；API 令牌和其他共用编辑器同步精简层级。
 
 - 全面重整工具栏自动填充弹窗：紧凑品牌与锁定状态、去重的网站信息、圆形图标、M3E 分组列表和底部入口；解锁与 Passkey 说明按需展开，Windows Hello 保留管理页入口。新增主密码显隐切换，清空或成功解锁后自动隐藏，适配窄窗、大字号及减少动态效果。
@@ -79,6 +81,8 @@
 - 减少无变化时的重复写盘：解锁时若锁定自动填充缓存的内容与密码库摘要都未变，跳过重写；缓存损坏或内容变化仍自动重建，摘要绑定与最小化字段投影不变。自动同步重复失败不再改写密码源记录、不追加完全相同的诊断；队列中有待写修改时的重试计数、恢复回执与成功诊断同事务提交的语义保持不变。重新加载扩展并解锁后，无改动的本地库不再产生额外写入，重复同步失败不再刷穿诊断环形缓冲。
 
 ## English
+
+- Simplify settings, the generator, password sources, and wallet editing. Guides and advanced options open on demand; MDBX management separates connection settings, data, history, and diagnostics. Wallet artwork uses a compact entry that opens the preview, image, and display controls while retaining existing settings and attachments.
 
 - Reorganize creation around the desktop editor: compact destination, header type and favorite actions, connected credential fields, and optional content added on demand. Existing content remains visible when editing. Database selection uses a separate M3E menu without moving the form; API token and shared editors use the same simpler hierarchy.
 

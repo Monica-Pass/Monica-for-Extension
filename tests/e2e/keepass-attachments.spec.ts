@@ -91,7 +91,7 @@ test("KeePass attachments round-trip through a real KDBX session and remain usab
     await expect(dialog).toBeVisible();
     await expect(dialog).toHaveCSS("border-radius", "16px");
     await expect(dialog).toHaveCSS("background-image", "none");
-    await expect(dialog.locator(".attachment-list-shell")).toHaveCSS("border-radius", "8px");
+    await expect(dialog.locator(".attachment-list-shell")).toHaveCSS("border-radius", "20px");
     await expect(dialog.locator(".attachment-list-shell")).toHaveCSS("background-image", "none");
     await expect(dialog.getByText("KeePass 附件保存在当前已解锁的 KDBX 会话中，完成后需要导出数据库文件。", { exact: false })).toBeVisible();
     await expect(dialog.getByText("original.bin", { exact: true })).toBeVisible();
@@ -288,7 +288,7 @@ test("KeePass Android-managed bank-card photos have front/back controls and pres
     await expect(dialog.getByText("Monica_BankCard_Front.jpg", { exact: true })).toHaveCount(0);
     await expect(dialog.getByText("Monica_BankCard_Back.jpg", { exact: true })).toHaveCount(0);
     await expect(dialog).toHaveCSS("border-radius", "16px");
-    await expect(dialog.locator(".keepass-managed-photos")).toHaveCSS("border-radius", "8px");
+    await expect(dialog.locator(".keepass-managed-photos")).toHaveCSS("border-radius", "20px");
     await expectNoGradients(dialog);
     await expectNoHorizontalOverflow(dialog);
     await expectIconsRemainFixedSize(dialog);

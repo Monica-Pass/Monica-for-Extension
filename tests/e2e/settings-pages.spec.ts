@@ -126,6 +126,16 @@ test('common settings act directly while grouped configuration pages retain focu
         await expect(details.locator('input,m3e-button,m3e-switch,m3e-filter-chip')).toHaveCount(0);
         await expect(secondary.getByLabel('新主密码（可选）', {exact: true})).toBeVisible();
         await expect(secondary.getByText('留空新主密码并保存可切换为设备密钥模式。')).toBeVisible();
+      } else if (['diagnostics', 'updates', 'transfer', 'backup'].includes(id)) {
+        if (id === 'backup') await secondary.locator('.legacy-backup-options > summary').click();
+        const guides = secondary.locator('m3e-expansion-panel');
+        await expect(guides).toHaveCount(1);
+        await expect(guides).not.toHaveAttribute('open');
+        await expect(guides.locator('input,m3e-button,m3e-switch,m3e-filter-chip')).toHaveCount(0);
+        await guides.locator('[slot="header"]').click();
+        await expect(guides).toHaveAttribute('open', '');
+        await guides.locator('[slot="header"]').click();
+        await expect(guides).not.toHaveAttribute('open');
       } else {
         await expect(secondary.locator('m3e-expansion-panel')).toHaveCount(0);
       }

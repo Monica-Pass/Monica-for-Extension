@@ -1,5 +1,6 @@
+import { launchTestContext } from './fixtures/edge';
 import { dialogContent } from "./fixtures/material";
-import { chromium, expect, test, type BrowserContext, type Locator } from "@playwright/test";
+import { expect, test, type BrowserContext, type Locator } from "@playwright/test";
 import path from "node:path";
 import { expectNoHorizontalOverflow } from "./fixtures/layout";
 
@@ -15,7 +16,7 @@ test("MDBX2 Tiga posture is compact, read-only and truthful in narrow large-text
   const extensionPath = path.resolve("dist");
   let context: BrowserContext | undefined;
   try {
-    context = await chromium.launchPersistentContext(testInfo.outputPath("mdbx2-tiga-profile"), {
+    context = await launchTestContext(testInfo.outputPath("mdbx2-tiga-profile"), {
       channel: "chromium",
       headless: true, locale: "zh-CN",
       colorScheme: "dark",
@@ -183,9 +184,10 @@ test("MDBX2 Tiga posture is compact, read-only and truthful in narrow large-text
     await page.getByRole("button", { name: "管理 MDBX2" }).click();
 
     const dialog = dialogContent(page, { name: "管理 Tiga 安全演示库" });
+    await dialog.getByRole("tab", { name: "诊断与安全", exact: true }).click();
     const panel = dialog.locator(".mdbx2-tiga-panel");
     await expect(panel).toBeVisible();
-    await expect(panel).toHaveCSS("border-radius", "8px");
+    await expect(panel).toHaveCSS("border-radius", "20px");
     await expect(panel).toHaveCSS("background-image", "none");
     await expect(panel.getByText("Power 已启用，浏览器环境有 3 项限制", { exact: true })).toBeVisible();
     await expect(panel.getByText("设备保障不足", { exact: true })).toBeVisible();
@@ -201,7 +203,7 @@ test("MDBX2 Tiga posture is compact, read-only and truthful in narrow large-text
 
     const refresh = panel.getByRole("button", { name: "刷新 Tiga 安全态势" });
     expect((await refresh.boundingBox())?.height).toBeGreaterThanOrEqual(44);
-    await expect(panel.locator(".mdbx2-tiga-profile-badge")).toHaveCSS("border-radius", "8px");
+    await expect(panel.locator(".mdbx2-tiga-profile-badge")).toHaveCSS("border-radius", "999px");
     await expectCentered(panel.locator(".mdbx2-tiga-overview-icon"), panel.locator(".mdbx2-tiga-overview-icon m3e-icon"));
     await expectCentered(panel.locator(".mdbx2-tiga-limitation-icon").first(), panel.locator(".mdbx2-tiga-limitation-icon m3e-icon").first());
 

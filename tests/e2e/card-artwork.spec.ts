@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import path from 'node:path';
 import { launchEdgeContext } from './fixtures/edge';
+import { chooseOption, dialogContent } from './fixtures/material';
 
 async function send(page: Page, input: unknown): Promise<any> {
   const result = await page.evaluate(input => chrome.runtime.sendMessage(input), input);
@@ -60,4 +61,83 @@ test('card gallery reads all Android-style local images across navigation, updat
     await send(page,{type:'VAULT_LOCK'});await page.reload();await expect(page.locator('.wallet-card-face img')).toHaveCount(0);
     await send(page,{type:'VAULT_UNLOCK',masterPassword:''});await page.reload();await wallet();await assertGallery();
   } finally {await context.close();}
+});
+
+test('editing a card preserves unopened artwork settings and its image attachment', async ({}, info) => {
+  const extension = path.resolve('dist');
+  const context = await launchEdgeContext(info.outputPath('profile'), { locale: 'zh-CN', reducedMotion: 'reduce', viewport: { width: 1200, height: 900 },
+    args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`] });
+  try {
+    const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
+    const page = await context.newPage();
+    await page.goto(`chrome-extension://${new URL(worker.url()).host}/index.html`);
+    await send(page, { type: 'VAULT_SETUP', masterPassword: '' });
+    const now = new Date().toISOString();
+    const item = { id: 'folded-artwork', kind: 'card', title: 'Synthetic retained artwork', notes: 'Keep card metadata', favorite: false,
+      providerRefs: [], createdAt: now, updatedAt: now, number: '00001234', cardholderName: 'Synthetic', bankName: 'Test bank',
+      brand: 'Visa', expiryMonth: '12', expiryYear: '2030', securityCode: '007',
+      cardFace: { imageAttachmentName: 'card.png', displayMode: 'CARD_NUMBER_ONLY', showBrandIcon: false } };
+    await send(page, { type: 'VAULT_IMPORT_ITEMS', items: [item] });
+    const upload = await send(page, { type: 'PROVIDER_ATTACHMENT_UPLOAD_BEGIN', providerId: 'local', itemId: item.id,
+      fileName: 'card.png', sizeBytes: Buffer.from(png, 'base64').length, mediaType: 'image/png' });
+    await send(page, { type: 'PROVIDER_ATTACHMENT_UPLOAD_CHUNK', providerId: 'local', transferId: upload.transferId, offset: 0, dataBase64: png });
+    await send(page, { type: 'PROVIDER_ATTACHMENT_UPLOAD_FINISH', providerId: 'local', itemId: item.id, transferId: upload.transferId });
+    await send(page, { type: 'PROVIDER_ATTACHMENT_UPLOAD_ABORT', providerId: 'local', transferId: upload.transferId });
+    const before = await send(page, { type: 'VAULT_GET_ITEM', itemId: item.id });
+    const attachments = await send(page, { type: 'PROVIDER_ATTACHMENT_LIST', providerId: 'local', itemId: item.id });
+    await page.reload();
+    await page.getByRole('button', { name: /^钱包与身份/ }).click();
+    await page.getByRole('button', { name: `查看${item.title}详情`, exact: true }).click();
+    await page.getByRole('button', { name: '编辑', exact: true }).click();
+    const editor = dialogContent(page, { name: '编辑银行卡', exact: true });
+    // A routine rename must preserve artwork even when its optional controls are never opened.
+    await editor.getByLabel('名称 *', { exact: true }).fill('Synthetic renamed artwork');
+    await editor.getByRole('button', { name: '加密保存', exact: true }).click();
+    await expect(editor).toHaveCount(0);
+    const saved = await send(page, { type: 'VAULT_GET_ITEM', itemId: item.id });
+    expect(saved).toMatchObject({ title: 'Synthetic renamed artwork', cardFace: before.cardFace,
+      number: before.number, cardholderName: before.cardholderName, securityCode: before.securityCode, notes: before.notes });
+    expect(await send(page, { type: 'PROVIDER_ATTACHMENT_LIST', providerId: 'local', itemId: item.id })).toEqual(attachments);
+    await page.reload();
+    await page.getByRole('button', { name: /^钱包与身份/ }).click();
+    await expect.poll(() => page.locator('.wallet-card-face img').evaluateAll(images => images.filter(image =>
+      (image as HTMLImageElement).complete && (image as HTMLImageElement).naturalWidth > 0).length)).toBe(1);
+    expect((await send(page, { type: 'VAULT_GET_ITEM', itemId: item.id })).cardFace).toEqual(before.cardFace);
+    await page.getByRole('button', { name: '查看Synthetic renamed artwork详情', exact: true }).click();
+    await page.getByRole('button', { name: '编辑', exact: true }).click();
+    const artworkOpener = page.getByRole('button', { name: '编辑卡面与附件', exact: true });
+    await expect(artworkOpener).toContainText('card.png');
+    await artworkOpener.click();
+    const artwork = page.locator('.editor-content-dialog');
+    await expect(artwork.getByLabel('卡面显示模式', { exact: true })).toHaveJSProperty('value', 'CARD_NUMBER_ONLY');
+    await expect(artwork.getByLabel('显示卡组织图标', { exact: true })).not.toBeChecked();
+    await expect.poll(() => artwork.locator('.wallet-card-face img').evaluateAll(images => images.filter(image => (image as HTMLImageElement).complete && (image as HTMLImageElement).naturalWidth > 0).length)).toBe(1);
+    await page.screenshot({ path: info.outputPath('artwork-options-desktop.png') });
+    await page.setViewportSize({ width: 320, height: 900 });
+    await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+    expect(await artwork.locator('.card-face-dialog-layout').evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+    await page.screenshot({ path: info.outputPath('artwork-options-320-200.png') });
+    await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
+    await page.setViewportSize({ width: 1200, height: 900 });
+    const manageImages = artwork.getByRole('button', { name: '管理图片附件', exact: true });
+    await manageImages.click();
+    await expect(page.locator('.provider-attachments-dialog')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.provider-attachments-dialog')).toHaveCount(0);
+    await expect(artwork).toBeVisible();
+    await expect(manageImages).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(artwork).toHaveCount(0);
+    await expect(editor).toBeVisible();
+    await expect(artworkOpener).toBeFocused();
+    await artworkOpener.click();
+    await chooseOption(artwork.getByLabel('卡面显示模式', { exact: true }), 'HIDDEN');
+    await artwork.getByRole('button', { name: '完成', exact: true }).click();
+    await expect(artwork).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await page.locator('[data-discard-dialog]').getByRole('button', { name: '放弃修改', exact: true }).click();
+    await expect(editor).toHaveCount(0);
+    expect((await send(page, { type: 'VAULT_GET_ITEM', itemId: item.id })).cardFace).toEqual(before.cardFace);
+    expect(await send(page, { type: 'PROVIDER_ATTACHMENT_LIST', providerId: 'local', itemId: item.id })).toEqual(attachments);
+  } finally { await context.close(); }
 });

@@ -112,12 +112,7 @@ async function finishExport(result: VaultExportResult) {
 <template>
   <div class="transfer-settings">
     <section class="transfer-section" aria-labelledby="transfer-import-title">
-      <header class="transfer-heading"><M3eIconBadge tone="primary" size="44px" icon-size="22px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="upload" aria-hidden="true" /></M3eIconBadge><div><h2 id="transfer-import-title">{{ tr('导入文件') }}</h2><p>{{ tr('先读取预览，再导入到 Monica 本地库。已有项目保持不变。') }}</p></div></header>
-      <div class="format-guide">
-        <div><m3e-icon name="archive" /><span><strong>Monica ZIP · KeePass KDBX</strong><small>{{ tr('支持文件密码；KDBX 可使用密钥文件') }}</small></span></div>
-        <div><m3e-icon name="table_chart" /><span><strong>JSON · CSV</strong><small>{{ tr('Monica、Bitwarden、KeePass、Chrome、Proton Pass') }}</small></span></div>
-        <div><m3e-icon name="security" /><span><strong>Aegis · Stratum · Steam</strong><small>{{ tr('加密或明文验证器备份、OTP URI、明文 maFile') }}</small></span></div>
-      </div>
+      <header class="transfer-heading"><M3eIconBadge tone="primary" size="38px" icon-size="20px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="upload" aria-hidden="true" /></M3eIconBadge><div><h2 id="transfer-import-title">{{ tr('导入文件') }}</h2><p>{{ tr('先读取预览，再导入到 Monica 本地库。已有项目保持不变。') }}</p></div></header>
       <fieldset :disabled="busy" class="transfer-fields">
         <label class="file-action"><m3e-icon name="upload_file" /><span>{{ file?.name || tr('选择导入文件') }}</span><input data-transfer-file type="file" accept=".json,.csv,.zip,.kdbx,.txt,.html,.htm,.mafile,.bin,.backup" @change="selectFile($event)" /></label>
         <label class="transfer-select"><span>{{ tr('导入格式') }}</span><select v-model="sourceFormat"><option value="auto">{{ tr('自动识别') }}</option><option v-for="format in formats" :key="format.value" :value="format.value">{{ tr(format.label) }}</option></select></label>
@@ -134,9 +129,20 @@ async function finishExport(result: VaultExportResult) {
         <p v-for="warning in preview.warnings" :key="warning">{{ tr(warning) }}</p>
         <m3e-button variant="filled" :disabled="busy" @click="commit">{{ tr('导入 {0} 个项目', { 0: preview.items.length }) }}</m3e-button>
       </div>
+      <m3e-expansion-panel class="format-guide-disclosure">
+        <span slot="header" class="format-guide-header">
+          <m3e-icon name="info" aria-hidden="true" />
+          <span>{{ tr('支持的格式说明') }}</span>
+        </span>
+        <div class="format-guide">
+          <div><m3e-icon name="archive" /><span><strong>Monica ZIP · KeePass KDBX</strong><small>{{ tr('支持文件密码；KDBX 可使用密钥文件') }}</small></span></div>
+          <div><m3e-icon name="table_chart" /><span><strong>JSON · CSV</strong><small>{{ tr('Monica、Bitwarden、KeePass、Chrome、Proton Pass') }}</small></span></div>
+          <div><m3e-icon name="security" /><span><strong>Aegis · Stratum · Steam</strong><small>{{ tr('加密或明文验证器备份、OTP URI、明文 maFile') }}</small></span></div>
+        </div>
+      </m3e-expansion-panel>
     </section>
     <section class="transfer-section" aria-labelledby="transfer-export-title">
-      <header class="transfer-heading"><M3eIconBadge tone="tertiary" size="44px" icon-size="22px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="download" aria-hidden="true" /></M3eIconBadge><div><h2 id="transfer-export-title">{{ tr('导出文件') }}</h2><p>{{ tr('选择适合接收应用的格式。每次导出都需要验证身份。') }}</p></div></header>
+      <header class="transfer-heading"><M3eIconBadge tone="tertiary" size="38px" icon-size="20px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="download" aria-hidden="true" /></M3eIconBadge><div><h2 id="transfer-export-title">{{ tr('导出文件') }}</h2><p>{{ tr('选择适合接收应用的格式。每次导出都需要验证身份。') }}</p></div></header>
       <fieldset :disabled="busy || authenticating" class="transfer-fields">
         <label class="transfer-select"><span>{{ tr('导出格式') }}</span><select v-model="destinationFormat" data-transfer-export-format><option v-for="format in formats" :key="format.value" :value="format.value">{{ tr(format.label) }}</option></select></label>
         <p class="supporting">{{ tr(selectedFormat.hint) }}</p>
@@ -162,45 +168,67 @@ async function finishExport(result: VaultExportResult) {
 </template>
 
 <style scoped>
-.transfer-settings { display: grid; gap: 24px; }
-.transfer-section { display: grid; gap: 18px; min-width: 0; }
-.transfer-section + .transfer-section { border-top: 1px solid var(--md-sys-color-outline-variant); padding-top: 24px; }
-.transfer-heading { display: flex; gap: 14px; align-items: center; }
-.transfer-heading p { margin: 4px 0 0; color: var(--md-sys-color-on-surface-variant); line-height: 1.55; font-size: .875rem; }
-.format-guide { display: grid; gap: 3px; border-radius: 20px; overflow: hidden; }
-.format-guide > div { display: flex; gap: 14px; padding: 14px 16px; background: var(--md-sys-color-surface-container-low); align-items: center; }
-.format-guide > div > m3e-icon { color: var(--md-sys-color-primary); flex: 0 0 auto; }
-.format-guide span, .transfer-backup span { display: grid; gap: 4px; min-width: 0; flex: 1; }
-small { color: var(--md-sys-color-on-surface-variant); line-height: 1.5; }
-.transfer-fields { border: 0; padding: 0; margin: 0; display: grid; gap: 14px; min-width: 0; }
+.transfer-settings { display: grid; gap: 18px; }
+.transfer-section { display: grid; gap: 14px; min-width: 0; }
+.transfer-section + .transfer-section { border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent); padding-top: 18px; }
+.transfer-heading { display: flex; gap: 12px; align-items: center; }
+.transfer-heading p { margin: 2px 0 0; color: var(--md-sys-color-on-surface-variant); line-height: 1.45; font-size: .84rem; }
+.format-guide-disclosure {
+  background: transparent;
+  --m3e-expansion-panel-container-color: transparent;
+  --m3e-expansion-panel-shape: 12px;
+  --m3e-expansion-panel-open-shape: 12px;
+  --m3e-expansion-panel-header-padding: 6px 4px;
+  --m3e-expansion-panel-content-padding: 4px 4px 8px;
+}
+.format-guide-header {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: .84rem;
+  font-weight: 500;
+  color: var(--md-sys-color-on-surface-variant);
+}
+.format-guide-header m3e-icon { --m3e-icon-size: 18px; flex: 0 0 auto; }
+.format-guide { display: grid; gap: 8px; }
+.format-guide > div { display: flex; gap: 10px; padding: 6px 0; align-items: flex-start; border-bottom: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 40%, transparent); }
+.format-guide > div:last-child { border-bottom: 0; }
+.format-guide > div > m3e-icon { color: var(--md-sys-color-primary); flex: 0 0 auto; --m3e-icon-size: 18px; margin-top: 2px; }
+.format-guide span, .transfer-backup span { display: grid; gap: 2px; min-width: 0; flex: 1; }
+.format-guide strong { font-size: .84rem; font-weight: 600; }
+small { color: var(--md-sys-color-on-surface-variant); line-height: 1.45; font-size: .8rem; }
+.transfer-fields { border: 0; padding: 0; margin: 0; display: grid; gap: 12px; min-width: 0; }
 .transfer-fields > m3e-button { justify-self: start; }
-.transfer-select { display: grid; gap: 8px; font-size: .875rem; }
-.transfer-select select { width: 100%; min-height: 52px; padding: 12px 16px; border: 1px solid var(--md-sys-color-outline); border-radius: 16px; font: inherit; background: var(--md-sys-color-surface); color: var(--md-sys-color-on-surface); }
-.transfer-preview { border-radius: 20px; padding: 20px; background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); }
-.transfer-preview p, .transfer-scope { font-size: .875rem; line-height: 1.6; }
-.transfer-backup-links { display: grid; gap: 3px; }
+.transfer-select { display: grid; gap: 6px; font-size: .84rem; color: var(--md-sys-color-on-surface-variant); }
+.transfer-select select { width: 100%; min-height: 46px; padding: 10px 14px; border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 85%, transparent); border-radius: 16px; font: inherit; font-size: .9rem; background: var(--md-sys-color-surface-container-low); color: var(--md-sys-color-on-surface); }
+.transfer-preview { border-radius: 18px; padding: 16px; background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); }
+.transfer-preview p, .transfer-scope { font-size: .84rem; line-height: 1.55; margin: 0; }
+.transfer-backup-links {
+  display: grid;
+  gap: 0;
+  padding-top: 8px;
+  border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent);
+}
 .transfer-backup {
   display: flex;
-  gap: 14px;
-  padding: 14px 16px;
-  background: var(--md-sys-color-surface-container-low);
+  gap: 12px;
+  padding: 12px 6px;
+  background: transparent;
   align-items: center;
   border: 0;
-  border-radius: 6px;
+  border-bottom: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 40%, transparent);
+  border-radius: 12px;
   color: inherit;
   font: inherit;
   text-align: start;
   cursor: pointer;
-  transition:
-    background-color 160ms cubic-bezier(0.2, 0.7, 0.2, 1),
-    border-radius 220ms cubic-bezier(0.32, 0.72, 0, 1);
+  transition: background-color 160ms cubic-bezier(0.2, 0.7, 0.2, 1);
 }
-.transfer-backup:first-child { border-start-start-radius: 20px; border-start-end-radius: 20px; }
-.transfer-backup:last-child { border-end-start-radius: 20px; border-end-end-radius: 20px; }
-.transfer-backup:is(:hover, :focus-visible) { background: var(--md-sys-color-surface-container-high); border-radius: 14px; }
+.transfer-backup:last-child { border-bottom: 0; }
+.transfer-backup:is(:hover, :focus-visible) { background: var(--md-sys-color-surface-container-high); }
 .transfer-chevron { color: var(--md-sys-color-on-surface-variant); transition: transform 220ms cubic-bezier(0.32, 0.72, 0, 1), color 160ms cubic-bezier(0.2, 0.7, 0.2, 1); }
 .transfer-backup:is(:hover, :focus-visible) .transfer-chevron { transform: translateX(3px); color: var(--md-sys-color-primary); }
-.transfer-status { color: var(--md-sys-color-primary); }
+.transfer-status { color: var(--md-sys-color-primary); margin: 0; }
 .transfer-backup:focus-visible, select:focus-visible { outline: 2px solid var(--md-sys-color-primary); outline-offset: 2px; }
 @media (max-width: 480px) { .transfer-fields > m3e-button { width: 100%; } }
 @media (prefers-reduced-motion: reduce) {

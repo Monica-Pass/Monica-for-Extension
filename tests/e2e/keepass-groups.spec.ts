@@ -75,7 +75,7 @@ test("KeePass groups preserve nested KDBX data through create rename move recycl
     await expect(dialog).toBeVisible();
     await expect(dialog).toHaveCSS("border-radius", "16px");
     await expect(dialog).toHaveCSS("background-image", "none");
-    await expect(dialog.locator(".keepass-groups-list-shell")).toHaveCSS("border-radius", "8px");
+    await expect(dialog.locator(".keepass-groups-list-shell")).toHaveCSS("border-radius", "20px");
     await expect(dialog.locator(".keepass-groups-list-shell")).toHaveCSS("background-image", "none");
     await expect(dialog).not.toContainText(fixture.accountsUuid);
     await expect(dialog).not.toContainText(fixture.workUuid);

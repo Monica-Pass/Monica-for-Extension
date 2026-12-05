@@ -63,8 +63,8 @@ const callout = computed<{ tone: 'error' | 'info'; icon: string; text: string } 
         class="hello-badge"
         :tone="badgeTone"
         :active="enrolled"
-        size="44px"
-        icon-size="22px"
+        size="38px"
+        icon-size="20px"
         :animate-on-hover="false"
         aria-hidden="true"
       >
@@ -159,7 +159,7 @@ const callout = computed<{ tone: 'error' | 'info'; icon: string; text: string } 
 <style scoped>
 .windows-hello-card {
   display: grid;
-  gap: 16px;
+  gap: 14px;
   min-width: 0;
 }
 h2, p {
@@ -167,9 +167,9 @@ h2, p {
 }
 .hello-head {
   display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) auto;
+  grid-template-columns: 38px minmax(0, 1fr) auto;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
   min-width: 0;
 }
 .hello-copy {
@@ -178,15 +178,15 @@ h2, p {
   gap: 2px;
 }
 .hello-copy h2 {
-  font-size: 1.125rem;
+  font-size: 1.05rem;
   font-weight: 600;
   letter-spacing: -0.015em;
   overflow-wrap: anywhere;
 }
 .hello-copy p {
-  font-size: .875rem;
+  font-size: .84rem;
   color: var(--md-sys-color-on-surface-variant);
-  line-height: 1.45;
+  line-height: 1.4;
   overflow-wrap: anywhere;
 }
 .hello-refresh-btn {
@@ -204,38 +204,28 @@ h2, p {
 .hello-metrics {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 3px;
+  gap: 8px 16px;
+  padding-block: 10px;
+  border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent);
   min-width: 0;
 }
 .hello-metric {
   min-width: 0;
   display: grid;
-  gap: 6px;
-  padding: 14px 16px;
-  border-radius: 6px;
-  background: var(--md-sys-color-surface-container-low);
+  gap: 4px;
+  padding: 4px 6px;
+  border-radius: 12px;
+  background: transparent;
   color: var(--md-sys-color-on-surface);
-  transition:
-    border-radius var(--m3e-spring-spatial, 240ms cubic-bezier(0.32, 0.72, 0, 1)),
-    background-color var(--m3e-ease-effects, 160ms ease);
-}
-.hello-metric:first-child {
-  border-start-start-radius: 20px;
-  border-end-start-radius: 20px;
-}
-.hello-metric:last-child {
-  border-start-end-radius: 20px;
-  border-end-end-radius: 20px;
-}
-.hello-metric:hover {
-  border-radius: 14px;
-  background: var(--md-sys-color-surface-container-high);
 }
 .hello-metric.is-enrolled {
+  padding: 6px 10px;
   background: var(--md-sys-color-primary-container);
   color: var(--md-sys-color-on-primary-container);
 }
 .hello-metric.is-mismatch {
+  padding: 6px 10px;
   background: var(--md-sys-color-error-container);
   color: var(--md-sys-color-on-error-container);
 }
@@ -307,12 +297,14 @@ h2, p {
 }
 
 .protection-disclosure {
-  border-radius: 18px;
-  background: var(--md-sys-color-surface-container-low);
+  border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent);
+  border-radius: 0;
+  background: transparent;
   --m3e-expansion-panel-container-color: transparent;
-  --m3e-expansion-panel-shape: 18px;
-  --m3e-expansion-panel-open-shape: 18px;
-  --m3e-expansion-panel-content-padding: 0 16px 14px;
+  --m3e-expansion-panel-shape: 12px;
+  --m3e-expansion-panel-open-shape: 12px;
+  --m3e-expansion-panel-header-padding: 8px 4px;
+  --m3e-expansion-panel-content-padding: 0 4px 8px;
 }
 .protection-disclosure-header {
   display: inline-flex;

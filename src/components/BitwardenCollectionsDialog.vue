@@ -239,29 +239,30 @@ function errorMessage(cause: unknown): string {
 </template>
 
 <style scoped>
-.bitwarden-collections-dialog { width: min(100%, 920px); max-height: min(900px, calc(100dvh - 32px)); overflow: auto; }
+.bitwarden-collections-dialog { width: min(100%, 920px); max-height: min(900px, calc(100dvh - 32px)); overflow: auto; border-radius: 28px; }
 .bitwarden-collections-dialog :deep(m3e-icon) { --m3e-icon-size: 20px; }
 .bitwarden-collections-dialog :deep(m3e-icon-button) { --m3e-icon-button-icon-size: 20px; }
 .bitwarden-collections-dialog :deep(m3e-button) { --m3e-button-icon-size: 20px; min-height: 44px; }
 .bitwarden-collections-dialog > header, .bitwarden-collections-dialog > header > div { min-width: 0; overflow-x: clip; }
-.bitwarden-collections-boundary, .bitwarden-collections-warning, .bitwarden-collections-error { min-height: 48px; border-radius: 8px; display: grid; grid-template-columns: 24px minmax(0, 1fr); align-items: start; gap: 10px; padding: 10px 12px; margin-bottom: 12px; line-height: 1.5; }
-.bitwarden-collections-boundary { color: var(--md-sys-color-on-secondary-container, var(--app-text)); background: var(--md-sys-color-secondary-container, var(--app-selected)); }
+.bitwarden-collections-boundary { display: flex; align-items: center; gap: 8px; padding: 0 2px 10px; font-size: .8rem; line-height: 1.45; color: var(--md-sys-color-on-surface-variant, var(--app-muted)); }
+.bitwarden-collections-boundary > m3e-icon { --m3e-icon-size: 18px; flex: 0 0 auto; }
+.bitwarden-collections-warning, .bitwarden-collections-error { min-height: 44px; border-radius: 16px; display: grid; grid-template-columns: 24px minmax(0, 1fr); align-items: start; gap: 10px; padding: 10px 14px; margin-bottom: 12px; line-height: 1.5; }
 .bitwarden-collections-warning { color: var(--md-sys-color-on-tertiary-container, var(--app-text)); background: var(--md-sys-color-tertiary-container, var(--app-surface-high)); }
 .bitwarden-collections-warning p { margin: 2px 0 0; }
-.bitwarden-collections-error { color: var(--md-sys-color-on-error-container, var(--app-text)); background: var(--md-sys-color-error-container, var(--app-surface-high)); border: 1px solid var(--md-sys-color-error, var(--app-primary)); }
+.bitwarden-collections-error { color: var(--md-sys-color-on-error-container, var(--app-text)); background: var(--md-sys-color-error-container, var(--app-surface-high)); border: 0; }
 .bitwarden-collections-status { min-height: 24px; margin: 0 0 8px; color: var(--md-sys-color-on-surface-variant, var(--app-muted)); }
 .bitwarden-collections-toolbar { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
 .bitwarden-collections-search { min-width: 0; flex: 1; }
 .bitwarden-collections-layout { display: grid; grid-template-columns: minmax(220px, .78fr) minmax(0, 1.5fr); gap: 12px; }
-.bitwarden-organization-panel, .bitwarden-collection-panel, .bitwarden-collection-routing { min-width: 0; border-radius: 20px; overflow: hidden; background: var(--md-sys-color-surface-container-lowest, var(--app-surface)); }
-.bitwarden-collections-heading { min-height: 64px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px 10px 16px; }
+.bitwarden-organization-panel, .bitwarden-collection-panel, .bitwarden-collection-routing { min-width: 0; border-radius: 20px; overflow: hidden; background: var(--md-sys-color-surface-container-low, var(--app-surface)); }
+.bitwarden-collections-heading { min-height: 56px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px 10px 16px; }
 .bitwarden-collections-heading > div { min-width: 0; display: grid; gap: 2px; }
 .bitwarden-collections-heading small, .bitwarden-organization-row small, .bitwarden-collection-copy small, .bitwarden-collection-selection small { color: var(--md-sys-color-on-surface-variant, var(--app-muted)); overflow-wrap: anywhere; }
 .bitwarden-collection-count { color: var(--md-sys-color-primary, var(--app-primary)); font-size: .875rem; font-weight: 650; white-space: nowrap; }
 .bitwarden-organization-row { width: 100%; min-width: 0; }
 .bitwarden-organization-row strong { font-weight: 500; overflow-wrap: anywhere; }
 .bitwarden-collection-copy, .bitwarden-collection-selection { min-width: 0; display: grid; gap: 2px; }
-.bitwarden-organization-icon, .bitwarden-collection-icon, .bitwarden-collection-selection-icon { width: 36px; height: 36px; border-radius: 8px; display: grid; place-items: center; color: var(--app-primary); background: var(--md-sys-color-surface-container-high, var(--app-surface-high)); }
+.bitwarden-organization-icon, .bitwarden-collection-icon, .bitwarden-collection-selection-icon { width: 36px; height: 36px; border-radius: 999px; display: grid; place-items: center; color: var(--md-sys-color-on-secondary-container, var(--app-primary)); background: var(--md-sys-color-secondary-container, var(--app-surface-high)); }
 .bitwarden-collection-row { min-height: 68px; display: grid; grid-template-columns: 24px 36px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 10px 12px 10px 16px; cursor: pointer; }
 .bitwarden-collection-row.selected { background: var(--md-sys-color-secondary-container, var(--app-selected)); }
 .bitwarden-collection-row.unavailable { cursor: not-allowed; opacity: .72; }

@@ -80,14 +80,17 @@ async function save() {
 footer { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 10px; margin-top: 4px; }
 .site-policy-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) auto; align-items: center; gap: 10px; }
 .site-policy-form m3e-form-field { --m3e-form-field-container-shape: 18px; }
-.site-policy-lists { display: grid; gap: 3px; }
-.site-policy-group {
-  border-radius: 6px;
-  padding: 14px 16px;
-  background: var(--md-sys-color-surface-container-low, var(--app-bg));
+.site-policy-lists {
+  display: grid;
+  gap: 0;
+  border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 55%, transparent);
 }
-.site-policy-group:first-child { border-start-start-radius: 20px; border-start-end-radius: 20px; }
-.site-policy-group:last-child { border-end-start-radius: 20px; border-end-end-radius: 20px; }
+.site-policy-group {
+  padding: 12px 2px;
+  border-bottom: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 45%, transparent);
+  background: transparent;
+}
+.site-policy-group:last-child { border-bottom: 0; padding-bottom: 4px; }
 .site-policy-group-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .site-policy-group-head strong { font-size: .9rem; font-weight: 600; }
 .site-policy-count {

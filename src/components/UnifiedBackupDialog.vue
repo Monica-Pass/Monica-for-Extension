@@ -111,10 +111,14 @@ function restoreSource() {
 <template>
   <div class="modal-backdrop" @mousedown.self="close">
     <section class="editor-dialog unified-backup-dialog" role="dialog" aria-modal="true" aria-labelledby="unified-backup-title" data-unified-backup>
-      <header><h2 id="unified-backup-title">{{ tr('备份全部数据与恢复') }}</h2><m3e-icon-button :aria-label="tr('关闭')" @click="close"><m3e-icon name="close" /></m3e-icon-button></header>
+      <header>
+        <div class="backup-dialog-heading">
+          <span class="backup-dialog-icon" aria-hidden="true"><m3e-icon name="backup" /></span>
+          <h2 id="unified-backup-title">{{ tr('备份全部数据与恢复') }}</h2>
+        </div>
+        <m3e-icon-button :aria-label="tr('关闭')" @click="close"><m3e-icon name="close" /></m3e-icon-button>
+      </header>
       <div class="stack backup-content">
-        <p class="supporting">{{ tr('逐来源打包扩展状态、可读恢复副本及完整 MDBX / KDBX。各库为独立时间点，最多 256 MiB。') }}</p>
-        <p class="settings-safety-note">{{ tr('云端及其他外部来源、Wi-Fi 传输暂存和硬件密钥不包含。原生库仍需原解锁凭据。') }}</p>
         <fieldset :disabled="busy" class="stack">
           <template v-if="initialized && !chosen && !opened && !output">
             <h3>{{ tr('生成统一备份') }}</h3>
@@ -125,10 +129,19 @@ function restoreSource() {
             <SettingsPasswordField v-model="confirmation" :label="tr('确认备份密码 *')" autocomplete="new-password" />
             <m3e-button variant="filled" type="button" :disabled="busy || !backupPassword || !confirmation || mode === 'unknown' || mode === 'master-password' && !masterPassword || mode === 'device-key' && !helloAvailable" @click="generate">{{ tr('验证并生成备份') }}</m3e-button>
           </template>
-          <label class="file-action"><m3e-icon name="upload" /><span>{{ chosen?.name || tr('选择统一备份') }}</span><input data-unified-file type="file" accept=".monica-backup" @change="select" /></label>
+          <div class="backup-restore-bar">
+            <label class="file-action"><m3e-icon name="upload" /><span>{{ chosen?.name || tr('选择统一备份') }}</span><input data-unified-file type="file" accept=".monica-backup" @change="select" /></label>
+            <m3e-button v-if="chosen" variant="text" type="button" :disabled="busy" @click="cancel">{{ tr('取消') }}</m3e-button>
+          </div>
           <template v-if="chosen && !opened"><SettingsPasswordField v-model="backupPassword" :label="tr('备份密码')" autocomplete="current-password" /><m3e-button variant="tonal" type="button" :disabled="!backupPassword" @click="preview">{{ tr('解密并核对备份') }}</m3e-button></template>
-          <m3e-button v-if="chosen" variant="text" type="button" :disabled="busy" @click="cancel">{{ tr('取消') }}</m3e-button>
         </fieldset>
+        <m3e-expansion-panel class="backup-scope-disclosure">
+          <span slot="header" class="backup-scope-header"><m3e-icon name="info" aria-hidden="true" /><span>{{ tr('备份范围与限制') }}</span></span>
+          <div class="backup-scope-body">
+            <p class="supporting">{{ tr('逐来源打包扩展状态、可读恢复副本及完整 MDBX / KDBX。各库为独立时间点，最多 256 MiB。') }}</p>
+            <p class="settings-safety-note">{{ tr('云端及其他外部来源、Wi-Fi 传输暂存和硬件密钥不包含。原生库仍需原解锁凭据。') }}</p>
+          </div>
+        </m3e-expansion-panel>
         <section v-if="manifest" class="stack" data-unified-inventory>
           <h3>{{ tr(unifiedBackupIsPartial(manifest) ? '部分备份，请核对缺失内容' : '已包含当前支持范围内的内容') }}</h3>
           <p>{{ tr('扩展条目、连接配置、本地附件和操作记录已包含。') }}</p>
@@ -172,9 +185,19 @@ function restoreSource() {
 </template>
 
 <style scoped>
-.unified-backup-dialog{width:min(42rem,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto}
+.unified-backup-dialog{width:min(42rem,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto;border-radius:28px}
 .unified-backup-dialog header{display:flex;justify-content:space-between;align-items:center;gap:12px}
-.backup-content{padding:16px;overflow-wrap:anywhere}.backup-content fieldset{border:0;padding:0;min-width:0}
-.backup-source,.backup-confirm{padding:16px;border-radius:20px;background:var(--md-sys-color-surface-container)}
-.backup-source>span{display:block;font-size:.85em;opacity:.8}.backup-content select{max-width:100%;padding:12px;font:inherit;color:inherit;background:var(--md-sys-color-surface-container);border-radius:12px}
+.backup-dialog-heading{display:flex;align-items:center;gap:12px;min-width:0}
+.backup-dialog-icon{width:38px;height:38px;flex:0 0 38px;border-radius:999px;display:grid;place-items:center;background:var(--md-sys-color-tertiary-container,var(--app-selected));color:var(--md-sys-color-on-tertiary-container,var(--app-primary))}
+.backup-dialog-icon m3e-icon{--m3e-icon-size:20px}
+.backup-content{padding:16px 20px 20px;overflow-wrap:anywhere}.backup-content fieldset{border:0;padding:0;min-width:0}
+.backup-content h3{margin:0;font-size:.92rem;font-weight:600;color:var(--md-sys-color-primary,var(--app-primary))}
+.backup-restore-bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding-top:12px;border-top:1px solid color-mix(in srgb,var(--md-sys-color-outline-variant,var(--app-outline)) 55%,transparent)}
+.backup-scope-disclosure{background:transparent;--m3e-expansion-panel-container-color:transparent;--m3e-expansion-panel-shape:12px;--m3e-expansion-panel-open-shape:12px;--m3e-expansion-panel-header-padding:6px 2px;--m3e-expansion-panel-content-padding:4px 2px 6px;border-top:1px solid color-mix(in srgb,var(--md-sys-color-outline-variant,var(--app-outline)) 45%,transparent)}
+.backup-scope-header{display:inline-flex;align-items:center;gap:8px;font-size:.82rem;font-weight:500;color:var(--md-sys-color-on-surface-variant,var(--app-muted))}
+.backup-scope-header m3e-icon{--m3e-icon-size:18px;flex:0 0 auto}
+.backup-scope-body{display:grid;gap:8px;font-size:.82rem;line-height:1.5}
+.backup-scope-body p{margin:0}
+.backup-source,.backup-confirm{padding:14px 16px;border-radius:18px;background:var(--md-sys-color-surface-container-low,var(--app-surface))}
+.backup-source>span{display:block;font-size:.82rem;color:var(--md-sys-color-on-surface-variant,var(--app-muted))}.backup-content select{max-width:100%;padding:12px;font:inherit;color:inherit;background:var(--md-sys-color-surface-container-low,var(--app-surface));border:1px solid var(--md-sys-color-outline-variant,var(--app-outline));border-radius:14px}
 </style>

@@ -30,7 +30,7 @@ test('generator track clicks update the value and persisted preferences', async 
     await expect.poll(() => thumb.evaluate(el => (el as HTMLElement & { value: number }).value)).toBeGreaterThan(40);
     const value = await thumb.evaluate(el => (el as HTMLElement & { value: number }).value);
     expect(value).toBe(52);
-    await expect(page.locator('.generator-slider-field > span').first()).toHaveText(`长度：${value}`);
+    await expect(page.getByText(`长度：${value}`, { exact: true })).toBeVisible();
     await page.getByRole('button', { name: '重新生成', exact: true }).last().click();
     await expect.poll(() => page.locator('.generator-result output').innerText()).toHaveLength(value);
     await page.getByRole('button', { name: /^登录项/ }).click();
@@ -52,12 +52,14 @@ test('generator track clicks update the value and persisted preferences', async 
     await page.mouse.up();
     await expect(thumb).toHaveJSProperty('value', 34);
     await page.getByRole('tab', { name: '单词', exact: true }).click();
+    await page.locator('.generator-advanced [slot="header"]').click();
     for (const [index, max, expected] of [[0, 128, 66], [1, 20, 10]]) {
       const control = page.locator('m3e-slider').nth(index);
       await expect(control).toHaveJSProperty('max', max);
+      await control.scrollIntoViewIfNeeded();
       const bounds = await control.boundingBox();
       if (!bounds) throw new Error('Word slider not rendered');
-      await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+      await control.click({ position: { x: bounds.width / 2, y: bounds.height / 2 } });
       await expect(control.locator('m3e-slider-thumb')).toHaveJSProperty('value', expected);
     }
     await page.reload();

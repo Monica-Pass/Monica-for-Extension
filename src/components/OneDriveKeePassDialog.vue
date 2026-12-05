@@ -199,7 +199,8 @@ async function connectMdbx2(revision: number): Promise<void> {
 <style scoped>
 .onedrive-dialog { width: min(620px, 100%); }
 .onedrive-form { display: grid; gap: 20px; min-width: 0; flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-right: 4px; }
-.onedrive-account, .onedrive-selection { display: grid; grid-template-columns: 32px minmax(0, 1fr); align-items: center; gap: 12px; padding: 16px; background: var(--md-sys-color-surface-container-high, var(--app-surface-2)); border-radius: 24px; }
+.onedrive-account, .onedrive-selection { display: grid; grid-template-columns: 38px minmax(0, 1fr); align-items: center; gap: 12px; padding: 14px 16px; background: var(--md-sys-color-surface-container-low, var(--app-surface-2)); border-radius: 20px; }
+.onedrive-account > m3e-icon, .onedrive-selection > m3e-icon { width: 38px; height: 38px; display: grid; place-items: center; border-radius: 999px; --m3e-icon-size: 20px; background: var(--md-sys-color-secondary-container, var(--app-selected)); color: var(--md-sys-color-on-secondary-container, var(--app-primary)); }
 .onedrive-account m3e-button { grid-column: 2; justify-self: start; }
 .onedrive-account strong, .onedrive-selection p, .onedrive-path strong { overflow-wrap: anywhere; }
 .onedrive-account p, .onedrive-selection p { margin: 4px 0 0; color: var(--app-muted); font-size: 14px; }

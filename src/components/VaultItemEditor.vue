@@ -83,9 +83,28 @@ function selectWalletType(value: WalletCreateType) {
   const template = WALLET_TEMPLATES.find(template => template === value);
   fields.walletTemplate = template || '';
   kind.value = template ? 'identity' : value as EditableVaultKind;
+  cardFaceOpen.value = false;
   error.value = '';
 }
 const customFieldEditor = createSecureCustomFieldEditor();
+
+const cardFaceOpen = ref(false);
+const supportsCardFace = computed(() => kind.value === 'card' || kind.value === 'identity' || kind.value === 'billing-address');
+const cardFaceModes = ['ALL', 'CARD_NUMBER_ONLY', 'HIDDEN'] as const;
+const cardFaceModeLabels = computed<Record<EditorFields['cardFaceMode'], string>>(() => ({
+  ALL: tr('显示全部'),
+  CARD_NUMBER_ONLY: tr('只显示卡号'),
+  HIDDEN: tr('隐藏信息'),
+}));
+const cardFaceSummary = computed(() => {
+  if (!fields.cardFaceEnabled) return undefined;
+  const modeLabel = cardFaceModeLabels.value[fields.cardFaceMode] || tr('显示全部');
+  const imageLabel = fields.cardFaceName.trim() || tr('不使用图片');
+  return `${imageLabel} · ${modeLabel}`;
+});
+const cardFacePreviewItem = computed(() =>
+  cardFaceOpen.value && supportsCardFace.value ? buildCandidate(fields.title) : undefined
+);
 
 const isOrderedWallet = computed(() => kind.value === 'card' || kind.value === 'identity');
 const walletContentOrders = reactive<{ card?: string[]; identity?: string[] }>({});
@@ -136,6 +155,7 @@ const walletTypeIcons: Record<WalletCreateType, string> = {
   REWARDS: 'star',
   TRAVEL: 'travel',
 };
+const passSectionIcon = computed(() => walletTypeIcons[fields.walletTemplate as WalletCreateType] || 'badge');
 const walletHeaderTypeOptions = computed<HeaderTypeOption[]>(() =>
   walletCreateOptions().map((option) => ({ value: option.value, label: option.label, icon: walletTypeIcons[option.value] }))
 );
@@ -1004,8 +1024,8 @@ const draftClose = useDraftClose(() => ({ fields, kind: kind.value, walletConten
               v-model="fields.expiryYear"
               inputmode="numeric"
               autocomplete="cc-exp-year" /></m3e-form-field></div></section>
-<section v-if="item && kind === 'identity'" class="editor-section" data-wallet-template><m3e-form-field v-field-label variant="filled" hide-subscript="always" class="field"><label slot="label">{{ tr('卡包模板') }}</label><component :is="materialSelectTag" :disabled.prop="unknownPass" @input="fields.walletTemplate = ($event.target as any).value"><component :is="materialOptionTag" value="" :selected.prop="!fields.walletTemplate">{{ tr('证件') }}</component><component :is="materialOptionTag" v-for="template in WALLET_TEMPLATES" :key="template" :value="template" :selected.prop="fields.walletTemplate === template">{{ tr(WALLET_TEMPLATE_LABELS[template]) }}</component><component v-if="unknownPass" :is="materialOptionTag" :value="fields.walletTemplate" :selected.prop="true">{{ fields.walletTemplate }}</component></component></m3e-form-field><p v-if="unknownPass" class="editor-hint">{{ tr('此卡包模板暂不支持，原始字段已保留。') }}</p></section>
-<section v-if="isPass" class="editor-section" data-wallet-pass-common><div class="editor-section-head"><M3eIconBadge tone="secondary" size="32px" icon-size="18px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="badge" aria-hidden="true" /></M3eIconBadge><h3>{{ tr(WALLET_TEMPLATE_LABELS[fields.walletTemplate] || '卡包') }}</h3></div><div class="wallet-pass-common-grid"><m3e-form-field v-field-label variant="filled" hide-subscript="always" class="field"><label slot="label">{{ tr('卡号或票号') }}</label><input v-model="fields.documentNumber" autocomplete="off" /></m3e-form-field><m3e-form-field v-field-label variant="filled" hide-subscript="always" class="field"><label slot="label">{{ tr('持有人') }}</label><input v-model="fields.fullName" autocomplete="off" /></m3e-form-field><m3e-form-field v-field-label variant="filled" hide-subscript="always" class="field"><label slot="label">{{ tr('发行方') }}</label><input v-model="fields.issuedBy" /></m3e-form-field><m3e-form-field v-field-label variant="filled" hide-subscript="always" class="field"><label slot="label">{{ tr('有效期至') }}</label><input v-model="fields.expiryDate" /></m3e-form-field></div><WalletPassFields v-model="fields.walletFields" :template="fields.walletTemplate" /></section>
+<section v-if="item && kind === 'identity'" class="wallet-template-row" data-wallet-template><m3e-form-field v-field-label variant="filled" hide-subscript="always" class="field editor-pill-field"><label slot="label">{{ tr('卡包模板') }}</label><component :is="materialSelectTag" :disabled.prop="unknownPass" @input="fields.walletTemplate = ($event.target as any).value"><component :is="materialOptionTag" value="" :selected.prop="!fields.walletTemplate">{{ tr('证件') }}</component><component :is="materialOptionTag" v-for="template in WALLET_TEMPLATES" :key="template" :value="template" :selected.prop="fields.walletTemplate === template">{{ tr(WALLET_TEMPLATE_LABELS[template]) }}</component><component v-if="unknownPass" :is="materialOptionTag" :value="fields.walletTemplate" :selected.prop="true">{{ fields.walletTemplate }}</component></component></m3e-form-field><p v-if="unknownPass" class="editor-hint">{{ tr('此卡包模板暂不支持，原始字段已保留。') }}</p></section>
+<section v-if="isPass" class="editor-section" data-wallet-pass-common><div class="editor-section-head"><M3eIconBadge tone="secondary" size="32px" icon-size="18px" :animate-on-hover="false" aria-hidden="true"><m3e-icon :name="passSectionIcon" aria-hidden="true" /></M3eIconBadge><h3>{{ tr(WALLET_TEMPLATE_LABELS[fields.walletTemplate] || '卡包') }}</h3></div><div class="wallet-pass-common-grid"><m3e-form-field v-field-label variant="filled" hide-subscript="always" class="field"><label slot="label">{{ tr('卡号或票号') }}</label><input v-model="fields.documentNumber" autocomplete="off" /></m3e-form-field><m3e-form-field v-field-label variant="filled" hide-subscript="always" class="field"><label slot="label">{{ tr('持有人') }}</label><input v-model="fields.fullName" autocomplete="off" /></m3e-form-field><m3e-form-field v-field-label variant="filled" hide-subscript="always" class="field"><label slot="label">{{ tr('发行方') }}</label><input v-model="fields.issuedBy" /></m3e-form-field><m3e-form-field v-field-label variant="filled" hide-subscript="always" class="field"><label slot="label">{{ tr('有效期至') }}</label><input v-model="fields.expiryDate" /></m3e-form-field></div><WalletPassFields v-model="fields.walletFields" :template="fields.walletTemplate" /></section>
 <section v-if="kind === 'identity' && !isPass" class="editor-section"><div class="editor-section-head"><M3eIconBadge tone="secondary" size="32px" icon-size="18px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="badge" aria-hidden="true" /></M3eIconBadge><h3>{{ tr('身份信息') }}</h3></div><div class="editor-field-grid"><m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field"
             ><label slot="label">{{ tr('证件类型') }}</label><component :is="materialSelectTag" @input="fields.documentType = ($event.target as HTMLElement &amp; { value: EditorFields['documentType'] }).value" >
               <component :is="materialOptionTag" :selected.prop="String(fields.documentType ?? '') === String('ID_CARD')" value="ID_CARD">{{ tr('身份证') }}</component>
@@ -1284,7 +1304,58 @@ const draftClose = useDraftClose(() => ({ fields, kind: kind.value, walletConten
                 >{{ tr('未知字段保持原样，用于 Monica Android 与 maFile 写回。') }}</small
               ></m3e-form-field></template
           ></div></m3e-expansion-panel></section>
-<section v-if="['card','identity','billing-address'].includes(kind)" class="editor-section"><div class="editor-section-head"><M3eIconBadge tone="surface" size="32px" icon-size="18px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="style" aria-hidden="true" /></M3eIconBadge><h3>{{ tr('卡面与附件') }}</h3></div><WalletCardFace :item="buildCandidate(fields.title)" :owner="props.item" /><label v-choice-label><m3e-checkbox :checked.prop="fields.cardFaceEnabled" @input="fields.cardFaceEnabled=($event.target as any).checked"/><span>{{ tr('使用卡面图片') }}</span></label><template v-if="fields.cardFaceEnabled"><CardFaceImagePicker v-model="fields.cardFaceName" :owner="props.item" :providers="props.providers" /><m3e-form-field v-field-label variant="filled" hide-subscript="always"><label slot="label">{{ tr('卡面显示模式') }}</label><component :is="materialSelectTag" @input="fields.cardFaceMode=($event.target as any).value"><component :is="materialOptionTag" v-for="mode in ['ALL','CARD_NUMBER_ONLY','HIDDEN']" :key="mode" :value="mode" :selected.prop="fields.cardFaceMode===mode">{{({ALL:tr('显示全部'),CARD_NUMBER_ONLY:tr('只显示卡号'),HIDDEN:tr('隐藏信息')} as Record<string, string>)[mode]}}</component></component></m3e-form-field><label v-choice-label><m3e-checkbox :checked.prop="fields.cardFaceBrand" @input="fields.cardFaceBrand=($event.target as any).checked"/><span>{{ tr('显示卡组织图标') }}</span></label></template></section>
+<div v-if="supportsCardFace" class="wallet-card-face-entry" :class="{ 'is-configured': fields.cardFaceEnabled }" data-wallet-card-face>
+  <EditorContentSection
+    v-model:open="cardFaceOpen"
+    :title="tr('卡面与附件')"
+    icon="style"
+    :summary="cardFaceSummary"
+    :action-label="tr('编辑{0}', { 0: tr('卡面与附件') })"
+    :disabled="saving"
+  >
+    <div class="card-face-dialog-layout">
+      <div v-if="cardFacePreviewItem" class="card-face-preview-stage">
+        <WalletCardFace class="card-face-preview-card" :item="cardFacePreviewItem" :owner="props.item" />
+      </div>
+      <div class="card-face-control-stack">
+        <div class="card-face-control-card">
+          <label v-choice-label class="card-face-choice-row">
+            <m3e-checkbox
+              :checked.prop="fields.cardFaceEnabled"
+              @input="fields.cardFaceEnabled = ($event.target as HTMLElement & { checked: boolean }).checked"
+            />
+            <span>{{ tr('使用卡面图片') }}</span>
+          </label>
+        </div>
+        <div v-if="fields.cardFaceEnabled" class="card-face-control-card card-face-options-card">
+          <CardFaceImagePicker v-model="fields.cardFaceName" :owner="props.item" :providers="props.providers" />
+          <m3e-form-field v-field-label variant="filled" hide-subscript="always" class="field">
+            <label slot="label">{{ tr('卡面显示模式') }}</label>
+            <component
+              :is="materialSelectTag"
+              @input="fields.cardFaceMode = ($event.target as HTMLElement & { value: EditorFields['cardFaceMode'] }).value"
+            >
+              <component
+                :is="materialOptionTag"
+                v-for="mode in cardFaceModes"
+                :key="mode"
+                :value="mode"
+                :selected.prop="fields.cardFaceMode === mode"
+              >{{ cardFaceModeLabels[mode] }}</component>
+            </component>
+          </m3e-form-field>
+          <label v-choice-label class="card-face-choice-row">
+            <m3e-checkbox
+              :checked.prop="fields.cardFaceBrand"
+              @input="fields.cardFaceBrand = ($event.target as HTMLElement & { checked: boolean }).checked"
+            />
+            <span>{{ tr('显示卡组织图标') }}</span>
+          </label>
+        </div>
+      </div>
+    </div>
+  </EditorContentSection>
+</div>
 
 
 <WalletContentEditor v-if="isOrderedWallet" :key="kind" v-model="walletContentOrder" :sections="walletSections" :disabled="saving">
@@ -1502,14 +1573,117 @@ const draftClose = useDraftClose(() => ({ fields, kind: kind.value, walletConten
 <style scoped>
 .desktop-editor-top { display: grid; gap: 12px; min-width: 0; }
 .editor-pill-field { --m3e-form-field-container-shape: 24px; }
+.wallet-template-row { display: grid; gap: 6px; min-width: 0; }
+.wallet-template-row m3e-form-field { width: 100%; min-width: 0; }
 .editor-add-content-btn { width: 100%; --m3e-button-container-height: 46px; --m3e-button-shape-round: 999px; }
 .wallet-pass-common-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .wallet-pass-common-grid m3e-form-field { width: 100%; min-width: 0; --m3e-form-field-container-shape: 18px; }
+.wallet-card-face-entry { min-width: 0; }
+.wallet-card-face-entry :deep(.editor-content-section) { --editor-row-radius: 22px; }
+.wallet-card-face-entry :deep(.editor-content-row) {
+  background: var(--editor-field-surface, var(--md-sys-color-surface-container-lowest, var(--app-surface)));
+}
+.wallet-card-face-entry.is-configured :deep(.editor-content-row) {
+  background: color-mix(
+    in srgb,
+    var(--md-sys-color-primary-container, var(--app-selected)) 26%,
+    var(--editor-field-surface, var(--md-sys-color-surface-container-lowest, var(--app-surface)))
+  );
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--md-sys-color-primary, var(--app-primary)) 22%, transparent);
+}
+.wallet-card-face-entry.is-configured :deep(.editor-content-row:not(.is-disabled):is(:hover, :focus-within)) {
+  background: color-mix(
+    in srgb,
+    var(--md-sys-color-primary-container, var(--app-selected)) 34%,
+    var(--md-sys-color-surface-container-high, var(--app-surface-high))
+  );
+}
+.card-face-dialog-layout {
+  --card-face-card-bg: var(--md-sys-color-surface-container-lowest, var(--app-surface));
+  --card-face-field-bg: var(--md-sys-color-surface-container-high, var(--app-surface-high));
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+:global(:root[data-theme='dark']) .card-face-dialog-layout {
+  --card-face-card-bg: var(--md-sys-color-surface-container, var(--app-surface-mid));
+  --card-face-field-bg: var(--md-sys-color-surface-container-high, var(--app-surface-high));
+}
+.card-face-preview-stage {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  padding: 16px;
+  border-radius: 22px;
+  background: var(--md-sys-color-surface-container, var(--app-surface-mid));
+}
+.card-face-preview-card {
+  width: 100%;
+  max-width: 340px;
+  box-shadow: 0 6px 20px color-mix(in srgb, #000 14%, transparent);
+}
+.card-face-control-stack {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.card-face-control-card {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px 16px;
+  border-radius: 6px;
+  background: var(--card-face-card-bg);
+}
+.card-face-control-card:first-child { border-radius: 22px 22px 6px 6px; }
+.card-face-control-card:last-child { border-radius: 6px 6px 22px 22px; }
+.card-face-control-card:only-child { border-radius: 22px; }
+.card-face-options-card {
+  --editor-field-surface: var(--card-face-field-bg);
+  padding: 16px;
+  animation: card-face-reveal 180ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+.card-face-options-card :deep(m3e-form-field) {
+  width: 100%;
+  min-width: 0;
+  --m3e-form-field-container-shape: 18px;
+}
+.card-face-choice-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 40px;
+  cursor: pointer;
+}
+.card-face-choice-row > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: .9rem;
+  font-weight: 500;
+}
+@keyframes card-face-reveal {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
 .mafile-password-backdrop { z-index: 1500; }
 @container vault-editor (max-width: 36rem) {
   .wallet-pass-common-grid { grid-template-columns: minmax(0, 1fr); }
+  .card-face-preview-stage { padding: 12px; }
 }
 @media (max-width: 580px) {
   .wallet-pass-common-grid { grid-template-columns: minmax(0, 1fr); }
+  .card-face-preview-stage { padding: 10px; }
+  .card-face-control-card { padding: 10px 12px; }
+  .card-face-options-card { padding: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .card-face-options-card { animation: none; }
+}
+@media (forced-colors: active) {
+  .wallet-card-face-entry.is-configured :deep(.editor-content-row) {
+    box-shadow: none;
+    outline: 1px solid Highlight;
+  }
 }
 </style>

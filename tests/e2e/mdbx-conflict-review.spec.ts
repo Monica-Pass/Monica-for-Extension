@@ -46,6 +46,7 @@ test('production conflict comparison masks values, merges, copies, rejects stale
       await dialog.getByLabel('保险库密码（可留空）', { exact: true }).fill(fixture.password);
       await dialog.getByRole('button', { name: '解锁本机副本', exact: true }).click();
     }
+    await dialog.getByRole('tab', { name: '冲突与历史', exact: true }).click();
     await dialog.getByRole('button', { name: '检查冲突', exact: true }).click();
     const select = async (title: string) => {
       await dialog.locator('.mdbx2-conflict-row').filter({ hasText: title }).click();

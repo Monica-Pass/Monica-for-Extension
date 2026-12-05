@@ -29,7 +29,7 @@ test('wallet nested editor preserves secrets, ordering, cancel and keyboard boun
       const style = getComputedStyle(node.shadowRoot!.querySelector('.base')!, '::before');
       return { top: style.borderTopLeftRadius, bottom: style.borderBottomLeftRadius, border: style.borderBottomColor };
     });
-    expect(shape).toMatchObject({ top: '24px', bottom: '24px', border: 'rgba(0, 0, 0, 0)' });
+    expect(shape).toMatchObject({ top: '18px', bottom: '18px', border: 'rgba(0, 0, 0, 0)' });
     await source.getByRole('combobox').click();
     await page.screenshot({ path: info.outputPath('database-open-dark.png') });
     await page.keyboard.press('Escape');

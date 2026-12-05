@@ -4426,5 +4426,22 @@
   "免解锁填写与归档": "Quick autofill & archive",
   "密钥与内容块": "Keys & content blocks",
   "独立完整副本": "Standalone full copies",
-  "凭据与排序": "Credentials & ordering"
+  "凭据与排序": "Credentials & ordering",
+  "备份与同步说明": "Backup & sync notes",
+  "兼容性与存储说明": "Compatibility & storage notes",
+  "企业 SSO 与说明": "Enterprise SSO & notes",
+  "访问策略与更多选项": "Access policy & more options",
+  "手动更新步骤": "Manual update steps",
+  "高级规则与符号": "Advanced rules & symbols",
+  "已自定义": "Customized",
+  "分隔符与分段": "Separator & segments",
+  "支持的格式说明": "Supported formats",
+  "管理分区": "Management sections",
+  "连接与设置": "Connection & settings",
+  "文件夹与快照": "Folders & snapshots",
+  "冲突与历史": "Conflicts & history",
+  "诊断与安全": "Diagnostics & security",
+  "诊断范围与排错说明": "Diagnostic scope & troubleshooting",
+  "备份范围与限制": "Backup scope & limits",
+  "恢复副本说明": "Recovery copy notes"
 }

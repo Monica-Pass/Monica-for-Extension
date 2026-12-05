@@ -79,8 +79,8 @@ test("KeePass history reveals one field at a time and restores a complete KDBX4.
     await expect(dialog).toBeVisible();
     await expect(dialog).toHaveCSS("border-radius", "16px");
     await expect(dialog).toHaveCSS("background-image", "none");
-    await expect(dialog.locator(".keepass-history-list-shell")).toHaveCSS("border-radius", "8px");
-    await expect(dialog.locator(".keepass-history-detail-shell")).toHaveCSS("border-radius", "8px");
+    await expect(dialog.locator(".keepass-history-list-shell")).toHaveCSS("border-radius", "20px");
+    await expect(dialog.locator(".keepass-history-detail-shell")).toHaveCSS("border-radius", "20px");
     await expect(dialog.locator(".keepass-history-row")).toHaveCount(2);
     await expect(dialog.getByText("old-secret", { exact: true })).toHaveCount(0);
     await expect(dialog.getByText("old-unknown", { exact: true })).toHaveCount(0);

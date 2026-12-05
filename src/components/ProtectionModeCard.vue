@@ -39,7 +39,7 @@ const subtitle = computed(() =>
 <template>
   <section class="settings-content protection-mode-card" aria-labelledby="settings-protection-heading">
     <header class="protection-card-head">
-      <M3eIconBadge class="protection-card-badge" :tone="badgeTone" size="44px" icon-size="22px" :animate-on-hover="false" aria-hidden="true">
+      <M3eIconBadge class="protection-card-badge" :tone="badgeTone" size="38px" icon-size="20px" :animate-on-hover="false" aria-hidden="true">
         <m3e-icon :name="badgeIcon" />
       </M3eIconBadge>
       <div class="protection-card-copy">
@@ -94,7 +94,7 @@ const subtitle = computed(() =>
 <style scoped>
 .protection-mode-card {
   display: grid;
-  gap: 16px;
+  gap: 14px;
   min-width: 0;
 }
 h2, p {
@@ -102,9 +102,9 @@ h2, p {
 }
 .protection-card-head {
   display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) auto;
+  grid-template-columns: 38px minmax(0, 1fr) auto;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
   min-width: 0;
 }
 .protection-card-copy {
@@ -113,25 +113,25 @@ h2, p {
   gap: 2px;
 }
 .protection-card-copy h2 {
-  font-size: 1.125rem;
+  font-size: 1.05rem;
   font-weight: 600;
   letter-spacing: -0.015em;
   overflow-wrap: anywhere;
 }
 .protection-card-copy p {
-  font-size: .875rem;
+  font-size: .84rem;
   color: var(--md-sys-color-on-surface-variant);
-  line-height: 1.45;
+  line-height: 1.4;
   overflow-wrap: anywhere;
 }
 .protection-mode-pill {
   display: inline-flex;
   align-items: center;
-  padding: 6px 12px;
+  padding: 5px 12px;
   border-radius: 999px;
   background: var(--md-sys-color-primary-container);
   color: var(--md-sys-color-on-primary-container);
-  font-size: .8125rem;
+  font-size: .78rem;
   font-weight: 600;
   max-width: 100%;
   overflow-wrap: anywhere;
@@ -142,11 +142,9 @@ h2, p {
 }
 .protection-form-well {
   display: grid;
-  gap: 14px;
+  gap: 12px;
   min-width: 0;
-  padding: 16px;
-  border-radius: 20px;
-  background: var(--md-sys-color-surface-container-low);
+  padding-top: 2px;
 }
 .protection-password-pair {
   display: grid;
@@ -165,12 +163,14 @@ h2, p {
   max-width: 100%;
 }
 .protection-disclosure {
-  border-radius: 18px;
-  background: var(--md-sys-color-surface-container-low);
+  border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent);
+  border-radius: 0;
+  background: transparent;
   --m3e-expansion-panel-container-color: transparent;
-  --m3e-expansion-panel-shape: 18px;
-  --m3e-expansion-panel-open-shape: 18px;
-  --m3e-expansion-panel-content-padding: 0 16px 14px;
+  --m3e-expansion-panel-shape: 12px;
+  --m3e-expansion-panel-open-shape: 12px;
+  --m3e-expansion-panel-header-padding: 8px 4px;
+  --m3e-expansion-panel-content-padding: 0 4px 8px;
 }
 .protection-disclosure-header {
   display: inline-flex;

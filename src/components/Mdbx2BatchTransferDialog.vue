@@ -764,14 +764,14 @@ function errorMessage(cause: unknown): string {
 
 .batch-item-icon,
 .batch-folder-icon {
-  inline-size: 32px;
-  block-size: 32px;
-  flex: 0 0 32px;
+  inline-size: 34px;
+  block-size: 34px;
+  flex: 0 0 34px;
   display: grid;
   place-items: center;
-  border-radius: 8px;
-  color: var(--md-sys-color-primary, var(--app-primary));
-  background: var(--md-sys-color-surface-container-high, var(--app-surface-high));
+  border-radius: 999px;
+  color: var(--md-sys-color-on-secondary-container, var(--app-primary));
+  background: var(--md-sys-color-secondary-container, var(--app-surface-high));
 }
 
 .batch-item-icon m3e-icon,

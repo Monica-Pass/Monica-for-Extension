@@ -23,12 +23,40 @@ const rows = computed(() => {
 </template>
 
 <style scoped>
-.keepass-source-status { display: grid; gap: 4px; margin: 0; }
-.keepass-source-status-row { display: grid; align-items: center; grid-template-columns: 40px minmax(0, 1fr); column-gap: 12px; min-height: 64px; padding: 12px 16px; border-radius: 4px; background: var(--md-sys-color-surface-container-high, var(--app-surface-2)); }
-.keepass-source-status-row:first-child { border-start-start-radius: 24px; border-start-end-radius: 24px; }
-.keepass-source-status-row:last-child { border-end-start-radius: 24px; border-end-end-radius: 24px; }
-dt { display: contents; font-size: 14px; color: var(--app-muted); }
-dt > m3e-icon { grid-column: 1; grid-row: 1 / 3; height: 40px; display: grid; place-items: center; border-radius: 14px; color: var(--md-sys-color-on-secondary-container); background: var(--md-sys-color-secondary-container); }
+.keepass-source-status {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px 14px;
+  margin: 0;
+  padding-block: 10px;
+  border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 55%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 55%, transparent);
+}
+.keepass-source-status-row {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 32px minmax(0, 1fr);
+  column-gap: 10px;
+  min-width: 0;
+  padding: 2px 0;
+  background: transparent;
+}
+dt { display: contents; font-size: .75rem; color: var(--md-sys-color-on-surface-variant, var(--app-muted)); }
+dt > m3e-icon {
+  grid-column: 1;
+  grid-row: 1 / 3;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  --m3e-icon-size: 18px;
+  color: var(--md-sys-color-on-secondary-container, var(--app-text));
+  background: var(--md-sys-color-secondary-container, var(--app-selected));
+}
 dt > span, dd { grid-column: 2; overflow-wrap: anywhere; }
-dd { margin: 2px 0 0; font-size: 16px; font-weight: 550; }
+dd { margin: 1px 0 0; font-size: .875rem; font-weight: 600; line-height: 1.3; }
+@media (max-width: 560px) {
+  .keepass-source-status { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+}
 </style>

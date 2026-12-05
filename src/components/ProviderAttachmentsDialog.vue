@@ -773,12 +773,12 @@ function transferErrorMessage(cause: unknown): string {
 
 .attachment-provider-summary > m3e-icon {
   --m3e-icon-size: 20px;
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
   display: grid;
   place-items: center;
-  border-radius: 8px;
-  color: var(--app-primary);
+  border-radius: 999px;
+  color: var(--md-sys-color-on-secondary-container, var(--app-primary));
   background: var(--md-sys-color-secondary-container, var(--app-selected));
 }
 
@@ -811,11 +811,11 @@ function transferErrorMessage(cause: unknown): string {
 
 .keepass-managed-photos {
   min-width: 0;
-  border: 1px solid var(--md-sys-color-outline-variant, var(--app-outline));
-  border-radius: 8px;
+  border: 0;
+  border-radius: 20px;
   overflow: hidden;
   margin: 0 0 12px;
-  background: var(--md-sys-color-surface-container-lowest, var(--app-surface));
+  background: var(--md-sys-color-surface-container-low, var(--app-surface));
 }
 
 .keepass-managed-photos > header {
@@ -825,7 +825,7 @@ function transferErrorMessage(cause: unknown): string {
   justify-content: space-between;
   gap: 12px;
   padding: 12px 16px;
-  border-bottom: 1px solid var(--md-sys-color-outline-variant, var(--app-outline));
+  border-bottom: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 55%, transparent);
 }
 
 .keepass-managed-photos > header > div,
@@ -843,14 +843,14 @@ function transferErrorMessage(cause: unknown): string {
 }
 
 .keepass-managed-photos > header > m3e-icon {
-  flex: 0 0 32px;
-  width: 32px;
-  height: 32px;
+  flex: 0 0 36px;
+  width: 36px;
+  height: 36px;
   display: grid;
   place-items: center;
-  color: var(--app-primary);
+  color: var(--md-sys-color-on-secondary-container, var(--app-primary));
   background: var(--md-sys-color-secondary-container, var(--app-selected));
-  border-radius: 8px;
+  border-radius: 999px;
   --m3e-icon-size: 20px;
 }
 
@@ -864,7 +864,7 @@ function transferErrorMessage(cause: unknown): string {
 }
 
 .keepass-managed-photo-row + .keepass-managed-photo-row {
-  border-top: 1px solid var(--md-sys-color-outline-variant, var(--app-outline));
+  border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 55%, transparent);
 }
 
 .managed-photo-icon {
@@ -872,9 +872,9 @@ function transferErrorMessage(cause: unknown): string {
   height: 40px;
   display: grid;
   place-items: center;
-  border-radius: 8px;
-  color: var(--app-primary);
-  background: var(--md-sys-color-surface-container-high, var(--app-surface-high));
+  border-radius: 999px;
+  color: var(--md-sys-color-on-secondary-container, var(--app-primary));
+  background: var(--md-sys-color-secondary-container, var(--app-surface-high));
 }
 
 .managed-photo-icon m3e-icon {
@@ -906,8 +906,8 @@ function transferErrorMessage(cause: unknown): string {
   grid-template-columns: 32px minmax(0, 1fr) 44px;
   align-items: start;
   gap: 12px;
-  border: 1px solid var(--md-sys-color-tertiary, var(--app-primary));
-  border-radius: 8px;
+  border: 0;
+  border-radius: 18px;
   padding: 12px 12px 12px 16px;
   margin: 0 0 12px;
   color: var(--md-sys-color-on-tertiary-container, var(--app-text));
@@ -946,13 +946,13 @@ function transferErrorMessage(cause: unknown): string {
 
 .attachment-upload-panel {
   min-height: 80px;
-  border: 1px solid var(--md-sys-color-primary, var(--app-primary));
-  border-radius: 8px;
+  border: 0;
+  border-radius: 18px;
   display: grid;
   grid-template-columns: 40px minmax(0, 1fr) auto;
   align-items: center;
   gap: 12px;
-  padding: 12px;
+  padding: 12px 14px;
   margin-bottom: 12px;
   color: var(--md-sys-color-on-primary-container, var(--app-text));
   background: var(--md-sys-color-primary-container, var(--app-selected));
@@ -979,12 +979,12 @@ function transferErrorMessage(cause: unknown): string {
 
 .attachment-message {
   min-height: 48px;
-  border-radius: 8px;
+  border-radius: 16px;
   display: grid;
   grid-template-columns: 24px minmax(0, 1fr);
   align-items: center;
   gap: 10px;
-  padding: 10px 12px;
+  padding: 10px 14px;
   margin-bottom: 8px;
 }
 
@@ -1005,14 +1005,14 @@ function transferErrorMessage(cause: unknown): string {
 }
 
 .attachment-list-shell {
-  border: 1px solid var(--md-sys-color-outline-variant, var(--app-outline));
-  border-radius: 8px;
+  border: 0;
+  border-radius: 20px;
   overflow: hidden;
-  background: var(--md-sys-color-surface-container-lowest, var(--app-surface));
+  background: var(--md-sys-color-surface-container-low, var(--app-surface));
 }
 
 .attachment-list-heading {
-  min-height: 64px;
+  min-height: 56px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1025,15 +1025,15 @@ function transferErrorMessage(cause: unknown): string {
   list-style: none;
   margin: 0;
   padding: 0;
-  border-top: 1px solid var(--md-sys-color-outline-variant, var(--app-outline));
+  border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 55%, transparent);
 }
 
 .provider-attachment-row + .provider-attachment-row {
-  border-top: 1px solid var(--md-sys-color-outline-variant, var(--app-outline));
+  border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 55%, transparent);
 }
 
 .attachment-row-main {
-  min-height: 72px;
+  min-height: 68px;
   display: grid;
   grid-template-columns: 40px minmax(0, 1fr) auto;
   align-items: center;
@@ -1045,11 +1045,11 @@ function transferErrorMessage(cause: unknown): string {
 .attachment-file-icon {
   width: 40px;
   height: 40px;
-  border-radius: 8px;
+  border-radius: 999px;
   display: grid;
   place-items: center;
-  color: var(--app-primary);
-  background: var(--md-sys-color-surface-container-high, var(--app-surface-high));
+  color: var(--md-sys-color-on-secondary-container, var(--app-primary));
+  background: var(--md-sys-color-secondary-container, var(--app-surface-high));
 }
 
 .attachment-file-icon m3e-icon {

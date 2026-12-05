@@ -1,5 +1,6 @@
+import { launchTestContext } from './fixtures/edge';
 import { dialogContent } from "./fixtures/material";
-import { chromium, expect, test, type BrowserContext, type Locator } from "@playwright/test";
+import { expect, test, type BrowserContext, type Locator } from "@playwright/test";
 import path from "node:path";
 import { installMdbx2TigaMock } from "./fixtures/mdbx2";
 import { expectNoHorizontalOverflow } from "./fixtures/layout";
@@ -18,7 +19,7 @@ test("MDBX2 history recovery keeps one operation identity and remains usable at 
   const objectId = "55555555-5555-4555-8555-555555555555";
   let context: BrowserContext | undefined;
   try {
-    context = await chromium.launchPersistentContext(testInfo.outputPath("mdbx2-history-revert-profile"), {
+    context = await launchTestContext(testInfo.outputPath("mdbx2-history-revert-profile"), {
       channel: "chromium",
       headless: true, locale: "zh-CN",
       colorScheme: "dark",
@@ -148,9 +149,10 @@ test("MDBX2 history recovery keeps one operation identity and remains usable at 
     await page.getByRole("button", { name: "管理 MDBX2" }).click();
 
     const dialog = dialogContent(page, { name: "管理 历史恢复演示库" });
+    await dialog.getByRole("tab", { name: "冲突与历史", exact: true }).click();
     const panel = dialog.locator(".mdbx2-history-panel");
     await expect(panel).toBeVisible();
-    await expect(panel).toHaveCSS("border-radius", "8px");
+    await expect(panel).toHaveCSS("border-radius", "20px");
     await expect(panel).toHaveCSS("background-image", "none");
     await expect(dialog).not.toContainText(sourceCommitId);
     await expect(dialog).not.toContainText(objectId);
