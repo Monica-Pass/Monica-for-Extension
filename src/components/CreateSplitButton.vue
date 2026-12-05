@@ -5,6 +5,8 @@ import type { M3eMenuElement } from "@m3e/web/menu";
 import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from "vue";
 import { tr } from "../i18n";
 import { createItemGroups, type CreateItemType } from "../manager/create-items";
+import { createItemEditorIcon } from "../lib/editor-icons";
+import EditorIcon from "./EditorIcon.vue";
 
 const props = defineProps<{ context: string; currentType?: CreateItemType; label: string }>();
 const emit = defineEmits<{ primary: []; browse: []; select: [kind: CreateItemType] }>();
@@ -85,8 +87,8 @@ onBeforeUnmount(() => {
     <m3e-menu-item-group v-for="group in groups" :key="group.label" :aria-label="group.label">
       <span class="m3-menu-group-label" aria-hidden="true">{{ group.label }}</span>
       <m3e-menu-item v-for="item in group.items" :key="item.kind" :aria-label="item.label" :data-create-type="item.kind" :aria-current="item.kind === currentType ? 'true' : undefined" @click="selectOther(item.kind)">
-        <m3e-icon slot="icon" :name="item.icon" />{{ item.label }}
-        <m3e-icon v-if="item.kind === currentType" slot="trailing-icon" name="check" />
+        <EditorIcon slot="icon" :name="createItemEditorIcon(item.kind)" />{{ item.label }}
+        <EditorIcon v-if="item.kind === currentType" slot="trailing-icon" name="ui-check" />
       </m3e-menu-item>
     </m3e-menu-item-group>
   </m3e-menu>

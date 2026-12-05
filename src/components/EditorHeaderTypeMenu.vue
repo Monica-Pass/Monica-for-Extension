@@ -3,6 +3,8 @@ import "@m3e/web/menu";
 import type { M3eMenuElement } from "@m3e/web/menu";
 import { computed, onBeforeUnmount, onMounted, ref, useId } from "vue";
 import { containMenuEscape } from "../lib/material-menu";
+import { resolveEditorIcon } from "../lib/editor-icons";
+import EditorIcon from "./EditorIcon.vue";
 
 export interface HeaderTypeOption {
   value: string;
@@ -89,9 +91,9 @@ onBeforeUnmount(() => {
         @click.capture="sizeMenu"
         @keydown="openWithKeyboard"
       >
-        <m3e-icon v-if="current.icon" slot="icon" :name="current.icon" aria-hidden="true" />
+        <EditorIcon v-if="current.icon" slot="icon" :name="resolveEditorIcon(current.icon)" />
         <span class="editor-type-text">{{ current.label }}</span>
-        <m3e-icon slot="trailing-icon" class="editor-type-chevron" name="expand_more" aria-hidden="true" />
+        <EditorIcon slot="trailing-icon" class="editor-type-chevron" name="ui-chevron-down" />
         <m3e-menu-trigger :for="menuId" />
       </m3e-button>
       <m3e-menu
@@ -110,21 +112,21 @@ onBeforeUnmount(() => {
           :data-editor-type-option="option.value"
           @click="choose(option.value)"
         >
-          <m3e-icon v-if="option.icon" slot="icon" :name="option.icon" />
+          <EditorIcon v-if="option.icon" slot="icon" :name="resolveEditorIcon(option.icon)" />
           {{ option.label }}
-          <m3e-icon v-if="option.value === value" slot="trailing-icon" name="check" />
+          <EditorIcon v-if="option.value === value" slot="trailing-icon" name="ui-check" />
         </m3e-menu-item>
       </m3e-menu>
     </template>
     <label v-else-if="interactive" class="editor-type-static is-interactive editor-type-native">
-      <m3e-icon v-if="current.icon" class="editor-type-icon" :name="current.icon" aria-hidden="true" />
+      <EditorIcon v-if="current.icon" class="editor-type-icon" :name="resolveEditorIcon(current.icon)" />
       <select :aria-label="controlLabel" :value="value" @change="onSelectFallback">
         <option v-for="option in options" :key="option.value" :value="option.value">{{ option.label }}</option>
       </select>
-      <m3e-icon class="editor-type-chevron" name="expand_more" aria-hidden="true" />
+      <EditorIcon class="editor-type-chevron" name="ui-chevron-down" />
     </label>
     <span v-else class="editor-type-static">
-      <m3e-icon v-if="current.icon" class="editor-type-icon" :name="current.icon" aria-hidden="true" />
+      <EditorIcon v-if="current.icon" class="editor-type-icon" :name="resolveEditorIcon(current.icon)" />
       <span class="editor-type-text">{{ current.label }}</span>
     </span>
   </div>
@@ -142,17 +144,18 @@ onBeforeUnmount(() => {
   min-height: 36px;
   --m3e-button-container-height: 36px;
   --m3e-button-small-container-height: 36px;
-  --m3e-button-leading-space: 12px;
-  --m3e-button-trailing-space: 10px;
-  --m3e-button-small-leading-space: 12px;
-  --m3e-button-small-trailing-space: 10px;
+  --m3e-button-leading-space: 11px;
+  --m3e-button-trailing-space: 9px;
+  --m3e-button-small-leading-space: 11px;
+  --m3e-button-small-trailing-space: 9px;
   --m3e-button-icon-size: 18px;
+  --m3e-button-small-icon-size: 18px;
 }
 
 .editor-type-static {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   min-height: 36px;
   max-width: 100%;
   padding: 6px 12px;
@@ -166,7 +169,7 @@ onBeforeUnmount(() => {
 .editor-type-icon,
 .editor-type-chevron {
   flex: 0 0 auto;
-  --m3e-icon-size: 18px;
+  --editor-icon-size: 18px;
 }
 
 .editor-type-chevron {

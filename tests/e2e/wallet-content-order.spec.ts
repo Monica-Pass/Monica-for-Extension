@@ -97,6 +97,7 @@ test('wallet nested editor preserves secrets, ordering, cancel and keyboard boun
     await page.getByRole('button', { name: /钱包与身份/ }).click();
     await page.getByRole('button', { name: '查看Synthetic ordered card详情', exact: true }).click();
     await page.getByRole('button', { name: '编辑', exact: true }).click();
+    await expect(page.locator('#vault-item-form')).toBeVisible();
     expect(await page.locator('[data-wallet-section]').evaluateAll(nodes => nodes.map(node => node.getAttribute('data-wallet-section')))).toEqual(['custom', 'billing', 'extended', 'notes']);
     await page.getByRole('button', { name: '下移自定义字段', exact: true }).click();
     await page.getByRole('button', { name: '取消', exact: true }).click();

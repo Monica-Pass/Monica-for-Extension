@@ -2,8 +2,10 @@
 import { computed, nextTick, reactive, ref, watch } from "vue";
 import InlinePasswordGenerator from "./InlinePasswordGenerator.vue";
 import EditorStorageBar from "./EditorStorageBar.vue";
-import M3eIconBadge from "./M3eIconBadge.vue";
+import EditorIcon from "./EditorIcon.vue";
+import EditorIconTile from "./EditorIconTile.vue";
 import WebsiteIcon from "./WebsiteIcon.vue";
+import type { EditorIconName, EditorIconTone } from "../lib/editor-icons";
 import { materialSelectTag, materialOptionTag } from "../lib/material-controls";
 import { tr } from "../i18n";
 import { translateRuntimeError } from "../i18n/runtime";
@@ -224,7 +226,8 @@ const supplemental = [
   {
     token: "PAYMENT" as const,
     label: "银行卡与支付",
-    icon: "credit_card",
+    icon: "field-card" as EditorIconName,
+    tone: "tertiary" as EditorIconTone,
     fields: [
       ["creditCardNumber", "卡号"],
       ["creditCardHolder", "持卡人"],
@@ -235,7 +238,8 @@ const supplemental = [
   {
     token: "CONTACT" as const,
     label: "个人信息",
-    icon: "person",
+    icon: "field-contact" as EditorIconName,
+    tone: "primary" as EditorIconTone,
     fields: [
       ["email", "邮箱"],
       ["phone", "电话"],
@@ -244,7 +248,8 @@ const supplemental = [
   {
     token: "ADDRESS" as const,
     label: "地址",
-    icon: "location_on",
+    icon: "field-address" as EditorIconName,
+    tone: "secondary" as EditorIconTone,
     fields: [
       ["addressLine", "街道地址"],
       ["city", "城市"],
@@ -354,19 +359,19 @@ function pickAddAccount() {
   addGroupMember();
 }
 
-const blockPickerItems = computed<Array<{ kind: ContentBlockKind; label: string; icon: string }>>(() => [
-  { kind: "API_KEY", label: "API Key", icon: "key" },
-  { kind: "API_TOKEN", label: "API Token", icon: "token" },
-  { kind: "SSH_KEY", label: tr("SSH 密钥"), icon: "terminal" },
-  { kind: "GPG_KEY", label: tr("GPG 密钥"), icon: "key" },
-  { kind: "QR_CODE", label: tr("二维码"), icon: "qr_code_2" },
+const blockPickerItems = computed<Array<{ kind: ContentBlockKind; label: string; icon: EditorIconName }>>(() => [
+  { kind: "API_KEY", label: "API Key", icon: "api-key" },
+  { kind: "API_TOKEN", label: "API Token", icon: "api-token" },
+  { kind: "SSH_KEY", label: tr("SSH 密钥"), icon: "ssh-terminal" },
+  { kind: "GPG_KEY", label: tr("GPG 密钥"), icon: "gpg-seal" },
+  { kind: "QR_CODE", label: tr("二维码"), icon: "qr-matrix" },
 ]);
 
-const walletPickerItems = computed<Array<{ kind: WalletKind; label: string; icon: string }>>(() => [
-  { kind: "BANK_CARD", label: tr("银行卡副本"), icon: "credit_card" },
-  { kind: "DOCUMENT", label: tr("证件副本"), icon: "badge" },
-  { kind: "ADDRESS", label: tr("地址副本"), icon: "location_on" },
-  { kind: "NOTE", label: tr("完整笔记副本"), icon: "note" },
+const walletPickerItems = computed<Array<{ kind: WalletKind; label: string; icon: EditorIconName }>>(() => [
+  { kind: "BANK_CARD", label: tr("银行卡副本"), icon: "copy-card" },
+  { kind: "DOCUMENT", label: tr("证件副本"), icon: "copy-id" },
+  { kind: "ADDRESS", label: tr("地址副本"), icon: "copy-address" },
+  { kind: "NOTE", label: tr("完整笔记副本"), icon: "copy-note" },
 ]);
 
 function containKey(event: KeyboardEvent) {
@@ -805,7 +810,8 @@ function containKey(event: KeyboardEvent) {
           :key="group.id"
           :style="{ order: rank(`CREDENTIAL:${group.id}`) }"
           :title="credentialLabels[`CREDENTIAL:${group.id}`] || tr('凭据组')"
-          icon="key"
+          icon="group-accounts"
+          tone="primary"
           :summary="group.rows[0]?.username || tr('账号信息')"
         >
           <ProjectCredentialEditor :form="form" :groups="[group]" :group-labels="credentialLabels" :can-add="canEditProject" :can-remove-original="canRemoveOriginal" :editing="editing" hide-add-group />
@@ -818,6 +824,7 @@ function containKey(event: KeyboardEvent) {
             :style="{ order: rank(section.token) }"
             :title="tr(section.label)"
             :icon="section.icon"
+            :tone="section.tone"
             :summary="sectionSummary(section.token)"
           >
             <div class="editor-disclosure-body editor-field-grid">
@@ -834,7 +841,8 @@ function containKey(event: KeyboardEvent) {
           v-model:open="openSectionDialogs.AUTHENTICATOR"
           :style="{ order: rank('AUTHENTICATOR') }"
           :title="tr('两步验证')"
-          icon="verified_user"
+          icon="field-2fa"
+          tone="primary"
           :summary="sectionSummary('AUTHENTICATOR')"
         >
           <div class="editor-disclosure-body editor-field-grid">
@@ -862,7 +870,8 @@ function containKey(event: KeyboardEvent) {
           v-model:open="openSectionDialogs.BOUND_NOTE"
           :style="{ order: rank('NOTES') }"
           :title="tr('关联笔记')"
-          icon="note"
+          icon="field-note"
+          tone="secondary"
           :summary="sectionSummary('BOUND_NOTE')"
         >
           <section class="bound-note-section">
@@ -891,7 +900,8 @@ function containKey(event: KeyboardEvent) {
           v-model:open="openSectionDialogs.CUSTOM_FIELDS"
           :style="{ order: rank('CUSTOM_FIELDS') }"
           :title="tr('自定义字段')"
-          icon="edit_note"
+          icon="field-custom"
+          tone="neutral"
           :summary="sectionSummary('CUSTOM_FIELDS')"
         >
           <div class="editor-disclosure-body">
@@ -910,7 +920,8 @@ function containKey(event: KeyboardEvent) {
           v-model:open="openSectionDialogs.MORE_OPTIONS"
           :style="{ order: 9000 }"
           :title="tr('更多选项')"
-          icon="tune"
+          icon="field-options"
+          tone="neutral"
           :summary="sectionSummary('MORE_OPTIONS')"
         >
           <div class="editor-disclosure-body">
@@ -930,7 +941,9 @@ function containKey(event: KeyboardEvent) {
     <!-- Icon Picker Modal (opened from circular icon next to Title) -->
     <m3e-dialog v-if="iconDialogOpen" v-material-dialog open dismissible class="material-dialog material-editor-dialog editor-content-dialog" :close-label="tr('关闭')" @keydown="containKey" @closed.self="iconDialogOpen = false">
       <div slot="header" class="editor-dialog-heading">
-        <M3eIconBadge class="dialog-header-badge" tone="primary" size="38px" icon-size="20px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="image" aria-hidden="true" /></M3eIconBadge>
+        <EditorIconTile class="dialog-header-badge" tone="primary" size="38px" icon-size="21px" radius="12px">
+          <EditorIcon name="project-image" />
+        </EditorIconTile>
         <h2>{{ tr('项目图标') }}</h2>
       </div>
       <div class="editor-fields structured-editor editor-content-fields">
@@ -942,7 +955,9 @@ function containKey(event: KeyboardEvent) {
     <!-- Unified On-Demand Add Content Picker Dialog -->
     <m3e-dialog v-if="contentPickerOpen" v-material-dialog open dismissible class="material-dialog editor-content-picker-dialog" :close-label="tr('关闭')" @keydown="containKey" @closed.self="contentPickerOpen = false">
       <div slot="header" class="editor-dialog-heading">
-        <M3eIconBadge class="dialog-header-badge" tone="primary" size="38px" icon-size="20px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="add" aria-hidden="true" /></M3eIconBadge>
+        <EditorIconTile class="dialog-header-badge" tone="primary" size="38px" icon-size="21px" radius="12px">
+          <EditorIcon name="add-blocks" />
+        </EditorIconTile>
         <h2>{{ tr('添加内容') }}</h2>
       </div>
       <div class="content-picker-body">
@@ -950,39 +965,39 @@ function containKey(event: KeyboardEvent) {
           <h3>{{ tr('补充信息') }}</h3>
           <div class="content-picker-list">
             <button type="button" class="content-picker-item" data-pick-section="CONTACT" @click="openOptionalSection('CONTACT')">
-              <M3eIconBadge tone="primary" size="36px" icon-size="18px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="person" /></M3eIconBadge>
+              <EditorIconTile tone="primary" size="36px" icon-size="20px" radius="11px"><EditorIcon name="field-contact" /></EditorIconTile>
               <span class="content-picker-copy"><strong>{{ tr('个人信息') }}</strong><small>{{ tr('邮箱与电话') }}</small></span>
-              <m3e-icon class="content-picker-add" name="add" aria-hidden="true" />
+              <EditorIcon class="content-picker-add" name="ui-plus" />
             </button>
             <button type="button" class="content-picker-item" data-pick-section="ADDRESS" @click="openOptionalSection('ADDRESS')">
-              <M3eIconBadge tone="secondary" size="36px" icon-size="18px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="location_on" /></M3eIconBadge>
+              <EditorIconTile tone="secondary" size="36px" icon-size="20px" radius="11px"><EditorIcon name="field-address" /></EditorIconTile>
               <span class="content-picker-copy"><strong>{{ tr('地址') }}</strong><small>{{ tr('街道与邮编') }}</small></span>
-              <m3e-icon class="content-picker-add" name="add" aria-hidden="true" />
+              <EditorIcon class="content-picker-add" name="ui-plus" />
             </button>
             <button type="button" class="content-picker-item" data-pick-section="PAYMENT" @click="openOptionalSection('PAYMENT')">
-              <M3eIconBadge tone="tertiary" size="36px" icon-size="18px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="credit_card" /></M3eIconBadge>
+              <EditorIconTile tone="tertiary" size="36px" icon-size="20px" radius="11px"><EditorIcon name="field-card" /></EditorIconTile>
               <span class="content-picker-copy"><strong>{{ tr('银行卡与支付') }}</strong><small>{{ tr('卡号与持卡人') }}</small></span>
-              <m3e-icon class="content-picker-add" name="add" aria-hidden="true" />
+              <EditorIcon class="content-picker-add" name="ui-plus" />
             </button>
             <button type="button" class="content-picker-item" data-pick-section="CUSTOM_FIELDS" @click="openOptionalSection('CUSTOM_FIELDS')">
-              <M3eIconBadge tone="surface" size="36px" icon-size="18px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="edit_note" /></M3eIconBadge>
+              <EditorIconTile tone="neutral" size="36px" icon-size="20px" radius="11px"><EditorIcon name="field-custom" /></EditorIconTile>
               <span class="content-picker-copy"><strong>{{ tr('自定义字段') }}</strong><small>{{ tr('文本或隐藏字段') }}</small></span>
-              <m3e-icon class="content-picker-add" name="add" aria-hidden="true" />
+              <EditorIcon class="content-picker-add" name="ui-plus" />
             </button>
             <button type="button" class="content-picker-item" data-pick-section="AUTHENTICATOR" @click="openOptionalSection('AUTHENTICATOR')">
-              <M3eIconBadge tone="primary" size="36px" icon-size="18px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="verified_user" /></M3eIconBadge>
+              <EditorIconTile tone="primary" size="36px" icon-size="20px" radius="11px"><EditorIcon name="field-2fa" /></EditorIconTile>
               <span class="content-picker-copy"><strong>{{ tr('两步验证') }}</strong><small>{{ tr('独立验证器与 Passkey') }}</small></span>
-              <m3e-icon class="content-picker-add" name="add" aria-hidden="true" />
+              <EditorIcon class="content-picker-add" name="ui-plus" />
             </button>
             <button v-if="noteLinkSupported || owner?.kind === 'login' && (owner.boundNoteEntryId || owner.boundNoteId != null)" type="button" class="content-picker-item" data-pick-section="BOUND_NOTE" @click="openOptionalSection('BOUND_NOTE')">
-              <M3eIconBadge tone="secondary" size="36px" icon-size="18px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="note" /></M3eIconBadge>
+              <EditorIconTile tone="secondary" size="36px" icon-size="20px" radius="11px"><EditorIcon name="field-note" /></EditorIconTile>
               <span class="content-picker-copy"><strong>{{ tr('关联笔记') }}</strong><small>{{ tr('关联现有安全笔记') }}</small></span>
-              <m3e-icon class="content-picker-add" name="add" aria-hidden="true" />
+              <EditorIcon class="content-picker-add" name="ui-plus" />
             </button>
             <button type="button" class="content-picker-item" data-pick-section="MORE_OPTIONS" @click="openOptionalSection('MORE_OPTIONS')">
-              <M3eIconBadge tone="surface" size="36px" icon-size="18px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="tune" /></M3eIconBadge>
+              <EditorIconTile tone="neutral" size="36px" icon-size="20px" radius="11px"><EditorIcon name="field-options" /></EditorIconTile>
               <span class="content-picker-copy"><strong>{{ tr('更多选项') }}</strong><small>{{ tr('免解锁填写与归档') }}</small></span>
-              <m3e-icon class="content-picker-add" name="add" aria-hidden="true" />
+              <EditorIcon class="content-picker-add" name="ui-plus" />
             </button>
           </div>
         </section>
@@ -991,9 +1006,9 @@ function containKey(event: KeyboardEvent) {
           <h3>{{ tr('密钥与内容块') }}</h3>
           <div class="content-picker-list">
             <button v-for="item in blockPickerItems" :key="item.kind" type="button" class="content-picker-item" :data-pick-block="item.kind" @click="pickBlock(item.kind)">
-              <M3eIconBadge tone="tertiary" size="36px" icon-size="18px" :animate-on-hover="false" aria-hidden="true"><m3e-icon :name="item.icon" /></M3eIconBadge>
+              <EditorIconTile tone="tertiary" size="36px" icon-size="20px" radius="11px"><EditorIcon :name="item.icon" /></EditorIconTile>
               <span class="content-picker-copy"><strong>{{ item.label }}</strong></span>
-              <m3e-icon class="content-picker-add" name="add" aria-hidden="true" />
+              <EditorIcon class="content-picker-add" name="ui-plus" />
             </button>
           </div>
         </section>
@@ -1002,9 +1017,9 @@ function containKey(event: KeyboardEvent) {
           <h3>{{ tr('独立完整副本') }}</h3>
           <div class="content-picker-list">
             <button v-for="item in walletPickerItems" :key="item.kind" type="button" class="content-picker-item" :data-pick-wallet="item.kind" @click="pickWallet(item.kind)">
-              <M3eIconBadge tone="secondary" size="36px" icon-size="18px" :animate-on-hover="false" aria-hidden="true"><m3e-icon :name="item.icon" /></M3eIconBadge>
+              <EditorIconTile tone="secondary" size="36px" icon-size="20px" radius="11px"><EditorIcon :name="item.icon" /></EditorIconTile>
               <span class="content-picker-copy"><strong>{{ item.label }}</strong><small>{{ tr('添加完整副本') }}</small></span>
-              <m3e-icon class="content-picker-add" name="add" aria-hidden="true" />
+              <EditorIcon class="content-picker-add" name="ui-plus" />
             </button>
           </div>
           <p class="editor-hint">{{ tr('副本独立保存，不会修改原银行卡、证件或笔记。已有卡面与附件引用会完整保留。') }}</p>
@@ -1014,14 +1029,14 @@ function containKey(event: KeyboardEvent) {
           <h3>{{ tr('凭据与排序') }}</h3>
           <div class="content-picker-list">
             <button v-if="webLogin && !projectGroups && canEditProject" type="button" class="content-picker-item" @click="pickAddAccount">
-              <M3eIconBadge tone="primary" size="36px" icon-size="18px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="group" /></M3eIconBadge>
+              <EditorIconTile tone="primary" size="36px" icon-size="20px" radius="11px"><EditorIcon name="group-accounts" /></EditorIconTile>
               <span class="content-picker-copy"><strong>{{ !editing && form.loginType === 'PASSWORD' ? tr('添加凭据组') : tr('添加另一个账号') }}</strong></span>
-              <m3e-icon class="content-picker-add" name="add" aria-hidden="true" />
+              <EditorIcon class="content-picker-add" name="ui-plus" />
             </button>
             <button type="button" class="content-picker-item" @click="pickOrder">
-              <M3eIconBadge tone="surface" size="36px" icon-size="18px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="swap_vert" /></M3eIconBadge>
+              <EditorIconTile tone="neutral" size="36px" icon-size="20px" radius="11px"><EditorIcon name="sort-order" /></EditorIconTile>
               <span class="content-picker-copy"><strong>{{ tr('内容顺序') }}</strong><small>{{ tr('拖动手柄调整顺序，也可使用上下方向键。') }}</small></span>
-              <m3e-icon class="content-picker-add" name="chevron_right" aria-hidden="true" />
+              <EditorIcon class="content-picker-add" name="ui-chevron-right" />
             </button>
           </div>
         </section>

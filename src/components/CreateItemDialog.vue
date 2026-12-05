@@ -2,8 +2,9 @@
 import { computed } from "vue";
 import { tr } from "../i18n";
 import { createItemGroups, type CreateItemType } from "../manager/create-items";
-import M3eIconBadge from "./M3eIconBadge.vue";
-import { createItemTone } from "../lib/m3e-icon-tones";
+import { createItemEditorIcon, createItemEditorTone } from "../lib/editor-icons";
+import EditorIcon from "./EditorIcon.vue";
+import EditorIconTile from "./EditorIconTile.vue";
 
 const emit = defineEmits<{ cancel: []; select: [kind: CreateItemType] }>();
 const groups = computed(createItemGroups);
@@ -12,9 +13,9 @@ const groups = computed(createItemGroups);
 <template>
   <m3e-dialog v-material-dialog open class="material-dialog material-editor-dialog create-item-dialog" dismissible :close-label="tr('关闭')" @closed.self="emit('cancel')">
     <div slot="header" class="editor-dialog-heading">
-      <M3eIconBadge class="dialog-header-badge" tone="primary" size="42px" icon-size="22px" :animate-on-hover="false" aria-hidden="true">
-        <m3e-icon name="add" aria-hidden="true" />
-      </M3eIconBadge>
+      <EditorIconTile class="dialog-header-badge" tone="primary" size="42px" icon-size="22px" radius="13px">
+        <EditorIcon name="add-blocks" />
+      </EditorIconTile>
       <div class="editor-dialog-title-copy">
         <h2>{{ tr('新建项目') }}</h2>
       </div>
@@ -35,9 +36,9 @@ const groups = computed(createItemGroups);
             :data-create-type="item.kind"
             @click="emit('select', item.kind as CreateItemType)"
           >
-            <M3eIconBadge class="create-type-badge" :tone="createItemTone(item.kind)" size="40px" icon-size="20px" aria-hidden="true">
-              <m3e-icon :name="item.icon" aria-hidden="true" />
-            </M3eIconBadge>
+            <EditorIconTile class="create-type-badge" :tone="createItemEditorTone(item.kind)" size="40px" icon-size="21px" radius="12px">
+              <EditorIcon :name="createItemEditorIcon(item.kind)" />
+            </EditorIconTile>
             <span class="create-type-copy">
               <strong>{{ item.label }}</strong>
               <small>{{ item.description }}</small>

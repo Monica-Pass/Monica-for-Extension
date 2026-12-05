@@ -4,9 +4,10 @@ import type { M3eMenuElement } from "@m3e/web/menu";
 import { computed, onBeforeUnmount, onMounted, ref, useId } from "vue";
 import type { ProviderAccount } from "../core/model";
 import { tr } from "../i18n";
-import { providerTone } from "../lib/m3e-icon-tones";
+import { storageProviderIcon, storageProviderTone } from "../lib/editor-icons";
 import { containMenuEscape } from "../lib/material-menu";
-import M3eIconBadge from "./M3eIconBadge.vue";
+import EditorIcon from "./EditorIcon.vue";
+import EditorIconTile from "./EditorIconTile.vue";
 
 const props = defineProps<{
   modelValue: string;
@@ -30,23 +31,6 @@ const canChoose = computed(() => !props.disabled && props.providers.length > 0 &
 function providerLabel(provider?: ProviderAccount) {
   if (!provider) return props.modelValue ? tr("密码源不可用") : tr("选择目标密码库");
   return provider.kind === "local" ? tr("Monica 本地库") : provider.name;
-}
-
-function providerIcon(kind?: string) {
-  switch (kind) {
-    case "mdbx2":
-      return "database";
-    case "monica-webdav":
-    case "webdav":
-      return "folder_copy";
-    case "bitwarden":
-    case "onedrive":
-      return "cloud";
-    case "keepass":
-      return "key";
-    default:
-      return "shield";
-  }
 }
 
 function sizeMenu() {
@@ -107,21 +91,20 @@ onBeforeUnmount(() => {
         @click.capture="sizeMenu"
         @keydown="openWithKeyboard"
       >
-        <M3eIconBadge
+        <EditorIconTile
           class="editor-storage-badge"
-          :tone="providerTone(current?.kind || 'local')"
+          :tone="storageProviderTone(current?.kind)"
           size="30px"
-          icon-size="16px"
-          :animate-on-hover="false"
-          aria-hidden="true"
+          icon-size="18px"
+          radius="9px"
         >
-          <m3e-icon :name="providerIcon(current?.kind)" aria-hidden="true" />
-        </M3eIconBadge>
+          <EditorIcon :name="storageProviderIcon(current?.kind)" />
+        </EditorIconTile>
         <span class="editor-storage-meta">
           <span class="editor-storage-label">{{ tr('存储位置') }}</span>
           <span class="editor-storage-value">{{ providerLabel(current) }}</span>
         </span>
-        <m3e-icon class="editor-storage-chevron" :class="{ 'is-open': menuOpen }" name="expand_more" aria-hidden="true" />
+        <EditorIcon class="editor-storage-chevron" :class="{ 'is-open': menuOpen }" name="ui-chevron-down" />
         <m3e-menu-trigger :for="menuId" />
       </button>
 
@@ -141,24 +124,23 @@ onBeforeUnmount(() => {
           :data-provider-option="provider.id"
           @click="choose(provider.id)"
         >
-          <m3e-icon slot="icon" :name="providerIcon(provider.kind)" />
+          <EditorIcon slot="icon" :name="storageProviderIcon(provider.kind)" />
           {{ providerLabel(provider) }}
-          <m3e-icon v-if="provider.id === current?.id" slot="trailing-icon" name="check" />
+          <EditorIcon v-if="provider.id === current?.id" slot="trailing-icon" name="ui-check" />
         </m3e-menu-item>
       </m3e-menu>
     </template>
 
     <label v-else-if="canChoose" class="editor-storage-bar is-interactive editor-storage-native">
-      <M3eIconBadge
+      <EditorIconTile
         class="editor-storage-badge"
-        :tone="providerTone(current?.kind || 'local')"
+        :tone="storageProviderTone(current?.kind)"
         size="30px"
-        icon-size="16px"
-        :animate-on-hover="false"
-        aria-hidden="true"
+        icon-size="18px"
+        radius="9px"
       >
-        <m3e-icon :name="providerIcon(current?.kind)" aria-hidden="true" />
-      </M3eIconBadge>
+        <EditorIcon :name="storageProviderIcon(current?.kind)" />
+      </EditorIconTile>
       <span class="editor-storage-meta">
         <span class="editor-storage-label">{{ tr('存储位置') }}</span>
         <select :aria-label="tr('保存到')" :value="modelValue" @change="onSelectFallback">
@@ -168,20 +150,19 @@ onBeforeUnmount(() => {
           </option>
         </select>
       </span>
-      <m3e-icon class="editor-storage-chevron" name="expand_more" aria-hidden="true" />
+      <EditorIcon class="editor-storage-chevron" name="ui-chevron-down" />
     </label>
 
     <div v-else class="editor-storage-bar is-readonly" role="group" :aria-label="`${tr('存储位置')}：${providerLabel(current)}`">
-      <M3eIconBadge
+      <EditorIconTile
         class="editor-storage-badge"
-        :tone="providerTone(current?.kind || 'local')"
+        :tone="storageProviderTone(current?.kind)"
         size="30px"
-        icon-size="16px"
-        :animate-on-hover="false"
-        aria-hidden="true"
+        icon-size="18px"
+        radius="9px"
       >
-        <m3e-icon :name="providerIcon(current?.kind)" aria-hidden="true" />
-      </M3eIconBadge>
+        <EditorIcon :name="storageProviderIcon(current?.kind)" />
+      </EditorIconTile>
       <span class="editor-storage-meta">
         <span class="editor-storage-label">{{ tr('存储位置') }}</span>
         <span class="editor-storage-value">{{ providerLabel(current) }}</span>
@@ -206,9 +187,9 @@ onBeforeUnmount(() => {
   width: 100%;
   min-width: 0;
   min-height: 44px;
-  padding: 6px 12px 6px 8px;
+  padding: 6px 12px 6px 7px;
   border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 62%, transparent);
-  border-radius: 22px;
+  border-radius: 16px;
   background: transparent;
   color: var(--md-sys-color-on-surface, var(--app-text));
   font: inherit;
@@ -276,7 +257,7 @@ onBeforeUnmount(() => {
 .editor-storage-chevron {
   flex: 0 0 auto;
   color: var(--md-sys-color-on-surface-variant, var(--app-muted));
-  --m3e-icon-size: 20px;
+  --editor-icon-size: 18px;
   transition:
     transform 200ms cubic-bezier(0.32, 0.72, 0, 1),
     color 160ms cubic-bezier(0.2, 0.7, 0.2, 1);

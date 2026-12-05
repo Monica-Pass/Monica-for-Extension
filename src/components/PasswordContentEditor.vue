@@ -9,7 +9,8 @@ import WalletAssetEditor from "./WalletAssetEditor.vue";
 import AttachmentPreview from "./AttachmentPreview.vue";
 import ContentOrderList from "./ContentOrderList.vue";
 import EditorContentSection from "./EditorContentSection.vue";
-import M3eIconBadge from "./M3eIconBadge.vue";
+import EditorIcon from "./EditorIcon.vue";
+import EditorIconTile from "./EditorIconTile.vue";
 import { tr } from "../i18n";
 import { translateRuntimeError } from "../i18n/runtime";
 import type { WalletAsset } from "../core/password-content";
@@ -33,7 +34,7 @@ const unknownTokens = computed(() => tokens.value.filter(token => !BASE_CONTENT_
 const hasContent = computed(() => blocks.value.length > 0 || wallets.value.length > 0 || unknownTokens.value.length > 0 || Boolean(error.value && !activeBlock.value));
 const walletKinds: WalletKind[] = ["BANK_CARD", "DOCUMENT", "ADDRESS", "NOTE"];
 const walletLabels = computed<Record<WalletKind, string>>(() => ({ BANK_CARD: tr("银行卡副本"), DOCUMENT: tr("证件副本"), ADDRESS: tr("地址副本"), NOTE: tr("完整笔记副本") }));
-const icons: Record<string, string> = { API_KEY: 'key', API_TOKEN: 'token', SSH_KEY: 'terminal', GPG_KEY: 'key', QR_CODE: 'qr_code_2', BANK_CARD: 'credit_card', DOCUMENT: 'badge', ADDRESS: 'location_on', NOTE: 'note' };
+const icons: Record<string, string> = { API_KEY: 'api-key', API_TOKEN: 'api-token', SSH_KEY: 'ssh-terminal', GPG_KEY: 'gpg-seal', QR_CODE: 'qr-matrix', BANK_CARD: 'copy-card', DOCUMENT: 'copy-id', ADDRESS: 'copy-address', NOTE: 'copy-note' };
 
 let generation = 0;
 watch(() => props.fields, async fields => { const current = ++generation; const result = await readContentBlocks(fields); if (generation === current) blocks.value = markRaw(result); }, { deep: true, immediate: true });
@@ -96,12 +97,12 @@ defineExpose({
 <template>
   <p v-if="error && !activeBlock" role="alert" class="form-error" style="order:-1">{{ error }}</p>
   <EditorContentSection v-for="block in blocks" :key="block.token" :style="{order:contentRank(fields,block.token)}"
-    :title="block.value ? block.value.title || labels[block.value.kind] : tr('不可编辑内容')" :icon="icons[block.value?.kind || ''] || 'info'"
+    :title="block.value ? block.value.title || labels[block.value.kind] : tr('不可编辑内容')" :icon="icons[block.value?.kind || ''] || 'ui-info'" tone="tertiary"
     :summary="block.value ? labels[block.value.kind] + ' · ' + tr('内容默认隐藏') : translateRuntimeError(block.reason ?? '')" :disabled="!block.value" @activate="block.value && openBlock(block.value)">
     <template v-if="block.value" #actions><m3e-icon-button type="button" :aria-label="tr('删除内容')" @click="removeBlock(block.token)"><m3e-icon name="delete" /></m3e-icon-button></template>
   </EditorContentSection>
   <EditorContentSection v-for="wallet in wallets" :key="wallet.token" :style="{order:Math.max(0,contentRank(fields,wallet.token))}"
-    :title="wallet.value ? wallet.value.title || walletLabels[wallet.value.kind] : tr('不可编辑副本')" :icon="icons[wallet.value?.kind || ''] || 'info'"
+    :title="wallet.value ? wallet.value.title || walletLabels[wallet.value.kind] : tr('不可编辑副本')" :icon="icons[wallet.value?.kind || ''] || 'ui-info'" tone="secondary"
     :summary="wallet.value ? walletLabels[wallet.value.kind] : translateRuntimeError(wallet.reason ?? '')" :disabled="!wallet.value">
     <template v-if="wallet.value">
       <m3e-button variant="tonal" type="button" @click="openWallet(wallet.value)">{{ tr('编辑完整副本') }}</m3e-button>
@@ -109,10 +110,12 @@ defineExpose({
       <h3>{{ tr('添加副本附件或卡面') }}</h3><WalletAssetEditor :owner="owner" @added="addAsset(wallet.value!, $event)"/>
     </template>
   </EditorContentSection>
-  <EditorContentSection v-for="token in unknownTokens" :key="token" :style="{order:contentRank(fields,token)}" :title="tr('未知内容')" icon="info" :summary="token" disabled />
+  <EditorContentSection v-for="token in unknownTokens" :key="token" :style="{order:contentRank(fields,token)}" :title="tr('未知内容')" icon="ui-info" tone="neutral" :summary="token" disabled />
   <m3e-dialog v-if="orderOpen" v-material-dialog open dismissible class="material-dialog material-editor-dialog editor-content-dialog" :close-label="tr('返回')" @keydown="containKey" @closed.self="orderOpen = false">
     <div slot="header" class="editor-dialog-heading">
-      <M3eIconBadge class="dialog-header-badge" tone="primary" size="38px" icon-size="20px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="swap_vert" aria-hidden="true" /></M3eIconBadge>
+      <EditorIconTile class="dialog-header-badge" tone="primary" size="38px" icon-size="21px" radius="12px">
+        <EditorIcon name="sort-order" />
+      </EditorIconTile>
       <h2>{{ tr('内容顺序') }}</h2>
     </div>
     <div class="editor-fields structured-editor editor-content-fields">

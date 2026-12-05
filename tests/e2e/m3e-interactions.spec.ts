@@ -225,6 +225,7 @@ test("generator keyboard controls produce and retain the chosen settings", async
     await length.press("End");
     await length.press("ArrowLeft");
     await expect(length).toHaveJSProperty("value", 63);
+    await page.locator('.generator-advanced [slot="header"]').click();
     const custom = page.getByRole("radio", { name: "自定义符号集", exact: true });
     await custom.click();
     await expect(custom).toBeChecked();
@@ -237,6 +238,7 @@ test("generator keyboard controls produce and retain the chosen settings", async
     await page.reload();
     await navigate(page, /^生成器/);
     await expect(length).toHaveJSProperty("value", 63);
+    await page.locator('.generator-advanced [slot="header"]').click();
     await expect(custom).toBeChecked();
     await expect(page.getByRole("textbox", { name: "自定义符号集", exact: true })).toHaveValue("!@");
   } finally { await context.close(); }

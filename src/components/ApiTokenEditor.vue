@@ -30,17 +30,17 @@ if (!props.item && props.initialDraft) {
 }
 
 const typeIcons: Record<CredentialCreateType, string> = {
-  PASSWORD: "password",
-  API_KEY: "key",
-  WIFI: "wifi",
-  SSH_KEY: "terminal",
-  BARCODE: "qr_code_2",
-  "api-token": "token",
-  GPG_KEY: "key",
+  PASSWORD: "login-password",
+  API_KEY: "api-key",
+  WIFI: "wifi-signal",
+  SSH_KEY: "ssh-terminal",
+  BARCODE: "qr-matrix",
+  "api-token": "api-token",
+  GPG_KEY: "gpg-seal",
 };
 const headerTypeOptions = computed<HeaderTypeOption[]>(() =>
   props.item
-    ? [{ value: "api-token", label: tr("API 令牌"), icon: "token" }]
+    ? [{ value: "api-token", label: tr("API 令牌"), icon: "api-token" }]
     : credentialCreateOptions().map((option) => ({ value: option.value, label: option.label, icon: typeIcons[option.value] }))
 );
 
@@ -179,7 +179,8 @@ const draftClose = useDraftClose(() => fields, () => true, () => saving.value, (
             <EditorContentSection
               v-model:open="customDialogOpen"
               :title="tr('自定义字段')"
-              icon="edit_note"
+              icon="field-custom"
+              tone="neutral"
               :summary="fields.customFields.length ? tr('{0} 项', { 0: fields.customFields.length }) : ''"
             >
               <div class="editor-disclosure-body">

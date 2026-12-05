@@ -3,7 +3,9 @@ import { computed, nextTick, ref } from 'vue';
 import { tr } from '../i18n';
 import { moveWalletContent, resolveWalletContentOrder } from '../core/wallet-content-order';
 import EditorContentSection from './EditorContentSection.vue';
-import M3eIconBadge from './M3eIconBadge.vue';
+import EditorIcon from './EditorIcon.vue';
+import EditorIconTile from './EditorIconTile.vue';
+import { resolveEditorIcon } from '../lib/editor-icons';
 
 const props = defineProps<{ modelValue?: string[]; sections: { key: string; title: string; icon: string; summary?: string }[]; disabled?: boolean }>();
 const emit = defineEmits<{ 'update:modelValue': [value: string[]] }>();
@@ -46,7 +48,9 @@ async function move(key: string, offset: -1 | 1) {
     </div>
     <m3e-dialog v-if="current" v-material-dialog open dismissible class="material-dialog material-editor-dialog wallet-content-dialog" :close-label="tr('返回')" @keydown="containKey" @closed.self="close">
       <div slot="header" class="editor-dialog-heading">
-        <M3eIconBadge class="dialog-header-badge" tone="primary" size="38px" icon-size="20px" :animate-on-hover="false" aria-hidden="true"><m3e-icon :name="current.icon" aria-hidden="true" /></M3eIconBadge>
+        <EditorIconTile class="dialog-header-badge" tone="primary" size="38px" icon-size="21px" radius="12px">
+          <EditorIcon :name="resolveEditorIcon(current.icon)" />
+        </EditorIconTile>
         <h2>{{ tr(current.title) }}</h2>
       </div>
       <div class="editor-fields structured-editor wallet-content-fields" :data-wallet-content-editor="current.key"><slot :name="current.key" /></div>

@@ -6,7 +6,10 @@ import { profileValues, CARD_NAMES, PROFILE_CONTACTS, PROFILE_EXTRAS, ADDRESS_EX
 import EditorContentSection from "./EditorContentSection.vue";
 import EditorStorageBar from "./EditorStorageBar.vue";
 import EditorHeaderTypeMenu, { type HeaderTypeOption } from "./EditorHeaderTypeMenu.vue";
+import EditorIcon from "./EditorIcon.vue";
+import EditorIconTile from "./EditorIconTile.vue";
 import M3eIconBadge from "./M3eIconBadge.vue";
+import type { EditorIconName } from "../lib/editor-icons";
 import SettingsPasswordField from "./SettingsPasswordField.vue";
 import { materialSelectTag, materialOptionTag } from "../lib/material-controls";
 import { tr } from '../i18n';
@@ -147,15 +150,15 @@ const walletSections = computed(() => [
   { key: 'notes', title: '备注', icon: 'notes', summary: fields.notes.trim() ? tr('已配置') : '' },
 ]);
 
-const walletTypeIcons: Record<WalletCreateType, string> = {
-  card: 'credit_card',
-  identity: 'badge',
-  'billing-address': 'home_pin',
-  MEMBERSHIP: 'badge',
-  REWARDS: 'star',
-  TRAVEL: 'travel',
+const walletTypeIcons: Record<WalletCreateType, EditorIconName> = {
+  card: 'field-card',
+  identity: 'wallet-id',
+  'billing-address': 'field-address',
+  MEMBERSHIP: 'wallet-membership',
+  REWARDS: 'wallet-rewards',
+  TRAVEL: 'wallet-travel',
 };
-const passSectionIcon = computed(() => walletTypeIcons[fields.walletTemplate as WalletCreateType] || 'badge');
+const passSectionIcon = computed<EditorIconName>(() => walletTypeIcons[fields.walletTemplate as WalletCreateType] || 'wallet-id');
 const walletHeaderTypeOptions = computed<HeaderTypeOption[]>(() =>
   walletCreateOptions().map((option) => ({ value: option.value, label: option.label, icon: walletTypeIcons[option.value] }))
 );
@@ -1025,7 +1028,7 @@ const draftClose = useDraftClose(() => ({ fields, kind: kind.value, walletConten
               inputmode="numeric"
               autocomplete="cc-exp-year" /></m3e-form-field></div></section>
 <section v-if="item && kind === 'identity'" class="wallet-template-row" data-wallet-template><m3e-form-field v-field-label variant="filled" hide-subscript="always" class="field editor-pill-field"><label slot="label">{{ tr('卡包模板') }}</label><component :is="materialSelectTag" :disabled.prop="unknownPass" @input="fields.walletTemplate = ($event.target as any).value"><component :is="materialOptionTag" value="" :selected.prop="!fields.walletTemplate">{{ tr('证件') }}</component><component :is="materialOptionTag" v-for="template in WALLET_TEMPLATES" :key="template" :value="template" :selected.prop="fields.walletTemplate === template">{{ tr(WALLET_TEMPLATE_LABELS[template]) }}</component><component v-if="unknownPass" :is="materialOptionTag" :value="fields.walletTemplate" :selected.prop="true">{{ fields.walletTemplate }}</component></component></m3e-form-field><p v-if="unknownPass" class="editor-hint">{{ tr('此卡包模板暂不支持，原始字段已保留。') }}</p></section>
-<section v-if="isPass" class="editor-section" data-wallet-pass-common><div class="editor-section-head"><M3eIconBadge tone="secondary" size="32px" icon-size="18px" :animate-on-hover="false" aria-hidden="true"><m3e-icon :name="passSectionIcon" aria-hidden="true" /></M3eIconBadge><h3>{{ tr(WALLET_TEMPLATE_LABELS[fields.walletTemplate] || '卡包') }}</h3></div><div class="wallet-pass-common-grid"><m3e-form-field v-field-label variant="filled" hide-subscript="always" class="field"><label slot="label">{{ tr('卡号或票号') }}</label><input v-model="fields.documentNumber" autocomplete="off" /></m3e-form-field><m3e-form-field v-field-label variant="filled" hide-subscript="always" class="field"><label slot="label">{{ tr('持有人') }}</label><input v-model="fields.fullName" autocomplete="off" /></m3e-form-field><m3e-form-field v-field-label variant="filled" hide-subscript="always" class="field"><label slot="label">{{ tr('发行方') }}</label><input v-model="fields.issuedBy" /></m3e-form-field><m3e-form-field v-field-label variant="filled" hide-subscript="always" class="field"><label slot="label">{{ tr('有效期至') }}</label><input v-model="fields.expiryDate" /></m3e-form-field></div><WalletPassFields v-model="fields.walletFields" :template="fields.walletTemplate" /></section>
+<section v-if="isPass" class="editor-section" data-wallet-pass-common><div class="editor-section-head"><EditorIconTile tone="secondary" size="32px" icon-size="18px" radius="10px"><EditorIcon :name="passSectionIcon" /></EditorIconTile><h3>{{ tr(WALLET_TEMPLATE_LABELS[fields.walletTemplate] || '卡包') }}</h3></div><div class="wallet-pass-common-grid"><m3e-form-field v-field-label variant="filled" hide-subscript="always" class="field"><label slot="label">{{ tr('卡号或票号') }}</label><input v-model="fields.documentNumber" autocomplete="off" /></m3e-form-field><m3e-form-field v-field-label variant="filled" hide-subscript="always" class="field"><label slot="label">{{ tr('持有人') }}</label><input v-model="fields.fullName" autocomplete="off" /></m3e-form-field><m3e-form-field v-field-label variant="filled" hide-subscript="always" class="field"><label slot="label">{{ tr('发行方') }}</label><input v-model="fields.issuedBy" /></m3e-form-field><m3e-form-field v-field-label variant="filled" hide-subscript="always" class="field"><label slot="label">{{ tr('有效期至') }}</label><input v-model="fields.expiryDate" /></m3e-form-field></div><WalletPassFields v-model="fields.walletFields" :template="fields.walletTemplate" /></section>
 <section v-if="kind === 'identity' && !isPass" class="editor-section"><div class="editor-section-head"><M3eIconBadge tone="secondary" size="32px" icon-size="18px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="badge" aria-hidden="true" /></M3eIconBadge><h3>{{ tr('身份信息') }}</h3></div><div class="editor-field-grid"><m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field"
             ><label slot="label">{{ tr('证件类型') }}</label><component :is="materialSelectTag" @input="fields.documentType = ($event.target as HTMLElement &amp; { value: EditorFields['documentType'] }).value" >
               <component :is="materialOptionTag" :selected.prop="String(fields.documentType ?? '') === String('ID_CARD')" value="ID_CARD">{{ tr('身份证') }}</component>
@@ -1529,25 +1532,27 @@ const draftClose = useDraftClose(() => ({ fields, kind: kind.value, walletConten
   </section>
   <m3e-dialog v-if="extraPickerOpen" v-material-dialog open dismissible class="material-dialog editor-content-picker-dialog" :close-label="tr('关闭')" @keydown="containPickerKey" @closed.self="extraPickerOpen = false">
     <div slot="header" class="editor-dialog-heading">
-      <M3eIconBadge class="dialog-header-badge" tone="primary" size="38px" icon-size="20px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="add" aria-hidden="true" /></M3eIconBadge>
+      <EditorIconTile class="dialog-header-badge" tone="primary" size="38px" icon-size="21px" radius="12px">
+        <EditorIcon name="add-blocks" />
+      </EditorIconTile>
       <h2>{{ tr('添加内容') }}</h2>
     </div>
     <div class="content-picker-body">
       <div class="content-picker-list">
         <button v-if="kind === 'billing-address'" type="button" class="content-picker-item" @click="openVaultExtra('profile')">
-          <M3eIconBadge tone="primary" size="36px" icon-size="18px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="contact_page" /></M3eIconBadge>
+          <EditorIconTile tone="primary" size="36px" icon-size="20px" radius="11px"><EditorIcon name="field-contact" /></EditorIconTile>
           <span class="content-picker-copy"><strong>{{ tr('姓名与联系方式') }}</strong></span>
-          <m3e-icon class="content-picker-add" name="add" aria-hidden="true" />
+          <EditorIcon class="content-picker-add" name="ui-plus" />
         </button>
         <button v-if="kind !== 'totp'" type="button" class="content-picker-item" @click="openVaultExtra('custom')">
-          <M3eIconBadge tone="surface" size="36px" icon-size="18px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="edit_note" /></M3eIconBadge>
+          <EditorIconTile tone="neutral" size="36px" icon-size="20px" radius="11px"><EditorIcon name="field-custom" /></EditorIconTile>
           <span class="content-picker-copy"><strong>{{ tr('自定义字段') }}</strong><small>{{ tr('文本或隐藏字段') }}</small></span>
-          <m3e-icon class="content-picker-add" name="add" aria-hidden="true" />
+          <EditorIcon class="content-picker-add" name="ui-plus" />
         </button>
         <button type="button" class="content-picker-item" @click="openVaultExtra('notes')">
-          <M3eIconBadge tone="secondary" size="36px" icon-size="18px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="note" /></M3eIconBadge>
+          <EditorIconTile tone="secondary" size="36px" icon-size="20px" radius="11px"><EditorIcon name="field-note" /></EditorIconTile>
           <span class="content-picker-copy"><strong>{{ tr('备注') }}</strong></span>
-          <m3e-icon class="content-picker-add" name="add" aria-hidden="true" />
+          <EditorIcon class="content-picker-add" name="ui-plus" />
         </button>
       </div>
     </div>

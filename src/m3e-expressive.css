@@ -854,9 +854,9 @@ m3e-theme > * {
   --m3e-menu-container-min-width: min(248px, calc(100vw - 24px));
   --m3e-menu-container-max-width: min(360px, calc(100vw - 24px));
 }
-#root :is(.editor-storage-menu, .editor-type-menu) {
-  /* Menu glyphs otherwise grow in rem inside the manager's fixed icon box. */
-  --m3e-menu-item-icon-size: var(--app-icon-medium);
+#root :is(.editor-storage-menu, .editor-type-menu, .create-type-menu) {
+  /* Keep menu icons crisp and fixed so 200% text scaling does not clip them. */
+  --m3e-menu-item-icon-size: 20px;
 }
 #root :is(.editor-storage-menu, .editor-type-menu) m3e-menu-item[aria-current='true'] {
   --m3e-menu-item-color: var(--md-sys-color-primary);
@@ -1049,13 +1049,24 @@ m3e-theme > * {
 #root .content-picker-add {
   flex: 0 0 auto;
   color: var(--md-sys-color-on-surface-variant);
+  --editor-icon-size: 18px;
   --m3e-icon-size: 20px;
+  transition:
+    color var(--m3e-ease-effects),
+    transform var(--m3e-spring-spatial);
 }
 #root .content-picker-item:is(:hover, :focus-visible) .content-picker-add {
   color: var(--md-sys-color-primary);
+  transform: translateX(1px);
+}
+#root .content-picker-item:is(:hover, :focus-visible) .editor-icon-tile {
+  transform: scale(1.04);
 }
 @media (prefers-reduced-motion: reduce) {
-  #root .content-picker-item { transition: none; }
+  #root .content-picker-item,
+  #root .content-picker-add { transition: none; transform: none; }
+  #root .content-picker-item:is(:hover, :focus-visible) .content-picker-add,
+  #root .content-picker-item:is(:hover, :focus-visible) .editor-icon-tile { transform: none; }
 }
 
 #root .filter-dialog {

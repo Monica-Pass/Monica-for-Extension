@@ -372,32 +372,32 @@ const loginCustomFieldEditor = createSecureCustomFieldEditor({ normalizeTypes: f
 const loginEditorTypeLabel = computed(() => createItemGroups().flatMap(group => group.items).find(item => item.kind === (form.loginType === "SSO" ? "PASSWORD" : form.loginType))?.label || tr('密码'));
 const loginEditorIcon = computed(() => {
   switch (form.loginType) {
-    case "SSO": return "login";
-    case "WIFI": return "wifi";
-    case "SSH_KEY": return "terminal";
-    case "GPG_KEY":
-    case "API_KEY": return "key";
-    case "BARCODE": return "qr_code_2";
-    default: return "password";
+    case "SSO": return "login-sso";
+    case "WIFI": return "wifi-signal";
+    case "SSH_KEY": return "ssh-terminal";
+    case "GPG_KEY": return "gpg-seal";
+    case "API_KEY": return "api-key";
+    case "BARCODE": return "qr-matrix";
+    default: return "login-password";
   }
 });
 const loginHeaderTypeOptions = computed<HeaderTypeOption[]>(() => {
   if (!editingId.value) {
     return [
-      { value: "PASSWORD", label: tr("密码登录"), icon: "password" },
-      { value: "SSO", label: tr("第三方登录"), icon: "login" },
-      { value: "API_KEY", label: "API Key", icon: "key" },
-      { value: "api-token", label: tr("API 令牌"), icon: "token" },
-      { value: "WIFI", label: "Wi-Fi", icon: "wifi" },
-      { value: "SSH_KEY", label: tr("SSH 密钥"), icon: "terminal" },
-      { value: "GPG_KEY", label: tr("GPG 密钥"), icon: "key" },
-      { value: "BARCODE", label: tr("条码"), icon: "qr_code_2" },
+      { value: "PASSWORD", label: tr("密码登录"), icon: "login-password" },
+      { value: "SSO", label: tr("第三方登录"), icon: "login-sso" },
+      { value: "API_KEY", label: "API Key", icon: "api-key" },
+      { value: "api-token", label: tr("API 令牌"), icon: "api-token" },
+      { value: "WIFI", label: "Wi-Fi", icon: "wifi-signal" },
+      { value: "SSH_KEY", label: tr("SSH 密钥"), icon: "ssh-terminal" },
+      { value: "GPG_KEY", label: tr("GPG 密钥"), icon: "gpg-seal" },
+      { value: "BARCODE", label: tr("条码"), icon: "qr-matrix" },
     ];
   }
   if (form.loginType === "PASSWORD" || form.loginType === "SSO") {
     return [
-      { value: "PASSWORD", label: tr("密码登录"), icon: "password" },
-      { value: "SSO", label: tr("第三方登录"), icon: "login" },
+      { value: "PASSWORD", label: tr("密码登录"), icon: "login-password" },
+      { value: "SSO", label: tr("第三方登录"), icon: "login-sso" },
     ];
   }
   return [{ value: form.loginType, label: loginEditorTypeLabel.value, icon: loginEditorIcon.value }];

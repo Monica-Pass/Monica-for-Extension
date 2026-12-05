@@ -150,10 +150,21 @@ test('storage picker saves to the selected database and preserves the draft on d
       const box = node.getBoundingClientRect();
       return box.left >= -1 && box.right <= document.documentElement.clientWidth + 1 && node.scrollWidth <= node.clientWidth + 1;
     })).toBe(true);
-    expect(await option.locator('m3e-icon').evaluateAll(nodes => nodes.every(node => {
-      const box = node.getBoundingClientRect(), size = parseFloat(getComputedStyle(node).fontSize);
-      return box.width >= size - 1 && box.height >= size - 1;
-    }))).toBe(true);
+    const providerIcon = option.locator('svg.editor-icon[slot="icon"]');
+    await expect(providerIcon).toHaveCount(1);
+    expect(await providerIcon.evaluate(node => {
+      const box = node.getBoundingClientRect();
+      const parent = node.closest('m3e-menu-item')!.getBoundingClientRect();
+      return box.width >= 18 && Math.abs(box.width - box.height) <= 1
+        && box.left >= parent.left && box.right <= parent.right
+        && box.top >= parent.top && box.bottom <= parent.bottom;
+    })).toBe(true);
+    expect(await editor.locator('.editor-storage-badge').evaluate(node => {
+      const badge = node.getBoundingClientRect();
+      const icon = node.querySelector('svg')!.getBoundingClientRect();
+      return icon.width >= 18 && Math.abs(icon.x + icon.width / 2 - badge.x - badge.width / 2) <= 1
+        && Math.abs(icon.y + icon.height / 2 - badge.y - badge.height / 2) <= 1;
+    })).toBe(true);
     await page.screenshot({ path: info.outputPath('storage-picker-320-large.png') });
     await option.focus(); await page.keyboard.press('Enter');
     await page.evaluate(() => { document.documentElement.style.fontSize = ''; });

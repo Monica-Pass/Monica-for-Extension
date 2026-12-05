@@ -1,14 +1,18 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useSlots } from 'vue';
 import { tr } from '../i18n';
-import M3eIconBadge from './M3eIconBadge.vue';
+import { resolveEditorIcon, type EditorIconTone } from '../lib/editor-icons';
+import EditorIcon from './EditorIcon.vue';
+import EditorIconTile from './EditorIconTile.vue';
 
-const props = defineProps<{ title: string; icon: string; summary?: string; disabled?: boolean; actionLabel?: string; neutral?: boolean }>();
+const props = defineProps<{ title: string; icon: string; tone?: EditorIconTone; summary?: string; disabled?: boolean; actionLabel?: string; neutral?: boolean }>();
 const emit = defineEmits<{ activate: [] }>();
 const open = defineModel<boolean>('open', { default: false });
 const slots = useSlots();
 const opener = ref<HTMLButtonElement>();
 const configured = computed(() => !props.neutral && Boolean(props.summary && props.summary !== tr('可选') && props.summary !== tr('跟随网站')));
+const resolvedIcon = computed(() => resolveEditorIcon(props.icon));
+const badgeTone = computed<EditorIconTone>(() => (configured.value ? (props.tone || 'primary') : 'neutral'));
 function activate() {
   if (slots.default) open.value = true;
   else emit('activate');
@@ -29,15 +33,19 @@ function containKey(event: KeyboardEvent) {
   <section class="editor-content-section" :data-content-section="title">
     <div class="editor-content-row" :class="{ 'is-configured': configured, 'is-disabled': disabled }">
       <button ref="opener" type="button" data-content-open class="editor-content-open" :aria-label="actionLabel || title" :disabled="disabled" @click="activate">
-        <M3eIconBadge class="editor-content-badge" :tone="configured ? 'primary' : 'surface'" size="36px" icon-size="18px" aria-hidden="true"><m3e-icon :name="icon" aria-hidden="true" /></M3eIconBadge>
+        <EditorIconTile class="editor-content-badge" :tone="badgeTone" size="36px" icon-size="20px" radius="11px">
+          <EditorIcon :name="resolvedIcon" />
+        </EditorIconTile>
         <span class="editor-content-label"><strong>{{ title }}</strong><small v-if="summary !== ''">{{ summary ?? tr('可选') }}</small></span>
-        <m3e-icon v-if="!disabled" class="editor-content-chevron" name="chevron_right" aria-hidden="true" />
+        <EditorIcon v-if="!disabled" class="editor-content-chevron" name="ui-chevron-right" />
       </button>
       <div v-if="slots.actions" class="editor-content-actions"><slot name="actions" /></div>
     </div>
     <m3e-dialog v-if="open" v-material-dialog open dismissible class="material-dialog material-editor-dialog editor-content-dialog" :close-label="tr('返回')" @keydown="containKey" @closed.self="close">
       <div slot="header" class="editor-dialog-heading">
-        <M3eIconBadge class="dialog-header-badge" tone="primary" size="38px" icon-size="20px" :animate-on-hover="false" aria-hidden="true"><m3e-icon :name="icon" aria-hidden="true" /></M3eIconBadge>
+        <EditorIconTile class="dialog-header-badge" :tone="tone || 'primary'" size="38px" icon-size="21px" radius="12px">
+          <EditorIcon :name="resolvedIcon" />
+        </EditorIconTile>
         <h2>{{ title }}</h2>
       </div>
       <div class="editor-fields structured-editor editor-content-fields"><slot /></div>
@@ -87,6 +95,7 @@ function containKey(event: KeyboardEvent) {
 .editor-content-row.is-configured .editor-content-label small { color: var(--md-sys-color-primary, var(--app-primary)); font-weight: 500; }
 .editor-content-chevron {
   flex: none;
+  --editor-icon-size: 18px;
   color: var(--md-sys-color-on-surface-variant, var(--app-muted));
   transition: transform 220ms cubic-bezier(0.32, 0.72, 0, 1), color 160ms cubic-bezier(0.2, 0.7, 0.2, 1);
 }
