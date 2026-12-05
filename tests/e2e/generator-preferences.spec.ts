@@ -1,13 +1,14 @@
+import { launchTestContext } from './fixtures/edge';
 import { chooseOption } from "./fixtures/material";
 import AxeBuilder from "@axe-core/playwright";
-import { chromium, expect, test, type BrowserContext } from "@playwright/test";
+import { expect, test, type BrowserContext } from "@playwright/test";
 import path from "node:path";
 
 test("generator preferences persist across remounts and reloads", async ({}, testInfo) => {
   const extensionPath = path.resolve("dist");
   let context: BrowserContext | undefined;
   try {
-    context = await chromium.launchPersistentContext(testInfo.outputPath("generator-preferences-profile"), { channel: "chromium", headless: true, locale: "zh-CN", viewport: { width: 1280, height: 900 }, args: [`--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`] });
+    context = await launchTestContext(testInfo.outputPath("generator-preferences-profile"), { channel: "chromium", headless: true, locale: "zh-CN", viewport: { width: 1280, height: 900 }, args: [`--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`] });
     const worker = context.serviceWorkers()[0] || await context.waitForEvent("serviceworker");
     const page = await context.newPage();
     await page.goto(`chrome-extension://${new URL(worker.url()).host}/index.html`);

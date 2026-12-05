@@ -1,8 +1,8 @@
 /* Connected lists and a visible database scope, adapted from the M3E Canvas
    layout patterns. All palettes share the Material 3 Expressive hierarchy. */
-#root .page-view:has(> .vault-browse-bar) > .page-heading { padding-block: 20px; }
-#root .page-view:has(> .vault-browse-bar) > .page-heading h1 { font-size: clamp(1.75rem, 3vw, 2.25rem); }
-#root .vault-browse-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; min-width: 0; margin: 0 0 12px; }
+#root .page-view:has(> .vault-browse-bar) > .page-heading { padding-block: 14px 12px; }
+#root .page-view:has(> .vault-browse-bar) > .page-heading h1 { font-size: clamp(1.5rem, 2.6vw, 2rem); }
+#root .vault-browse-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-width: 0; margin: 0 0 8px; }
 #root .vault-browse-bar > m3e-button { flex: 0 0 auto; max-width: 100%; }
 #root .vault-result-count { flex: 1; margin: 0; text-align: end; color: var(--app-muted); font: 400 .75rem/1.5 var(--font-data); }
 
@@ -16,11 +16,11 @@
 #root .vault-list-card .item-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; padding: 0; }
 #root .vault-list-card .item-card {
   display: grid;
-  grid-template-columns: minmax(0, 1.25fr) minmax(0, .85fr) minmax(7rem, .6fr) 132px;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(7rem, .55fr) 44px;
   align-items: center;
   gap: 12px;
-  min-height: 72px;
-  padding: 8px 12px;
+  min-height: 58px;
+  padding: 6px 8px 6px 12px;
   border: 0;
   border-radius: 4px;
   background: var(--app-surface);
@@ -61,14 +61,15 @@
   --m3e-list-item-pressed-state-layer-opacity: 0;
   --m3e-focus-ring-visibility: hidden;
 }
-#root .vault-list-card .item-card-main > strong { font-size: 1rem; font-weight: 500; line-height: 1.5; overflow-wrap: anywhere; }
-#root .vault-list-card .item-card-main > small { font-size: .8125rem; line-height: 1.5; overflow-wrap: anywhere; }
-#root .vault-list-card .row-icon { flex: 0 0 40px; width: 40px; height: 40px; border: 0; border-radius: 12px; background: var(--app-bg); }
+#root .vault-list-card .item-card-main > strong { font-size: .9375rem; font-weight: 500; line-height: 1.35; overflow-wrap: anywhere; }
+#root .vault-list-card .item-card-main > small { font-size: .78125rem; line-height: 1.35; overflow-wrap: anywhere; }
+#root .vault-list-card .item-supporting-narrow { display: none; }
+#root .vault-list-card .row-icon { flex: 0 0 38px; width: 38px; height: 38px; border: 0; border-radius: 12px; background: var(--app-bg); }
 #root .vault-list-card .item-card-summary { min-width: 0; min-height: 0; overflow: visible; }
-#root .vault-list-card .item-summary-text { font-size: .8125rem; font-weight: 400; line-height: 1.6; color: var(--app-muted); }
-#root .vault-list-card .item-card-meta { min-width: 0; display: grid; justify-content: start; gap: 2px; font-size: .75rem; line-height: 1.4; }
-#root .vault-list-card .item-card-meta time { font: 400 .6875rem/1.5 var(--font-data); }
-#root .vault-list-card .item-card-actions { min-width: 0; flex-wrap: wrap; align-items: center; gap: 0; border: 0; padding: 0; margin: 0; }
+#root .vault-list-card .item-summary-text { font-size: .8125rem; font-weight: 400; line-height: 1.45; color: var(--app-muted); }
+#root .vault-list-card .item-card-meta { min-width: 0; display: grid; justify-content: start; gap: 2px; font-size: .75rem; line-height: 1.35; }
+#root .vault-list-card .item-card-meta time { font: 400 .6875rem/1.4 var(--font-data); }
+#root .vault-list-card .item-card-actions { min-width: 0; display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-end; gap: 0; border: 0; padding: 0; margin: 0; }
 #root .vault-list-card .empty-state { min-height: 240px; margin: 0; padding: 32px 24px; border: 1px solid var(--app-outline); border-radius: 12px; }
 
 #root .lifecycle-toolbar { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; margin: 0 0 8px; }
@@ -90,23 +91,34 @@
 }
 
 @container manager-content (max-width: 58rem) {
-  #root .vault-list-card .item-card { grid-template-columns: minmax(0, 1fr) minmax(7rem, .45fr) 132px; grid-template-areas: 'main meta actions' 'summary meta actions'; gap: 4px 16px; }
+  #root .vault-list-card .item-card { grid-template-columns: minmax(0, 1fr) minmax(7rem, .45fr) 44px; grid-template-areas: 'main meta actions' 'summary meta actions'; gap: 2px 12px; }
   #root .vault-list-card .item-card-main { grid-area: main; }
-  #root .vault-list-card .item-card-summary { grid-area: summary; padding-inline-start: 52px; }
+  #root .vault-list-card .item-card-summary { grid-area: summary; padding-inline-start: 50px; }
   #root .vault-list-card .item-card-meta { grid-area: meta; }
   #root .vault-list-card .item-card-actions { grid-area: actions; }
 }
 @container manager-content (max-width: 38rem) {
-  #root .vault-list-card .item-card { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'main main' 'summary summary' 'meta actions'; gap: 4px 12px; }
-  #root .vault-list-card .item-card-summary { padding-inline-start: 0; }
-  #root .vault-list-card .item-card-meta { gap: 4px; }
-  #root .vault-list-card .item-card-actions { max-width: 176px; }
+  #root .vault-list-card .item-card {
+    grid-template-columns: minmax(0, 1fr) 44px;
+    grid-template-areas: 'main actions';
+    gap: 2px 4px;
+    min-height: 56px;
+    padding: 6px 4px 6px 10px;
+  }
+  #root .vault-list-card .item-card.item-card--has-otp {
+    grid-template-areas: 'main actions' 'summary summary';
+  }
+  #root .vault-list-card .item-supporting-desktop { display: none; }
+  #root .vault-list-card .item-supporting-narrow { display: block; }
+  #root .vault-list-card .item-card-summary { display: none; padding-inline-start: 0; }
+  #root .vault-list-card .item-card-summary.item-card-summary--otp { display: block; padding-inline-start: 50px; padding-top: 2px; }
+  #root .vault-list-card .item-card-meta { display: none; }
+  #root .vault-list-card .item-card:has(.passkey-status-badge) { grid-template-areas: 'main actions' 'meta actions'; }
+  #root .vault-list-card .item-card-meta:has(.passkey-status-badge) { display: grid; padding-inline-start: 50px; }
+  #root .vault-list-card .item-card-meta:has(.passkey-status-badge) > :not(.passkey-status-badges) { display: none; }
+  #root .vault-list-card .item-card-actions { max-width: none; }
   #root .vault-source-select { flex: 1 1 12rem; }
   #root .vault-result-count { flex: 1 0 auto; }
-}
-@container manager-content (max-width: 24rem) {
-  #root .vault-list-card .item-card { padding: 8px 12px; }
-  #root .vault-list-card .item-card-actions { max-width: 88px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -136,5 +148,7 @@
   #root .vault-list-card .item-selection-check { grid-area: actions; }
 }
 @container manager-content (max-width: 38rem) {
-  #root .vault-list-card .item-card.item-selection-active { grid-template-columns: minmax(0, 1fr) 44px; grid-template-areas: 'main actions' 'summary actions' 'meta actions'; }
+  #root .vault-list-card .item-card.item-selection-active { grid-template-columns: minmax(0, 1fr) 44px; grid-template-areas: 'main actions'; }
+  #root .vault-list-card .item-card.item-selection-active:has(.passkey-status-badge) { grid-template-areas: 'main actions' 'meta actions'; }
+  #root .vault-list-card .item-card.item-selection-active.item-card--has-otp { grid-template-areas: 'main actions' 'summary actions'; }
 }

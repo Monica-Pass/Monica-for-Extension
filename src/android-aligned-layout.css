@@ -53,24 +53,26 @@
 }
 #root .portrait-navigation { display: none; }
 @media (max-width: 580px) {
-  html:has(#root .portrait-navigation) { scroll-padding-bottom: calc(5rem + 24px + env(safe-area-inset-bottom)); }
-  #root #main-content { padding-inline: 12px; padding-bottom: calc(5rem + 24px + env(safe-area-inset-bottom)); }
+  html:has(#root .portrait-navigation) { scroll-padding-bottom: calc(4.5rem + 20px + env(safe-area-inset-bottom)); }
+  #root #main-content { padding-inline: 12px; padding-bottom: calc(4.5rem + 20px + env(safe-area-inset-bottom)); }
   #root .portrait-navigation {
     display: block;
     position: fixed;
     inset: auto 0 0;
     z-index: 5;
     padding-bottom: env(safe-area-inset-bottom);
-    background: var(--app-surface);
-    --m3e-nav-bar-container-color: var(--app-surface);
-    --m3e-nav-bar-height: 80px;
+    background: var(--md-sys-color-surface-container-low, var(--app-surface));
+    border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 55%, transparent);
+    --m3e-nav-bar-container-color: var(--md-sys-color-surface-container-low, var(--app-surface));
+    --m3e-nav-bar-height: 72px;
     --m3e-nav-bar-vertical-item-width: 0px;
     --m3e-nav-item-icon-size: 24px;
     --m3e-vertical-nav-item-active-indicator-width: 56px;
   }
   #root .portrait-navigation m3e-nav-item { flex: 1 1 0; min-width: 0; }
   #root .portrait-navigation-label { display: block; width: calc(25vw - 8px); overflow-wrap: anywhere; }
-  #root .page-view:has(> .vault-browse-bar) > .page-heading { padding-block: 12px 16px; }
+  #root .page-view:has(> .vault-browse-bar) > .page-heading { padding-block: 6px 8px; }
+  #root .page-view:has(> .vault-browse-bar):not(:has(.lifecycle-page)) > .page-heading p { display: none; }
   #root .material-editor-form .editor-meta-grid { grid-template-columns: minmax(0, 1fr); }
   #root .detail-dialog .detail-header { padding: 16px; }
   #root .modal-backdrop:has(> .detail-dialog) { padding: 0; }
@@ -99,7 +101,8 @@
   #root .lifecycle-page .item-card:has(> .restore-project-action) { grid-template-areas: 'main meta actions' 'summary meta actions' 'restore restore restore'; }
 }
 @container manager-content (max-width: 38rem) {
-  #root .lifecycle-page .item-card:has(> .restore-project-action) { grid-template-areas: 'main main' 'summary summary' 'meta actions' 'restore restore'; }
+  #root .lifecycle-page .item-card:has(> .restore-project-action) { grid-template-areas: 'main actions' 'restore restore'; }
+  #root .lifecycle-page .item-card:has(> .restore-project-action):has(.passkey-status-badge) { grid-template-areas: 'main actions' 'meta actions' 'restore restore'; }
   #root .lifecycle-page .restore-project-action { width: 100%; }
 }
 #root :is(.project-restore-dialog, .pending-restores) m3e-button { min-height: 48px; --m3e-button-container-height: 48px; }

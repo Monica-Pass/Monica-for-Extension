@@ -160,8 +160,8 @@ async function finishExport(result: VaultExportResult) {
     </section>
     <p v-if="error" class="form-error" role="alert">{{ error }}</p><p v-if="status" class="transfer-status" role="status">{{ status }}</p>
     <div class="transfer-backup-links">
-      <button type="button" class="transfer-backup" @click="emit('mdbx')"><M3eIconBadge tone="primary" size="40px" icon-size="20px" aria-hidden="true"><m3e-icon name="database" aria-hidden="true" /></M3eIconBadge><span><strong>{{ tr('打开 MDBX 密码库') }}</strong><small>{{ tr('导入独立 MDBX 或完整备份 ZIP，作为新的密码源。原始文件不会被修改。') }}</small></span><m3e-icon class="transfer-chevron" name="chevron_right" aria-hidden="true" /></button>
-      <button type="button" class="transfer-backup" @click="emit('backup')"><M3eIconBadge tone="tertiary" size="40px" icon-size="20px" aria-hidden="true"><m3e-icon name="encrypted" aria-hidden="true" /></M3eIconBadge><span><strong>{{ tr('加密备份与恢复') }}</strong><small>{{ tr('恢复插件状态（条目与密码源配置）。独立 MDBX 数据库需要单独的 MDBX 备份。') }}</small></span><m3e-icon class="transfer-chevron" name="chevron_right" aria-hidden="true" /></button>
+      <button type="button" class="transfer-backup" @click="emit('mdbx')"><M3eIconBadge tone="primary" size="40px" icon-size="20px" aria-hidden="true"><m3e-icon name="database" aria-hidden="true" /></M3eIconBadge><span class="transfer-backup-copy"><strong>{{ tr('打开 MDBX 密码库') }}</strong><small>{{ tr('导入独立 MDBX 或完整备份 ZIP，作为新的密码源。原始文件不会被修改。') }}</small></span><m3e-icon class="transfer-chevron" name="chevron_right" aria-hidden="true" /></button>
+      <button type="button" class="transfer-backup" @click="emit('backup')"><M3eIconBadge tone="tertiary" size="40px" icon-size="20px" aria-hidden="true"><m3e-icon name="encrypted" aria-hidden="true" /></M3eIconBadge><span class="transfer-backup-copy"><strong>{{ tr('加密备份与恢复') }}</strong><small>{{ tr('恢复插件状态（条目与密码源配置）。独立 MDBX 数据库需要单独的 MDBX 备份。') }}</small></span><m3e-icon class="transfer-chevron" name="chevron_right" aria-hidden="true" /></button>
     </div>
     <AuthenticatedExportDialog v-if="authenticating" format="plaintext" :mode="mode" :hello-available="helloAvailable" :count="count" :title="tr('验证身份并导出')" :description="tr('此格式将导出 {0} / {1} 个项目。', { 0: count, 1: total }) + ' ' + tr(selectedFormat.hint)" @close="closeAuthentication" @exported="finishExport" />
   </div>
@@ -194,7 +194,7 @@ async function finishExport(result: VaultExportResult) {
 .format-guide > div { display: flex; gap: 10px; padding: 6px 0; align-items: flex-start; border-bottom: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 40%, transparent); }
 .format-guide > div:last-child { border-bottom: 0; }
 .format-guide > div > m3e-icon { color: var(--md-sys-color-primary); flex: 0 0 auto; --m3e-icon-size: 18px; margin-top: 2px; }
-.format-guide span, .transfer-backup span { display: grid; gap: 2px; min-width: 0; flex: 1; }
+.format-guide span, .transfer-backup-copy { display: grid; gap: 2px; min-width: 0; flex: 1; }
 .format-guide strong { font-size: .84rem; font-weight: 600; }
 small { color: var(--md-sys-color-on-surface-variant); line-height: 1.45; font-size: .8rem; }
 .transfer-fields { border: 0; padding: 0; margin: 0; display: grid; gap: 12px; min-width: 0; }

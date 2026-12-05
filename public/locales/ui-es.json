@@ -4443,5 +4443,17 @@
   "诊断与安全": "Diagnóstico y seguridad",
   "诊断范围与排错说明": "Alcance del diagnóstico y solución de problemas",
   "备份范围与限制": "Alcance y límites de la copia de seguridad",
-  "恢复副本说明": "Notas sobre copias de recuperación"
+  "恢复副本说明": "Notas sobre copias de recuperación",
+  "{0} 的操作菜单": "Menú de acciones de {0}",
+  "当前筛选": "Filtros activos",
+  "多选此项": "Seleccionar elemento",
+  "更多操作": "Más acciones",
+  "更多操作：{0}": "Más acciones: {0}",
+  "工具与设置": "Herramientas y ajustes",
+  "管理附件": "Administrar adjuntos",
+  "来源与整理": "Fuentes y organización",
+  "取消归档": "Desarchivar",
+  "移除筛选：{0}": "Quitar filtro: {0}",
+  "长按或从项目菜单进入多选": "Mantén pulsado o abre el menú de un elemento para entrar en selección múltiple",
+  "专项凭据": "Credenciales especiales"
 }

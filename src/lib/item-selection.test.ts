@@ -63,4 +63,23 @@ describe('item selection gestures', () => {
     f.control.update(f.binding); pointer(f.row, 'pointerdown'); f.control.dispose(); vi.advanceTimersByTime(600);
     expect(f.enter).not.toHaveBeenCalled();
   });
+
+  it('delegates right-click to onContextMenu while keeping long-press selection intact', () => {
+    const f = fixture();
+    const onContextMenu = vi.fn();
+    f.control.update({ ...f.binding, onContextMenu });
+    pointer(f.row, 'contextmenu', { button: 2 });
+    expect(onContextMenu).toHaveBeenCalledOnce();
+    expect(f.enter).not.toHaveBeenCalled();
+    pointer(f.row, 'pointerdown'); vi.advanceTimersByTime(550);
+    expect(f.enter).toHaveBeenCalledOnce();
+    f.control.update({ ...f.binding, active: true, onContextMenu });
+    pointer(f.row, 'contextmenu', { button: 2 });
+    expect(onContextMenu).toHaveBeenCalledOnce();
+    f.control.update({ ...f.binding, disabled: true, onContextMenu });
+    pointer(f.row, 'contextmenu', { button: 2 });
+    expect(onContextMenu).toHaveBeenCalledTimes(2);
+    pointer(f.row, 'pointerdown'); vi.advanceTimersByTime(550);
+    expect(f.enter).toHaveBeenCalledOnce();
+  });
 });

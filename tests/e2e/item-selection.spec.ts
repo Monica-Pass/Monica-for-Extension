@@ -1,3 +1,4 @@
+import { chooseItemAction } from './fixtures/item-menu';
 import { expect, test, type Page } from '@playwright/test';
 import path from 'node:path';
 import { launchEdgeContext } from './fixtures/edge';
@@ -26,7 +27,7 @@ test('bottom selection actions stay fixed while scrolling and reserve space afte
       await page.goto(base + surface);
       const toolbar = page.locator('[data-item-selection-toolbar]');
       const clearance = page.locator('[data-item-selection-clearance]');
-      await page.locator('[data-item-id]').first().click({ button: 'right' });
+      await page.locator('[data-item-id]').first().click({ button: 'right' }); await page.locator('.vault-ctx-menu [data-context-action="select"]').click();
       for (const [width, height, fontSize] of [[1200, 900, '100%'], [2560, 900, '100%'], [420, 900, '100%'], [320, 900, '100%'], [320, 950, '200%'], [420, 500, '100%'], [320, 360, '200%']] as const) {
         await page.setViewportSize({ width, height });
         await page.evaluate(size => { document.documentElement.style.fontSize = size; window.scrollTo(0, 0); }, fontSize);
@@ -98,7 +99,7 @@ test('Edge item selection: gestures, keyboard, complete projects, cancel, stale 
     await expect(dialogContent(page)).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(dialogContent(page)).toHaveCount(0);
-    await single.getByRole('button', { name: '编辑登录项', exact: true }).click();
+    await chooseItemAction(single, 'edit');
     await expect(dialogContent(page)).toBeVisible();
     await expect(toolbar).toHaveCount(0);
     await page.keyboard.press('Escape');
@@ -111,7 +112,7 @@ test('Edge item selection: gestures, keyboard, complete projects, cancel, stale 
     await expect(toolbar).toHaveCount(0);
     await page.mouse.move(2, 2); await page.mouse.up();
 
-    await first.locator('m3e-list-action').click({ button: 'right' });
+    await first.locator('m3e-list-action').click({ button: 'right' }); await page.locator('.vault-ctx-menu [data-context-action="select"]').click();
     await count(1);
     await single.locator('m3e-list-action').click(); await count(2);
     await expect(dialogContent(page)).toHaveCount(0);
@@ -148,7 +149,7 @@ test('Edge item selection: gestures, keyboard, complete projects, cancel, stale 
     await page.getByRole('searchbox', { name: '搜索密码库', exact: true }).fill('');
 
     // Selected styling/actions remain reachable at narrow widths and 200% text.
-    await first.click({ button: 'right' });
+    await first.click({ button: 'right' }); await page.locator('.vault-ctx-menu [data-context-action="select"]').click();
     for (const width of [320, 420]) {
       await page.setViewportSize({ width, height: 950 });
       await page.evaluate(() => document.documentElement.style.fontSize = '200%');
@@ -161,14 +162,14 @@ test('Edge item selection: gestures, keyboard, complete projects, cancel, stale 
     await page.evaluate(() => document.documentElement.style.fontSize = '');
     await page.setViewportSize({ width: 1200, height: 950 });
     await page.keyboard.press('Escape');
-    await first.click({ button: 'right' });
+    await first.click({ button: 'right' }); await page.locator('.vault-ctx-menu [data-context-action="select"]').click();
     await toolbar.getByRole('button', { name: '取消收藏', exact: true }).click();
     await expect(toolbar).toHaveCount(0);
     items = await send(page, { type: 'VAULT_LIST_ITEMS' });
     expect(items.filter(item => item.favorite).map(item => item.id)).toEqual(['single']);
 
     // Trash cancel makes no change. A concurrent edit prevents all deletions.
-    await first.click({ button: 'right' });
+    await first.click({ button: 'right' }); await page.locator('.vault-ctx-menu [data-context-action="select"]').click();
     await toolbar.getByRole('button', { name: '移到回收站', exact: true }).click();
     let trash = dialogContent(page, { name: '移到回收站', exact: true });
     await expect(trash).toContainText('已选择 1 个项目，共 2 条记录。');
@@ -184,7 +185,7 @@ test('Edge item selection: gestures, keyboard, complete projects, cancel, stale 
     expect((await send(page, { type: 'VAULT_LIST_DELETED_ITEMS' })).length).toBe(0);
     await trash.getByRole('button', { name: '取消', exact: true }).click();
     await page.reload();
-    await first.click({ button: 'right' });
+    await first.click({ button: 'right' }); await page.locator('.vault-ctx-menu [data-context-action="select"]').click();
     await toolbar.getByRole('button', { name: '移到回收站', exact: true }).click();
     await dialogContent(page, { name: '移到回收站', exact: true }).getByRole('button', { name: '确认移到回收站', exact: true }).click();
     await expect(toolbar).toHaveCount(0);
@@ -193,7 +194,7 @@ test('Edge item selection: gestures, keyboard, complete projects, cancel, stale 
     // Tile pages use the same gestures, without invoking OTP copy/use.
     await page.getByRole('button', { name: /^钱包与身份/ }).click();
     const wallet = page.locator('[data-item-id="wallet"]');
-    await wallet.locator('m3e-list-action').click({ button: 'right' }); await count(1);
+    await wallet.locator('m3e-list-action').click({ button: 'right' }); await page.locator('.vault-ctx-menu [data-context-action="select"]').click(); await count(1);
     await wallet.getByRole('checkbox').click(); await count(0);
     await page.getByRole('button', { name: /^动态验证码/ }).click();
     await expect(toolbar).toHaveCount(0);

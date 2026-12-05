@@ -4443,5 +4443,17 @@
   "诊断与安全": "Diagnostics & security",
   "诊断范围与排错说明": "Diagnostic scope & troubleshooting",
   "备份范围与限制": "Backup scope & limits",
-  "恢复副本说明": "Recovery copy notes"
+  "恢复副本说明": "Recovery copy notes",
+  "{0} 的操作菜单": "Actions menu for {0}",
+  "当前筛选": "Active filters",
+  "多选此项": "Select item",
+  "更多操作": "More actions",
+  "更多操作：{0}": "More actions: {0}",
+  "工具与设置": "Tools & settings",
+  "管理附件": "Manage attachments",
+  "来源与整理": "Sources & organization",
+  "取消归档": "Unarchive",
+  "移除筛选：{0}": "Remove filter: {0}",
+  "长按或从项目菜单进入多选": "Long-press or open an item menu to enter multi-select",
+  "专项凭据": "Specialized credentials"
 }

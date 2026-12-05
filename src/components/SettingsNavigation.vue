@@ -6,7 +6,7 @@ import M3eIconBadge from './M3eIconBadge.vue';
 import { settingsEntryTone } from '../lib/m3e-icon-tones';
 
 export interface SettingsEntry { id: string; group: string; title: string; description: string; icon: string }
-const props = defineProps<{ modelValue: string; entries: SettingsEntry[]; groups: {id: string; title: string}[]; busy?: boolean }>();
+const props = defineProps<{ modelValue: string; entries: SettingsEntry[]; groups: {id: string; title: string}[]; subtitle?: string; busy?: boolean }>();
 const emit = defineEmits<{ 'update:modelValue': [page: string] }>();
 const root = ref<HTMLElement>();
 const heading = ref<HTMLElement>();
@@ -34,7 +34,7 @@ watch(() => props.modelValue, async (page, previous) => {
     <header class="settings-page-header">
       <m3e-icon-button v-if="selected" :aria-label="tr('返回')" :disabled="busy" data-settings-back @click="open('home')"><m3e-icon name="arrow_back" /></m3e-icon-button>
       <M3eIconBadge v-if="selected" class="settings-subpage-badge" :tone="settingsEntryTone(selected.id)" :animate-on-hover="false" size="40px" icon-size="20px" aria-hidden="true"><m3e-icon :name="selected.icon" /></M3eIconBadge>
-      <div><h1 id="settings-page-heading" ref="heading" tabindex="-1">{{ selected?.title || tr('设置与备份') }}</h1><p v-if="selected">{{ selected.description }}</p></div>
+      <div><h1 id="settings-page-heading" ref="heading" tabindex="-1">{{ selected?.title || tr('设置与备份') }}</h1><p v-if="selected || subtitle">{{ selected ? selected.description : subtitle }}</p></div>
     </header>
     <div v-if="!selected" class="settings-home">
       <section v-for="group in groups" :key="group.id" class="settings-group" :aria-labelledby="`settings-group-${group.id}`">
@@ -55,7 +55,10 @@ watch(() => props.modelValue, async (page, previous) => {
 
 <style scoped>
 .settings-navigation { width: 100%; max-width: 900px; min-width: 0; padding-bottom: 24px; }
-.settings-page-header { display: flex; align-items: center; gap: 12px; padding: 6px 0 14px; }
+.settings-page-header { display: flex; align-items: center; gap: 12px; padding: 20px 0 14px; }
+@media (max-width: 900px) {
+  .settings-page-header { padding: 6px 0 12px; }
+}
 .settings-page-header > div { min-width: 0; }
 .settings-page-header h1 { margin: 0; font-size: 1.5rem; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; outline: none; }
 .settings-page-header p { margin: 4px 0 0; color: var(--md-sys-color-on-surface-variant); line-height: 1.45; font-size: .84rem; overflow-wrap: anywhere; }

@@ -1,3 +1,4 @@
+import { chooseItemAction, openItemMenu } from './fixtures/item-menu';
 import { launchTestContext } from './fixtures/edge';
 import { dialogContent } from "./fixtures/material";
 import { expect, test, type BrowserContext, type Download, type Locator, type Page, type TestInfo } from "@playwright/test";
@@ -82,7 +83,7 @@ test("KeePass attachments round-trip through a real KDBX session and remain usab
 
     await page.getByRole("button", { name: "打开导航" }).click();
     await page.getByRole("navigation", { name: "主导航" }).getByRole("button", { name: /^登录项/ }).click();
-    const manageButton = page.getByRole("button", { name: "管理 KeePass attachment account 的附件" });
+    const manageButton = (await openItemMenu(page, 'KeePass attachment account')).locator('[data-context-action="attachments"]');
     await expect(manageButton).toBeVisible();
     await expectMinimumTarget(manageButton);
     await manageButton.click();
@@ -188,7 +189,7 @@ test("KeePass attachments round-trip through a real KDBX session and remain usab
     await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
     await page.getByRole("button", { name: "打开导航" }).click();
     await page.getByRole("navigation", { name: "主导航" }).getByRole("button", { name: /^登录项/ }).click();
-    await page.getByRole("button", { name: "管理 KeePass attachment account 的附件" }).click();
+    await chooseItemAction(page, 'attachments', 'KeePass attachment account');
     const lightDialog = dialogContent(page, { name: "附件 · KeePass attachment account" });
     await expect(lightDialog).toHaveCSS("background-image", "none");
     await expectNoGradients(lightDialog);

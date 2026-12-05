@@ -1,3 +1,4 @@
+import { openItemMenu } from './fixtures/item-menu';
 import { launchTestContext } from './fixtures/edge';
 import { dialogContent } from "./fixtures/material";
 import { expect, test, type BrowserContext, type Download, type Page, type Route } from "@playwright/test";
@@ -93,13 +94,13 @@ test("Bitwarden attachments are manager-only, encrypted end-to-end, and recover 
 
     await manager.getByRole("button", { name: "打开导航" }).click();
     await manager.getByRole("navigation", { name: "主导航" }).getByRole("button", { name: /^登录项/ }).click();
-    const manage = manager.getByRole("button", { name: "管理 Bitwarden attachment account 的附件" });
+    const manage = (await openItemMenu(manager, 'Bitwarden attachment account')).locator('[data-context-action="attachments"]');
     await expect(manage).toBeVisible();
     await manage.click();
     const dialog = dialogContent(manager, { name: "附件 · Bitwarden attachment account" });
     await expect(dialog).toBeVisible();
     await expect(dialog).toHaveCSS("border-radius", "16px");
-    await expect(dialog.locator(".attachment-list-shell")).toHaveCSS("border-radius", "8px");
+    await expect(dialog.locator(".attachment-list-shell")).toHaveCSS("border-radius", "20px");
     await expect(dialog.getByText("Bitwarden 附件使用独立密钥加密", { exact: false })).toBeVisible();
     await expect(dialog.getByText("initial.txt", { exact: true })).toBeVisible();
     await expect(dialog.locator(".attachment-recovery-panel")).toHaveCount(0);

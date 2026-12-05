@@ -118,5 +118,5 @@
 .vault-tile--card-face .vault-tile-footer{padding:0 12px 10px}
 .vault-tile--card-face .wallet-card-face{width:100%}
 .detail-card-face .wallet-card-face,.editor-section>.wallet-card-face{width:min(100%,480px);align-self:start}
-.wallet-kind-filter{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.wallet-kind-filter{display:inline-flex;flex-wrap:wrap;gap:6px;align-items:center;width:fit-content;max-width:100%}
 .wallet-kind-filter m3e-button{min-height:40px}

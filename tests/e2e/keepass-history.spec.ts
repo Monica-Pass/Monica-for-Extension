@@ -1,3 +1,4 @@
+import { chooseItemAction, openItemMenu } from './fixtures/item-menu';
 import { launchTestContext } from './fixtures/edge';
 import { dialogContent } from "./fixtures/material";
 import { expect, test, type BrowserContext, type Download, type Locator, type Page, type TestInfo } from "@playwright/test";
@@ -71,7 +72,7 @@ test("KeePass history reveals one field at a time and restores a complete KDBX4.
 
     await page.getByRole("button", { name: "打开导航" }).click();
     await page.getByRole("navigation", { name: "主导航" }).getByRole("button", { name: /^登录项/ }).click();
-    const historyButton = page.getByRole("button", { name: "查看 KeePass history account 的 KeePass 历史" });
+    const historyButton = (await openItemMenu(page, 'KeePass history account')).locator('[data-context-action="history"]');
     await expectMinimumTarget(historyButton);
     await historyButton.click();
 
@@ -136,7 +137,7 @@ test("KeePass history reveals one field at a time and restores a complete KDBX4.
     await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
     await page.getByRole("button", { name: "打开导航" }).click();
     await page.getByRole("navigation", { name: "主导航" }).getByRole("button", { name: /^登录项/ }).click();
-    await page.getByRole("button", { name: "查看 KeePass history account 的 KeePass 历史" }).click();
+    await chooseItemAction(page, 'history', 'KeePass history account');
     const lightDialog = dialogContent(page, { name: "KeePass 历史 · KeePass history account" });
     await expect(lightDialog).toHaveCSS("background-image", "none");
     await expectNoGradients(lightDialog);

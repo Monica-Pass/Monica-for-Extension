@@ -5,6 +5,7 @@ export interface ItemSelectionBinding {
   disabled?: boolean;
   enter: () => void;
   toggle: () => void;
+  onContextMenu?: (event: MouseEvent) => void;
 }
 
 const entries = new WeakMap<HTMLElement, { update(value: ItemSelectionBinding): void; dispose(): void }>();
@@ -49,7 +50,15 @@ export function attachItemSelection(element: HTMLElement, initial: ItemSelection
   };
   const context = (event: MouseEvent) => {
     cancel();
-    if (binding.disabled || nestedAction(event)) return;
+    if (nestedAction(event)) return;
+    // Menu availability is independent of bulk selection (archive, trash, opaque rows).
+    if (binding.onContextMenu) {
+      if (binding.active) return;
+      event.preventDefault(); event.stopPropagation();
+      binding.onContextMenu(event);
+      return;
+    }
+    if (binding.disabled) return;
     event.preventDefault(); event.stopPropagation();
     binding.enter();
   };

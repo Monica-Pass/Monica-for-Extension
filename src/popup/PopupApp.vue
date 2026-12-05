@@ -652,9 +652,9 @@ function isSensitivePageAllowed(raw: string): boolean {
           </component>
         </m3e-form-field>
 
-        <div v-if="pageUnsupported" class="inline-warning danger-warning">
-          <M3eIconBadge tone="error" size="30px" icon-size="16px" :animate-on-hover="false" aria-hidden="true">
-            <m3e-icon name="gpp_bad" />
+        <div v-if="pageUnsupported" class="inline-warning">
+          <M3eIconBadge tone="surface" size="30px" icon-size="16px" :animate-on-hover="false" aria-hidden="true">
+            <m3e-icon name="info" />
           </M3eIconBadge>
           <span>{{ tr('此浏览器页面不允许自动填充；可搜索密码库并复制账号密码。') }}</span>
         </div>

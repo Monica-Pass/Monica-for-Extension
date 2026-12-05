@@ -1,3 +1,4 @@
+import { openItemMenu, chooseItemAction } from './fixtures/item-menu';
 import { dialogContent } from "./fixtures/material";
 import { launchTestContext } from './fixtures/edge';
 import { expectNoHorizontalOverflow } from "./fixtures/layout";
@@ -46,17 +47,20 @@ test("manager archive and recycle-bin views keep records recoverable and privile
     await manager.waitForLoadState("load");
     await openMobileSection(manager, /^归档/);
     await expect(manager.locator(".item-card").filter({ hasText: "Archived account" })).toBeVisible();
-    await expect(manager.getByRole("button", { name: "取消归档 Archived account" })).toBeVisible();
+    await openItemMenu(manager, "Archived account");
+    await expect(manager.locator("[data-context-action=unarchive]")).toBeVisible();
+    await manager.keyboard.press("Escape");
     await expect(manager.locator(".data-card").first()).toHaveCSS("border-radius", "20px");
     await manager.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
     await expectNoHorizontalOverflow(manager.locator("html"));
     await expectNoGradients(manager.locator(".lifecycle-page"));
-    await manager.getByRole("button", { name: "取消归档 Archived account" }).click();
+    await chooseItemAction(manager, "unarchive", "Archived account");
     await expect(manager.locator(".item-card").filter({ hasText: "Archived account" })).toHaveCount(0);
 
     await openMobileSection(manager, /^回收站/);
     await expect(manager.locator(".item-card").filter({ hasText: "Deleted account" })).toBeVisible();
-    await manager.getByRole("button", { name: "恢复 Deleted account" }).click();
+    await manager.locator(".item-card").filter({ hasText: "Deleted account" }).click({ button: "right" });
+    await manager.locator("[data-context-action=restore]").click();
     await expect(manager.locator(".item-card").filter({ hasText: "Deleted account" })).toHaveCount(0);
     await openMobileSection(manager, /^登录项/);
     await expect(manager.locator(".vault-list-card .item-card").filter({ hasText: "Deleted account" })).toBeVisible();

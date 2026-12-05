@@ -769,7 +769,7 @@ test("compact login list actions remain fully visible at a 1280px store viewport
     expect((await row.boundingBox())!.height).toBeLessThanOrEqual(84);
     const tableLayout = await tableWrap.evaluate((element) => ({ clientWidth: element.clientWidth, scrollWidth: element.scrollWidth, tableWidth: element.querySelector("table")?.getBoundingClientRect().width }));
     expect(tableLayout.scrollWidth, JSON.stringify(tableLayout)).toBeLessThanOrEqual(tableLayout.clientWidth);
-    const finalAction = page.getByRole("button", { name: "删除登录项" });
+    const finalAction = row.locator(".item-card-more");
     const bounds = await finalAction.boundingBox();
     expect(bounds).not.toBeNull();
     expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(1280);
@@ -778,22 +778,21 @@ test("compact login list actions remain fully visible at a 1280px store viewport
     await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
     const mobileRow = (await row.boundingBox())!;
     const mobileActions = (await row.locator(".item-card-actions").boundingBox())!;
-    // At 200% text the shared card retains its title, summary, source and date.
+    // At 200% text the compact card retains its title/summary; metadata moves into More.
     expect(mobileRow.height).toBeLessThanOrEqual(256);
     expect(mobileActions.x + mobileActions.width).toBeLessThanOrEqual(375);
     expect(mobileActions.y + mobileActions.height).toBeLessThanOrEqual(mobileRow.y + mobileRow.height + 1);
     await expectNoHorizontalOverflow(page.locator("html"));
-    // Pad to four actions (the most a row offers) whatever the source provides.
-    await row.locator(".item-card-actions").evaluate((cell) => {
-      const template = cell.querySelector("m3e-icon-button")!;
-      while (cell.querySelectorAll("m3e-icon-button").length < 4) cell.append(template.cloneNode(true));
-    });
-    await expect(row.locator(".item-card-actions m3e-icon-button")).toHaveCount(4);
-    const fourActionRow = (await row.boundingBox())!;
-    const fourActions = (await row.locator(".item-card-actions").boundingBox())!;
-    expect(fourActionRow.height).toBeLessThanOrEqual(256);
-    expect(fourActions.x + fourActions.width).toBeLessThanOrEqual(375);
-    await expectNoHorizontalOverflow(page.locator("html"));
+    await expect(row.locator(".item-card-actions m3e-icon-button")).toHaveCount(1);
+    await row.locator('.item-card-more').click();
+    const menu = page.locator('.vault-ctx-menu');
+    for (const action of ['edit', 'attachments', 'delete']) {
+      const target = menu.locator(`[data-context-action="${action}"]`);
+      await target.scrollIntoViewIfNeeded();
+      await expect(target).toBeInViewport();
+    }
+    await expectNoHorizontalOverflow(menu);
+    await page.keyboard.press('Escape');
   } finally { await context?.close(); }
 });
 

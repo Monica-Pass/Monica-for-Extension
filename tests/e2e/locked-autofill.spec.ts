@@ -1,3 +1,4 @@
+import { chooseItemAction } from './fixtures/item-menu';
 import { launchEdgeContext } from "./fixtures/edge";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import path from "node:path";
@@ -144,7 +145,7 @@ test("editor opt-in fills only the selected password while locked, survives brow
     await fixture.manager.reload();
     await fixture.manager.locator(".sidebar").getByRole("button", { name: /^登录项/ }).click();
     const row = fixture.manager.locator(".row-clickable").filter({ hasText: "Marked account" });
-    await row.getByRole("button", { name: "编辑登录项", exact: true }).click();
+    await chooseItemAction(row, 'edit');
     const editor = fixture.manager.locator("m3e-dialog.material-editor-dialog");
     await expect(editor.getByRole("heading", { name: /^编辑/ })).toBeVisible();
     await editContentSection(fixture.manager, "更多选项", async section => {

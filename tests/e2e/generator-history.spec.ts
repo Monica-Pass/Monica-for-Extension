@@ -1,5 +1,6 @@
+import { launchTestContext } from './fixtures/edge';
 import AxeBuilder from "@axe-core/playwright";
-import { chromium, expect, test, type BrowserContext } from "@playwright/test";
+import { expect, test, type BrowserContext } from "@playwright/test";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import path from "node:path";
 
@@ -15,7 +16,7 @@ test("Android generator history stays compact masked and deletable", async ({}, 
   let currentEtag = '"history"';
   let context: BrowserContext | undefined;
   try {
-    context = await chromium.launchPersistentContext(testInfo.outputPath("generator-history-profile"), {
+    context = await launchTestContext(testInfo.outputPath("generator-history-profile"), {
       channel: "chromium",
       headless: true, locale: "zh-CN",
       viewport: { width: 1280, height: 900 },

@@ -4,6 +4,8 @@
 
 ## 中文
 
+- 重整管理页导航与上下文工具栏，让已启用筛选直接可见并可逐项移除；项目列表改为紧凑行，编辑、复制、附件、历史和恢复操作收进右键／更多菜单，支持键盘、触屏入口和多选。修复菜单进入编辑后焦点丢失、解锁后普通刷新误关菜单，以及迟到密码读取跨锁定写剪贴板的问题；保留窄屏 Passkey 状态、验证码和锁定提示。修正导入导出页备份入口的图标拉伸，统一使用正式图标，不使用 emoji 占位。
+
 - 进一步精简设置、生成器、密码源和钱包编辑器：低频说明与高级选项按需展开，MDBX 管理按连接、数据、历史和诊断分区；钱包卡面改为紧凑入口，打开后编辑预览、图片及显示方式。统一圆形图标与操作层级，保留已有配置和附件。
 
 - 按桌面端重整新建密码页：紧凑存储位置、顶部类型与收藏、连续账号字段，补充信息按需添加；已有内容自动显示。数据库选择改用独立 M3E 菜单，展开不再挤动表单；API 令牌和其他共用编辑器同步精简层级。
@@ -81,6 +83,8 @@
 - 减少无变化时的重复写盘：解锁时若锁定自动填充缓存的内容与密码库摘要都未变，跳过重写；缓存损坏或内容变化仍自动重建，摘要绑定与最小化字段投影不变。自动同步重复失败不再改写密码源记录、不追加完全相同的诊断；队列中有待写修改时的重试计数、恢复回执与成功诊断同事务提交的语义保持不变。重新加载扩展并解锁后，无改动的本地库不再产生额外写入，重复同步失败不再刷穿诊断环形缓冲。
 
 ## English
+
+- Reorganize manager navigation and contextual tools, with removable active filters and compact item rows. Editing, copying, attachments, history and recovery are available through context/More menus, with keyboard, touch and selection support. Fix focus return after editing, menus dismissed by unchanged refreshes after unlock, and late password reads crossing a lock cycle. Preserve narrow-screen Passkey status, verification codes and protection indicators. Fix stretched backup-entry icons; use consistent icons without emoji placeholders.
 
 - Simplify settings, the generator, password sources, and wallet editing. Guides and advanced options open on demand; MDBX management separates connection settings, data, history, and diagnostics. Wallet artwork uses a compact entry that opens the preview, image, and display controls while retaining existing settings and attachments.
 

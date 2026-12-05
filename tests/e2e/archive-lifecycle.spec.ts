@@ -1,3 +1,4 @@
+import { openItemMenu, chooseItemAction } from './fixtures/item-menu';
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -54,9 +55,12 @@ test('archive actions reject stale edits and deletion, preserve selected-row sco
     await send(app.manager, { type: 'VAULT_IMPORT_ITEMS', items: [row, sibling] });
     await app.manager.reload();
     await app.manager.locator('button.nav-item').filter({ hasText: '归档' }).click();
-    const action = app.manager.getByRole('button', { name: '取消归档 Archived account', exact: true });
+    const action = app.manager.locator('[data-context-action="unarchive"]');
+    await app.manager.locator('.item-card').filter({ hasText: 'Archived account' }).click({ button: 'right' });
+    await expect(app.manager.locator('.vault-ctx-menu')).toBeVisible();
     await holdUnarchive(app.manager);
     await action.click();
+    await openItemMenu(app.manager, 'Archived account');
     await expect(action).toBeDisabled();
     await action.evaluate(button => (button as HTMLButtonElement).click());
     expect(await app.manager.evaluate(() => (window as unknown as { archiveGate: ArchiveGate }).archiveGate.writes)).toBe(1);
@@ -64,6 +68,7 @@ test('archive actions reject stale edits and deletion, preserve selected-row sco
     await send(app.manager, { type: 'VAULT_UPSERT_ITEM', item: { ...current, notes: 'Edited before unarchive arrived', password: 'new password' } });
     await releaseUnarchive(app.manager);
     await expect(app.manager.getByText('项目已变化，请刷新列表后重试。', { exact: true })).toBeVisible();
+    await openItemMenu(app.manager, 'Archived account');
     await expect(action).toBeEnabled();
     expect(await send(app.manager, { type: 'VAULT_GET_ITEM', itemId: row.id })).toMatchObject({ archivedAt: row.archivedAt, password: 'new password' });
     await action.click();
@@ -73,7 +78,7 @@ test('archive actions reject stale edits and deletion, preserve selected-row sco
 
     // A later delete must not be undone by an already-dispatched unarchive action.
     await holdUnarchive(app.manager);
-    await app.manager.getByRole('button', { name: '取消归档 Other archived member', exact: true }).click();
+    await chooseItemAction(app.manager, 'unarchive', 'Other archived member');
     await send(app.manager, { type: 'VAULT_DELETE_ITEM', itemId: sibling.id });
     await releaseUnarchive(app.manager);
     await expect.poll(async () => (await send<VaultItem[]>(app.manager, { type: 'VAULT_LIST_DELETED_ITEMS' })).map(item => item.id)).toContain(sibling.id);

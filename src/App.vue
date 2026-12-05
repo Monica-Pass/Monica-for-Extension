@@ -102,6 +102,7 @@ import { VAULT_SELECTION_LIMIT, vaultSelectionMembers, type VaultBatchRequest } 
 import { vItemSelection, type ItemSelectionBinding } from './lib/item-selection';
 import ItemSelectionCheck from './components/ItemSelectionCheck.vue';
 import ItemSelectionToolbar from './components/ItemSelectionToolbar.vue';
+import VaultItemContextMenu, { type VaultContextMenuAction } from './components/VaultItemContextMenu.vue';
 import ApiTokenEditor from "./components/ApiTokenEditor.vue";
 import { CREDENTIAL_CREATE_TYPES, type CredentialCreateType, type ApiTokenDraft } from './manager/editor-types';
 import type { LoginForm } from "./manager/login-form";
@@ -1233,6 +1234,9 @@ function hasAndroidFilter(filter: AndroidQuickFilter): boolean {
 }
 
 const hasActiveManagerFilter = computed(() => databaseSourceFilter.value !== "all" || folderFilter.value !== "all" || activeQuickFilters.value.length > 0 || Boolean(kindFilter.value));
+const searchableSection = computed(() => filterableSection.value || activeSection.value === "sends");
+const externalProviderCount = computed(() => providers.value.filter((provider) => provider.kind !== "local" && provider.enabled).length);
+const providerAttentionCount = computed(() => providerConflicts.value.length + providers.value.filter((provider) => provider.enabled && Boolean(provider.lastError)).length);
 const managerQuickFilterOptions = computed((): Array<{ key: AndroidQuickFilter; label: string; icon: string }> => [
   { key: 'favorite', label: tr('收藏'), icon: 'star' },
   { key: 'two-fa', label: tr('验证码'), icon: 'security' },
@@ -1242,12 +1246,27 @@ const managerQuickFilterOptions = computed((): Array<{ key: AndroidQuickFilter; 
   { key: 'local-only', label: tr('仅本地'), icon: 'key' },
   { key: 'attachments', label: tr('附件'), icon: 'attach_file' }
 ]);
-const managerFilterSummary = computed(() => [
-  databaseSourceFilter.value === 'all' ? '' : sourceNames.value[databaseSourceFilter.value],
-  kindFilter.value ? itemKindLabel(kindFilter.value) : '',
-  folderFilter.value === 'all' ? '' : folderFilter.value === 'uncategorized' ? tr('未分类') : databaseFolders.value.find(folder => folder.key === folderFilter.value)?.label,
-  ...managerQuickFilterOptions.value.filter(option => hasAndroidFilter(option.key)).map(option => option.label)
-].filter(Boolean).join(' · '));
+const activeFilterChips = computed(() => {
+  const chips: Array<{ id: string; label: string; icon: string; clear: () => void }> = [];
+  if (databaseSourceFilter.value !== "all") {
+    const label = sourceNames.value[databaseSourceFilter.value];
+    if (label) chips.push({ id: `db:${databaseSourceFilter.value}`, label, icon: "database", clear: () => { databaseSourceFilter.value = "all"; } });
+  }
+  if (kindFilter.value) {
+    chips.push({ id: `kind:${kindFilter.value}`, label: itemKindLabel(kindFilter.value), icon: itemIcon(kindFilter.value), clear: () => { kindFilter.value = undefined; } });
+  }
+  if (folderFilter.value !== "all") {
+    const label = folderFilter.value === "uncategorized" ? tr("未分类") : databaseFolders.value.find((folder) => folder.key === folderFilter.value)?.label;
+    if (label) chips.push({ id: `folder:${folderFilter.value}`, label, icon: "folder", clear: () => { folderFilter.value = "all"; } });
+  }
+  for (const option of managerQuickFilterOptions.value) {
+    if (hasAndroidFilter(option.key)) {
+      chips.push({ id: `quick:${option.key}`, label: option.label, icon: option.icon, clear: () => toggleAndroidQuickFilter(option.key) });
+    }
+  }
+  return chips;
+});
+const managerFilterSummary = computed(() => activeFilterChips.value.map((chip) => chip.label).join(' · '));
 
 function matchesManagerFilters(item: VaultItem): boolean {
   if (kindFilter.value && item.kind !== kindFilter.value) return false;
@@ -1612,14 +1631,191 @@ function exitItemSelection() {
   void nextTick(() => document.querySelector<HTMLElement>('[data-enter-selection]')?.focus());
 }
 
+const contextMenu = ref<{
+  item: VaultItem;
+  x: number;
+  y: number;
+  section: Section;
+  trigger?: HTMLElement | null;
+} | null>(null);
+
+function closeItemContextMenu(restoreFocus = false) {
+  const trigger = contextMenu.value?.trigger;
+  contextMenu.value = null;
+  if (restoreFocus && trigger?.isConnected) {
+    trigger.focus({ preventScroll: true });
+  }
+}
+
+function openItemContextMenu(item: VaultItem, x: number, y: number, trigger?: HTMLElement | null) {
+  if (lifecycle.value !== 'unlocked' || selectingItems.value || hasOpenDialog.value) return;
+  // Tiles can be projections (for example Steam); actions need the canonical row.
+  const source = [...vaultItems.value, ...archivedItems.value, ...deletedItems.value].find(source => source.id === item.id);
+  if (!source) return;
+  contextMenu.value = { item: source, x, y, section: activeSection.value, trigger: trigger ?? null };
+}
+
+function openItemMoreMenu(event: MouseEvent, item: VaultItem) {
+  const target = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
+  if (contextMenu.value?.item.id === item.id) {
+    closeItemContextMenu(false);
+    return;
+  }
+  const rect = target?.getBoundingClientRect();
+  openItemContextMenu(item, rect ? rect.right : event.clientX, rect ? rect.bottom + 4 : event.clientY, target);
+}
+
+function handleItemRowKeydown(event: KeyboardEvent, item: VaultItem) {
+  if (selectingItems.value) return;
+  if ((event.shiftKey && event.key === 'F10') || event.key === 'ContextMenu') {
+    event.preventDefault();
+    event.stopPropagation();
+    const row = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
+    const focusTarget = (document.activeElement instanceof HTMLElement ? document.activeElement : null) ?? row;
+    const rect = row?.getBoundingClientRect();
+    openItemContextMenu(item, rect ? rect.right - 24 : 24, rect ? rect.top + rect.height / 2 : 24, focusTarget);
+  }
+}
+
+async function copyContextLoginSecret(item: LoginItem, field: "username" | "password") {
+  if (lifecycle.value !== "unlocked") return;
+  const revision = vaultViewRevision;
+  try {
+    const { value } = await vaultClient.loginSecret(item.id, field);
+    if (revision !== vaultViewRevision || lifecycle.value !== "unlocked") return;
+    if (!value) {
+      showNotice(field === "password" ? tr('此登录项没有保存密码。') : tr('此登录项没有用户名。'));
+      return;
+    }
+    await writeSecretClipboard(value);
+    showNotice(tr('已复制{0}（{1}），剪贴板请妥善保管。', { 0: field === "password" ? tr('密码') : tr('用户名'), 1: item.title }));
+  } catch (cause) {
+    if (revision !== vaultViewRevision) return;
+    showNotice(cause instanceof Error ? cause.message : tr('复制失败。'));
+  }
+}
+
+const contextMenuSubtitle = computed(() => {
+  const state = contextMenu.value;
+  if (!state) return "";
+  const { item } = state;
+  const dateText = new Date(item.deletedAt || item.archivedAt || item.updatedAt).toLocaleDateString(locale.value);
+  return `${itemKindLabel(item.kind)} · ${providerName(item)} · ${dateText}`;
+});
+
+const contextMenuActions = computed<VaultContextMenuAction[]>(() => {
+  const state = contextMenu.value;
+  if (!state) return [];
+  const { item, section } = state;
+  const actions: VaultContextMenuAction[] = [
+    { id: "details", label: tr('查看详情'), icon: "visibility", run: () => openVaultDetail(item) }
+  ];
+  const hasCopy = item.kind === "login" && section !== "trash";
+  if (hasCopy) {
+    if (item.username?.trim()) {
+      actions.push({ id: "copy-username", label: tr('复制用户名'), icon: "person", run: () => void copyContextLoginSecret(item, "username") });
+    }
+    if (item.password) {
+      actions.push({ id: "copy-password", label: tr('复制密码'), icon: "password", run: () => void copyContextLoginSecret(item, "password") });
+    }
+  }
+  if (section === "archive") {
+    if (item.kind === "login" || isEditableVaultItem(item)) {
+      actions.push({ id: "edit", label: tr('编辑'), icon: "edit", separatorBefore: hasCopy, run: () => (item.kind === "login" ? openEdit(item) : openVaultEdit(item)) });
+    }
+    actions.push({ id: "unarchive", label: tr('取消归档'), icon: "unarchive", disabled: unarchivingItemIds.value.includes(item.id), run: () => void unarchiveItem(item) });
+    if (item.kind !== "opaque" || isLocalOnlyVaultItem(item, providers.value)) {
+      actions.push({ id: "delete", label: tr('删除'), icon: "delete", danger: true, separatorBefore: true, run: () => void removeVaultItem(item) });
+    }
+    return actions;
+  }
+  if (section === "trash") {
+    if (item.kind !== "opaque" || isLocalOnlyVaultItem(item, providers.value)) {
+      actions.push({ id: "restore", label: tr('恢复'), icon: "restore", separatorBefore: true, run: () => void restoreDeletedItem(item) });
+    }
+    return actions;
+  }
+  let addedManagement = false;
+  if (item.kind === "login" || isEditableVaultItem(item)) {
+    actions.push({
+      id: "edit",
+      label: item.kind === "login" ? tr('编辑登录项') : tr('编辑{0}', { 0: itemKindLabel(item.kind) }),
+      icon: "edit",
+      separatorBefore: hasCopy,
+      run: () => (item.kind === "login" ? openEdit(item) : openVaultEdit(item))
+    });
+    addedManagement = true;
+  }
+  if (attachmentProvidersFor(item).length) {
+    actions.push({
+      id: "attachments",
+      label: tr('管理附件'),
+      icon: "attach_file",
+      separatorBefore: !addedManagement && hasCopy,
+      run: () => openAttachmentDialog(item)
+    });
+    addedManagement = true;
+  }
+  if (keePassHistoryProvidersFor(item).length) {
+    actions.push({
+      id: "history",
+      label: tr('KeePass 历史'),
+      icon: "history",
+      separatorBefore: !addedManagement && hasCopy,
+      run: () => openKeePassHistory(item)
+    });
+  }
+  if (selectionAvailable.value && item.kind !== "opaque" && !selectionBusy.value) {
+    actions.push({
+      id: "select",
+      label: tr('多选此项'),
+      icon: "checklist",
+      separatorBefore: true,
+      run: () => itemSelection(item).enter()
+    });
+  }
+  if (item.kind !== "opaque" || isLocalOnlyVaultItem(item, providers.value)) {
+    actions.push({
+      id: "delete",
+      label: item.kind === "login" ? tr('删除登录项') : tr('删除{0}', { 0: itemKindLabel(item.kind) }),
+      icon: "delete",
+      danger: true,
+      separatorBefore: true,
+      run: () => void removeVaultItem(item)
+    });
+  }
+  return actions;
+});
+
+watch([activeSection, selectingItems, lifecycle, hasOpenDialog, mobileNavOpen], () => {
+  if (contextMenu.value) closeItemContextMenu(false);
+});
+watch([vaultItems, archivedItems, deletedItems], () => {
+  const state = contextMenu.value;
+  if (!state) return;
+  const items = state.section === 'archive' ? archivedItems.value : state.section === 'trash' ? deletedItems.value : vaultItems.value;
+  const current = items.find(item => item.id === state.item.id);
+  // An unchanged refresh must not dismiss a menu opened just after unlock.
+  if (!current || current.updatedAt !== state.item.updatedAt) closeItemContextMenu(false);
+});
+
 function itemSelection(item: VaultItem): ItemSelectionBinding {
   const disabled = !selectionAvailable.value || lifecycle.value !== 'unlocked' || item.kind === 'opaque' || selectionBusy.value || hasOpenDialog.value;
-  return { active: selectingItems.value, disabled,
+  return {
+    active: selectingItems.value,
+    disabled,
     enter: () => {
       if (disabled) return;
+      closeItemContextMenu(false);
       selectingItems.value = true;
       if (!selectedItemIds.value.has(item.id)) toggleItemSelection(item.id);
-    }, toggle: () => { if (!disabled) toggleItemSelection(item.id); }
+    },
+    toggle: () => { if (!disabled) toggleItemSelection(item.id); },
+    onContextMenu: (event: MouseEvent) => {
+      if (lifecycle.value !== 'unlocked' || hasOpenDialog.value || selectingItems.value) return;
+      const row = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
+      openItemContextMenu(item, event.clientX, event.clientY, row?.querySelector<HTMLElement>('.item-card-more, .vault-tile-menu-trigger') ?? row);
+    }
   };
 }
 
@@ -3119,22 +3315,28 @@ function errorCode(error: unknown): string | undefined {
         <nav :aria-label="tr('主导航')">
           <section>
             <p class="nav-title">{{ tr('密码库') }}</p>
-            <button class="nav-item" :class="{ selected: activeSection === 'vault' }" :aria-current="activeSection === 'vault' ? 'page' : undefined" type="button" @click="navigate('vault')"><m3e-icon name="list"></m3e-icon><span>{{ tr('全部项目') }}</span><span class="nav-count">{{ vaultItems.length - credentials.length + allCredentialGroups.length }}</span></button>
-            <button class="nav-item" :class="{ selected: activeSection === 'passwords' }" :aria-current="activeSection === 'passwords' ? 'page' : undefined" type="button" @click="navigate('passwords')"><m3e-icon name="password"></m3e-icon><span>{{ tr('登录项') }}</span><span class="nav-count">{{ allCredentialGroups.length }}</span></button>
-            <button class="nav-item" :class="{ selected: activeSection === 'wallet' }" :aria-current="activeSection === 'wallet' ? 'page' : undefined" type="button" @click="navigate('wallet')"><m3e-icon name="wallet"></m3e-icon><span>{{ tr('钱包与身份') }}</span><span class="nav-count">{{ walletItems.length }}</span></button>
-            <button class="nav-item" :class="{ selected: activeSection === 'notes' }" :aria-current="activeSection === 'notes' ? 'page' : undefined" type="button" @click="navigate('notes')"><m3e-icon name="note_stack"></m3e-icon><span>{{ tr('安全笔记') }}</span><span class="nav-count">{{ noteItems.length }}</span></button>
-            <button class="nav-item" :class="{ selected: activeSection === 'totp' }" :aria-current="activeSection === 'totp' ? 'page' : undefined" type="button" @click="navigate('totp')"><m3e-icon name="timer"></m3e-icon><span>{{ tr('动态验证码') }}</span><span class="nav-count">{{ authenticatorCount }}</span></button>
-            <button class="nav-item" :class="{ selected: activeSection === 'steam' }" :aria-current="activeSection === 'steam' ? 'page' : undefined" type="button" @click="navigate('steam')"><m3e-icon name="sports_esports"></m3e-icon><span>Steam</span><span class="nav-count">{{ steamItems.length }}</span></button>
-            <button class="nav-item" :class="{ selected: activeSection === 'passkeys' }" :aria-current="activeSection === 'passkeys' ? 'page' : undefined" type="button" @click="navigate('passkeys')"><m3e-icon name="key_vertical"></m3e-icon><span>Passkey</span><span class="nav-count">{{ passkeyItems.length }}</span></button>
-            <button class="nav-item" :class="{ selected: activeSection === 'sends' }" :aria-current="activeSection === 'sends' ? 'page' : undefined" type="button" @click="navigate('sends')"><m3e-icon name="send"></m3e-icon><span>{{ tr('安全发送') }}</span></button>
-            <button class="nav-item" :class="{ selected: activeSection === 'archive' }" :aria-current="activeSection === 'archive' ? 'page' : undefined" type="button" @click="navigate('archive')"><m3e-icon name="archive"></m3e-icon><span>{{ tr('归档') }}</span><span class="nav-count">{{ archivedItems.length }}</span></button>
-            <button class="nav-item" :class="{ selected: activeSection === 'trash' }" :aria-current="activeSection === 'trash' ? 'page' : undefined" type="button" @click="navigate('trash')"><m3e-icon name="delete"></m3e-icon><span>{{ tr('回收站') }}</span><span class="nav-count">{{ deletedItems.length }}</span></button>
-            <button class="nav-item" :class="{ selected: activeSection === 'providers' }" :aria-current="activeSection === 'providers' ? 'page' : undefined" type="button" @click="navigate('providers')"><m3e-icon name="cloud_sync"></m3e-icon><span>{{ tr('密码源') }}</span></button>
+            <button class="nav-item" :class="{ selected: activeSection === 'vault' }" :aria-current="activeSection === 'vault' ? 'page' : undefined" type="button" @click="navigate('vault')"><m3e-icon name="list"></m3e-icon><span>{{ tr('全部项目') }}</span><span class="nav-count" :class="{ 'nav-count--zero': vaultItems.length - credentials.length + allCredentialGroups.length === 0 }">{{ vaultItems.length - credentials.length + allCredentialGroups.length }}</span></button>
+            <button class="nav-item" :class="{ selected: activeSection === 'passwords' }" :aria-current="activeSection === 'passwords' ? 'page' : undefined" type="button" @click="navigate('passwords')"><m3e-icon name="password"></m3e-icon><span>{{ tr('登录项') }}</span><span class="nav-count" :class="{ 'nav-count--zero': allCredentialGroups.length === 0 }">{{ allCredentialGroups.length }}</span></button>
+            <button class="nav-item" :class="{ selected: activeSection === 'wallet' }" :aria-current="activeSection === 'wallet' ? 'page' : undefined" type="button" @click="navigate('wallet')"><m3e-icon name="wallet"></m3e-icon><span>{{ tr('钱包与身份') }}</span><span class="nav-count" :class="{ 'nav-count--zero': walletItems.length === 0 }">{{ walletItems.length }}</span></button>
+            <button class="nav-item" :class="{ selected: activeSection === 'notes' }" :aria-current="activeSection === 'notes' ? 'page' : undefined" type="button" @click="navigate('notes')"><m3e-icon name="note_stack"></m3e-icon><span>{{ tr('安全笔记') }}</span><span class="nav-count" :class="{ 'nav-count--zero': noteItems.length === 0 }">{{ noteItems.length }}</span></button>
+            <button class="nav-item" :class="{ selected: activeSection === 'totp' }" :aria-current="activeSection === 'totp' ? 'page' : undefined" type="button" @click="navigate('totp')"><m3e-icon name="timer"></m3e-icon><span>{{ tr('动态验证码') }}</span><span class="nav-count" :class="{ 'nav-count--zero': authenticatorCount === 0 }">{{ authenticatorCount }}</span></button>
           </section>
           <section>
-            <p class="nav-title">{{ tr('插件') }}</p>
-            <button class="nav-item" :class="{ selected: activeSection === 'settings' }" :aria-current="activeSection === 'settings' ? 'page' : undefined" type="button" @click="navigate('settings')"><m3e-icon name="settings"></m3e-icon><span>{{ tr('设置与备份') }}</span></button>
+            <p class="nav-title">{{ tr('专项凭据') }}</p>
+            <button class="nav-item" :class="{ selected: activeSection === 'passkeys' }" :aria-current="activeSection === 'passkeys' ? 'page' : undefined" type="button" @click="navigate('passkeys')"><m3e-icon name="key_vertical"></m3e-icon><span>Passkey</span><span class="nav-count" :class="{ 'nav-count--zero': passkeyItems.length === 0 }">{{ passkeyItems.length }}</span></button>
+            <button class="nav-item" :class="{ selected: activeSection === 'steam' }" :aria-current="activeSection === 'steam' ? 'page' : undefined" type="button" @click="navigate('steam')"><m3e-icon name="sports_esports"></m3e-icon><span>Steam</span><span class="nav-count" :class="{ 'nav-count--zero': steamItems.length === 0 }">{{ steamItems.length }}</span></button>
+            <button class="nav-item" :class="{ selected: activeSection === 'sends' }" :aria-current="activeSection === 'sends' ? 'page' : undefined" type="button" @click="navigate('sends')"><m3e-icon name="send"></m3e-icon><span>{{ tr('安全发送') }}</span></button>
+          </section>
+          <section>
+            <p class="nav-title">{{ tr('来源与整理') }}</p>
+            <button class="nav-item" :class="{ selected: activeSection === 'providers' }" :aria-current="activeSection === 'providers' ? 'page' : undefined" type="button" @click="navigate('providers')"><m3e-icon name="cloud_sync"></m3e-icon><span>{{ tr('密码源') }}</span><span v-if="providerAttentionCount" class="nav-status-dot nav-status-dot--attention" aria-hidden="true"></span><span v-else-if="externalProviderCount" class="nav-status-dot" aria-hidden="true"></span></button>
+            <button class="nav-item" :class="{ selected: activeSection === 'archive' }" :aria-current="activeSection === 'archive' ? 'page' : undefined" type="button" @click="navigate('archive')"><m3e-icon name="archive"></m3e-icon><span>{{ tr('归档') }}</span><span class="nav-count" :class="{ 'nav-count--zero': archivedItems.length === 0 }">{{ archivedItems.length }}</span></button>
+            <button class="nav-item" :class="{ selected: activeSection === 'trash' }" :aria-current="activeSection === 'trash' ? 'page' : undefined" type="button" @click="navigate('trash')"><m3e-icon name="delete"></m3e-icon><span>{{ tr('回收站') }}</span><span class="nav-count" :class="{ 'nav-count--zero': deletedItems.length === 0 }">{{ deletedItems.length }}</span></button>
+          </section>
+          <section>
+            <p class="nav-title">{{ tr('工具与设置') }}</p>
             <button class="nav-item" :class="{ selected: activeSection === 'generator' }" :aria-current="activeSection === 'generator' ? 'page' : undefined" type="button" @click="navigate('generator')"><m3e-icon name="tune"></m3e-icon><span>{{ tr('生成器') }}</span></button>
+            <button class="nav-item" :class="{ selected: activeSection === 'settings' }" :aria-current="activeSection === 'settings' ? 'page' : undefined" type="button" @click="navigate('settings')"><m3e-icon name="settings"></m3e-icon><span>{{ tr('设置与备份') }}</span></button>
           </section>
         </nav>
         <div class="sidebar-footer">
@@ -3144,15 +3346,15 @@ function errorCode(error: unknown): string | undefined {
       </aside>
 
       <main id="main-content" :class="{ 'settings-main': activeSection === 'settings', 'item-selection-page': selectionAvailable && selectingItems }" :inert="narrowNavigation && mobileNavOpen" tabindex="-1">
-        <header class="page-appbar">
+        <header class="page-appbar" :class="{ 'page-appbar--settings': activeSection === 'settings' || activeSection === 'generator' || (activeSection === 'providers' && syncableBitwardenProviders.length <= 1), 'page-appbar--no-search': !searchableSection && activeSection !== 'settings' }">
           <m3e-icon-button class="mobile-menu" :aria-label="tr('打开导航')" aria-controls="primary-navigation" :aria-expanded="mobileNavOpen" @click="openNavigation"><m3e-icon name="menu"></m3e-icon></m3e-icon-button>
           <div v-if="activeSection !== 'settings'" class="appbar-trailing">
-            <m3e-search-bar class="appbar-search" clearable :clear-label="tr('清除搜索')" @clear="query = ''"><m3e-icon slot="leading" name="search"></m3e-icon><input slot="input" v-model="query" type="search" autocomplete="off" :spellcheck="false" :aria-label="tr('搜索密码库')" :placeholder="tr('搜索当前分类')" /></m3e-search-bar>
+            <m3e-search-bar v-if="searchableSection" class="appbar-search" clearable :clear-label="tr('清除搜索')" @clear="query = ''"><m3e-icon slot="leading" name="search"></m3e-icon><input slot="input" v-model="query" type="search" autocomplete="off" :spellcheck="false" :aria-label="tr('搜索密码库')" :placeholder="tr('搜索当前分类')" /></m3e-search-bar>
             <div class="appbar-actions">
               <m3e-button v-if="activeSection === 'providers' && syncableBitwardenProviders.length > 1" variant="tonal" :disabled="syncingAllBitwarden || Boolean(activeSyncProviderId)" @click="syncAllBitwarden"><m3e-icon slot="icon" name="sync"></m3e-icon>{{ syncingAllBitwarden ? tr('正在同步') : tr('同步全部') }}</m3e-button>
               <m3e-button v-if="filterableSection" class="appbar-filter" variant="tonal" :title="managerFilterSummary || tr('筛选')" :aria-label="tr('筛选')" @click="filterDialogOpen = true"><m3e-icon slot="icon" name="tune"></m3e-icon><span class="appbar-action-label">{{ tr('筛选') }}</span><span v-if="hasActiveManagerFilter" class="filter-count">{{ (databaseSourceFilter !== 'all' ? 1 : 0) + (folderFilter !== 'all' ? 1 : 0) + activeQuickFilters.length + (kindFilter ? 1 : 0) }}</span></m3e-button>
               <m3e-button v-if="activeSection === 'passkeys'" variant="filled" @click="passkeyGuideOpen = true"><m3e-icon slot="icon" name="help" />{{ tr('如何添加通行密钥') }}</m3e-button>
-              <CreateSplitButton v-else :context="activeSection" :current-type="currentCreateType" :label="createButtonLabel" @primary="selectCreateType(currentCreateType ?? 'PASSWORD')" @browse="openCreateDialog" @select="selectCreateType" />
+              <CreateSplitButton v-else-if="filterableSection" :context="activeSection" :current-type="currentCreateType" :label="createButtonLabel" @primary="selectCreateType(currentCreateType ?? 'PASSWORD')" @browse="openCreateDialog" @select="selectCreateType" />
             </div>
           </div>
         </header>
@@ -3164,9 +3366,20 @@ function errorCode(error: unknown): string | undefined {
         </div>
         <p class="sr-status" aria-live="polite">{{ notice }}</p>
         <div v-if="filterableSection" class="vault-browse-bar" :inert="filterDialogOpen">
-          <m3e-button v-if="selectionAvailable && !selectingItems" data-enter-selection variant="text" :title="tr('长按或右键项目进入多选')" @click="selectingItems = true">{{ tr('多选') }}</m3e-button>
+          <m3e-button v-if="selectionAvailable && !selectingItems" data-enter-selection variant="text" :title="tr('长按或从项目菜单进入多选')" @click="selectingItems = true">{{ tr('多选') }}</m3e-button>
           <m3e-button v-if="activeSection === 'passkeys' || activeSection === 'steam'" variant="tonal" @click="openSectionBatchTransfer"><m3e-icon slot="icon" name="drive_file_move" />{{ tr('批量传输') }}</m3e-button>
           <p class="vault-result-count" role="status">{{ tr('{0} 个结果', { 0: listTotal }) }}</p>
+        </div>
+        <div v-if="filterableSection && activeFilterChips.length && !selectingItems" class="active-filter-strip" role="region" :aria-label="tr('当前筛选')" :inert="filterDialogOpen">
+          <span class="active-filter-label">{{ tr('当前筛选') }}</span>
+          <div class="active-filter-chips">
+            <button v-for="chip in activeFilterChips" :key="chip.id" type="button" class="active-filter-chip" :aria-label="tr('移除筛选：{0}', { 0: chip.label })" @click="chip.clear()">
+              <m3e-icon :name="chip.icon" aria-hidden="true" />
+              <span>{{ chip.label }}</span>
+              <m3e-icon class="active-filter-chip-close" name="close" aria-hidden="true" />
+            </button>
+          </div>
+          <m3e-button class="active-filter-clear" variant="text" @click="clearManagerFilters()">{{ tr('清除筛选') }}</m3e-button>
         </div>
 
         <section v-if="activeSection === 'wallet' || activeSection === 'totp' || activeSection === 'steam'" class="tile-page" :aria-label="sectionTitle(activeSection)">
@@ -3191,13 +3404,13 @@ function errorCode(error: unknown): string | undefined {
           </div>
           <m3e-card variant="filled" class="data-card vault-list-card motion-card">
             <div v-if="(activeSection === 'archive' ? filteredArchiveItems : filteredDeletedItems).length" slot="content" class="item-grid">
-              <article v-for="item in listPagination.slice((activeSection === 'archive' ? filteredArchiveItems : filteredDeletedItems))" :key="item.id" class="item-card row-clickable" @click="openVaultDetail(item)">
+              <article v-for="item in listPagination.slice((activeSection === 'archive' ? filteredArchiveItems : filteredDeletedItems))" :key="item.id" :data-item-id="item.id" class="item-card row-clickable" :class="{ 'item-card--menu-open': contextMenu?.item.id === item.id }" @click="openVaultDetail(item)" @contextmenu.prevent="openItemContextMenu(item, $event.clientX, $event.clientY, ($event.currentTarget as HTMLElement)?.querySelector<HTMLElement>('.item-card-more') ?? ($event.currentTarget as HTMLElement))" @keydown="handleItemRowKeydown($event, item)">
                 <m3e-focus-ring :for="vaultRowDomId(item.id)" class="vault-row-focus" inward />
-                <m3e-list-action :id="vaultRowDomId(item.id)" role="presentation" class="item-card-main" v-list-action="tr('查看{0}详情', { 0: item.title })" @click.stop="openVaultDetail(item)"><M3eIconBadge slot="leading" class="vault-row-badge" :tone="vaultItemTone(item.kind, item.kind === 'totp' && item.otpType === 'STEAM')" size="42px" icon-size="22px"><WebsiteIcon class="row-icon" :item="item" :fallback="itemIcon(item.kind)" /></M3eIconBadge><strong :title="item.title">{{ item.title }}</strong><small slot="supporting-text">{{ item.kind === 'passkey' ? vaultItemStatus(item) : itemKindLabel(item.kind) }}</small></m3e-list-action>
+                <m3e-list-action :id="vaultRowDomId(item.id)" role="presentation" class="item-card-main" v-list-action="tr('查看{0}详情', { 0: item.title })" @click.stop="openVaultDetail(item)"><M3eIconBadge slot="leading" class="vault-row-badge" :tone="vaultItemTone(item.kind, item.kind === 'totp' && item.otpType === 'STEAM')" size="38px" icon-size="20px"><WebsiteIcon class="row-icon" :item="item" :fallback="itemIcon(item.kind)" /></M3eIconBadge><strong :title="item.title">{{ item.title }}</strong><small slot="supporting-text" class="item-supporting-desktop">{{ item.kind === 'passkey' ? vaultItemStatus(item) : itemKindLabel(item.kind) }}</small><small slot="supporting-text" class="item-supporting-narrow">{{ item.kind === 'passkey' ? vaultItemStatus(item) : (homeItemSummary(item) || itemKindLabel(item.kind)) }}</small></m3e-list-action>
                 <div class="item-card-summary"><span class="item-summary-text" :title="homeItemSummary(item)">{{ homeItemSummary(item) }}</span></div>
                 <div class="item-card-meta"><PasskeyStatus v-if="item.kind === 'passkey'" :item="item" :providers="providers" /><span :title="providerName(item)">{{ providerName(item) }}</span><time :datetime="item.deletedAt || item.archivedAt || item.updatedAt">{{ new Date(item.deletedAt || item.archivedAt || item.updatedAt).toLocaleDateString(locale) }}</time></div>
                 <m3e-button v-if="activeSection === 'trash' && restoreCohortLeaders.has(item.id)" variant="tonal" class="restore-project-action" data-restore-project :aria-label="tr('整组恢复 {0}', {0: item.title})" @click.stop="openProjectRestore(item)"><m3e-icon slot="icon" name="restore" />{{ tr('整组恢复 · {0} 个密码', {0: restoreCohortLeaders.get(item.id)!.length}) }}</m3e-button>
-                <div v-if="item.kind !== 'opaque' || isLocalOnlyVaultItem(item, providers)" class="item-card-actions" @click.stop><m3e-icon-button v-if="activeSection === 'archive' && item.kind === 'login'" :aria-label="tr('编辑归档的 {0}', { 0: item.title })" @click="openEdit(item)"><m3e-icon name="edit"></m3e-icon></m3e-icon-button><m3e-icon-button v-if="activeSection === 'archive' && isEditableVaultItem(item)" :aria-label="tr('编辑归档的 {0}', { 0: item.title })" @click="openVaultEdit(item)"><m3e-icon name="edit"></m3e-icon></m3e-icon-button><m3e-icon-button v-if="activeSection === 'archive'" :aria-label="tr('取消归档 {0}', { 0: item.title })" :disabled="unarchivingItemIds.includes(item.id)" @click="unarchiveItem(item)"><m3e-icon name="unarchive"></m3e-icon></m3e-icon-button><m3e-icon-button v-if="activeSection === 'archive'" :aria-label="tr('删除归档的 {0}', { 0: item.title })" @click="removeVaultItem(item)"><m3e-icon name="delete"></m3e-icon></m3e-icon-button><m3e-icon-button v-else :aria-label="tr('恢复 {0}', { 0: item.title })" @click="restoreDeletedItem(item)"><m3e-icon name="restore"></m3e-icon></m3e-icon-button></div>
+                <div class="item-card-actions" @click.stop><m3e-icon-button class="item-card-more" type="button" :aria-label="tr('更多操作：{0}', { 0: item.title })" :title="tr('更多操作')" aria-haspopup="menu" :aria-expanded="contextMenu?.item.id === item.id" @click="openItemMoreMenu($event, item)"><m3e-icon name="more_vert"></m3e-icon></m3e-icon-button></div>
               </article>
             </div>
             <div v-else class="empty-state" slot="content"><M3eIconBadge class="empty-state-badge" :tone="emptyStateTone(activeSection)" size="72px" icon-size="32px" aria-hidden="true"><m3e-icon :name="activeSection === 'archive' ? 'archive' : 'delete'" /></M3eIconBadge><h2>{{ query || hasActiveManagerFilter ? tr('没有匹配项目') : activeSection === 'archive' ? tr('还没有归档项目') : tr('回收站为空') }}</h2><p>{{ query ? tr('换一个关键词试试。') : hasActiveManagerFilter ? tr('调整分类或快捷筛选条件。') : activeSection === 'archive' ? tr('归档项目会从普通列表和自动填充候选中隐藏。') : tr('Bitwarden 软删除项目会保留在这里，恢复前不会永久清除。') }}</p></div>
@@ -3207,13 +3420,13 @@ function errorCode(error: unknown): string | undefined {
         <section v-else-if="activeSection === 'vault' || activeSection === 'passwords' || activeSection === 'api-tokens' || activeSection === 'notes' || activeSection === 'passkeys'" class="content-grid">
           <m3e-card variant="filled" class="data-card vault-list-card motion-card">
             <div v-if="filteredSectionItems.length" slot="content" class="item-grid">
-              <article v-for="item in listPagination.slice(filteredSectionItems)" :key="item.id" v-item-selection="itemSelection(item)" :data-item-id="item.id" class="item-card row-clickable" :class="{ 'item-selection-active': selectingItems, 'item-selected': selectedItemIds.has(item.id) }" @click="openVaultDetail(item)">
+              <article v-for="item in listPagination.slice(filteredSectionItems)" :key="item.id" v-item-selection="itemSelection(item)" :data-item-id="item.id" class="item-card row-clickable" :class="{ 'item-selection-active': selectingItems, 'item-selected': selectedItemIds.has(item.id), 'item-card--menu-open': contextMenu?.item.id === item.id, 'item-card--has-otp': itemCarriesAuthenticator(item) }" @click="openVaultDetail(item)" @keydown="handleItemRowKeydown($event, item)">
                 <m3e-focus-ring :for="vaultRowDomId(item.id)" class="vault-row-focus" inward />
-                <m3e-list-action :id="vaultRowDomId(item.id)" role="presentation" class="item-card-main" v-list-action="selectingItems ? tr('选择或取消选择 {0}', {0: item.title}) : tr('查看{0}详情', { 0: item.title })" @click.stop="openVaultDetail(item)"><M3eIconBadge slot="leading" class="vault-row-badge" :tone="vaultItemTone(item.kind, item.kind === 'totp' && item.otpType === 'STEAM')" :active="selectedItemIds.has(item.id)" size="42px" icon-size="22px"><WebsiteIcon class="row-icon" :item="item" :fallback="itemIcon(item.kind)" /></M3eIconBadge><strong :title="item.title">{{ item.title }}</strong><small slot="supporting-text">{{ item.kind === 'passkey' ? vaultItemStatus(item) : itemKindLabel(item.kind) }}<template v-if="item.kind === 'login' && credentialGroupSize(item) > 1"> · {{ tr('{0} 条密码', { 0: credentialGroupSize(item) }) }}</template><template v-if="item.favorite"> · {{ tr('已收藏') }}</template></small><span v-if="item.kind === 'login' && lockedAutofillIds.includes(item.id)" slot="supporting-text" class="locked-autofill-badge"><m3e-icon name="lock_open" />{{ tr('免解锁填写') }}</span></m3e-list-action>
-                <div class="item-card-summary"><template v-if="itemCarriesAuthenticator(item)"><span class="item-card-otp" data-selection-ignore :inert="selectingItems" @click.stop><TotpCodeCell :item="item" allow-use :consume-code="advanceHotpItem" /></span></template><span v-else class="item-summary-text" :title="homeItemSummary(item)">{{ homeItemSummary(item) }}</span></div>
+                <m3e-list-action :id="vaultRowDomId(item.id)" role="presentation" class="item-card-main" v-list-action="selectingItems ? tr('选择或取消选择 {0}', {0: item.title}) : tr('查看{0}详情', { 0: item.title })" @click.stop="openVaultDetail(item)"><M3eIconBadge slot="leading" class="vault-row-badge" :tone="vaultItemTone(item.kind, item.kind === 'totp' && item.otpType === 'STEAM')" :active="selectedItemIds.has(item.id)" size="38px" icon-size="20px"><WebsiteIcon class="row-icon" :item="item" :fallback="itemIcon(item.kind)" /></M3eIconBadge><strong :title="item.title">{{ item.title }}</strong><small slot="supporting-text" class="item-supporting-desktop">{{ item.kind === 'passkey' ? vaultItemStatus(item) : itemKindLabel(item.kind) }}<template v-if="item.kind === 'login' && credentialGroupSize(item) > 1"> · {{ tr('{0} 条密码', { 0: credentialGroupSize(item) }) }}</template><template v-if="item.favorite"> · {{ tr('已收藏') }}</template></small><small slot="supporting-text" class="item-supporting-narrow">{{ item.kind === 'passkey' ? vaultItemStatus(item) : (homeItemSummary(item) || itemKindLabel(item.kind)) }}<template v-if="item.kind === 'login' && credentialGroupSize(item) > 1"> · {{ tr('{0} 条密码', { 0: credentialGroupSize(item) }) }}</template></small><span v-if="item.kind === 'login' && lockedAutofillIds.includes(item.id)" slot="supporting-text" class="locked-autofill-badge"><m3e-icon name="lock_open" />{{ tr('免解锁填写') }}</span></m3e-list-action>
+                <div class="item-card-summary" :class="{ 'item-card-summary--otp': itemCarriesAuthenticator(item) }"><template v-if="itemCarriesAuthenticator(item)"><span class="item-card-otp" data-selection-ignore :inert="selectingItems" @click.stop><TotpCodeCell :item="item" allow-use :consume-code="advanceHotpItem" /></span></template><span v-else class="item-summary-text" :title="homeItemSummary(item)">{{ homeItemSummary(item) }}</span></div>
                 <div class="item-card-meta"><PasskeyStatus v-if="item.kind === 'passkey'" :item="item" :providers="providers" /><span :title="providerName(item)">{{ providerName(item) }}</span><time :datetime="item.updatedAt">{{ new Date(item.updatedAt).toLocaleDateString(locale) }}</time></div>
                 <ItemSelectionCheck v-if="selectingItems" :title="item.title" :selected="selectedItemIds.has(item.id)" :disabled="item.kind === 'opaque' || selectionBusy" />
-                <div v-else class="item-card-actions" @click.stop><m3e-icon-button v-if="keePassHistoryProvidersFor(item).length" :aria-label="tr('查看 {0} 的 KeePass 历史', { 0: item.title })" @click="openKeePassHistory(item)"><m3e-icon name="history"></m3e-icon></m3e-icon-button><m3e-icon-button v-if="attachmentProvidersFor(item).length" :aria-label="tr('管理 {0} 的附件', { 0: item.title })" @click="openAttachmentDialog(item)"><m3e-icon name="attach_file"></m3e-icon></m3e-icon-button><m3e-icon-button v-if="item.kind === 'login' || isEditableVaultItem(item)" :aria-label="item.kind === 'login' ? tr('编辑登录项') : tr('编辑{0}', { 0: itemKindLabel(item.kind) })" @click="item.kind === 'login' ? openEdit(item) : openVaultEdit(item)"><m3e-icon name="edit"></m3e-icon></m3e-icon-button><m3e-icon-button v-if="item.kind !== 'opaque' || isLocalOnlyVaultItem(item, providers)" :aria-label="item.kind === 'login' ? tr('删除登录项') : tr('删除{0}', { 0: itemKindLabel(item.kind) })" @click="removeVaultItem(item)"><m3e-icon name="delete"></m3e-icon></m3e-icon-button></div>
+                <div v-else class="item-card-actions" @click.stop><m3e-icon-button class="item-card-more" type="button" :aria-label="tr('更多操作：{0}', { 0: item.title })" :title="tr('更多操作')" aria-haspopup="menu" :aria-expanded="contextMenu?.item.id === item.id" @click="openItemMoreMenu($event, item)"><m3e-icon name="more_vert"></m3e-icon></m3e-icon-button></div>
               </article>
             </div>
             <div v-else class="empty-state" slot="content"><M3eIconBadge class="empty-state-badge" :tone="emptyStateTone(activeSection)" size="72px" icon-size="32px" aria-hidden="true"><m3e-icon :name="activeSection === 'notes' ? 'note_stack' : 'key_vertical'"></m3e-icon></M3eIconBadge><h2>{{ query || hasActiveManagerFilter ? tr('没有匹配项目') : activeSection === 'vault' ? tr('还没有保存的项目') : tr('还没有{0}', { 0: sectionTitle(activeSection) }) }}</h2><p>{{ query ? tr('换一个关键词试试。') : hasActiveManagerFilter ? tr('调整分类或快捷筛选条件。') : activeSection === 'passkeys' ? tr('在网站的账号安全设置中创建通行密钥，并选择 Monica 保存。') : tr('从密码源同步，或使用右上角的添加操作。') }}</p></div>
@@ -3372,7 +3585,7 @@ function errorCode(error: unknown): string | undefined {
           </section>
         </section>
 
-        <SettingsNavigation v-else v-model="settingsPage" :entries="settingsEntries" :groups="settingsGroups" :busy="settingsChildBusy || Boolean(securityBusy) || Boolean(windowsHelloBusy && windowsHelloBusy !== 'status')">
+        <SettingsNavigation v-else v-model="settingsPage" :entries="settingsEntries" :groups="settingsGroups" :subtitle="sectionDescription('settings')" :busy="settingsChildBusy || Boolean(securityBusy) || Boolean(windowsHelloBusy && windowsHelloBusy !== 'status')">
           <template #home-general>
             <div class="settings-control"><M3eIconBadge class="settings-control-icon" :tone="settingsEntryTone('language')" size="42px" icon-size="22px" aria-hidden="true"><m3e-icon name="language" /></M3eIconBadge><LanguagePicker :label="tr('界面语言')" /></div>
             <div class="settings-control"><M3eIconBadge class="settings-control-icon" :tone="settingsEntryTone('display-mode')" size="42px" icon-size="22px" aria-hidden="true"><m3e-icon name="palette" /></M3eIconBadge><DisplayModePicker /></div>
@@ -3727,5 +3940,14 @@ function errorCode(error: unknown): string | undefined {
 
     <UnifiedBackupDialog v-if="unifiedBackupDialogOpen" :mode="protectionMode" :hello-available="Boolean(windowsHelloStatus?.unlockAvailable)" :initialized="lifecycle === 'unlocked'" @close="unifiedBackupDialogOpen = false" @enter-vault="unifiedBackupDialogOpen = false; navigate('vault')" @restored="finishFirstRunMdbx([], protectionMode === 'device-key' ? 'device-key' : 'master-password')" />
     <AuthenticatedExportDialog v-if="exportBackupDialogOpen && lifecycle === 'unlocked'" :format="exportFormat" :mode="protectionMode" :hello-available="Boolean(windowsHelloStatus?.unlockAvailable)" :count="vaultItems.length" :recovery-id="exportRecoveryId" @close="closeExportBackupDialog" @exported="finishAuthenticatedExport" />
+    <VaultItemContextMenu
+      :open="Boolean(contextMenu)"
+      :x="contextMenu?.x ?? 0"
+      :y="contextMenu?.y ?? 0"
+      :title="contextMenu?.item.title ?? ''"
+      :subtitle="contextMenuSubtitle"
+      :actions="contextMenuActions"
+      @close="closeItemContextMenu"
+    />
   </m3e-theme>
 </template>

@@ -1,3 +1,4 @@
+import { chooseItemAction } from './fixtures/item-menu';
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import { createServer } from 'node:http';
 import { createHash, randomUUID, createPublicKey, verify } from 'node:crypto';
@@ -112,7 +113,7 @@ test('real Apache deleted project and Passkey restore after response loss, resta
     await app.page.screenshot({ path: info.outputPath('native-trash.png') });
     const deleted = await send<VaultItem[]>(app.page, { type: 'VAULT_LIST_DELETED_ITEMS' }); expect(deleted).toHaveLength(4);
     for (const [index, item] of [...project, passkey].entries()) {
-      await app.page.getByRole('button', { name: `恢复 ${item.title}`, exact: true }).first().click();
+      await chooseItemAction(app.page, 'restore', item.title);
       await expect.poll(async () => (await send<VaultItem[]>(app!.page, { type: 'VAULT_LIST_DELETED_ITEMS' })).length).toBe(3 - index);
     }
     await app.context.close(); app = undefined;

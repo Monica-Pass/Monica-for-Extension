@@ -1,3 +1,4 @@
+import { chooseItemAction } from './fixtures/item-menu';
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import path from 'node:path';
 import { launchEdgeContext } from './fixtures/edge';
@@ -37,7 +38,7 @@ test('unsaved login edits survive all dismiss paths and lock clears them', async
     await title.fill('Original account');
     await page.getByRole('button', { name: '加密保存', exact: true }).click();
     await expect(editor).toHaveCount(0);
-    await page.getByRole('button', { name: '编辑登录项', exact: true }).click();
+    await chooseItemAction(page, 'edit');
     await title.fill('Unsaved account');
     for (const dismiss of ['escape', 'cancel', 'close', 'backdrop']) {
       if (dismiss === 'escape') await page.keyboard.press('Escape');
@@ -54,7 +55,7 @@ test('unsaved login edits survive all dismiss paths and lock clears them', async
     await page.keyboard.press('Escape');
     await confirm.getByRole('button', { name: '放弃修改', exact: true }).click();
     await expect(editor).toHaveCount(0);
-    await page.getByRole('button', { name: '编辑登录项', exact: true }).click();
+    await chooseItemAction(page, 'edit');
     await expect(title).toHaveValue('Original account');
     await title.fill('Cleared by lock'); await page.keyboard.press('Escape');
     const other = await context.newPage(); await other.goto(url);
@@ -62,7 +63,7 @@ test('unsaved login edits survive all dismiss paths and lock clears them', async
     await expect(editor).toHaveCount(0); await expect(confirm).toHaveCount(0);
     await page.getByLabel('主密码', { exact: true }).fill(password);
     await page.getByRole('button', { name: '解锁', exact: true }).click();
-    await page.getByRole('button', { name: '编辑登录项', exact: true }).click();
+    await chooseItemAction(page, 'edit');
     await expect(title).toHaveValue('Original account');
   } finally { await context.close(); }
 });
@@ -82,7 +83,7 @@ test('backup guidance supports independent local restore and actionable unlock r
       expect(dialog.message()).not.toContain('同步删除队列');
       await dialog.dismiss();
     });
-    await page.getByRole('button', { name: '删除登录项', exact: true }).click();
+    await chooseItemAction(page, 'delete');
     await page.getByRole('button', { name: '设置与备份', exact: true }).click();
     await page.locator('[data-settings-entry="backup"]').click();
     await expect(page.locator('.legacy-backup-options')).not.toHaveAttribute('open');
@@ -112,7 +113,7 @@ test('backup guidance supports independent local restore and actionable unlock r
     await expect(restore).toContainText('密码库已恢复，可以进入查看。');
     await expect(restore).not.toContainText('外部连接已停用');
     await restore.getByRole('button', { name: '进入密码库', exact: true }).click();
-    await target.page.getByRole('button', { name: '编辑登录项', exact: true }).click();
+    await chooseItemAction(target.page, 'edit');
     await expect(target.page.getByRole('textbox', { name: '密码', exact: true })).toHaveValue('Synthetic retained password');
     await target.page.keyboard.press('Escape');
     await target.page.getByRole('button', { name: '立即锁定', exact: true }).click();
@@ -231,7 +232,7 @@ test('inline generation preserves edits until applied and large-text icon contro
     await expect(page.locator('#login-item-form')).toHaveCount(0);
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.evaluate(() => { document.documentElement.style.fontSize = '100%'; });
-    await page.getByRole('button', { name: '编辑登录项', exact: true }).click();
+    await chooseItemAction(page, 'edit');
     await expect(passwordField).toHaveValue(generated);
   } finally { await context.close(); }
 });

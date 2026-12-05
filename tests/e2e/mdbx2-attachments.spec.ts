@@ -1,3 +1,4 @@
+import { chooseItemAction, openItemMenu } from './fixtures/item-menu';
 import { launchTestContext } from './fixtures/edge';
 import { chooseOption, dialogContent } from "./fixtures/material";
 import { sendFromExtensionContentWorld } from "./fixtures/cdp";
@@ -48,7 +49,7 @@ test("MDBX2 item attachments support download upload replace delete and narrow M
 
     await page.getByRole("button", { name: "打开导航" }).click();
     await page.getByRole("navigation", { name: "主导航" }).getByRole("button", { name: /^登录项/ }).click();
-    const manageButton = page.getByRole("button", { name: "管理 附件演示账号 的附件" });
+    const manageButton = (await openItemMenu(page, '附件演示账号')).locator('[data-context-action="attachments"]');
     await expect(manageButton).toBeVisible();
     await expectMinimumTarget(manageButton);
     await manageButton.click();
@@ -57,7 +58,7 @@ test("MDBX2 item attachments support download upload replace delete and narrow M
     await expect(dialog).toBeVisible();
     await expect(dialog).toHaveCSS("border-radius", "16px");
     await expect(dialog).toHaveCSS("background-image", "none");
-    await expect(dialog.locator(".attachment-list-shell")).toHaveCSS("border-radius", "8px");
+    await expect(dialog.locator(".attachment-list-shell")).toHaveCSS("border-radius", "20px");
     await expect(dialog.locator(".attachment-list-shell")).toHaveCSS("background-image", "none");
     await expect(dialog.getByText("evidence.txt", { exact: true })).toBeVisible();
     await expectNoHorizontalOverflow(dialog);
@@ -127,7 +128,7 @@ test("MDBX2 and KeePass attachment transfer is retry-safe", async ({}, testInfo)
 
     await page.getByRole("button", { name: "打开导航" }).click();
     await page.getByRole("navigation", { name: "主导航" }).getByRole("button", { name: /^登录项/ }).click();
-    await page.getByRole("button", { name: "管理 附件演示账号 的附件" }).click();
+    await chooseItemAction(page, 'attachments', '附件演示账号');
     const dialog = dialogContent(page, { name: "附件 · 附件演示账号" });
     const evidenceRow = dialog.locator(".provider-attachment-row").filter({ hasText: "evidence.txt" });
     const transferButton = evidenceRow.getByRole("button", { name: "复制或移动 evidence.txt 到其他密码源" });

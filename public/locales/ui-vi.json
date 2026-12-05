@@ -4443,5 +4443,17 @@
   "诊断与安全": "Chẩn đoán & bảo mật",
   "诊断范围与排错说明": "Phạm vi chẩn đoán & khắc phục sự cố",
   "备份范围与限制": "Phạm vi & giới hạn sao lưu",
-  "恢复副本说明": "Lưu ý bản sao khôi phục"
+  "恢复副本说明": "Lưu ý bản sao khôi phục",
+  "{0} 的操作菜单": "Menu tác vụ cho {0}",
+  "当前筛选": "Bộ lọc đang bật",
+  "多选此项": "Chọn mục này",
+  "更多操作": "Tác vụ khác",
+  "更多操作：{0}": "Tác vụ khác: {0}",
+  "工具与设置": "Công cụ và cài đặt",
+  "管理附件": "Quản lý tệp đính kèm",
+  "来源与整理": "Nguồn và sắp xếp",
+  "取消归档": "Bỏ lưu trữ",
+  "移除筛选：{0}": "Xóa bộ lọc: {0}",
+  "长按或从项目菜单进入多选": "Nhấn giữ hoặc mở menu mục để vào chế độ chọn nhiều",
+  "专项凭据": "Thông tin chuyên biệt"
 }

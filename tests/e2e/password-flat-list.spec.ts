@@ -65,13 +65,15 @@ for (const mode of ['website', 'manual'] as const) test(`flat password lists ign
       await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       const row = page.locator('[data-item-id="personal"]');
-      for (const name of ['编辑登录项', '删除登录项', '管理 Example 的附件']) {
-        const control = row.getByRole('button', { name, exact: true });
+      await row.locator('.item-card-more').click();
+      for (const action of ['edit', 'delete', 'attachments']) {
+        const control = page.locator(`.vault-ctx-menu [data-context-action="${action}"]`);
         await control.scrollIntoViewIfNeeded();
         const box = (await control.boundingBox())!;
         expect(box.width).toBeGreaterThanOrEqual(44); expect(box.height).toBeGreaterThanOrEqual(44);
         expect(box.x).toBeGreaterThanOrEqual(0); expect(box.x + box.width).toBeLessThanOrEqual(width);
       }
+      await page.keyboard.press('Escape');
       await page.getByRole('searchbox').blur();
       await page.evaluate(() => window.scrollTo(0, 0));
       await page.screenshot({ path: info.outputPath(`logins-${width}.png`) });

@@ -142,9 +142,9 @@
 #root .detail-action-buttons > m3e-button { min-width: 100px; }
 
 @container item-detail (min-width: 50rem) {
-  #root .detail-body { grid-template-columns: minmax(0, 1fr) 208px; gap: 16px; }
-  #root .detail-sidebar { padding: 20px; }
-  #root .detail-meta { grid-template-columns: minmax(0, 1fr); }
+  #root .detail-body { grid-template-columns: minmax(0, 1fr) 220px; gap: 16px; }
+  #root .detail-sidebar { padding: 18px; border: 1px solid color-mix(in srgb, var(--app-outline) 45%, transparent); }
+  #root .detail-meta { grid-template-columns: minmax(0, 1fr); gap: 16px; }
 }
 
 @container item-detail (max-width: 36rem) {

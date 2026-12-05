@@ -1,3 +1,4 @@
+import { chooseItemAction } from './fixtures/item-menu';
 import { dialogContent } from "./fixtures/material";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type BrowserContext } from "@playwright/test";
@@ -52,7 +53,7 @@ test("list rows open a masked M3E detail page for every item kind", async ({}, t
     await expect(dialogContent(page, { name: /Detail Login/ })).toHaveCount(0);
     await page.getByRole("button", { name: "取消" }).click();
     await expect(dialogContent(page, { name: /编辑密码/ })).toHaveCount(0);
-    await page.getByRole("button", { name: "编辑登录项" }).click();
+    await chooseItemAction(page, 'edit');
     await expect(dialogContent(page, { name: /编辑密码/ })).toBeVisible();
     await page.getByRole("button", { name: "取消" }).click();
     await expect(dialogContent(page, { name: /Detail Login/ })).toHaveCount(0);

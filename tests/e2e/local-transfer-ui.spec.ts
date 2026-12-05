@@ -1,3 +1,4 @@
+import { chooseItemAction, openItemMenu } from './fixtures/item-menu';
 import { expect, test, type Page, type BrowserContext, type Download, type Locator } from '@playwright/test';
 import path from 'node:path';
 import { readFile } from 'node:fs/promises';
@@ -50,7 +51,7 @@ test('local files and project copy use the real extension runtime and survive Ed
       { ...common, id: 'folder-anchor', title: 'Folder anchor', passwordGroupId: undefined, categoryId: 8, categoryName: 'Destination' }
     ] });
     await page.reload();
-    await page.getByRole('button', { name: '管理 Local source 的附件', exact: true }).first().click();
+    await chooseItemAction(page, 'attachments', 'Local source');
     let attachments = dialogContent(page, { name: '附件 · Local source' });
     await expect(attachments).toContainText('附件随本地密码库加密保存。');
     await expect(attachments).not.toContainText('KeePass');
@@ -101,7 +102,7 @@ test('local files and project copy use the real extension runtime and survive Ed
     const filter = page.getByRole('dialog', { name: '筛选密码库', exact: true });
     await filter.locator('.folder-scope-list button').filter({ hasText: 'Destination' }).click();
     await filter.getByRole('button', { name: '完成', exact: true }).click();
-    const manageCopy = page.getByRole('button', { name: '管理 Local source 的附件', exact: true });
+    const manageCopy = (await openItemMenu(page, 'Local source')).locator('[data-context-action="attachments"]');
     await expect(manageCopy).toHaveCount(1);
     await manageCopy.click();
     attachments = dialogContent(page, { name: '附件 · Local source' });

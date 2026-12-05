@@ -1,5 +1,7 @@
+import { launchTestContext } from './fixtures/edge';
+import { chooseItemAction } from './fixtures/item-menu';
 import { chooseOption, dialogContent, editorTypeControl } from "./fixtures/material";
-import { chromium, expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import path from "node:path";
 
 async function openLoginEditor(manager: Page): Promise<void> {
@@ -12,7 +14,7 @@ test("manager edits Android Wi-Fi SSH key and barcode records with local QR oper
   const extensionPath = path.resolve("dist");
   let context: BrowserContext | undefined;
   try {
-    context = await chromium.launchPersistentContext(testInfo.outputPath("special-records-profile"), {
+    context = await launchTestContext(testInfo.outputPath("special-records-profile"), {
       channel: "chromium",
       headless: true, locale: "zh-CN",
       args: [`--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`]
@@ -88,7 +90,7 @@ test("manager edits Android Wi-Fi SSH key and barcode records with local QR oper
     expect(barcode).toMatchObject({ loginType: "BARCODE", password: "MONICA-123456789" });
     await manager.reload();
     await manager.getByRole("navigation", { name: "主导航" }).getByRole("button", { name: /^登录项/ }).click();
-    await manager.locator(".vault-list-card .item-card").filter({ hasText: "Membership Barcode" }).getByRole("button", { name: "编辑登录项" }).click();
+    await chooseItemAction(manager.locator(".vault-list-card .item-card").filter({ hasText: "Membership Barcode" }), 'edit');
     {
       const section = manager.locator('.special-transfer-bar');
       await section.getByRole("radio", { name: "Code 128" }).check();
