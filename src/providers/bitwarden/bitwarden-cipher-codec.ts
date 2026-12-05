@@ -979,6 +979,7 @@ function optionalPositiveOrZeroInteger(value: string): number | undefined {
 
 /** Bitwarden's native FIDO2 format has implicit BE=true and no field for BE=false. */
 export function assertWritableBitwardenPasskey(item: PasskeyItem): void {
+  if (item.privateKeyPkcs8?.startsWith('monica-passkey-blobs-v1:')) throw new Error('Bitwarden 无法保留此 Passkey 的 PRF、credBlob 或 largeBlob 材料，请保留在当前密码库。');
   if (item.backupEligible === false) throw new Error('此 Passkey 注册时不允许备份，Bitwarden 无法保留该注册标志；请保留在当前密码库。');
   if (item.algorithm !== -7) throw new Error('当前只能把 ES256 Passkey 保存到 Bitwarden。');
   if (!Number.isInteger(item.signCount) || item.signCount < 0 || item.signCount > 0xffffffff)

@@ -1,3 +1,4 @@
+import { DEFAULT_GENERATOR_PREFERENCES } from '../../src/core/generator-preferences';
 import { chromium, expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { cp, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -79,6 +80,7 @@ test('published vault retains every stored field, attachment and existing Passke
   const attachment=Buffer.from('Synthetic attachment bytes\u0000\u00ff🗃️');
   state.localItemAttachments=[{itemId:note.id,attachmentId:'synthetic-upgrade-attachment',fileName:'合成附件.bin',mediaType:'application/octet-stream',sizeBytes:attachment.length,sha256:createHash('sha256').update(attachment).digest('hex'),dataBase64:attachment.toString('base64'),protected:true}];
   state.localTransferFolders=[{categoryId:7,categoryName:'合成文件夹',origin:'synthetic-upgrade-folder'}];
+  state.settings.autoLockMinutes=30;
   state.settings.autofillBlockedHosts=['blocked.example.test'];state.settings.saveBlockedHosts=['no-save.example.test'];
   for(const kind of ['monica-webdav','keepass'] as const) state.providers.push({id:'retained-'+kind,kind,name:'Retained '+kind,enabled:false,isDefaultSaveTarget:false,config:{url:'https://vault.example.test',username:'synthetic',password:'synthetic-source-password',fileName:'synthetic.kdbx'}});
 
@@ -99,6 +101,12 @@ test('published vault retains every stored field, attachment and existing Passke
     async function exportedState(page:Page) {
       const exported=await send(page,{type:'VAULT_AUTHENTICATED_EXPORT',input:{format:'encrypted',masterPassword:password,backupPassword:password,confirmed:true}});
       const derived=await deriveVaultKey(password,exported.backup.envelope.kdf);return decryptVaultState(exported.backup.envelope,derived.key);
+    }
+    const preferences = { generator_preferences_v1: { ...DEFAULT_GENERATOR_PREFERENCES, selectedGenerator: 'PIN', pinLength: 10 }, 'monica.clipboard.preferences.v1': { enabled: true, seconds: 120 }, 'monica.autofill.inline.enabled': false };
+    await page.evaluate(async preferences => { localStorage.setItem('monica.scheme', 'dark'); localStorage.setItem('monica.palette', 'ocean'); await chrome.storage.local.set(preferences); }, preferences);
+    async function verifyPreferences(page: Page) {
+      const observed = await page.evaluate(async keys => ({ scheme: localStorage.getItem('monica.scheme'), palette: localStorage.getItem('monica.palette'), values: await chrome.storage.local.get(keys) }), Object.keys(preferences));
+      expect(observed).toEqual({ scheme: 'dark', palette: 'ocean', values: preferences });
     }
     const baseline=await exportedState(page);
     expect(baseline.items).toHaveLength(state.items.length);
@@ -121,9 +129,9 @@ test('published vault retains every stored field, attachment and existing Passke
       await reopened.goto(`${base}/index.html`);
       expect((await send(reopened, { type: 'RUNTIME_INFO' })).buildId).not.toBe(oldRuntime.buildId);
     }).toPass({ timeout: 20_000 });
-    expect(await fingerprint(reopened)).toBe(before);
+    expect(await fingerprint(reopened)).toBe(before); await verifyPreferences(reopened);
 
-    const wrong=await reopened.evaluate(()=>chrome.runtime.sendMessage({type:'VAULT_UNLOCK',masterPassword:'Wrong synthetic upgrade password'}));expect(wrong.ok).toBe(false);expect(await fingerprint(reopened)).toBe(before);
+    const wrong=await reopened.evaluate(()=>chrome.runtime.sendMessage({type:'VAULT_UNLOCK',masterPassword:'Wrong synthetic upgrade password'}));expect(wrong.ok).toBe(false);expect(await fingerprint(reopened)).toBe(before); await verifyPreferences(reopened);
     await send(reopened, { type: 'VAULT_UNLOCK', masterPassword: password });
     await reopened.reload();
     await expect(reopened.getByText('Synthetic retained note', { exact: true }).first()).toBeVisible();
@@ -143,6 +151,7 @@ test('published vault retains every stored field, attachment and existing Passke
     expect(await fingerprint(moved)).toBe(migratedFingerprint);
     await send(moved, { type: 'VAULT_UNLOCK', masterPassword: password });
 
+    await verifyPreferences(moved);
     const cold=await exportedState(moved);
     await moved.reload();
     await expect(moved.getByText('Synthetic retained note', { exact: true }).first()).toBeVisible();

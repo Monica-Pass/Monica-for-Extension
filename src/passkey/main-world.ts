@@ -1,3 +1,4 @@
+import { serializeAssertionExtensions } from './assertion-extensions';
 import { publicKeyCredential } from "./credential-response";
 import { OPEN_SHADOW_ROOT_EVENT } from "../content/shadow-bridge";
 import { requestedPasskeyExtensionNames, shouldInterceptPasskeyCreate, shouldInterceptPasskeyGet } from "./interception-policy";
@@ -62,7 +63,7 @@ if (navigator.credentials && !(navigator.credentials as CredentialsContainer & {
       externalOnly
     })) return nativeGet(options);
     try {
-      const result = await bridge({ operation: "get", challenge: encode(pk.challenge), rpId: pk.rpId, allowCredentialIds: allow.map((item) => encode(item.id)), userVerification: pk.userVerification, timeoutMs: normalizeTimeout(pk.timeout) }, normalizeTimeout(pk.timeout), (options as CredentialRequestOptions & { signal?: AbortSignal }).signal);
+      const result = await bridge({ operation: "get", challenge: encode(pk.challenge), rpId: pk.rpId, allowCredentialIds: allow.map((item) => encode(item.id)), extensions: serializeAssertionExtensions(pk.extensions, allow.map(item => encode(item.id))), userVerification: pk.userVerification, timeoutMs: normalizeTimeout(pk.timeout) }, normalizeTimeout(pk.timeout), (options as CredentialRequestOptions & { signal?: AbortSignal }).signal);
       return publicKeyCredential(result);
     } catch (error) {
       if (error instanceof DOMException && error.name === "NotSupportedError") return nativeGet(options);

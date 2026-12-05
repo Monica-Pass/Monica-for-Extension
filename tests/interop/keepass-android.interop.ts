@@ -41,11 +41,16 @@ const JVM_ANDROID_SOURCES = [
   "data/model/SshKeyModels.kt",
   "utils/KeePassFieldReferenceResolver.kt",
   "data/PasskeyEntry.kt", "data/SecureItem.kt", "data/LocalKeePassDatabase.kt",
+  "data/DatabaseDisplayOrder.kt",
   "keepass/KeePassChangeSet.kt", "keepass/KeePassSecureItemPhotoAttachments.kt",
   "keepass/KeePassPasskeySyncCodec.kt", "utils/KeePassCodecSupport.kt",
   "keepass/KeePassXmlContentParser.kt", "keepass/KeePassKotpassXmlReader.java",
   "keepass/KeePassNativeKdf.kt", "keepass/KeePassNativeAesKdf.kt", "rustcore/RustKeePassKdfCore.kt",
-  "passkey/PasskeyPrivateKeySupport.kt"
+  "passkey/PasskeyPrivateKeySupport.kt", "passkey/PasskeyBlobMaterial.kt", "passkey/PasskeyPrf.kt",
+  "credentialexchange/CxfCredentialCodec.kt", "credentialexchange/InvalidPasskeyField.kt",
+  "credentialexchange/CxfTotpExport.kt", "credentialexchange/CxfPasskeyMaterial.kt",
+  "passkey/PasskeyCredentialIdCodec.kt", "util/TotpDataResolver.kt", "data/model/SecureItemModels.kt",
+  "data/model/BoardingPassBarcode.kt", "util/TotpUriParser.kt", "util/TotpImportTitle.kt"
 ];
 
 interface SupportedVariant {
@@ -95,7 +100,9 @@ describe("KeePass current Android and browser KDBX interoperability", () => {
     const sourceHashes = Object.fromEntries(await Promise.all(JVM_ANDROID_SOURCES.map(async file => [file, sha256Hex(await readFile(join(coreSources, file)))])));
     const tempParent = join(extensionRoot, ".tmp", "keepass-android-interop");
     await mkdir(tempParent, { recursive: true });
-    const runRoot = await mkdtemp(join(tempParent, "run-"));
+    const runRoot = process.env.MONICA_KEEPASS_INTEROP_RUN_ROOT
+      ? await realpath(process.env.MONICA_KEEPASS_INTEROP_RUN_ROOT) : await mkdtemp(join(tempParent, "run-"));
+    if (dirname(runRoot).toLowerCase() !== (await realpath(tempParent)).toLowerCase() || !basename(runRoot).startsWith('run-')) throw new Error('Unexpected interoperability workspace');
     let primaryError: unknown;
     let evidence: Record<string, unknown> | undefined;
     try {

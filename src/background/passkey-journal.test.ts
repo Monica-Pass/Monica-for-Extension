@@ -27,6 +27,29 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe('Passkey journal across worker suspension and interrupted commits', () => {
+  it('protects PRF/blob responses, recovers in the same session and rejects lock, tampering or a new session', async () => {
+    stored['monica.secureVault.session.v1'] = { id: 'session-one', rawKey: Buffer.alloc(32, 9).toString('base64'), expiresAt: Date.now() + 60000 };
+    const row = { ...receipt('get'), vaultSessionId: 'session-one', expiresAt: Date.now() + 10000 };
+    if (row.result.operation !== 'get') throw new Error('Unexpected operation');
+    row.result.clientExtensionResults = { prf: { results: { first: 'synthetic-derived-secret' } }, largeBlob: { blob: 'synthetic-blob-secret' } };
+    const runtime = journal(); await runtime.persistPasskeyCompletionReceipt(row); await runtime.promotePasskeyCompletionReceipt(row);
+    expect(JSON.stringify(stored)).not.toContain('synthetic-derived-secret');
+    expect(JSON.stringify(stored)).not.toContain('synthetic-blob-secret');
+    expect((await journal().loadPasskeyCompletionReceipt(row.id))?.result).toEqual(row.result);
+    const protectedRow = structuredClone(stored[PASSKEY_COMPLETION_PREFIX + row.id]) as Record<string, unknown>;
+    stored[PASSKEY_COMPLETION_PREFIX + row.id] = { ...protectedRow, origin: 'https://other.test' };
+    expect(await journal().loadPasskeyCompletionReceipt(row.id)).toBeUndefined();
+    stored[PASSKEY_COMPLETION_PREFIX + row.id] = { ...protectedRow, status: 'prepared' };
+    expect(await journal().loadPasskeyCompletionReceipt(row.id)).toBeUndefined();
+    stored[PASSKEY_COMPLETION_PREFIX + row.id] = { ...protectedRow, expiresAt: Date.now() + 999999 };
+    expect(await journal().loadPasskeyCompletionReceipt(row.id)).toBeUndefined();
+    stored[PASSKEY_COMPLETION_PREFIX + row.id] = protectedRow;
+    (stored['monica.secureVault.session.v1'] as { id: string }).id = 'session-two';
+    expect(await runtime.loadPasskeyCompletionReceipt(row.id)).toBeUndefined();
+    stored[PASSKEY_COMPLETION_PREFIX + row.id] = protectedRow;
+    delete stored['monica.secureVault.session.v1'];
+    expect(await journal().loadPasskeyCompletionReceipt(row.id)).toBeUndefined();
+  });
   it('retains the exact prepared registration when native commit is unknown', async () => {
     const row = receipt(); stored[PASSKEY_COMPLETION_PREFIX + row.id] = row;
     getItem.mockRejectedValue(new Mdbx2LocalWritePendingError());

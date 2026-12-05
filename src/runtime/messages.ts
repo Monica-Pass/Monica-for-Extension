@@ -1,3 +1,4 @@
+import type { PasskeyAssertionExtensions, PasskeyExtensionResults } from '../passkey/assertion-extensions';
 import type { LoginSummaryQuery } from '../autofill/login-summaries';
 import type { LoginItem, ProviderAccount, ProviderConflict, ProviderConflictResolution, ProviderDiagnosticExport, VaultItem } from "../core/model";
 export type { Mdbx2PendingMove } from "../providers/mdbx2/mdbx2-batch-transfer-coordinator";
@@ -106,7 +107,7 @@ export interface SteamPendingLogin {
 
 export type PasskeyRequest =
   | { operation: "create"; challenge: string; rpId?: string; rpName: string; userId: string; userName: string; userDisplayName: string; algorithms: number[]; excludeCredentialIds: string[]; discoverable?: boolean; userVerificationRequired?: boolean; credProps?: boolean; timeoutMs?: number }
-  | { operation: "get"; challenge: string; rpId?: string; allowCredentialIds: string[]; userVerification?: "required" | "preferred" | "discouraged"; timeoutMs?: number };
+  | { operation: "get"; challenge: string; rpId?: string; allowCredentialIds: string[]; extensions?: PasskeyAssertionExtensions; userVerification?: "required" | "preferred" | "discouraged"; timeoutMs?: number };
 
 export interface PasskeyPromptContext {
   candidateId: string;
@@ -139,7 +140,7 @@ export interface PasskeyVerificationContext {
 
 export type PasskeyResult =
   | { operation: "create"; id: string; rawId: string; response: { clientDataJSON: string; attestationObject: string; authenticatorData: string; publicKey: string; publicKeyAlgorithm: -7 | -257 }; clientExtensionResults: { credProps?: { rk: boolean } } }
-  | { operation: "get"; id: string; rawId: string; response: { clientDataJSON: string; authenticatorData: string; signature: string; userHandle: string } };
+  | { operation: "get"; id: string; rawId: string; clientExtensionResults?: PasskeyExtensionResults; response: { clientDataJSON: string; authenticatorData: string; signature: string; userHandle: string } };
 
 export type BitwardenConnectResult =
   | { status: "authenticated"; providerId: string }

@@ -112,7 +112,7 @@ for (const surface of ["index.html", "popup.html"]) {
       const resolved = await realpath(fixtureRoot);
       const tempRoot = await realpath(tmpdir());
       if (path.dirname(resolved).toLowerCase() !== tempRoot.toLowerCase() || !path.basename(resolved).startsWith("monica-upgrade-")) unexpectedProfile = true;
-      else await rm(resolved, { recursive: true, force: true, maxRetries: 3 });
+      else if (process.env.MONICA_E2E_RETAIN_FIXTURES !== '1') await rm(resolved, { recursive: true, force: true, maxRetries: 3 });
     }
     if (unexpectedProfile) throw new Error("Unexpected upgrade fixture path");
   });

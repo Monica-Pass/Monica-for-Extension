@@ -1,8 +1,11 @@
+import { unpackPasskeyMaterial, readPasskeyLargeBlob } from './extension-material';
 import { parsePortablePasskeyPrivateKey, portablePasskeyKeyMatchesAlgorithm } from './private-key-portability';
 
 /** Shared by capability inspection and the real signer; inspection never returns a key to UI. */
 export async function importPasskeySigningKey(material: string, algorithm: number): Promise<CryptoKey> {
-  const portable = parsePortablePasskeyPrivateKey(material);
+  const parts = unpackPasskeyMaterial(material);
+  if (parts.fields?.largeBlob) (await readPasskeyLargeBlob(parts.fields.largeBlob)).fill(0);
+  const portable = parsePortablePasskeyPrivateKey(parts.key);
   if (!portablePasskeyKeyMatchesAlgorithm(portable, algorithm)) throw new DOMException('Invalid Passkey private key', 'DataError');
   const parameters = algorithm === -7 ? { name: 'ECDSA', namedCurve: 'P-256' }
     : algorithm === -8 ? { name: 'Ed25519' }

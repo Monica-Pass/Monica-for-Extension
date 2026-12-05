@@ -350,6 +350,7 @@ export interface PasskeyItem extends VaultItemBase {
   /** Original Bitwarden KeyAlgorithm text, retained for lossless round-trips. */
   keyAlgorithm?: string;
   publicKey: string;
+  /** PKCS#8, or Android's protected monica-passkey-blobs-v1 bundle. Never unwrap in key-only exporters. */
   privateKeyPkcs8?: string;
   /** Non-secret projection of an unresolved device reference; never grants signing capability. */
   keyMaterialHint?: "device-reference";

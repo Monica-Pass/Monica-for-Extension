@@ -1,3 +1,4 @@
+import { parsePortablePasskeyMaterial } from '../../passkey/extension-material';
 import { profileValues, CARD_NAMES, PROFILE_EXTRAS, ADDRESS_EXTRAS } from "../../core/profile-fields";
 import { androidTransportFields, readAndroidUrlRules } from '../../core/url-rules';
 import { readWalletPassData } from '../../core/wallet-pass';
@@ -26,7 +27,7 @@ import {
   serializeSecureCustomFields
 } from "../monica-item-data";
 import { inspectZipArchive, safeUnzipSync, validateUncompressedZipEntries } from "./zip-safety";
-import { parsePortablePasskeyPrivateKey, portablePasskeyKeyMatchesAlgorithm } from "../../passkey/private-key-portability";
+import { portablePasskeyKeyMatchesAlgorithm } from "../../passkey/private-key-portability";
 
 export interface AndroidBackupCodecOptions {
   allowPortablePasskeys?: boolean;
@@ -585,7 +586,7 @@ export function androidRecordToItem(path: string, raw: Record<string, unknown>, 
 
   if (kindFolder === "passkeys") {
     if (raw.signCount != null && optionalNumber(raw.signCount) === undefined) return opaqueAndroidRecord(path, raw, providerId, "Passkey 签名计数超出当前客户端范围，仅可读取原始数据。");
-    const portableKey = options.allowPortablePasskeys ? parsePortablePasskeyPrivateKey(raw.privateKeyAlias) : undefined;
+    const portableKey = options.allowPortablePasskeys ? parsePortablePasskeyMaterial(raw.privateKeyAlias) : undefined;
     return {
       ...base,
       kind: "passkey",
@@ -610,7 +611,7 @@ export function androidRecordToItem(path: string, raw: Record<string, unknown>, 
       boundPasswordId: optionalNumber(raw.boundPasswordId),
       passkeyMode: normalizePasskeyMode(raw.passkeyMode),
       ...(portablePasskeyKeyMatchesAlgorithm(portableKey, numberValue(raw.publicKeyAlgorithm, -7))
-        ? { privateKeyPkcs8: portableKey.pkcs8Base64, sourceMode: "browser-local" as const }
+        ? { privateKeyPkcs8: portableKey.material, sourceMode: "browser-local" as const }
         : { sourceMode: "android-metadata-only" as const, keyMaterialHint: passkeyKeyMaterialHint(raw.privateKeyAlias) })
     } satisfies PasskeyItem;
   }
@@ -1336,8 +1337,8 @@ function serializeAndroidItem(item: VaultItem, original?: Record<string, unknown
       setChanged("boundPasswordId", item.boundPasswordId ?? null, item.boundPasswordId, previous?.boundPasswordId);
       setChanged("passkeyMode", item.passkeyMode || "BW_COMPAT", item.passkeyMode, previous?.passkeyMode);
       setChanged("notes", item.notes, item.notes, previous?.notes);
-      const portableKey = options.allowPortablePasskeys ? parsePortablePasskeyPrivateKey(item.privateKeyPkcs8) : undefined;
-      const portableValue = portablePasskeyKeyMatchesAlgorithm(portableKey, item.algorithm) ? portableKey.pkcs8Base64 : "";
+      const portableKey = options.allowPortablePasskeys ? parsePortablePasskeyMaterial(item.privateKeyPkcs8) : undefined;
+      const portableValue = portablePasskeyKeyMatchesAlgorithm(portableKey, item.algorithm) ? portableKey.material : "";
       if (portableValue) raw.privateKeyAlias = portableValue;
       else if (original && sameValue(item.privateKeyPkcs8, previous?.privateKeyPkcs8)) { /* Existing metadata is retained byte-for-byte; it does not acquire signing capability. */ }
       else if (options.allowMetadataOnlyPasskeys) raw.privateKeyAlias = "";

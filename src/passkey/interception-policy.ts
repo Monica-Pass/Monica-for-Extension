@@ -38,6 +38,6 @@ export function shouldInterceptPasskeyGet(input: PasskeyGetInterceptionInput): b
   return input.topLevel
     && input.mediation !== "conditional"
     && input.mediation !== "silent"
-    && input.extensionNames.length === 0
+    && input.extensionNames.every(name => ['prf', 'getCredBlob', 'largeBlob'].includes(name))
     && !input.externalOnly;
 }

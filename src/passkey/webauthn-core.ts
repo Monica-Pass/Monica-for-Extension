@@ -1,3 +1,6 @@
+import { evaluateAssertionExtensions, validateAssertionExtensions, type PasskeyAssertionExtensions, type PasskeyExtensionResults } from './assertion-extensions';
+import { unpackPasskeyMaterial } from './extension-material';
+import { normalizeCredentialId } from './source-policy';
 import { parse as parseDomain } from "tldts";
 import { assertPasskeyCounter } from "./ownership-policy";
 import { selectPasskeyRegistrationAlgorithm, type PasskeyRegistrationAlgorithm } from "./registration-policy";
@@ -50,6 +53,8 @@ export interface PasskeyAssertionInput {
   credentialId: string;
   userHandle: string;
   privateKeyPkcs8: string;
+  extensions?: PasskeyAssertionExtensions;
+  allowCredentialIds?: string[];
   /** Defaults to ES256 for existing callers; imported credentials must pass their COSE ID. */
   algorithm?: number;
   /** Exact counter authorized by the source policy; positive counters must already be committed. */
@@ -115,7 +120,7 @@ export async function createPasskey(input: PasskeyCreateInput): Promise<PasskeyC
   };
 }
 
-export async function createAssertion(input: PasskeyAssertionInput): Promise<{ response: { clientDataJSON: string; authenticatorData: string; signature: string; userHandle: string }; signCount: number }> {
+export async function createAssertion(input: PasskeyAssertionInput): Promise<{ response: { clientDataJSON: string; authenticatorData: string; signature: string; userHandle: string }; signCount: number; clientExtensionResults?: PasskeyExtensionResults }> {
   const rpId = validateRpId(input.origin, input.rpId);
   assertChallenge(input.challenge);
   const algorithm = input.algorithm ?? -7;
@@ -128,8 +133,12 @@ export async function createAssertion(input: PasskeyAssertionInput): Promise<{ r
   const rpHash = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(rpId)));
   const backupEligible = input.backupEligible !== false;
   const backupState = backupEligible && input.backupState !== false;
-  const flags = 0x01 | (backupEligible ? 0x08 : 0) | (backupState ? 0x10 : 0) | (input.userVerified ? 0x04 : 0);
-  const authenticatorData = concat(rpHash, Uint8Array.of(flags), uint32(nextCount));
+  const requested = validateAssertionExtensions(input.extensions, input.allowCredentialIds ?? []);
+  const extensionOutput = await evaluateAssertionExtensions(unpackPasskeyMaterial(input.privateKeyPkcs8).fields, requested, normalizeCredentialId(input.credentialId), input.userVerified === true);
+  const signedExtensions = extensionOutput.credentialBlob ? encodeCbor(new Map([['credBlob', extensionOutput.credentialBlob]])) : new Uint8Array();
+  extensionOutput.credentialBlob?.fill(0);
+  const flags = (signedExtensions.length ? 0x80 : 0) | 0x01 | (backupEligible ? 0x08 : 0) | (backupState ? 0x10 : 0) | (input.userVerified ? 0x04 : 0);
+  const authenticatorData = concat(rpHash, Uint8Array.of(flags), uint32(nextCount), signedExtensions);
   const clientDataJSON = clientData("webauthn.get", input.challenge, input.origin);
   const clientHash = new Uint8Array(await crypto.subtle.digest("SHA-256", arrayBuffer(clientDataJSON)));
   const signatureAlgorithm = algorithm === -7 ? { name: "ECDSA", hash: "SHA-256" }
@@ -142,7 +151,8 @@ export async function createAssertion(input: PasskeyAssertionInput): Promise<{ r
       signature: toBase64Url(algorithm === -7 ? ecdsaRawToDer(rawSignature) : rawSignature),
       userHandle: input.userHandle
     },
-    signCount: nextCount
+    signCount: nextCount,
+    ...(Object.keys(extensionOutput.results).length ? { clientExtensionResults: extensionOutput.results } : {})
   };
 }
 

@@ -80,9 +80,9 @@ test('locked RSA registration and login resume with one scoped password verifica
     await expect(security.locator('html')).toHaveAttribute('data-palette', 'sakura');
     await expect(security.locator('html')).toHaveAttribute('data-theme', 'light');
     const paletteColors = [
-      ['nothing', '#1a1a1a', '#ffffff'], ['monica', '#0b6f69', '#8de8dc'],
-      ['ocean', '#1769aa', '#a9c7ff'], ['forest', '#2f6b3f', '#b5d7b2'],
-      ['sakura', '#9d405f', '#ffb1c8'], ['amber', '#7c5a00', '#ffdc7a']
+      ['nothing', '#1a1a1a', '#ffffff'], ['monica', '#0b6f69', '#7be2d4'],
+      ['ocean', '#1565a8', '#9ecaff'], ['forest', '#2b6a3c', '#a8d9aa'],
+      ['sakura', '#9a3d5d', '#ffb0c8'], ['amber', '#7b5800', '#ffd96e']
     ];
     // Change preferences in the manager while the real verification request remains open.
     for (const [palette, light, dark] of paletteColors) {

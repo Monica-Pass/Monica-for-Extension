@@ -484,11 +484,11 @@ export function createPasskeyRuntime(deps: Dependencies) {
                 signatureCounter = item.signCount;
             }
             await assertPasskeyDocumentCurrent(activePending);
-            const assertion = await createAssertion({ origin: activePending.origin, challenge: activePending.request.challenge, rpId: activePending.rpId, credentialId: item.credentialId, userHandle: item.userHandle, privateKeyPkcs8: item.privateKeyPkcs8!, algorithm: item.algorithm, signCount: signatureCounter, backupEligible: item.backupEligible, backupState: item.backupState, userVerified });
+            const assertion = await createAssertion({ origin: activePending.origin, challenge: activePending.request.challenge, rpId: activePending.rpId, credentialId: item.credentialId, userHandle: item.userHandle, privateKeyPkcs8: item.privateKeyPkcs8!, algorithm: item.algorithm, signCount: signatureCounter, backupEligible: item.backupEligible, backupState: item.backupState, userVerified, extensions: activePending.request.extensions, allowCredentialIds: activePending.request.allowCredentialIds });
             if (cancelledPasskeyRequests.has(candidateId))
                 throw new PasskeyCancelledError("Passkey 请求已取消。");
             const id = normalizeCredentialId(item.credentialId);
-            const result: PasskeyResult = { operation: "get", id, rawId: id, response: assertion.response };
+            const result: PasskeyResult = { operation: "get", id, rawId: id, response: assertion.response, clientExtensionResults: assertion.clientExtensionResults };
             preparedReceipt = {
                 vaultSessionId: assertionSessionId,
                 requestExpiresAt: activePending.expiresAt,

@@ -1,3 +1,4 @@
+import { parsePortablePasskeyMaterial, packPasskeyMaterial, unpackPasskeyMaterial } from '../../passkey/extension-material';
 import { passkeyKeyMaterialHint } from '../../passkey/private-key-portability';
 import { parseLosslessJson, jsonScalarText } from "../../core/lossless-json";
 import { androidTransportFields } from '../../core/url-rules';
@@ -6,7 +7,7 @@ import type { ProviderReference, TotpItem, VaultItem } from "../../core/model";
 import { exportSteamMaFile, parseSteamMaFile } from "../../core/steam-mafile";
 import { androidRecordToItem, vaultItemToAndroidRecord } from "../webdav/android-backup-codec";
 import type { Mdbx2ObjectRecord, Mdbx2ObjectUpsertInput } from "./native-contract";
-import { parsePortablePasskeyPrivateKey, portablePasskeyKeyMatchesAlgorithm } from "../../passkey/private-key-portability";
+import { portablePasskeyKeyMatchesAlgorithm } from "../../passkey/private-key-portability";
 import { apiTokenFromPayload, apiTokenValidationError, serializeApiTokenPayload, serializeApiTokenMetadata } from "../../core/api-token";
 
 export interface Mdbx2ObjectMetadata {
@@ -97,9 +98,16 @@ export function decodeMdbx2Object(
   if (item.kind === "login") item.boundNoteEntryId = typeof payload.bound_note_entry_id === "string" ? payload.bound_note_entry_id || undefined : undefined;
   if (item.kind === "login") item.ssoRefLogicalId = typeof payload.sso_ref_logical_id === "string" ? payload.sso_ref_logical_id || undefined : undefined;
   if (item.kind === "passkey") {
-    const portableKey = parsePortablePasskeyPrivateKey(payload.private_key_alias);
+    let material = payload.private_key_alias;
+    if (payload.fido2_extensions !== undefined) {
+      try { material = packPasskeyMaterial(String(material), payload.fido2_extensions); }
+      catch { return decodeOpaqueMdbxObject(record, metadata, providerId, 'Passkey 扩展材料不受支持，仅可安全查看。', payload); }
+    }
+    const portableKey = parsePortablePasskeyMaterial(material);
+    if (!portableKey && typeof material === 'string' && material.startsWith('monica-passkey-blobs-v1:'))
+      return decodeOpaqueMdbxObject(record, metadata, providerId, 'Passkey 扩展材料不受支持，仅可安全查看。', payload);
     const usable = portablePasskeyKeyMatchesAlgorithm(portableKey, item.algorithm);
-    item.privateKeyPkcs8 = usable ? portableKey.pkcs8Base64 : undefined;
+    item.privateKeyPkcs8 = usable ? portableKey.material : undefined;
     item.keyMaterialHint = usable ? undefined : passkeyKeyMaterialHint(payload.private_key_alias);
     item.sourceMode = usable ? "browser-local" : "android-metadata-only";
   }
@@ -239,7 +247,10 @@ export function encodeMdbx2Object(
     payload.user_display_name = item.userDisplayName;
     payload.public_key_algorithm = item.algorithm;
     payload.public_key = item.publicKey;
-    payload.private_key_alias = item.privateKeyPkcs8 || originalPayload.private_key_alias || "";
+    const material = item.privateKeyPkcs8 ? unpackPasskeyMaterial(item.privateKeyPkcs8) : undefined;
+    payload.private_key_alias = material?.key || originalPayload.private_key_alias || '';
+    if (material?.fields) payload.fido2_extensions = material.fields;
+    else if (material && originalPayload.fido2_extensions !== undefined) throw new Error('不能移除 Passkey 扩展材料。');
     payload.transports = (item.transports || []).join(",");
     payload.aaguid = item.aaguid || "";
     payload.sign_count = item.signCount;

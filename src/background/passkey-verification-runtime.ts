@@ -19,7 +19,7 @@ export function createPasskeyVerificationRuntime(deps: Dependencies) {
     const passkeyUserVerification = new PasskeyUserVerification(password => deps.service.verifyMasterPasswordForPasskey(password));
     function passkeyRequiresUserVerification(request: PasskeyRequest): boolean {
         // WebAuthn defaults userVerification to "preferred", which an authenticator that can verify must honour.
-        return request.operation === "create" ? request.userVerificationRequired !== false : request.userVerification !== "discouraged";
+        return request.operation === "create" ? request.userVerificationRequired !== false : request.userVerification !== "discouraged" || Boolean(request.extensions && Object.keys(request.extensions).length);
     }
     async function assertPasskeyUserVerificationAvailable(): Promise<string> {
         if (await deps.service.protectionModeForRuntime() === "master-password")

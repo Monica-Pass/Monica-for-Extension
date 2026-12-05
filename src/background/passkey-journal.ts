@@ -1,3 +1,4 @@
+import { protectPasskeyReceipt, unprotectPasskeyReceipt, type StoredPasskeyReceipt } from './passkey-receipt-protection';
 import { normalizeCredentialId } from "../passkey/source-policy";
 import { VaultLockedError } from "../security/secure-vault-service";
 import { Mdbx2LocalWritePendingError } from '../providers/mdbx2/local-write-coordinator';
@@ -13,7 +14,7 @@ interface Dependencies {
 }
 export function createPasskeyJournal(deps: Dependencies) {
     const pendingPasskeyRequests = new Map<string, PendingPasskeyRequest>();
-    const passkeyCompletionReceipts = new Map<string, PasskeyCompletionReceipt>();
+    const passkeyCompletionReceipts = new Map<string, StoredPasskeyReceipt>();
     function pendingPasskeyStorageKey(candidateId: string): string {
         return `${PASSKEY_PENDING_PREFIX}${candidateId}`;
     }
@@ -48,14 +49,16 @@ export function createPasskeyJournal(deps: Dependencies) {
         await chrome.storage.session.remove(pendingPasskeyStorageKey(candidateId));
     }
     async function persistPasskeyCompletionReceipt(receipt: PasskeyCompletionReceipt): Promise<void> {
-        passkeyCompletionReceipts.set(receipt.id, receipt);
-        await chrome.storage.session.set({ [passkeyCompletionStorageKey(receipt.id)]: receipt });
+        const stored = await protectPasskeyReceipt(receipt);
+        passkeyCompletionReceipts.set(receipt.id, stored);
+        await chrome.storage.session.set({ [passkeyCompletionStorageKey(receipt.id)]: stored });
     }
     async function refreshPasskeyCompletionReceipt(receipt: PasskeyCompletionReceipt, status = receipt.status): Promise<PasskeyCompletionReceipt> {
         const refreshed = { ...receipt, status, expiresAt: Date.now() + PASSKEY_COMPLETION_TTL_MS };
-        passkeyCompletionReceipts.set(receipt.id, refreshed);
+        const stored = await protectPasskeyReceipt(refreshed);
+        passkeyCompletionReceipts.set(receipt.id, stored);
         try {
-            await chrome.storage.session.set({ [passkeyCompletionStorageKey(receipt.id)]: refreshed });
+            await chrome.storage.session.set({ [passkeyCompletionStorageKey(receipt.id)]: stored });
         }
         catch {
             // Keep the recoverable receipt in memory; a later query can retry persistence.
@@ -75,23 +78,28 @@ export function createPasskeyJournal(deps: Dependencies) {
         return refreshPasskeyCompletionReceipt(receipt, commitState === "committed" ? "committed" : "prepared");
     }
     async function loadPasskeyCompletionReceipt(candidateId: string): Promise<PasskeyCompletionReceipt | undefined> {
+        const restore = async (stored: StoredPasskeyReceipt) => {
+            try { return await unprotectPasskeyReceipt(stored); }
+            catch { await deletePasskeyCompletionReceipt(candidateId); return undefined; }
+        };
         const cached = passkeyCompletionReceipts.get(candidateId);
         if (cached) {
-            if (cached.expiresAt <= Date.now())
-                return resolveExpiredPasskeyCompletionReceipt(cached);
-            return cached;
+            const restored = await restore(cached);
+            if (restored && restored.expiresAt <= Date.now()) return resolveExpiredPasskeyCompletionReceipt(restored);
+            return restored;
         }
         const key = passkeyCompletionStorageKey(candidateId);
-        const stored = (await chrome.storage.session.get(key))[key] as PasskeyCompletionReceipt | undefined;
+        const stored = (await chrome.storage.session.get(key))[key] as StoredPasskeyReceipt | undefined;
         if (!stored || stored.id !== candidateId) {
             if (stored)
                 await chrome.storage.session.remove(key);
             return undefined;
         }
-        if (stored.expiresAt <= Date.now())
-            return resolveExpiredPasskeyCompletionReceipt(stored);
+        const restored = await restore(stored);
+        if (!restored) return undefined;
+        if (restored.expiresAt <= Date.now()) return resolveExpiredPasskeyCompletionReceipt(restored);
         passkeyCompletionReceipts.set(candidateId, stored);
-        return stored;
+        return restored;
     }
     async function deletePasskeyCompletionReceipt(candidateId: string): Promise<void> {
         passkeyCompletionReceipts.delete(candidateId);
@@ -112,9 +120,10 @@ export function createPasskeyJournal(deps: Dependencies) {
         if (receipt.status === "committed")
             return;
         const committed = { ...receipt, status: "committed" as const };
-        passkeyCompletionReceipts.set(receipt.id, committed);
+        const stored = await protectPasskeyReceipt(committed);
+        passkeyCompletionReceipts.set(receipt.id, stored);
         try {
-            await chrome.storage.session.set({ [passkeyCompletionStorageKey(receipt.id)]: committed });
+            await chrome.storage.session.set({ [passkeyCompletionStorageKey(receipt.id)]: stored });
         }
         catch {
             // The in-memory committed receipt still closes the response/cancellation race.

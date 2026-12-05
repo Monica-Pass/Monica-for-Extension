@@ -1,3 +1,4 @@
+import { parsePortablePasskeyMaterial, unpackPasskeyMaterial } from '../../passkey/extension-material';
 import { passkeyKeyMaterialHint } from '../../passkey/private-key-portability';
 import * as kdbxweb from "kdbxweb";
 import type { PasskeyItem } from "../../core/model";
@@ -261,7 +262,7 @@ export function buildKeePassPasskeyFields(input: KeePassPasskeyWriteInput): Map<
   fields.set(KEEPASS_PASSKEY_FIELDS.data, kdbxweb.ProtectedValue.fromString(buildMonicaPasskeyPayload({ ...item, backupEligible, backupState }, existing(KEEPASS_PASSKEY_FIELDS.data))));
 
   const privateKeyPem = item.privateKeyPkcs8
-    ? pkcs8ToPem(item.privateKeyPkcs8)
+    ? pkcs8ToPem(unpackPasskeyMaterial(item.privateKeyPkcs8).key)
     : existing(KEEPASSDX_PASSKEY_FIELDS.privateKey);
   const webAuthnId = normalizeCredentialId(item.credentialId) || item.credentialId;
 
@@ -343,7 +344,7 @@ export function stripPasskeySuffix(title: string): string {
  * neither yields undefined rather than a string that would fail at signing time.
  */
 function pkcs8Base64Of(keyMaterial: string): string | undefined {
-  return parsePortablePasskeyPrivateKey(keyMaterial)?.pkcs8Base64;
+  return parsePortablePasskeyMaterial(keyMaterial)?.material;
 }
 
 /** `PasskeyPrivateKeySupport.pkcs8ToPem`: base64 in 64-character lines, no trailing newline. */

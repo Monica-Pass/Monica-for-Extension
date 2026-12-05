@@ -4,6 +4,8 @@
 
 ## 中文
 
+- 支持 Android 333 导入 Passkey 的 PRF、credBlob、largeBlob：保留完整密钥材料，支持经用户验证的 PRF、签名 credBlob 与 largeBlob 读取，响应回执加密绑定当前会话。Bitwarden 和不支持这些字段的邻近传输明确拒绝，避免材料丢失。
+
 - 收紧 Passkey 绑定与结构化详情字段：先展示网站和账号摘要，展开后逐项查看，收起即重新隐藏秘密内容；复制与显隐使用有明确标签的正式图标。恢复副本改为紧凑列表和统一密码输入，保留受保护副本、取消与删除确认。
 
 - 逐项重整二级页面与弹窗：设置、密码源、备份恢复、历史和内容编辑采用更清晰的分组与操作层级，统一正式图标并适配大字号。账号选择窗按结果数量收紧布局，单条结果的填充按钮靠近列表；保留目标网站、跨页面提示、可选关联及锁定保护。
@@ -91,6 +93,8 @@
 - 减少无变化时的重复写盘：解锁时若锁定自动填充缓存的内容与密码库摘要都未变，跳过重写；缓存损坏或内容变化仍自动重建，摘要绑定与最小化字段投影不变。自动同步重复失败不再改写密码源记录、不追加完全相同的诊断；队列中有待写修改时的重试计数、恢复回执与成功诊断同事务提交的语义保持不变。重新加载扩展并解锁后，无改动的本地库不再产生额外写入，重复同步失败不再刷穿诊断环形缓冲。
 
 ## English
+
+- Support Android 333 imported Passkey PRF, credBlob and largeBlob material: preserve complete keys, evaluate PRF after user verification, sign credBlob and read largeBlob. Protect response receipts with the current unlock session. Reject unsupported Bitwarden/nearby transfers instead of dropping material.
 
 - Compact Passkey binding metadata and structured detail fields: show site/account summaries first, reveal fields on expansion and remask secrets on collapse. Copy and visibility actions use labelled formal icons. Recovery copies use compact rows and consistent password fields, retaining protected copies, cancellation and deletion confirmation.
 

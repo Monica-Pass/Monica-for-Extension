@@ -1,4 +1,7 @@
 {
+  "Bitwarden 无法保留此 Passkey 的 PRF、credBlob 或 largeBlob 材料，请保留在当前密码库。": "Bitwarden kann das PRF-, credBlob- oder largeBlob-Material dieses Passkeys nicht erhalten. Belassen Sie ihn im aktuellen Tresor.",
+  "Passkey 扩展材料不受支持，仅可安全查看。": "Dieses Passkey-Erweiterungsmaterial wird nicht unterstützt und ist nur lesbar.",
+  "不能移除 Passkey 扩展材料。": "Passkey-Erweiterungsmaterial kann nicht entfernt werden.",
   "包含此前未确认的暂存内容，来源可能与当前设备不同。请重新核对后确认。": "Enthält zuvor zwischengespeicherte, unbestätigte Inhalte. Die Quelle kann vom aktuellen Gerät abweichen. Bitte vor dem Bestätigen erneut prüfen.",
   "KeePass 来源完整条目保留在原生回收站；云端发布确认后才完成移动。本地文件仍需导出 KDBX 并自行保存。": "Vollständige KeePass-Einträge bleiben im ursprünglichen Papierkorb erhalten. Cloud-Vorgänge werden erst nach bestätigtem Upload abgeschlossen. Lokale Dateien müssen als KDBX exportiert und selbst gespeichert werden.",
   "地址与其他信息": "Adresse und weitere Informationen",

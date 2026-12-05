@@ -1,4 +1,7 @@
 {
+  "Bitwarden 无法保留此 Passkey 的 PRF、credBlob 或 largeBlob 材料，请保留在当前密码库。": "Bitwarden cannot preserve this Passkey’s PRF, credBlob or largeBlob material. Keep it in the current vault.",
+  "Passkey 扩展材料不受支持，仅可安全查看。": "This Passkey extension material is unsupported and is available as read-only data.",
+  "不能移除 Passkey 扩展材料。": "Passkey extension material cannot be removed.",
   "包含此前未确认的暂存内容，来源可能与当前设备不同。请重新核对后确认。": "Includes previously staged content that was not confirmed. Its source may differ from the current device. Review it again before confirming.",
   "未完成的接收": "Unfinished receive",
   "已保存 {0} 步，剩余 {1} 步": "{0} steps saved, {1} remaining",

@@ -38,6 +38,8 @@ function folderPath(value: unknown, allowEmpty = false): void {
   }
 }
 export function validateNearbyPasskeyMetadata(payload: Record<string, unknown>): void {
+  // Android 333's nearby protocol cannot transfer extension material losslessly.
+  if ('fido2_extensions' in payload || typeof payload.private_key_alias === 'string' && payload.private_key_alias.startsWith('monica-passkey-blobs-v1:')) invalidNearby('passkey-extensions-unsupported');
   for (const field of ["credential_id", "rp_id", "user_id", "public_key", "private_key_alias", "key_status"]) wireText(payload[field]);
   for (const field of ["credential_id", "rp_id", "public_key"]) if (!(payload[field] as string).trim()) invalidNearby("passkey-identity-missing");
   if (![-7, -257, -37, -8].includes(payload.public_key_algorithm as number)) invalidNearby("passkey-algorithm");

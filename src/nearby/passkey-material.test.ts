@@ -88,3 +88,10 @@ describe('nearby numeric schema boundaries', () => {
     expect((source.custom_fields as { title: string }[])[0].title).toBe('last');
   });
 });
+
+it('rejects Android 333 extensions on the older nearby protocol without stripping them', async () => {
+  const payload = { ...keys.get(-7)!, fido2_extensions: { credBlob: 'AQID' } };
+  await expect(prepareNearbyPasskey(payload)).rejects.toThrow(/extensions/);
+  await expect(verifyNearbyPasskey(payload)).rejects.toThrow(/extensions/);
+  expect(payload.fido2_extensions).toEqual({ credBlob: 'AQID' });
+});

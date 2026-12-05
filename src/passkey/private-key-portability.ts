@@ -19,7 +19,7 @@ export function portablePasskeyKeyMatchesAlgorithm(key: PortablePasskeyPrivateKe
 export function parsePortablePasskeyPrivateKey(value: unknown): PortablePasskeyPrivateKey | undefined {
   if (typeof value !== "string") return undefined;
   const trimmed = value.trim();
-  if (!trimmed || trimmed.startsWith("monica-passkey-key-ref-v1:")) return undefined;
+  if (!trimmed || trimmed.startsWith("monica-passkey-key-ref-v1:") || trimmed.startsWith("monica-passkey-blobs-v1:")) return undefined;
   const begin = trimmed.indexOf(PEM_BEGIN);
   const body = begin >= 0 ? trimmed.slice(begin + PEM_BEGIN.length).split(PEM_END)[0] : trimmed;
   const standard = body.replace(/\s+/g, "").replace(/-/g, "+").replace(/_/g, "/");

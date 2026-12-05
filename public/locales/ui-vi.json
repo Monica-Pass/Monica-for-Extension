@@ -1,4 +1,7 @@
 {
+  "Bitwarden 无法保留此 Passkey 的 PRF、credBlob 或 largeBlob 材料，请保留在当前密码库。": "Bitwarden không thể giữ dữ liệu PRF, credBlob hoặc largeBlob của passkey này. Hãy giữ nó trong kho hiện tại.",
+  "Passkey 扩展材料不受支持，仅可安全查看。": "Dữ liệu mở rộng của passkey này chưa được hỗ trợ và chỉ có thể đọc.",
+  "不能移除 Passkey 扩展材料。": "Không thể xóa dữ liệu mở rộng của passkey.",
   "包含此前未确认的暂存内容，来源可能与当前设备不同。请重新核对后确认。": "Có nội dung đã lưu tạm trước đó nhưng chưa được xác nhận. Nguồn có thể khác với thiết bị hiện tại. Hãy kiểm tra lại trước khi xác nhận.",
   "KeePass 来源完整条目保留在原生回收站；云端发布确认后才完成移动。本地文件仍需导出 KDBX 并自行保存。": "Toàn bộ mục KeePass gốc được giữ trong thùng rác của cơ sở dữ liệu. Việc chuyển qua đám mây chỉ hoàn tất sau khi xác nhận tải lên. Tệp cục bộ vẫn cần được xuất thành KDBX và tự lưu.",
   "地址与其他信息": "Địa chỉ và thông tin khác",
