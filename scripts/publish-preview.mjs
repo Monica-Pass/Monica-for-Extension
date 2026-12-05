@@ -5,6 +5,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { unzipSync } from 'fflate';
+import { verifyFirefoxArchive } from './firefox-package.mjs';
 
 const repository = 'Monica-Pass/Monica-for-Extension';
 const root = resolve(import.meta.dirname, '..');
@@ -19,7 +20,7 @@ export async function preparePreviewAssets({ artifactRoot, stagingDir, sourceCom
     { directory: 'extension', base: `monica-extension-${extensionVersion}`, metadata: 'SECURITY-EVIDENCE.json' },
     { directory: 'host', base: `monica-mdbx2-host-windows-x64-${hostVersion}`, metadata: 'HOST-METADATA.json' }
   ];
-  // Validate both packages before writing anything or modifying the public release.
+  // Validate every package before writing anything or modifying the public release.
   const verified = await Promise.all(packages.map(async item => {
     const name = `${item.base}.zip`;
     const bytes = await readFile(resolve(artifactRoot, item.directory, name));
@@ -38,8 +39,12 @@ export async function preparePreviewAssets({ artifactRoot, stagingDir, sourceCom
       assert.equal(metadata.version, hostVersion);
       assert.equal(metadata.platform, 'windows-x64');
     }
-    return { bytes, digest, name: `${item.base}-preview-${suffix}.zip` };
+    return { bytes, digest, entries, name: `${item.base}-preview-${suffix}.zip` };
   }));
+  const firefoxName = `monica-extension-${extensionVersion}-firefox-unsigned.xpi`;
+  const firefoxBytes = await readFile(resolve(artifactRoot, 'firefox', firefoxName));
+  verifyFirefoxArchive({ bytes: firefoxBytes, checksum: await readFile(resolve(artifactRoot, 'firefox', `${firefoxName}.sha256`), 'utf8'), filename: firefoxName, version: extensionVersion, sourceCommit, chromiumEntries: verified[0].entries });
+  verified.push({ bytes: firefoxBytes, digest: createHash('sha256').update(firefoxBytes).digest('hex'), name: `monica-extension-${extensionVersion}-firefox-unsigned-preview-${suffix}.xpi` });
   await mkdir(stagingDir, { recursive: true });
   const files = [];
   for (const item of verified) {
@@ -82,7 +87,7 @@ export async function publishPreview({ env = process.env, projectRoot = root, gh
   const notesPath = resolve(stagingDir, 'release-notes.md');
   const title = `Development Preview (${extensionVersion} / ${suffix})`;
   const runUrl = `https://github.com/${repository}/actions/runs/${env.GITHUB_RUN_ID}`;
-  await writeFile(notesPath, `## 中文\n\n自动更新的开发预览版，可能含有尚未稳定的改动。\n\n- 扩展版本：${extensionVersion}；源提交：\`${sourceCommit}\`。\n- [验证与构建记录](${runUrl})：Linux 发布门禁和 Windows Edge / MDBX Host 验证通过。\n- Chrome / Edge 使用扩展 ZIP；Windows MDBX Host 为可选本机助手。解压扩展后在开发者模式加载，更新时替换解压目录并重新加载。\n- 每个 ZIP 附带 SHA-256；内含的源码提交和清单保持原构建内容。此预览版不替代正式版更新通道。\n\n## English\n\nRolling development preview; changes may be unstable.\n\n- Extension version: ${extensionVersion}; source commit: \`${sourceCommit}\`.\n- [Validation and build](${runUrl}): Linux release gates and Windows Edge / MDBX Host checks passed.\n- Use the extension ZIP for Chrome / Edge; the Windows MDBX Host is optional. Extract and load in developer mode; replace the extracted directory and reload to update.\n- Each ZIP includes a SHA-256 sidecar. Embedded source evidence and manifests retain the original build contents. Stable update checks continue to use stable releases.\n`);
+  await writeFile(notesPath, `## 中文\n\n自动更新的开发预览版，可能含有尚未稳定的改动。\n\n- 扩展版本：${extensionVersion}；源提交：\`${sourceCommit}\`。\n- [验证与构建记录](${runUrl})：Linux 发布门禁和 Windows Edge / MDBX Host 验证通过。\n- Chrome / Edge 使用扩展 ZIP；Windows MDBX Host 为可选本机助手。解压扩展后在开发者模式加载，更新时替换解压目录并重新加载。\n- Firefox 使用标明 unsigned 的 XPI，最低 Firefox 153；通过 about:debugging 临时载入，正常永久安装仍需 Mozilla 签名。\n- 每个 ZIP / XPI 附带 SHA-256；内含的源码提交和清单保持原构建内容。此预览版不替代正式版更新通道。\n\n## English\n\nRolling development preview; changes may be unstable.\n\n- Extension version: ${extensionVersion}; source commit: \`${sourceCommit}\`.\n- [Validation and build](${runUrl}): Linux release gates and Windows Edge / MDBX Host checks passed.\n- Use the extension ZIP for Chrome / Edge; the Windows MDBX Host is optional. Extract and load in developer mode; replace the extracted directory and reload to update.\n- Firefox 153+ uses the explicitly unsigned XPI through temporary loading in about:debugging. Normal permanent installation still requires Mozilla signing.\n- Each ZIP / XPI includes a SHA-256 sidecar. Embedded source evidence and manifests retain the original build contents. Stable update checks continue to use stable releases.\n`);
   const releasePath = `repos/${repository}/releases/tags/preview`;
   // Listing also finds a draft left by an interrupted first upload.
   const previews = JSON.parse(gh(['api', `repos/${repository}/releases`, '--paginate', '--slurp']))
@@ -90,7 +95,7 @@ export async function publishPreview({ env = process.env, projectRoot = root, gh
   assert.ok(previews.length <= 1, 'Multiple preview releases require cleanup before publication');
   const previous = previews[0];
   if (!previous) {
-    // The first release stays a draft until both ZIP/checksum pairs are uploaded.
+    // The first release stays a draft until all three archive/checksum pairs are uploaded.
     gh(['release', 'create', 'preview', '--repo', repository, '--target', sourceCommit, '--draft', '--prerelease', '--latest=false', '--title', title, '--notes-file', notesPath]);
   }
   // Unique names keep the previous complete package available if an upload fails.

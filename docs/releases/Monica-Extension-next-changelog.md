@@ -4,6 +4,8 @@
 
 ## 中文
 
+- 后续 Release 同时提供 Firefox XPI 及校验文件，Preview 自动下载并核对同批 Firefox 产物后再发布；缺包或不一致阻止更新。现阶段明确标为未签名，仅供临时加载，正常永久安装仍需 Mozilla 签名。
+
 - 修复窄屏大字号下较长项目类型撑高编辑器标题、挤出保存按钮的问题；类型保留完整名称提示，列表主操作维持至少 44px 点击区域。浏览器回归更新为改版后的更多菜单、备注编辑和数据库信息展开流程。
 
 - 支持 Android 333 导入 Passkey 的 PRF、credBlob、largeBlob：保留完整密钥材料，支持经用户验证的 PRF、签名 credBlob 与 largeBlob 读取，响应回执加密绑定当前会话。Bitwarden 和不支持这些字段的邻近传输明确拒绝，避免材料丢失。
@@ -95,6 +97,8 @@
 - 减少无变化时的重复写盘：解锁时若锁定自动填充缓存的内容与密码库摘要都未变，跳过重写；缓存损坏或内容变化仍自动重建，摘要绑定与最小化字段投影不变。自动同步重复失败不再改写密码源记录、不追加完全相同的诊断；队列中有待写修改时的重试计数、恢复回执与成功诊断同事务提交的语义保持不变。重新加载扩展并解锁后，无改动的本地库不再产生额外写入，重复同步失败不再刷穿诊断环形缓冲。
 
 ## English
+
+- Include the Firefox XPI and checksum in future releases. Preview verifies the Firefox artifact against the same build before publishing; missing or mismatched packages block the update. Current XPIs are explicitly unsigned for temporary loading; normal permanent installation still requires Mozilla signing.
 
 - Keep editor save actions visible with long translated item types at narrow widths and enlarged text. Type controls retain full-name tooltips, and list actions provide at least a 44px target. Browser regressions follow the current more-actions, notes editing and database-details flows.
 

@@ -1,6 +1,6 @@
 # Firefox 桌面版
 
-当前源码版本为 **1.0.102**，支持 Firefox **153 及以上**。最低版本来自敏感操作对浏览器原生 `documentId` 的要求；不会通过省略页面身份检查兼容更旧版本。Windows 上已使用 Firefox 155.0.1 验证，其他桌面系统和 Firefox Android 尚无实际验收证据。
+版本与同次 Chromium 发行一致，以 `package.json` 为准，支持 Firefox **153 及以上**。最低版本来自敏感操作对浏览器原生 `documentId` 的要求；不会通过省略页面身份检查兼容更旧版本。历史 Windows 验收使用 Firefox 155.0.1，其他桌面系统和 Firefox Android 尚无实际验收证据。
 
 ## 构建与本地安装
 
@@ -10,9 +10,11 @@ npm run build:firefox
 npm run package:firefox
 ```
 
-Edge/Chrome 加载 `dist/`；Firefox 使用 `dist-firefox/`，不要混用清单。Firefox 打开 `about:debugging#/runtime/this-firefox`，选择“临时载入附加组件”，打开 `dist-firefox/manifest.json`。也可选择生成的 `.artifacts/firefox/monica-extension-1.0.102-firefox-unsigned.xpi`。临时加载的扩展在退出 Firefox 后需要重新载入，修改文件后需要在调试页面重新加载。
+Edge/Chrome 加载 `dist/`；Firefox 使用 `dist-firefox/`，不要混用清单。Firefox 打开 `about:debugging#/runtime/this-firefox`，选择“临时载入附加组件”，打开 `dist-firefox/manifest.json`。也可选择生成的 `.artifacts/firefox/monica-extension-X.Y.Z-firefox-unsigned.xpi`。临时加载的扩展在退出 Firefox 后需要重新载入，修改文件后需要在调试页面重新加载。
 
-XPI 是本地未签名测试包。普通 Firefox 永久安装和分发需要 Mozilla 签名；当前未提交 AMO、未签名或发布。提交前还需按实际的可选同步、网站填充和认证数据用途填写 Mozilla 数据收集声明，不能未经核对声明所有功能都不传输数据。保留已有安装使用的附加组件 ID，避免新建平行密码库。
+后续正式 Release 和 Development Preview 均附带 XPI 及 SHA-256；当前自动构建的是未签名包，会在文件名和说明中明确标记。普通 Firefox 永久安装仍需 Mozilla 签名，GitHub 附件上传不等于 AMO 提交或签名。提交 AMO 前还需按实际的可选同步、网站填充和认证数据用途填写 Mozilla 数据收集声明，不能未经核对声明所有功能都不传输数据。保留已有安装使用的附加组件 ID，避免新建平行密码库。
+
+打包默认要求受跟踪工作树干净，并把源码提交、版本、固定 ID 和未签名状态嵌入 `FIREFOX-METADATA.json`。XPI 文件清单及运行文件逐字节核对同次 Chromium 构建；Preview 缺少 Firefox 包或校验失败时保留上一版完整发布，不会只发布其余平台。提交前的本地验证可在构建后运行 `node scripts/package-firefox.mjs --allow-dirty`，此包的证据明确记录工作树未提交，不能用作可信发行包。
 
 ## 功能与本机组件
 

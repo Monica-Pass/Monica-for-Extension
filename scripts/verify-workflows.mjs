@@ -22,6 +22,11 @@ for (const name of workflowNames) {
   if (/\bnpm\s+(?:install|i)\b/.test(source) && !/\bnpm\s+ci\b/.test(source)) throw new Error(`${name} must use npm ci rather than npm install.`);
 }
 
+const previewJob = sources.get('ci.yml')?.split(/\n {2}publish-preview:\s*\n/)[1];
+if (!previewJob || !/name: monica-extension-firefox-unsigned\s+path: \.artifacts\/preview\/firefox/.test(previewJob)) {
+  throw new Error('Preview publication must download the same-run Firefox artifact; do not silently omit a browser.');
+}
+
 // Secret scan must not discard unverified/unknown findings via --only-verified.
 const secretScan = sources.get("secret-scan.yml");
 if (!secretScan) throw new Error("secret-scan.yml is required.");

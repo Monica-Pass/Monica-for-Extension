@@ -147,6 +147,10 @@ jobs:
         with:
           name: monica-mdbx2-host-windows-x64
           path: .artifacts/preview/host
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: monica-extension-firefox-unsigned
+          path: .artifacts/preview/firefox
       - name: Verify and replace Preview assets
         env:
           GH_TOKEN: ${{ github.token }}
