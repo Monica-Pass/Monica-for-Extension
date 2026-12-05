@@ -49,7 +49,8 @@ test("API keys can be created, edited and unlocked without becoming searchable l
     await page.getByLabel("搜索密码库").fill("synthetic-browser-api-token");
     await expect(page.getByText("Workspace API", { exact: true })).toHaveCount(0);
     await page.getByLabel("搜索密码库").fill("");
-    await page.getByRole("button", { name: "编辑API 密钥", exact: true }).click();
+    await page.locator('.item-card').filter({ hasText: 'Workspace API' }).locator('.item-card-more').click();
+    await page.locator('.vault-ctx-menu [data-context-action="edit"]').click();
     await expect(page.getByLabel("API 密钥 *", { exact: true })).toHaveValue("synthetic-browser-api-token");
     await editContentSection(page, "自定义字段", () => expect(page.getByLabel("自定义字段 1 值", { exact: true })).toHaveValue("synthetic-hidden-scope"));
     await page.getByLabel("名称 *", { exact: true }).fill("Workspace API Updated");

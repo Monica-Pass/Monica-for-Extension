@@ -85,6 +85,7 @@ onBeforeUnmount(() => {
         class="editor-type-pill"
         :class="{ 'is-open': menuOpen }"
         :aria-label="`${controlLabel}：${current.label}`"
+        :title="current.label"
         aria-haspopup="menu"
         :aria-expanded="menuOpen"
         data-editor-type-trigger
@@ -141,6 +142,7 @@ onBeforeUnmount(() => {
 }
 
 .editor-type-pill {
+  max-width: 100%;
   min-height: 36px;
   --m3e-button-container-height: 36px;
   --m3e-button-small-container-height: 36px;
@@ -181,6 +183,9 @@ onBeforeUnmount(() => {
 }
 
 .editor-type-text {
+  display: block;
+  min-width: 0;
+  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 11rem;

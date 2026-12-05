@@ -135,12 +135,8 @@ for (const language of extraLanguages) {
       const save = editor.getByRole("button", { name: catalog["加密保存"], exact: true });
       await expect(save).toBeInViewport({ ratio: 1 });
       await editor.getByLabel(catalog["名称 *"], { exact: true }).fill("多语言编辑 / " + language.value);
-      const notesTitle = catalog["笔记与恢复备注"] || "笔记与恢复备注";
-      await editor.getByRole('button', { name: notesTitle, exact: true }).click();
-      const notes = dialogContent(manager, { name: notesTitle, exact: true }).last();
-      await notes.getByLabel(catalog["恢复备注与笔记"], { exact: true }).fill("保留原文 <>& {0}");
-      await notes.getByRole('button', { name: catalog['完成'] || '完成', exact: true }).click();
-      await expect(notes).toHaveCount(0);
+      // Login notes are now part of the connected main form.
+      await editor.getByLabel(catalog["备注"], { exact: true }).fill("保留原文 <>& {0}");
       await usable(editor);
       await expect(save).toBeInViewport({ ratio: 1 });
       await manager.screenshot({ path: testInfo.outputPath(`editor-${language.value}-200.png`), animations: "disabled" });

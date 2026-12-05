@@ -24,3 +24,19 @@ Continued the secondary-page audit after ad050f8. A production manager capture w
 Recovery-copy rows are controlled summaries injected at the UI message boundary in an isolated synthetic vault. The test checks protected/delete states, password mismatch/no command, cancellation/cleared input/focus, and the exact confirmed delete command. It does not claim live WebDAV export, real recovery deletion, Apache integration or cloud account acceptance. Existing download/encryption unit checks provide separate lower-level coverage. No provider, encryption, runtime command, Passkey signing or clipboard security implementation changed. Browser-owned binding-removal confirmation keeps its native appearance.
 
 The prior UI commit's two GitHub workflow runs completed successfully during this continuation. This report does not imply that the new commit's CI has completed. No Firefox or hardware biometric acceptance was run.
+
+## Subsequent CI findings and corrections
+
+Linux CI run 47521317002 on e607051 subsequently failed 18 UI cases (184 passed, 283 skipped). All seven selected representative tests also failed locally before corrections; the KeePass test stopped earlier at a Windows profile-path failure. These failures are retained as evidence.
+
+- At 320px and 200% text, a long translated editor type wrapped repeatedly, expanding the fixed header until the save action extended below the viewport. The type label now stays on one line with ellipsis, a complete accessible name and tooltip. The complete choices remain available in its menu. The form and actions retain normal large-text behavior.
+- Connected rows exposed a 40px primary action despite the 44px target requirement. The primary action now uses 44px without increasing the surrounding compact row's minimum height.
+- API-token, note and pagination tests still sought removed inline edit/delete buttons. They now click the real more-actions trigger and context-menu command; persistence, deletion counts, pagination, lock and sensitive-search assertions remain.
+- KeePass protection/cipher details intentionally moved into the database-information disclosure. The test now opens that disclosure before checking the content.
+- On Windows, the KeePass fixture's long profile path failed during setup with `Internal error opening backing store for indexedDB.open.` It now uses the existing Edge-aware short-profile fixture; CI retains its Chromium path. The subsequent actual connection, dirty-state export and lock flow passed.
+- The lock screen intentionally gained a tonal gradient; the old global ban contradicted the accepted design. The test retains horizontal-overflow and solid-control checks.
+- After restoring footer visibility, multilingual tests reached another stale step: login notes moved into the main connected form. They now edit that field directly. The initial timeouts and an incorrect intermediate picker assumption remain recorded.
+
+Final source build `7d368fa28dce8d7fc0e8`: build/type checks, full lint plus a targeted lint rerun, 19 release-readiness/document-index tests and build-identity verification passed. The 21-case affected UI suite first passed 14 and failed seven (six stale note-dialog steps and the Windows profile-path failure); an intermediate picker assumption then failed one Japanese case. After correcting those fixtures, all seven affected cases passed alongside three final-build Android333/retained-vault/device-key upgrade cases. All 21 distinct UI cases have pass evidence, including ten viewport/text-size combinations; the first full batch was not wholly green. Japanese, German and Russian 320px/200% screenshots were inspected. This does not claim the new commit's Linux CI has finished.
+
+These layout changes do not alter provider, authentication or storage behavior. Screenshots and synthetic profiles remain local.

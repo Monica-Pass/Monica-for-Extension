@@ -1,5 +1,6 @@
 import { dialogContent } from "./fixtures/material";
-import { chromium, expect, test, type BrowserContext, type Download, type Page, type Route, type TestInfo } from "@playwright/test";
+import { expect, test, type BrowserContext, type Download, type Page, type Route, type TestInfo } from "@playwright/test";
+import { launchTestContext } from './fixtures/edge';
 import { strToU8, zipSync } from "fflate";
 import path from "node:path";
 import { buildKeePassFixture } from "../../src/providers/keepass/keepass-fixture";
@@ -9,7 +10,7 @@ const BACKUP_PATH = `folders/_root/passwords/password_42_1700000000000.json`;
 
 async function launchExtension(testInfo: TestInfo): Promise<{ context: BrowserContext; extensionId: string; manager: Page }> {
   const extensionPath = path.resolve("dist");
-  const context = await chromium.launchPersistentContext(testInfo.outputPath("provider-resilience-profile"), {
+  const context = await launchTestContext(testInfo.outputPath("provider-resilience-profile"), {
     channel: "chromium",
     headless: true, locale: "zh-CN",
     acceptDownloads: true,
@@ -204,6 +205,7 @@ test("KeePass UI unlocks with an empty password and key file, exposes dirty stat
 
     const card = launched.manager.locator("m3e-card.source-card").filter({ has: launched.manager.getByRole("heading", { name: "KeePass Key File" }) });
     await expect(card.getByText("已解锁", { exact: true })).toBeVisible();
+    await card.locator('.source-session-details > summary').click();
     await expect(card.getByText("仅密钥文件", { exact: true })).toBeVisible();
     await expect(card.getByText("Twofish KDBX", { exact: false })).toBeVisible();
 

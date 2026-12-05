@@ -40,7 +40,8 @@ test("large lists remain searchable, pageable and usable for filling", async ({}
     await chooseOption(manager.getByLabel("Page", { exact: true }), "3");
     manager.on("dialog", dialog => void dialog.accept());
     for (let index = 0; index < 23; index++) {
-      await manager.getByRole("button", { name: "Delete login", exact: true }).first().click();
+      await manager.locator('.item-card-more').first().click();
+      await manager.locator('.vault-ctx-menu [data-context-action="delete"]').click();
       await expect(manager.locator(".vault-list-card .item-card")).toHaveCount(index === 22 ? 50 : 22 - index);
     }
     await expect(manager.getByLabel("Page", { exact: true })).toHaveJSProperty("value", "2");
@@ -90,7 +91,8 @@ test("large lists remain searchable, pageable and usable for filling", async ({}
     const copyTitle = await popup.locator("#popup-login-results .popup-item-title").first().textContent();
     await popup.getByRole("searchbox").fill(copyTitle!);
     await expect(popup.locator("#popup-login-results .login-row")).toHaveCount(1);
-    await manager.getByRole("button", { name: "Edit login", exact: true }).first().click();
+    await manager.locator('.item-card-more').first().click();
+    await manager.locator('.vault-ctx-menu [data-context-action="edit"]').click();
     await expect(dialogContent(manager)).toBeVisible();
     await popup.evaluate(() => chrome.runtime.sendMessage({ type: "VAULT_LOCK" }));
     await expect(manager.getByRole("heading", { name: "Unlock Monica", exact: true })).toBeVisible();

@@ -47,12 +47,13 @@ test("Windows Hello remains manager-only and exposes a truthful device-key recov
     const dimensions = await manager.evaluate(() => ({
       clientWidth: document.documentElement.clientWidth,
       scrollWidth: document.documentElement.scrollWidth,
-      gradients: [...document.querySelectorAll<HTMLElement>("*")]
+      // The redesigned auth backdrop has a tonal gradient; controls stay solid.
+      controlGradients: [...document.querySelectorAll<HTMLElement>("input, m3e-button, m3e-icon-button")]
         .map((element) => getComputedStyle(element).backgroundImage)
         .filter((value) => value.includes("gradient"))
     }));
     expect(dimensions.scrollWidth).toBe(dimensions.clientWidth);
-    expect(dimensions.gradients).toEqual([]);
+    expect(dimensions.controlGradients).toEqual([]);
   } finally {
     await context?.close();
   }

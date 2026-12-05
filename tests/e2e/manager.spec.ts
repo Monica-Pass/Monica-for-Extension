@@ -63,7 +63,8 @@ test("manager UI creates edits imports and deletes non-login vault records", asy
     await manager.getByRole("button", { name: "加密保存" }).click();
     await expect(dialogContent(manager)).toHaveCount(0);
     await expect(manager.getByText("Private Note", { exact: true })).toBeVisible();
-    await manager.getByRole("button", { name: "编辑安全笔记" }).click();
+    await manager.locator('.item-card').filter({ hasText: 'Private Note' }).locator('.item-card-more').click();
+    await manager.locator('.vault-ctx-menu [data-context-action="edit"]').click();
     await openContentSection(manager, '自定义字段');
     await expect(manager.getByLabel("自定义字段 1 名称")).toHaveValue("Recovery code");
     await expect(manager.getByLabel("自定义字段 1 值")).toHaveValue("ABCD");
@@ -84,7 +85,8 @@ test("manager UI creates edits imports and deletes non-login vault records", asy
     await manager.getByRole("button", { name: /安全笔记/ }).click();
     const noteRow = manager.locator(".item-card").filter({ hasText: "Private Note" });
     manager.once("dialog", (dialog) => void dialog.accept());
-    await noteRow.getByRole("button", { name: "删除安全笔记" }).click();
+    await noteRow.locator('.item-card-more').click();
+    await manager.locator('.vault-ctx-menu [data-context-action="delete"]').click();
     await expect(manager.getByText("Private Note", { exact: true })).toHaveCount(0);
 
     const now = new Date().toISOString();
