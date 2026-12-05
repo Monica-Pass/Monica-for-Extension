@@ -112,30 +112,36 @@ async function remove() {
 
 <template>
   <section ref="root" class="recovery-copies" data-recovery-copies>
-    <m3e-button variant="text" data-recovery-open :disabled="disabled || busy" @click="opened = !opened; opened && refresh()">{{ tr('恢复副本') }}</m3e-button>
+    <m3e-button variant="text" data-recovery-open :aria-expanded="opened" :disabled="disabled || busy" @click="opened = !opened; opened && refresh()"><m3e-icon slot="icon" name="history" aria-hidden="true" />{{ tr('恢复副本') }}</m3e-button>
     <p v-if="error" role="alert" class="form-error">{{ error }}</p><p v-if="notice" role="status">{{ notice }}</p>
     <template v-if="opened">
       <template v-if="!selected">
         <p v-if="loading" role="status">{{ tr('正在加载…') }}</p>
         <p v-else-if="loaded && !copies.length">{{ tr('暂无恢复副本。') }}</p>
-        <article v-for="copy in copies" :key="copy.operationId" class="joined" :data-recovery-copy="copy.operationId">
-          <div class="row"><strong>{{ date(copy) }}</strong><span>{{ copy.canDelete ? tr('可导出或删除') : tr('此副本仍受保护，暂不能删除。') }}</span></div>
-          <div class="row actions"><m3e-button variant="tonal" :disabled="disabled" data-recovery-export @click="choose(copy, 'export')">{{ tr('导出加密副本') }}</m3e-button><m3e-button variant="text" data-recovery-delete :disabled="disabled || !copy.canDelete" @click="choose(copy, 'delete')">{{ tr('删除此副本') }}</m3e-button></div>
-        </article>
+        <div v-if="copies.length" class="recovery-list">
+          <article v-for="copy in copies" :key="copy.operationId" class="recovery-copy" :data-recovery-copy="copy.operationId">
+            <span class="copy-icon" aria-hidden="true"><m3e-icon :name="copy.canDelete ? 'history' : 'lock'" /></span>
+            <div class="copy-summary"><strong>{{ date(copy) }}</strong><span>{{ copy.canDelete ? tr('可导出或删除') : tr('此副本仍受保护，暂不能删除。') }}</span></div>
+            <div class="copy-actions">
+              <m3e-button variant="tonal" :disabled="disabled" data-recovery-export @click="choose(copy, 'export')"><m3e-icon slot="icon" name="download" aria-hidden="true" />{{ tr('导出加密副本') }}</m3e-button>
+              <m3e-icon-button :aria-label="tr('删除此副本')" :title="tr('删除此副本')" data-recovery-delete :disabled="disabled || !copy.canDelete" @click="choose(copy, 'delete')"><m3e-icon name="delete" aria-hidden="true" /></m3e-icon-button>
+            </div>
+          </article>
+        </div>
       </template>
       <div v-else class="joined" @keydown.esc.stop.prevent="mode === 'export' ? cancel() : !busy && close()">
         <div class="row"><strong>{{ mode === 'export' ? tr('导出加密副本') : tr('删除此恢复副本？') }}</strong><span>{{ date(selected) }}</span></div>
         <template v-if="mode === 'export'">
           <div class="row"><p>{{ tr('包含原始、编辑、远端和处理后的版本。使用 KeePass 打开导出的文件。') }}</p>
-            <label>{{ tr('导出密码') }}<input v-model="password" data-recovery-form-focus data-recovery-password type="password" autocomplete="new-password" maxlength="4096" :disabled="busy || Boolean(active)" /></label>
-            <label>{{ tr('再次输入密码') }}<input v-model="repeated" data-recovery-repeat type="password" autocomplete="new-password" maxlength="4096" :disabled="busy || Boolean(active)" /></label>
+            <m3e-form-field v-field-label variant="filled" hide-subscript="always"><label slot="label">{{ tr('导出密码') }}</label><input v-model="password" data-recovery-form-focus data-recovery-password type="password" autocomplete="new-password" maxlength="4096" :disabled="busy || Boolean(active)" /></m3e-form-field>
+            <m3e-form-field v-field-label variant="filled" hide-subscript="always"><label slot="label">{{ tr('再次输入密码') }}</label><input v-model="repeated" data-recovery-repeat type="password" autocomplete="new-password" maxlength="4096" :disabled="busy || Boolean(active)" /></m3e-form-field>
             <p role="status" v-if="busy">{{ tr('正在生成或下载…') }} {{ received }}%</p>
           </div>
-          <div class="row actions"><m3e-button data-recovery-download :disabled="busy || disabled" @click="exportCopy()">{{ active ? tr('核对并继续') : tr('生成并下载') }}</m3e-button><m3e-button variant="text" data-recovery-cancel @click="cancel()">{{ tr('取消') }}</m3e-button></div>
+          <div class="row actions"><m3e-button variant="filled" data-recovery-download :disabled="busy || disabled" @click="exportCopy()">{{ active ? tr('核对并继续') : tr('生成并下载') }}</m3e-button><m3e-button variant="text" data-recovery-cancel @click="cancel()">{{ tr('取消') }}</m3e-button></div>
         </template>
         <template v-else>
           <div class="row"><p>{{ tr('只删除这一份恢复副本，当前密码库和其他副本保持不变。建议先导出需要保留的版本。') }}</p></div>
-          <div class="row actions"><m3e-button data-recovery-form-focus variant="tonal" :disabled="busy" @click="close()">{{ tr('保留副本') }}</m3e-button><m3e-button data-recovery-delete-confirm variant="text" :disabled="busy || disabled" @click="remove()">{{ tr('确认删除') }}</m3e-button></div>
+          <div class="row actions"><m3e-button data-recovery-form-focus variant="tonal" :disabled="busy" @click="close()">{{ tr('保留副本') }}</m3e-button><m3e-button class="delete-confirm" data-recovery-delete-confirm variant="text" :disabled="busy || disabled" @click="remove()">{{ tr('确认删除') }}</m3e-button></div>
         </template>
       </div>
     </template>
@@ -150,9 +156,20 @@ p { margin:0; font-size:0.84375rem; line-height:1.5; color:var(--md-sys-color-on
 .row:first-child { border-start-start-radius:18px; border-start-end-radius:18px; }
 .row:last-child { border-end-start-radius:18px; border-end-end-radius:18px; }
 .row > span { font-size:0.8125rem; color:var(--md-sys-color-on-surface-variant, var(--app-muted)); overflow-wrap:anywhere; }
-label { display:grid; gap:6px; font-size:0.8125rem; font-weight:600; color:var(--md-sys-color-on-surface-variant, var(--app-muted)); }
-input { box-sizing:border-box; width:100%; min-width:0; min-height:44px; padding:10px 12px; font:inherit; font-weight:400; color:var(--md-sys-color-on-surface, var(--app-text)); background:var(--md-sys-color-surface-container-highest, var(--app-surface)); border:1px solid var(--md-sys-color-outline-variant, var(--app-outline)); border-radius:12px; }
-input:focus-visible { outline:3px solid var(--md-sys-color-primary); outline-offset:2px; }
+m3e-form-field { width:100%; min-width:0; }
+p[role="alert"] { color:var(--md-sys-color-error, #ba1a1a); }
+.recovery-list { display:grid; gap:3px; min-width:0; }
+.recovery-copy { display:grid; grid-template-columns:32px minmax(0, 1fr) auto; gap:10px; align-items:center; padding:12px 14px; border-radius:6px; background:var(--md-sys-color-surface-container,var(--app-surface-2)); }
+.recovery-copy:first-child { border-start-start-radius:18px; border-start-end-radius:18px; }
+.recovery-copy:last-child { border-end-start-radius:18px; border-end-end-radius:18px; }
+.copy-icon { width:32px; height:32px; display:grid; place-items:center; border-radius:50%; background:var(--md-sys-color-secondary-container,var(--app-selected)); color:var(--md-sys-color-on-secondary-container,var(--app-text)); --m3e-icon-size:18px; }
+.copy-summary { display:grid; gap:4px; min-width:0; overflow-wrap:anywhere; }
+.copy-summary strong { font-size:0.875rem; font-weight:600; }
+.copy-summary span { font-size:0.8125rem; line-height:1.4; color:var(--md-sys-color-on-surface-variant,var(--app-muted)); }
+.copy-actions { display:flex; align-items:center; justify-content:flex-end; gap:6px; min-width:0; }
+.copy-actions m3e-icon-button { flex:0 0 auto; --m3e-icon-size:20px; }
+.delete-confirm { --m3e-text-button-label-text-color:var(--md-sys-color-error); }
+@media(max-width:700px) { .recovery-copy { grid-template-columns:32px minmax(0,1fr); } .copy-actions { grid-column:1 / -1; flex-wrap:wrap; } }
 .actions { display:flex; flex-wrap:wrap; gap:8px; }
 @media(max-width:580px) { .actions > m3e-button { width:100%; min-height:44px; } }
 </style>
