@@ -65,57 +65,58 @@ onMounted(() => { void load(); });
       </span>
     </header>
 
-    <div class="auto-lock-presets" role="group" :aria-label="tr('常用锁定时间')">
-      <m3e-filter-chip
-        v-for="preset in PRESET_MINUTES"
-        :key="preset"
-        role="button"
-        variant="outlined"
-        :disabled="!loaded || busy"
-        :selected.prop="selectedPreset === preset"
-        @beforeinput.prevent
-        @click="pickPreset(preset)"
-      >
-        {{ formatDuration(preset) }}
-      </m3e-filter-chip>
-    </div>
-
     <form class="auto-lock-well" @submit.prevent="save">
-      <label class="auto-lock-label" :for="id">{{ tr('自动锁定时间（分钟）') }}</label>
-      <div class="auto-lock-controls">
-        <m3e-form-field class="auto-lock-field" variant="filled" hide-required-marker hide-subscript="always">
-          <input
-            :id="id"
-            v-model="minutes"
-            type="number"
-            inputmode="numeric"
-            required
-            :min="MIN_AUTO_LOCK_MINUTES"
-            :max="MAX_AUTO_LOCK_MINUTES"
-            step="1"
-            :disabled="!loaded || busy"
-            :aria-describedby="`${id}-hint${!valid ? ` ${id}-invalid` : ''}`"
-            :aria-invalid="!valid"
-            @input="notice = ''"
-          />
-        </m3e-form-field>
-        <m3e-button
-          class="auto-lock-save"
-          type="submit"
-          variant="filled"
-          :disabled="!loaded || busy || !valid || !dirty"
-          @click.prevent="save"
+      <div class="auto-lock-presets" role="group" :aria-label="tr('常用锁定时间')">
+        <m3e-filter-chip
+          v-for="preset in PRESET_MINUTES"
+          :key="preset"
+          role="button"
+          variant="outlined"
+          :disabled="!loaded || busy"
+          :selected.prop="selectedPreset === preset"
+          @beforeinput.prevent
+          @click="pickPreset(preset)"
         >
-          <m3e-icon slot="icon" name="check" aria-hidden="true" />
-          {{ busy && loaded ? tr('正在保存…') : tr('保存锁定时间') }}
-        </m3e-button>
+          {{ formatDuration(preset) }}
+        </m3e-filter-chip>
       </div>
-      <p v-if="!valid" :id="`${id}-invalid`" class="form-error" role="alert">{{ tr('锁定时间必须是 1～1440 分钟的整数。') }}</p>
+      <div class="auto-lock-custom">
+        <label class="auto-lock-label" :for="id">{{ tr('自动锁定时间（分钟）') }}</label>
+        <div class="auto-lock-controls">
+          <m3e-form-field class="auto-lock-field" variant="outlined" hide-required-marker hide-subscript="always">
+            <input
+              :id="id"
+              v-model="minutes"
+              type="number"
+              inputmode="numeric"
+              required
+              :min="MIN_AUTO_LOCK_MINUTES"
+              :max="MAX_AUTO_LOCK_MINUTES"
+              step="1"
+              :disabled="!loaded || busy"
+              :aria-describedby="`${id}-hint${!valid ? ` ${id}-invalid` : ''}`"
+              :aria-invalid="!valid"
+              @input="notice = ''"
+            />
+          </m3e-form-field>
+          <m3e-button
+            class="auto-lock-save"
+            type="submit"
+            variant="filled"
+            :disabled="!loaded || busy || !valid || !dirty"
+            @click.prevent="save"
+          >
+            <m3e-icon slot="icon" name="check" aria-hidden="true" />
+            {{ busy && loaded ? tr('正在保存…') : tr('保存锁定时间') }}
+          </m3e-button>
+        </div>
+      </div>
+      <p v-if="!valid" :id="`${id}-invalid`" class="form-error auto-lock-error" role="alert">{{ tr('锁定时间必须是 1～1440 分钟的整数。') }}</p>
       <p v-if="notice" class="auto-lock-feedback" role="status">
         <m3e-icon name="check_circle" aria-hidden="true" />
         <span>{{ notice }}</span>
       </p>
-      <p v-if="error" class="form-error" role="alert">{{ error }}</p>
+      <p v-if="error" class="form-error auto-lock-error" role="alert">{{ error }}</p>
       <m3e-button v-if="!loaded && !busy" class="auto-lock-retry" variant="tonal" type="button" @click="load">
         <m3e-icon slot="icon" name="refresh" aria-hidden="true" />
         {{ tr('重试') }}
@@ -135,7 +136,7 @@ onMounted(() => { void load(); });
 <style scoped>
 .auto-lock-settings {
   display: grid;
-  gap: 14px;
+  gap: 12px;
   min-width: 0;
 }
 h2, p {
@@ -154,13 +155,13 @@ h2, p {
   gap: 2px;
 }
 .protection-card-copy h2 {
-  font-size: 1.05rem;
+  font-size: 1rem;
   font-weight: 600;
   letter-spacing: -0.015em;
   overflow-wrap: anywhere;
 }
 .protection-card-copy p {
-  font-size: .84rem;
+  font-size: .82rem;
   color: var(--md-sys-color-on-surface-variant);
   line-height: 1.4;
   overflow-wrap: anywhere;
@@ -185,6 +186,14 @@ h2, p {
   background: var(--md-sys-color-tertiary-container);
   color: var(--md-sys-color-on-tertiary-container);
 }
+.auto-lock-well {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: var(--md-sys-color-surface-container-low, var(--app-surface-low));
+}
 .auto-lock-presets {
   display: flex;
   flex-wrap: wrap;
@@ -195,34 +204,42 @@ h2, p {
   flex: 0 1 auto;
   min-width: 0;
   max-width: 100%;
-  --m3e-chip-container-height: 40px;
+  --m3e-chip-container-height: 38px;
   --m3e-chip-container-shape: 999px;
   --m3e-chip-selected-container-shape: 12px;
 }
-.auto-lock-well {
+.auto-lock-custom {
   display: grid;
-  gap: 8px;
+  gap: 4px;
+  padding-top: 10px;
+  border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 45%, transparent);
   min-width: 0;
-  padding-top: 2px;
 }
 .auto-lock-label {
-  font-size: .875rem;
+  font-size: .8125rem;
+  font-weight: 500;
   color: var(--md-sys-color-on-surface-variant);
-  line-height: 1.45;
+  line-height: 1.35;
+  padding-inline: 2px;
   overflow-wrap: anywhere;
 }
 .auto-lock-controls {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   min-width: 0;
 }
 .auto-lock-field {
-  flex: 1 1 150px;
+  flex: 1 1 140px;
   min-width: 0;
-  max-width: 240px;
-  --m3e-form-field-container-shape: 20px;
+  max-width: 200px;
+  --m3e-outlined-form-field-container-shape: 14px;
+  --m3e-form-field-container-shape: 14px;
+  --m3e-form-field-outline-color: color-mix(in srgb, var(--md-sys-color-outline, var(--app-outline-strong)) 68%, transparent);
+  --m3e-form-field-font-size: .9375rem;
+  --m3e-form-field-line-height: 1.35;
+  --md-sys-density-scale: -2;
 }
 .auto-lock-field input {
   width: 100%;
@@ -241,30 +258,45 @@ h2, p {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: .875rem;
-  color: var(--md-sys-color-primary);
-  line-height: 1.45;
+  width: fit-content;
+  max-width: 100%;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+  font-size: .84rem;
+  font-weight: 500;
+  line-height: 1.4;
   overflow-wrap: anywhere;
 }
 .auto-lock-feedback m3e-icon {
   --m3e-icon-size: 18px;
   flex: 0 0 auto;
 }
+.auto-lock-error {
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--md-sys-color-error-container, #ffdad6);
+  color: var(--md-sys-color-on-error-container, #410002);
+  font-size: .84rem;
+  line-height: 1.45;
+  font-weight: 500;
+}
 .protection-disclosure {
-  border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 50%, transparent);
   border-radius: 0;
   background: transparent;
   --m3e-expansion-panel-container-color: transparent;
   --m3e-expansion-panel-shape: 12px;
   --m3e-expansion-panel-open-shape: 12px;
-  --m3e-expansion-panel-header-padding: 8px 4px;
-  --m3e-expansion-panel-content-padding: 0 4px 8px;
+  --m3e-expansion-panel-header-padding: 6px 4px;
+  --m3e-expansion-panel-content-padding: 0 4px 6px;
 }
 .protection-disclosure-header {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: .875rem;
+  font-size: .84rem;
   font-weight: 500;
   color: var(--md-sys-color-on-surface-variant);
 }
@@ -273,18 +305,21 @@ h2, p {
   flex: 0 0 auto;
 }
 .protection-disclosure-text {
-  font-size: .84rem;
+  font-size: .82rem;
   line-height: 1.55;
   color: var(--md-sys-color-on-surface-variant);
   overflow-wrap: anywhere;
 }
 @media (max-width: 520px) {
   .protection-card-head {
-    grid-template-columns: 44px minmax(0, 1fr);
+    grid-template-columns: 38px minmax(0, 1fr);
   }
   .protection-status-pill {
     grid-column: 1 / -1;
     justify-self: start;
+  }
+  .auto-lock-well {
+    padding: 12px;
   }
   .auto-lock-field {
     flex-basis: 100%;

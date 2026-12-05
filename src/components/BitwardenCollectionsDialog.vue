@@ -6,6 +6,7 @@ import { computed, nextTick, onMounted, ref } from "vue";
 import type { ProviderAccount, VaultItem } from "../core/model";
 import type { BitwardenCollectionPage, BitwardenCollectionSummary } from "../providers/bitwarden/bitwarden-collections";
 import { vaultClient } from "../runtime/client";
+import M3eIconBadge from "./M3eIconBadge.vue";
 
 const props = defineProps<{ provider: ProviderAccount; items: VaultItem[] }>();
 const emit = defineEmits<{
@@ -176,10 +177,15 @@ function errorMessage(cause: unknown): string {
 <template>
   <div class="modal-backdrop bitwarden-collections-backdrop" role="presentation" @mousedown.self="closeDialog">
     <section ref="dialogRoot" class="editor-dialog bitwarden-collections-dialog" role="dialog" aria-modal="true" aria-labelledby="bitwarden-collections-title">
-      <header>
-        <div>
-          <h2 id="bitwarden-collections-title">Bitwarden Collection · {{ provider.name }}</h2>
-          <p>{{ tr('组织项目使用 Collection 路由；个人 Cipher 仍由文件夹管理。名称和权限无法验证时保持只读。') }}</p>
+      <header class="bw-dialog-header">
+        <div class="bw-dialog-heading">
+          <M3eIconBadge tone="primary" size="44px" icon-size="22px" :animate-on-hover="false" aria-hidden="true">
+            <m3e-icon name="folder_shared" />
+          </M3eIconBadge>
+          <div class="bw-dialog-title-copy">
+            <h2 id="bitwarden-collections-title">Bitwarden Collection · {{ provider.name }}</h2>
+            <p>{{ tr('组织项目使用 Collection 路由；个人 Cipher 仍由文件夹管理。名称和权限无法验证时保持只读。') }}</p>
+          </div>
         </div>
         <m3e-icon-button data-dialog-close :aria-label="tr('关闭 Bitwarden Collection 管理')" :disabled="interactionLocked" @click="closeDialog"><m3e-icon name="close"></m3e-icon></m3e-icon-button>
       </header>
@@ -244,7 +250,12 @@ function errorMessage(cause: unknown): string {
 .bitwarden-collections-dialog :deep(m3e-icon-button) { --m3e-icon-button-icon-size: 20px; }
 .bitwarden-collections-dialog :deep(m3e-button) { --m3e-button-icon-size: 20px; min-height: 44px; }
 .bitwarden-collections-dialog > header, .bitwarden-collections-dialog > header > div { min-width: 0; overflow-x: clip; }
-.bitwarden-collections-boundary { display: flex; align-items: center; gap: 8px; padding: 0 2px 10px; font-size: .8rem; line-height: 1.45; color: var(--md-sys-color-on-surface-variant, var(--app-muted)); }
+.bw-dialog-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.bw-dialog-heading { display: flex; align-items: flex-start; gap: 14px; min-width: 0; flex: 1 1 auto; }
+.bw-dialog-title-copy { min-width: 0; }
+.bw-dialog-title-copy h2 { margin: 0; font-size: 1.25rem; line-height: 1.3; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.bw-dialog-title-copy p { margin: 4px 0 0; font-size: 0.84375rem; line-height: 1.45; color: var(--md-sys-color-on-surface-variant, var(--app-muted)); overflow-wrap: anywhere; }
+.bitwarden-collections-boundary { display: flex; align-items: center; gap: 8px; padding: 8px 12px; margin-bottom: 12px; border-radius: 14px; background: var(--md-sys-color-surface-container-low, var(--app-surface-2)); font-size: .8rem; line-height: 1.45; color: var(--md-sys-color-on-surface-variant, var(--app-muted)); }
 .bitwarden-collections-boundary > m3e-icon { --m3e-icon-size: 18px; flex: 0 0 auto; }
 .bitwarden-collections-warning, .bitwarden-collections-error { min-height: 44px; border-radius: 16px; display: grid; grid-template-columns: 24px minmax(0, 1fr); align-items: start; gap: 10px; padding: 10px 14px; margin-bottom: 12px; line-height: 1.5; }
 .bitwarden-collections-warning { color: var(--md-sys-color-on-tertiary-container, var(--app-text)); background: var(--md-sys-color-tertiary-container, var(--app-surface-high)); }

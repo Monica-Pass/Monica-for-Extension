@@ -3291,15 +3291,15 @@ function errorCode(error: unknown): string | undefined {
           <m3e-button v-if="lifecycle !== 'uninitialized' || authAction === 'create' || authAction === 'wifi'" variant="filled" type="submit" :disabled="authBusy">{{ authBusy ? tr('处理中…') : lifecycle === 'uninitialized' ? authAction === 'wifi' ? tr('继续到 Wi-Fi 接收') : tr('创建并解锁') : tr('解锁') }}</m3e-button>
           <FirstRunMdbxImport v-if="lifecycle === 'uninitialized' && authAction === 'mdbx'" @completed="finishFirstRunMdbx" @busy-change="firstRunImportBusy = $event" />
           <div v-if="lifecycle === 'uninitialized' && authAction === 'restore' || lifecycle === 'locked' && (windowsHelloStatus?.vaultEnrolled || authError)" class="recovery-panel stack">
-            <m3e-button v-if="lifecycle === 'uninitialized'" variant="tonal" type="button" @click="unifiedBackupDialogOpen = true">{{ tr('选择备份并恢复') }}</m3e-button>
-            <details class="legacy-backup-options"><summary>{{ tr('旧版整库备份恢复') }}</summary><p class="supporting">{{ tr('用于恢复旧版 JSON 备份。请保留原文件，确认后才会写入。') }}</p>
+            <m3e-button v-if="lifecycle === 'uninitialized'" variant="filled" type="button" @click="unifiedBackupDialogOpen = true"><m3e-icon slot="icon" name="restore" aria-hidden="true" />{{ tr('选择备份并恢复') }}</m3e-button>
+            <details class="legacy-backup-options legacy-backup-card"><summary class="legacy-backup-summary"><m3e-icon name="restore_page" aria-hidden="true" /><span>{{ tr('旧版整库备份恢复') }}</span></summary><div class="legacy-backup-inner"><p class="supporting">{{ tr('用于恢复旧版 JSON 备份。请保留原文件，确认后才会写入。') }}</p>
             <label class="file-action"><m3e-icon name="upload" aria-hidden="true"></m3e-icon><span>{{ tr('选择加密整库备份') }}</span><input type="file" :aria-label="tr('选择加密整库备份')" accept="application/json,.json" @change="selectEncryptedBackup" /></label>
             <template v-if="selectedEncryptedBackup">
-              <p class="supporting">{{ tr('已选择：{0}', { 0: selectedEncryptedBackupName }) }}</p>
+              <p class="supporting legacy-backup-picked">{{ tr('已选择：{0}', { 0: selectedEncryptedBackupName }) }}</p>
               <m3e-form-field v-field-label variant="filled" hide-required-marker class="field"><label slot="label">{{ tr('备份密码') }}</label><input v-model="restoreForm.backupPassword" type="password" autocomplete="current-password" /></m3e-form-field>
               <m3e-button variant="tonal" type="button" :disabled="Boolean(securityBusy)" @click="restoreEncryptedVault">{{ securityBusy === 'restore' ? tr('正在恢复…') : lifecycle === 'locked' ? tr('验证备份并替换恢复') : tr('恢复并解锁') }}</m3e-button>
             </template>
-            <p v-if="securityError" class="form-error" role="alert">{{ securityError }}</p></details>
+            <p v-if="securityError" class="form-error" role="alert">{{ securityError }}</p></div></details>
           </div>
           </form>
         <div class="security-note"><m3e-icon name="encrypted"></m3e-icon><span>{{ tr('AES-256-GCM · 会话级解锁') }}</span></div>
@@ -3672,13 +3672,20 @@ function errorCode(error: unknown): string | undefined {
     </div>
 
     <Transition name="dialog" mode="out-in" :css="lifecycle === 'unlocked'" @after-enter="focusActiveDialog" @after-leave="restoreDialogFocus">
-    <m3e-dialog v-if="pendingSelectionTrash" v-material-dialog open class="material-dialog" :disableClose.prop="selectionBusy" :dismissible="!selectionBusy" :close-label="tr('关闭')" @closed.self="pendingSelectionTrash = undefined">
-      <h2 slot="header">{{ tr('移到回收站') }}</h2>
-      <p>{{ tr('已选择 {0} 个项目，共 {1} 条记录。', {0: pendingSelectionTrash.anchorIds.length, 1: Object.keys(pendingSelectionTrash.expected).length}) }}</p>
-      <p>{{ tr('密码项目会包含组内全部密码；其他密码源的删除会进入同步队列。') }}</p>
-      <p>{{ tr('本次只移到回收站，可在回收站中恢复。') }}</p>
+    <m3e-dialog v-if="pendingSelectionTrash" v-material-dialog open class="material-dialog bulk-trash-dialog" :disableClose.prop="selectionBusy" :dismissible="!selectionBusy" :close-label="tr('关闭')" @closed.self="pendingSelectionTrash = undefined">
+      <div slot="header" class="embedded-dialog-heading">
+        <M3eIconBadge tone="error" size="42px" icon-size="22px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="delete" /></M3eIconBadge>
+        <h2>{{ tr('移到回收站') }}</h2>
+      </div>
+      <div class="bulk-trash-body">
+        <p class="bulk-trash-summary">{{ tr('已选择 {0} 个项目，共 {1} 条记录。', {0: pendingSelectionTrash.anchorIds.length, 1: Object.keys(pendingSelectionTrash.expected).length}) }}</p>
+        <div class="bulk-trash-notes">
+          <p><m3e-icon name="info" aria-hidden="true" /><span>{{ tr('密码项目会包含组内全部密码；其他密码源的删除会进入同步队列。') }}</span></p>
+          <p><m3e-icon name="restore_from_trash" aria-hidden="true" /><span>{{ tr('本次只移到回收站，可在回收站中恢复。') }}</span></p>
+        </div>
+      </div>
       <m3e-button slot="actions" variant="text" :disabled="selectionBusy" autofocus @click="pendingSelectionTrash = undefined">{{ tr('取消') }}</m3e-button>
-      <m3e-button slot="actions" variant="filled" :disabled="selectionBusy" @click="mutateSelection('trash')">{{ tr('确认移到回收站') }}</m3e-button>
+      <m3e-button slot="actions" variant="filled" class="bulk-trash-confirm" :disabled="selectionBusy" @click="mutateSelection('trash')">{{ tr('确认移到回收站') }}</m3e-button>
     </m3e-dialog>
     <CreateItemDialog v-else-if="createDialogOpen" @cancel="createDialogOpen = false" @select="selectCreateType" />
     <ApiTokenEditor v-else-if="apiTokenEditorOpen" :initial-draft="apiTokenCreateDraft" @switch-type="switchCredentialCreate" :item="apiTokenEditorItem" :providers="providers" :save-item="saveVaultItem" @cancel="apiTokenEditorOpen = false; apiTokenEditorItem = undefined" />
@@ -3704,14 +3711,21 @@ function errorCode(error: unknown): string | undefined {
 </div>
 <form id="login-item-form" class="material-editor-form editor-form editor-with-actions" @submit.prevent="submitCredential">
             <div v-if="removalReview || removalRequest" class="project-removal-review" data-removal-review>
-              <h3 data-removal-review-title tabindex="-1">{{ tr('确认移除密码') }}</h3>
-              <ul><li v-for="row in removalSelection" :key="row.passwordId"><m3e-icon name="key" /><span>{{ removalLabel(row) }}</span></li></ul>
-              <p>{{ tr('保留 {0} 个密码', {0: form.groupMembers.length + 1 - removalSelection.length}) }}</p>
-              <p>{{ tr('备注、共享内容与附件会保留。') }}</p>
-              <p v-if="providers.some(p => p.id === form.providerId && p.kind === 'bitwarden')">{{ tr('原密码中的 Passkey 会先保留为同一账号下的独立项目，再移除密码。') }}</p>
-              <p>{{ tr('保存后会同步到此项目的密码库。') }}</p>
-              <p v-if="removalRequest" role="status">{{ tr('这次保存已提交。重试会核对同一次操作，请勿重复新建移除。') }}</p>
-              <m3e-button v-if="removalRequest" variant="text" type="button" :disabled="credentialSaving" @click="showPendingRemovals">{{ tr('查看待处理操作') }}</m3e-button>
+              <div class="removal-review-head">
+                <M3eIconBadge tone="error" size="40px" icon-size="20px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="delete" /></M3eIconBadge>
+                <h3 data-removal-review-title tabindex="-1">{{ tr('确认移除密码') }}</h3>
+              </div>
+              <ul class="removal-review-list"><li v-for="row in removalSelection" :key="row.passwordId"><m3e-icon name="key" aria-hidden="true" /><span>{{ removalLabel(row) }}</span></li></ul>
+              <div class="removal-review-facts">
+                <p><strong>{{ tr('保留 {0} 个密码', {0: form.groupMembers.length + 1 - removalSelection.length}) }}</strong></p>
+                <p>{{ tr('备注、共享内容与附件会保留。') }}</p>
+                <p v-if="providers.some(p => p.id === form.providerId && p.kind === 'bitwarden')">{{ tr('原密码中的 Passkey 会先保留为同一账号下的独立项目，再移除密码。') }}</p>
+                <p>{{ tr('保存后会同步到此项目的密码库。') }}</p>
+              </div>
+              <div v-if="removalRequest" class="removal-review-pending">
+                <p role="status">{{ tr('这次保存已提交。重试会核对同一次操作，请勿重复新建移除。') }}</p>
+                <m3e-button variant="tonal" type="button" :disabled="credentialSaving" @click="showPendingRemovals">{{ tr('查看待处理操作') }}</m3e-button>
+              </div>
             </div>
             <div v-show="!removalReview && !removalRequest" :inert="credentialSaving || removalReview || Boolean(removalRequest)" class="editor-fields login-item-form structured-editor"><LoginEditorFields :form="form" :editing="Boolean(editingId)" :owner="editingCredentialSnapshot" :providers="providers" :totp-items="totpItems" :items="vaultItems" :ssh-format-hint="sshBitwardenFormatHint" :native-bitwarden-ssh="nativeBitwardenSshEdit" :qr-data-url="specialQrDataUrl" :qr-error="specialQrError" v-model:barcode-mode="barcodeRenderMode" @apply-raw="applySpecialRaw" @copy-payload="copySpecialPayload" @generate-qr="refreshSpecialQr" @clear-qr="clearSpecialQr" /></div>
 
@@ -3855,25 +3869,25 @@ function errorCode(error: unknown): string | undefined {
       @notice="showNotice"
     />
 
-    <div v-if="webDavDialogOpen" class="modal-backdrop" role="presentation" @mousedown.self="closeWebDavDialog"><section class="editor-dialog provider-dialog" role="dialog" aria-modal="true" aria-labelledby="webdav-dialog-title"><header><div><h2 id="webdav-dialog-title">{{ editingWebDavId ? tr('编辑 WebDAV') : tr('连接 Monica Android WebDAV') }}</h2><p>{{ tr('读取并无损写回 Android 的 Monica_Backups 快照。') }}</p></div><m3e-icon-button :aria-label="tr('关闭 WebDAV 设置')" @click="closeWebDavDialog"><m3e-icon name="close"></m3e-icon></m3e-icon-button></header>
-      <form class="provider-form" @submit.prevent="saveWebDav">
-        <m3e-form-field v-field-label variant="filled" hide-required-marker class="field"><label slot="label">{{ tr('显示名称') }}</label><input v-model="webDavForm.name" autocomplete="off" placeholder="Monica Android WebDAV" /></m3e-form-field>
+    <div v-if="webDavDialogOpen" class="modal-backdrop" role="presentation" @mousedown.self="closeWebDavDialog"><section class="editor-dialog provider-dialog embedded-provider-dialog" role="dialog" aria-modal="true" aria-labelledby="webdav-dialog-title"><header class="embedded-provider-header"><div class="embedded-provider-heading"><M3eIconBadge :tone="providerTone('webdav')" size="44px" icon-size="22px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="folder_copy" /></M3eIconBadge><div class="embedded-provider-title-copy"><h2 id="webdav-dialog-title">{{ editingWebDavId ? tr('编辑 WebDAV') : tr('连接 Monica Android WebDAV') }}</h2><p>{{ tr('读取并无损写回 Android 的 Monica_Backups 快照。') }}</p></div></div><m3e-icon-button :aria-label="tr('关闭 WebDAV 设置')" @click="closeWebDavDialog"><m3e-icon name="close"></m3e-icon></m3e-icon-button></header>
+      <form class="provider-form embedded-provider-form" @submit.prevent="saveWebDav">
+        <m3e-form-field v-field-label variant="filled" hide-required-marker class="field field-wide"><label slot="label">{{ tr('显示名称') }}</label><input v-model="webDavForm.name" autocomplete="off" placeholder="Monica Android WebDAV" /></m3e-form-field>
         <m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="never" class="field field-wide"><label slot="label">{{ tr('WebDAV 地址 *') }}</label><input v-model="webDavForm.baseUrl" type="url" autocomplete="url" placeholder="https://cloud.example.com/remote.php/dav/files/user" required /><small slot="hint">{{ tr('可以填写服务器根路径，也可以直接填写 Monica_Backups 路径。') }}</small></m3e-form-field>
         <m3e-form-field v-field-label variant="filled" hide-required-marker class="field"><label slot="label">{{ tr('用户名') }}</label><input v-model="webDavForm.username" autocomplete="username" /></m3e-form-field>
         <m3e-form-field v-field-label variant="filled" hide-required-marker class="field"><label slot="label">{{ tr('WebDAV 密码') }}</label><input v-model="webDavForm.password" type="password" autocomplete="current-password" :placeholder="webDavForm.passwordConfigured ? tr('已加密保存；留空保持不变') : ''" /></m3e-form-field>
         <m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="never" class="field field-wide"><label slot="label">{{ tr('Android 备份加密密码（可选）') }}</label><input v-model="webDavForm.backupPassword" type="password" autocomplete="new-password" :placeholder="webDavForm.backupPasswordConfigured ? tr('已加密保存；留空保持不变') : tr('留空使用普通 ZIP')" /><small slot="hint">{{ tr('留空时读写普通 ZIP；填写任意长度密码后，后续快照使用 MONICA_ENC_V1。导入加密快照时需要填写对应密码。') }}</small></m3e-form-field>
-        <label v-choice-label class="favorite-row field-wide"><m3e-checkbox :checked.prop="webDavForm.isDefaultSaveTarget" @input="webDavForm.isDefaultSaveTarget = ($event.target as HTMLElement &amp; { checked: boolean }).checked"   /><span>{{ tr('设为新项目的默认保存目标') }}</span></label>
+        <label v-choice-label class="favorite-row field-wide embedded-default-toggle"><m3e-checkbox :checked.prop="webDavForm.isDefaultSaveTarget" @input="webDavForm.isDefaultSaveTarget = ($event.target as HTMLElement &amp; { checked: boolean }).checked"   /><span>{{ tr('设为新项目的默认保存目标') }}</span></label>
         <p v-if="webDavError" class="form-error field-wide" role="alert">{{ webDavError }}</p>
         <footer class="provider-actions field-wide"><m3e-button variant="text" type="button" @click="closeWebDavDialog">{{ tr('取消') }}</m3e-button><m3e-button variant="tonal" type="button" :disabled="Boolean(webDavBusy)" @click="testWebDav">{{ webDavBusy === 'test' ? tr('测试中…') : tr('测试连接') }}</m3e-button><m3e-button variant="filled" type="submit" :disabled="Boolean(webDavBusy)">{{ webDavBusy === 'save' ? tr('保存中…') : tr('加密保存') }}</m3e-button></footer>
       </form>
     </section></div>
 
     <OneDriveKeePassDialog v-if="oneDriveDialogOpen" :provider="editingOneDriveProvider" @close="oneDriveDialogOpen = false; editingOneDriveProvider = undefined" @connected="connectedOneDrive" @changed="refreshProviders" />
-    <div v-if="keePassDialogOpen" class="modal-backdrop" role="presentation" @mousedown.self="closeKeePassDialog"><section class="editor-dialog provider-dialog keepass-provider-dialog" role="dialog" aria-modal="true" aria-labelledby="keepass-dialog-title"><header><div><h2 id="keepass-dialog-title">{{ keePassDialogTitle }}</h2><p>{{ keePassForm.sourceMode === 'webdav' ? tr('WebDAV 与 KDBX 凭据会加密保存在 Monica 密码库中，本机工作副本仅保存 KDBX 密文。') : tr('本地文件密码和密钥文件仅用于当前后台会话。') }}</p></div><m3e-icon-button :aria-label="tr('关闭 KeePass 设置')" :disabled="keePassBusy === 'open'" @click="closeKeePassDialog"><m3e-icon name="close"></m3e-icon></m3e-icon-button></header>
-      <form class="provider-form" @submit.prevent="connectKeePass">
+    <div v-if="keePassDialogOpen" class="modal-backdrop" role="presentation" @mousedown.self="closeKeePassDialog"><section class="editor-dialog provider-dialog keepass-provider-dialog embedded-provider-dialog" role="dialog" aria-modal="true" aria-labelledby="keepass-dialog-title"><header class="embedded-provider-header"><div class="embedded-provider-heading"><M3eIconBadge :tone="providerTone('keepass')" size="44px" icon-size="22px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="key" /></M3eIconBadge><div class="embedded-provider-title-copy"><h2 id="keepass-dialog-title">{{ keePassDialogTitle }}</h2><p>{{ keePassForm.sourceMode === 'webdav' ? tr('WebDAV 与 KDBX 凭据会加密保存在 Monica 密码库中，本机工作副本仅保存 KDBX 密文。') : tr('本地文件密码和密钥文件仅用于当前后台会话。') }}</p></div></div><m3e-icon-button :aria-label="tr('关闭 KeePass 设置')" :disabled="keePassBusy === 'open'" @click="closeKeePassDialog"><m3e-icon name="close"></m3e-icon></m3e-icon-button></header>
+      <form class="provider-form embedded-provider-form" @submit.prevent="connectKeePass">
         <fieldset v-if="!editingKeePassId" class="login-type-picker keepass-source-picker field-wide"><legend>{{ tr('来源') }}</legend><m3e-radio-group class="login-type-segments keepass-source-segments" :aria-label="tr('来源')"><label v-choice-label><m3e-radio :checked.prop="keePassForm.sourceMode === 'local-file'" @input="keePassForm.sourceMode = 'local-file'"   value="local-file" @change="keePassError = ''; keePassDialogNotice = ''" /><span>{{ tr('本地文件') }}</span></label><label v-choice-label><m3e-radio :checked.prop="keePassForm.sourceMode === 'webdav'" @input="keePassForm.sourceMode = 'webdav'"   value="webdav" @change="keePassError = ''; keePassDialogNotice = ''" /><span>{{ tr('WebDAV 文件') }}</span></label></m3e-radio-group></fieldset>
         <m3e-form-field v-field-label variant="filled" hide-required-marker class="field"><label slot="label">{{ tr('显示名称') }}</label><input v-model="keePassForm.name" autofocus autocomplete="off" placeholder="KeePass" /></m3e-form-field>
-        <div class="field"><span>{{ tr('当前保护方式') }}</span><div class="protection-preview" aria-live="polite"><m3e-icon :name="keePassKeyFile || keePassForm.keyFileConfigured ? 'key' : 'password'"></m3e-icon><strong>{{ keePassProtectionPreview }}</strong></div><small>{{ tr('密码允许留空；数据库必须与密码和密钥文件组合匹配。') }}</small></div>
+        <div class="field keepass-protection-card"><span>{{ tr('当前保护方式') }}</span><div class="protection-preview" aria-live="polite"><m3e-icon :name="keePassKeyFile || keePassForm.keyFileConfigured ? 'key' : 'password'"></m3e-icon><strong>{{ keePassProtectionPreview }}</strong></div><small>{{ tr('密码允许留空；数据库必须与密码和密钥文件组合匹配。') }}</small></div>
 
         <template v-if="keePassForm.sourceMode === 'local-file'">
           <div class="field field-wide"><span>{{ tr('KeePass 数据库文件 *') }}</span><label class="file-action provider-file-action"><m3e-icon name="folder_open"></m3e-icon><span>{{ keePassDatabaseFile?.name || (keePassForm.currentFileName ? tr('重新选择 ') + keePassForm.currentFileName : tr('选择 .kdbx 文件')) }}</span><input ref="keePassFileInput" type="file" accept=".kdbx,application/octet-stream" :aria-label="tr('KeePass 数据库文件')" @change="selectKeePassDatabase" /></label><small>{{ tr('重启后重新选择原文件或最近导出的文件，可解锁本机保留的修改。') }}</small></div>
@@ -3887,7 +3901,7 @@ function errorCode(error: unknown): string | undefined {
 
         <div class="field field-wide"><span>{{ tr('密钥文件（可选）') }}</span><label class="file-action provider-file-action secondary"><m3e-icon name="key"></m3e-icon><span>{{ keePassKeyFile?.name || (keePassForm.sourceMode === 'webdav' && keePassForm.keyFileConfigured ? tr('已加密保存；选择新文件可替换') : tr('选择 .key / .keyx / XML / 二进制密钥文件')) }}</span><input ref="keePassKeyFileInput" type="file" :aria-label="tr('密钥文件（可选）')" @change="selectKeePassKeyFile" /></label></div>
         <m3e-form-field v-field-label variant="filled" hide-required-marker class="field field-wide"><label slot="label">{{ tr('数据库密码（可留空）') }}</label><input v-model="keePassForm.password" :type="revealKeePassPassword ? 'text' : 'password'" autocomplete="current-password" :placeholder="keePassForm.sourceMode === 'webdav' && keePassForm.databaseCredentialStored ? tr('已加密保存；留空保持不变') : ''" /><m3e-button slot="suffix" variant="text" type="button" @click="revealKeePassPassword = !revealKeePassPassword">{{ revealKeePassPassword ? tr('隐藏') : tr('显示') }}</m3e-button></m3e-form-field>
-        <label v-choice-label class="favorite-row field-wide"><m3e-checkbox :checked.prop="keePassForm.isDefaultSaveTarget" @input="keePassForm.isDefaultSaveTarget = ($event.target as HTMLElement &amp; { checked: boolean }).checked"   /><span>{{ tr('设为新项目的默认保存目标') }}</span></label>
+        <label v-choice-label class="favorite-row field-wide embedded-default-toggle"><m3e-checkbox :checked.prop="keePassForm.isDefaultSaveTarget" @input="keePassForm.isDefaultSaveTarget = ($event.target as HTMLElement &amp; { checked: boolean }).checked"   /><span>{{ tr('设为新项目的默认保存目标') }}</span></label>
         <m3e-expansion-panel class="source-note-disclosure field-wide" :aria-label="tr('KeePass 浏览器能力边界')">
           <span slot="header" class="source-note-header"><m3e-icon name="info" aria-hidden="true" /><span>{{ tr('兼容性与存储说明') }}</span></span>
           <div class="source-note-body">
@@ -3903,15 +3917,19 @@ function errorCode(error: unknown): string | undefined {
 
 
 
-    <div v-if="bitwardenDialogOpen" class="modal-backdrop" role="presentation" @mousedown.self="closeBitwardenDialog"><section class="editor-dialog" role="dialog" aria-modal="true" aria-labelledby="bitwarden-dialog-title"><header><div><h2 id="bitwarden-dialog-title">{{ editingBitwardenId ? tr('重新登录 Bitwarden') : tr('连接 Bitwarden') }}</h2><p>{{ tr('主密码只用于本次登录和密钥派生，不会保存。') }}</p></div><m3e-icon-button :aria-label="tr('关闭')" @click="closeBitwardenDialog"><m3e-icon name="close"></m3e-icon></m3e-icon-button></header><form class="editor-form" @submit.prevent="connectBitwarden">
-      <m3e-form-field v-field-label variant="filled" hide-required-marker class="field"><label slot="label">{{ tr('显示名称') }}</label><input v-model="bitwardenForm.name" autocomplete="off" /></m3e-form-field>
-      <m3e-form-field v-field-label variant="filled" hide-required-marker class="field"><label slot="label">{{ tr('服务区域') }}</label><component :is="materialSelectTag" id="bitwarden-server-region" :disabled="bitwardenBusy" @input="selectBitwardenServerRegion(($event.target as HTMLElement &amp; { value: string }).value)"><component :is="materialOptionTag" value="us" :selected.prop="bitwardenServerRegion === 'us'">{{ tr('美国（bitwarden.com）') }}</component><component :is="materialOptionTag" value="eu" :selected.prop="bitwardenServerRegion === 'eu'">{{ tr('欧洲（bitwarden.eu）') }}</component><component :is="materialOptionTag" value="custom" :selected.prop="bitwardenServerRegion === 'custom'">{{ tr('自托管') }}</component></component></m3e-form-field>
+    <div v-if="bitwardenDialogOpen" class="modal-backdrop" role="presentation" @mousedown.self="closeBitwardenDialog"><section class="editor-dialog provider-dialog embedded-provider-dialog" role="dialog" aria-modal="true" aria-labelledby="bitwarden-dialog-title"><header class="embedded-provider-header"><div class="embedded-provider-heading"><M3eIconBadge :tone="providerTone('bitwarden')" size="44px" icon-size="22px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="shield" /></M3eIconBadge><div class="embedded-provider-title-copy"><h2 id="bitwarden-dialog-title">{{ editingBitwardenId ? tr('重新登录 Bitwarden') : tr('连接 Bitwarden') }}</h2><p>{{ tr('主密码只用于本次登录和密钥派生，不会保存。') }}</p></div></div><m3e-icon-button :aria-label="tr('关闭')" @click="closeBitwardenDialog"><m3e-icon name="close"></m3e-icon></m3e-icon-button></header><form class="editor-form embedded-bitwarden-form" @submit.prevent="connectBitwarden">
+      <div class="embedded-bw-row">
+        <m3e-form-field v-field-label variant="filled" hide-required-marker class="field"><label slot="label">{{ tr('显示名称') }}</label><input v-model="bitwardenForm.name" autocomplete="off" /></m3e-form-field>
+        <m3e-form-field v-field-label variant="filled" hide-required-marker class="field"><label slot="label">{{ tr('服务区域') }}</label><component :is="materialSelectTag" id="bitwarden-server-region" :disabled="bitwardenBusy" @input="selectBitwardenServerRegion(($event.target as HTMLElement &amp; { value: string }).value)"><component :is="materialOptionTag" value="us" :selected.prop="bitwardenServerRegion === 'us'">{{ tr('美国（bitwarden.com）') }}</component><component :is="materialOptionTag" value="eu" :selected.prop="bitwardenServerRegion === 'eu'">{{ tr('欧洲（bitwarden.eu）') }}</component><component :is="materialOptionTag" value="custom" :selected.prop="bitwardenServerRegion === 'custom'">{{ tr('自托管') }}</component></component></m3e-form-field>
+      </div>
       <m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="never" class="field"><label slot="label">{{ tr('服务器地址 *') }}</label><input v-model="bitwardenForm.vaultUrl" type="url" autocomplete="url" required :disabled="bitwardenBusy" /><small slot="hint">{{ tr('自托管请填写 Vault 根地址，例如 https://vault.example.com。') }}</small></m3e-form-field>
-      <m3e-form-field v-field-label variant="filled" hide-required-marker class="field"><label slot="label">{{ tr('邮箱 *') }}</label><input v-model="bitwardenForm.email" type="email" autocomplete="username" required :disabled="bitwardenBusy" /></m3e-form-field>
-      <m3e-form-field v-field-label variant="filled" hide-required-marker class="field"><label slot="label">{{ tr('主密码 *') }}</label><input v-model="bitwardenForm.masterPassword" type="password" autocomplete="current-password" required /></m3e-form-field>
+      <div class="embedded-bw-row">
+        <m3e-form-field v-field-label variant="filled" hide-required-marker class="field"><label slot="label">{{ tr('邮箱 *') }}</label><input v-model="bitwardenForm.email" type="email" autocomplete="username" required :disabled="bitwardenBusy" /></m3e-form-field>
+        <m3e-form-field v-field-label variant="filled" hide-required-marker class="field"><label slot="label">{{ tr('主密码 *') }}</label><input v-model="bitwardenForm.masterPassword" type="password" autocomplete="current-password" required /></m3e-form-field>
+      </div>
       <m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="never" v-if="bitwardenDeviceVerificationRequired" class="field"><label slot="label">{{ tr('新设备验证码 *') }}</label><input v-model="bitwardenForm.newDeviceOtp" inputmode="numeric" autocomplete="one-time-code" required autofocus /><small slot="hint">{{ tr('Bitwarden 已向账号邮箱发送新设备验证码，验证后即可连接。') }}</small></m3e-form-field>
-      <template v-else-if="bitwardenTwoFactorProviders.length"><m3e-form-field v-field-label variant="filled" hide-required-marker class="field"><label slot="label">{{ tr('两步验证方式') }}</label><component :is="materialSelectTag" @input="bitwardenForm.twoFactorProvider = Number(($event.target as HTMLElement &amp; { value: string }).value)" ><component :is="materialOptionTag" :selected.prop="String(bitwardenForm.twoFactorProvider ?? '') === String(provider)" v-for="provider in bitwardenTwoFactorProviders" :key="provider" :value="provider">{{ twoFactorName(provider) }}</component></component></m3e-form-field><m3e-form-field v-field-label variant="filled" hide-required-marker v-if="![2, 4, 5].includes(bitwardenForm.twoFactorProvider)" class="field"><label slot="label">{{ tr('验证码 *') }}</label><input v-model="bitwardenForm.twoFactorCode" autocomplete="one-time-code" required autofocus /></m3e-form-field><div v-else class="boundary-row"><m3e-icon name="key"></m3e-icon><span>{{ tr('点击连接后会打开 Bitwarden 安全验证页面，验证结果只在后台转交给登录接口。') }}</span></div><m3e-button v-if="bitwardenForm.twoFactorProvider === 1" variant="tonal" type="button" :disabled="bitwardenBusy" @click="sendBitwardenEmailCode">{{ tr('发送邮箱验证码') }}</m3e-button><label v-choice-label class="favorite-row"><m3e-checkbox :checked.prop="bitwardenForm.rememberTwoFactor" @input="bitwardenForm.rememberTwoFactor = ($event.target as HTMLElement &amp; { checked: boolean }).checked"   /><span>{{ tr('让 Bitwarden 记住此设备') }}</span></label></template>
-       <label v-choice-label class="favorite-row"><m3e-checkbox :checked.prop="bitwardenForm.isDefaultSaveTarget" @input="bitwardenForm.isDefaultSaveTarget = ($event.target as HTMLElement &amp; { checked: boolean }).checked"   /><span>{{ tr('设为新项目的默认保存目标') }}</span></label>
+      <div v-else-if="bitwardenTwoFactorProviders.length" class="embedded-bw-2fa"><m3e-form-field v-field-label variant="filled" hide-required-marker class="field"><label slot="label">{{ tr('两步验证方式') }}</label><component :is="materialSelectTag" @input="bitwardenForm.twoFactorProvider = Number(($event.target as HTMLElement &amp; { value: string }).value)" ><component :is="materialOptionTag" :selected.prop="String(bitwardenForm.twoFactorProvider ?? '') === String(provider)" v-for="provider in bitwardenTwoFactorProviders" :key="provider" :value="provider">{{ twoFactorName(provider) }}</component></component></m3e-form-field><m3e-form-field v-field-label variant="filled" hide-required-marker v-if="![2, 4, 5].includes(bitwardenForm.twoFactorProvider)" class="field"><label slot="label">{{ tr('验证码 *') }}</label><input v-model="bitwardenForm.twoFactorCode" autocomplete="one-time-code" required autofocus /></m3e-form-field><div v-else class="boundary-row"><m3e-icon name="key"></m3e-icon><span>{{ tr('点击连接后会打开 Bitwarden 安全验证页面，验证结果只在后台转交给登录接口。') }}</span></div><m3e-button v-if="bitwardenForm.twoFactorProvider === 1" variant="tonal" type="button" :disabled="bitwardenBusy" @click="sendBitwardenEmailCode">{{ tr('发送邮箱验证码') }}</m3e-button><label v-choice-label class="favorite-row"><m3e-checkbox :checked.prop="bitwardenForm.rememberTwoFactor" @input="bitwardenForm.rememberTwoFactor = ($event.target as HTMLElement &amp; { checked: boolean }).checked"   /><span>{{ tr('让 Bitwarden 记住此设备') }}</span></label></div>
+       <label v-choice-label class="favorite-row embedded-default-toggle"><m3e-checkbox :checked.prop="bitwardenForm.isDefaultSaveTarget" @input="bitwardenForm.isDefaultSaveTarget = ($event.target as HTMLElement &amp; { checked: boolean }).checked"   /><span>{{ tr('设为新项目的默认保存目标') }}</span></label>
       <m3e-expansion-panel class="source-note-disclosure" :open.prop="Boolean(bitwardenForm.ssoOrganizationIdentifier.trim())">
         <span slot="header" class="source-note-header"><m3e-icon name="tune" aria-hidden="true" /><span>{{ tr('企业 SSO 与说明') }}</span></span>
         <div class="source-note-body">
@@ -3920,7 +3938,7 @@ function errorCode(error: unknown): string | undefined {
         </div>
       </m3e-expansion-panel>
       <p v-if="bitwardenError" class="form-error" role="alert">{{ bitwardenError }}</p>
-      <footer><m3e-button variant="text" type="button" @click="closeBitwardenDialog">{{ tr('取消') }}</m3e-button><m3e-button variant="filled" type="submit" :disabled="bitwardenBusy">{{ bitwardenBusy ? tr('连接中…') : bitwardenDeviceVerificationRequired ? tr('验证新设备并连接') : bitwardenTwoFactorProviders.length ? tr('验证并连接') : bitwardenForm.ssoOrganizationIdentifier.trim() ? tr('打开 SSO 并连接') : tr('登录并连接') }}</m3e-button></footer>
+      <footer class="provider-actions"><m3e-button variant="text" type="button" @click="closeBitwardenDialog">{{ tr('取消') }}</m3e-button><m3e-button variant="filled" type="submit" :disabled="bitwardenBusy">{{ bitwardenBusy ? tr('连接中…') : bitwardenDeviceVerificationRequired ? tr('验证新设备并连接') : bitwardenTwoFactorProviders.length ? tr('验证并连接') : bitwardenForm.ssoOrganizationIdentifier.trim() ? tr('打开 SSO 并连接') : tr('登录并连接') }}</m3e-button></footer>
     </form></section></div>
 
     <PasswordProjectRestoreDialog v-if="restoringProject" :items="restoringProject.items" :anchor-item-id="restoringProject.anchorItemId" :source-name="restoringProject.sourceName" :keepass-project="restoringProject.keepassProject" @close="restoringProject = undefined" @completed="projectRestoreCompleted" @changed="refreshItems" @pending="showPendingRestores" />
@@ -3951,3 +3969,225 @@ function errorCode(error: unknown): string | undefined {
     />
   </m3e-theme>
 </template>
+
+<style scoped>
+.embedded-provider-dialog {
+  width: min(640px, 100%);
+}
+.embedded-provider-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.embedded-provider-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.embedded-provider-title-copy {
+  min-width: 0;
+}
+.embedded-provider-title-copy h2 {
+  margin: 0;
+  font-size: 1.25rem;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+.embedded-provider-title-copy p {
+  margin: 4px 0 0;
+  font-size: 0.84375rem;
+  line-height: 1.45;
+  color: var(--md-sys-color-on-surface-variant, var(--app-muted));
+  overflow-wrap: anywhere;
+}
+.embedded-default-toggle {
+  padding: 8px 12px;
+  border-radius: 14px;
+  background: var(--md-sys-color-surface-container-low, var(--app-surface-2));
+}
+.keepass-protection-card {
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: var(--md-sys-color-surface-container-low, var(--app-surface-2));
+}
+.embedded-bitwarden-form {
+  display: grid;
+  gap: 14px;
+}
+.embedded-bw-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: 12px;
+  min-width: 0;
+}
+.embedded-bw-2fa {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 18px;
+  background: var(--md-sys-color-surface-container-low, var(--app-surface-2));
+}
+.embedded-dialog-heading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.embedded-dialog-heading h2 {
+  margin: 0;
+  font-size: 1.25rem;
+  line-height: 1.3;
+}
+.bulk-trash-body {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.bulk-trash-summary {
+  margin: 0;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--md-sys-color-on-surface, var(--app-text));
+}
+.bulk-trash-notes {
+  display: grid;
+  gap: 3px;
+}
+.bulk-trash-notes p {
+  margin: 0;
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 6px;
+  background: var(--md-sys-color-surface-container-low, var(--app-surface-2));
+  color: var(--md-sys-color-on-surface-variant, var(--app-muted));
+  font-size: 0.84375rem;
+  line-height: 1.45;
+}
+.bulk-trash-notes p:first-child {
+  border-start-start-radius: 16px;
+  border-start-end-radius: 16px;
+}
+.bulk-trash-notes p:last-child {
+  border-end-start-radius: 16px;
+  border-end-end-radius: 16px;
+}
+.bulk-trash-notes m3e-icon {
+  --m3e-icon-size: 18px;
+  margin-top: 1px;
+  color: var(--md-sys-color-primary, var(--app-primary));
+}
+.bulk-trash-confirm {
+  --m3e-filled-button-container-color: var(--md-sys-color-error, #ba1a1a);
+  --m3e-filled-button-label-text-color: var(--md-sys-color-on-error, #ffffff);
+}
+.project-removal-review {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.removal-review-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.removal-review-head h3 {
+  margin: 0;
+  font-size: 1.0625rem;
+  line-height: 1.3;
+}
+.removal-review-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 3px;
+}
+.removal-review-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 6px;
+  background: var(--md-sys-color-error-container, #ffdad6);
+  color: var(--md-sys-color-on-error-container, #410002);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.removal-review-list li:first-child {
+  border-start-start-radius: 16px;
+  border-start-end-radius: 16px;
+}
+.removal-review-list li:last-child {
+  border-end-start-radius: 16px;
+  border-end-end-radius: 16px;
+}
+.removal-review-list m3e-icon {
+  --m3e-icon-size: 18px;
+  flex: 0 0 auto;
+}
+.removal-review-facts {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: var(--md-sys-color-surface-container-low, var(--app-surface-2));
+  font-size: 0.84375rem;
+  line-height: 1.5;
+  color: var(--md-sys-color-on-surface-variant, var(--app-muted));
+}
+.removal-review-facts p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.removal-review-facts strong {
+  color: var(--md-sys-color-on-surface, var(--app-text));
+}
+.removal-review-pending {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: var(--md-sys-color-tertiary-container, var(--app-surface-2));
+  color: var(--md-sys-color-on-tertiary-container, var(--app-text));
+  font-size: 0.84375rem;
+}
+.removal-review-pending p {
+  margin: 0;
+}
+.legacy-backup-card {
+  padding: 10px 14px;
+  border-radius: 18px;
+  background: var(--md-sys-color-surface-container-low, var(--app-surface-2));
+}
+.legacy-backup-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  min-height: 40px;
+  font-weight: 600;
+  font-size: 0.875rem;
+}
+.legacy-backup-summary m3e-icon {
+  --m3e-icon-size: 18px;
+  color: var(--md-sys-color-primary, var(--app-primary));
+}
+.legacy-backup-inner {
+  display: grid;
+  gap: 12px;
+  padding-top: 10px;
+}
+.legacy-backup-picked {
+  margin: 0;
+  font-weight: 500;
+}
+</style>

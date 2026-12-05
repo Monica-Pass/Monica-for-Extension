@@ -57,9 +57,10 @@ async function toggle() {
 .inline-autofill-setting m3e-switch:focus-visible { outline: none; }
 .inline-autofill-setting-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 16px; row-gap: 0; align-items: center; }
 .inline-autofill-setting-row > p { grid-column: 1; grid-row: 2; }
-.inline-autofill-setting strong { font-size: 1rem; font-weight: 600; overflow-wrap: anywhere; }
-.inline-autofill-setting p { margin: 4px 0 0; font-size: .875rem; line-height: 1.5; overflow-wrap: anywhere; }
-.inline-autofill-setting p:not(.form-error), .inline-autofill-setting small { color: var(--app-muted); }
-.inline-autofill-setting small { display: block; font-size: .75rem; line-height: 1.6; margin-top: 8px; overflow-wrap: anywhere; }
+.inline-autofill-setting strong { font-size: .95rem; line-height: 1.35; font-weight: 600; color: var(--md-sys-color-on-surface, var(--app-text)); overflow-wrap: anywhere; }
+.inline-autofill-setting p { margin: 2px 0 0; font-size: .82rem; line-height: 1.45; overflow-wrap: anywhere; }
+.inline-autofill-setting p:not(.form-error):not(.inline-autofill-saved) { color: var(--md-sys-color-on-surface-variant, var(--app-muted)); }
+.inline-autofill-saved { margin-top: 6px; font-size: .8rem; font-weight: 500; color: var(--md-sys-color-primary, var(--app-primary)); }
+.form-error { margin-top: 6px; color: var(--md-sys-color-error, var(--app-error)); font-weight: 500; }
 .inline-autofill-setting-row > m3e-switch { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
 </style>

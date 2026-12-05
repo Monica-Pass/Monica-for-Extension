@@ -29,3 +29,10 @@ async function change(event: Event) {
     <small slot="hint" v-if="error" class="language-error" role="status">{{ tr('无法加载所选语言，请重试。') }}</small>
   </m3e-form-field>
 </template>
+
+<style scoped>
+.language-error {
+  color: var(--md-sys-color-error);
+  font-weight: 500;
+}
+</style>

@@ -34,7 +34,7 @@ const icon = computed(() => tone.value === 'error' ? 'warning' : tone.value === 
     </dl>
     <ul v-if="reasonTexts.length" class="passkey-capability-reasons"><li v-for="reason in reasonTexts" :key="reason">{{ reason }}</li></ul>
     <p v-if="status.localStorageOnly" class="passkey-capability-storage">{{ tr('当前保存在 Monica 本地库，尚未连接同步；这不代表密钥只能在本机使用。') }}</p>
-    <details class="passkey-capability-storage"><summary>{{ tr('登录失败时可以怎么做？') }}</summary><p>{{ tr(PASSKEY_REFRESH_GUIDANCE) }}</p><p>{{ tr(PASSKEY_WEBSITE_GUIDANCE) }}</p></details>
+    <details class="passkey-capability-guidance"><summary><m3e-icon name="help" aria-hidden="true" /><span>{{ tr('登录失败时可以怎么做？') }}</span></summary><p>{{ tr(PASSKEY_REFRESH_GUIDANCE) }}</p><p>{{ tr(PASSKEY_WEBSITE_GUIDANCE) }}</p></details>
   </section>
   <span v-else class="passkey-status-badges" :title="reasonTexts.join('\n') || tr('密钥可用于签名；登录结果仍由网站验证。')">
     <span class="passkey-status-badge" :data-capability="tone"><m3e-icon :name="icon" aria-hidden="true" />{{ label }}</span>
@@ -44,24 +44,28 @@ const icon = computed(() => tone.value === 'error' ? 'warning' : tone.value === 
 
 <style scoped>
 .passkey-status-badges{display:inline-flex;flex-wrap:wrap;gap:4px;max-width:100%}
-.passkey-status-badge{display:inline-flex;align-items:center;gap:4px;padding:4px 8px;border-radius:99px;font-size:11px;font-weight:600;line-height:1.4;white-space:normal}
+.passkey-status-badge{display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:999px;font-size:0.71875rem;font-weight:600;line-height:1.4;white-space:normal}
 [data-capability="error"]{--status-bg:var(--md-sys-color-error-container);--status-fg:var(--md-sys-color-on-error-container)}
 [data-capability="limited"]{--status-bg:var(--md-sys-color-tertiary-container);--status-fg:var(--md-sys-color-on-tertiary-container)}
 [data-capability="ready"]{--status-bg:var(--md-sys-color-secondary-container);--status-fg:var(--md-sys-color-on-secondary-container)}
 [data-capability="neutral"]{--status-bg:var(--md-sys-color-surface-container-high);--status-fg:var(--md-sys-color-on-surface-variant)}
 .passkey-status-badge{background:var(--status-bg);color:var(--status-fg)}
-.passkey-status-badge m3e-icon{font-size:14px;flex:none}
-.passkey-capability-detail{order:-3;min-width:0;margin-bottom:16px}
-.passkey-capability-heading{display:flex;align-items:center;gap:12px;background:var(--status-bg);color:var(--status-fg);padding:16px;border-radius:24px 24px 4px 4px}
-.passkey-capability-heading m3e-icon{flex:none;font-size:24px}
-.passkey-capability-detail h3{font-size:12px;margin:0 0 4px;font-weight:500}
-.passkey-capability-detail strong{font-size:16px}
-.passkey-capability-facts{margin:4px 0;display:grid;gap:4px}
-.passkey-capability-facts>div{background:var(--md-sys-color-surface-container);padding:14px 16px;border-radius:4px}
-.passkey-capability-facts>div:last-child{border-radius:4px 4px 24px 24px}
-.passkey-capability-facts dt{font-size:12px;color:var(--md-sys-color-on-surface-variant);margin-bottom:6px}
-.passkey-capability-facts dd{margin:0;line-height:1.6;overflow-wrap:anywhere}
-.passkey-capability-reasons{margin:12px 0;padding-left:22px;line-height:1.65;font-size:13px;overflow-wrap:anywhere}
-.passkey-capability-reasons li+li{margin-top:8px}
-.passkey-capability-storage{font-size:12px;line-height:1.6;color:var(--md-sys-color-on-surface-variant);margin:12px 4px}
+.passkey-status-badge m3e-icon{font-size:0.875rem;flex:none}
+.passkey-capability-detail{order:-3;min-width:0;margin-bottom:14px;display:grid;gap:3px}
+.passkey-capability-heading{display:flex;align-items:center;gap:12px;background:var(--status-bg);color:var(--status-fg);padding:14px 16px;border-radius:20px 20px 6px 6px}
+.passkey-capability-heading m3e-icon{flex:none;font-size:1.375rem}
+.passkey-capability-detail h3{font-size:0.75rem;margin:0 0 2px;font-weight:600;opacity:0.85}
+.passkey-capability-detail strong{font-size:0.96875rem;line-height:1.3}
+.passkey-capability-facts{margin:0;display:grid;gap:3px}
+.passkey-capability-facts>div{background:var(--md-sys-color-surface-container-low,var(--md-sys-color-surface-container));padding:12px 16px;border-radius:6px}
+.passkey-capability-facts>div:last-child{border-radius:6px 6px 20px 20px}
+.passkey-capability-facts dt{font-size:0.75rem;font-weight:600;color:var(--md-sys-color-on-surface-variant);margin-bottom:4px}
+.passkey-capability-facts dd{margin:0;font-size:0.84375rem;line-height:1.5;overflow-wrap:anywhere}
+.passkey-capability-reasons{margin:8px 0 0;padding:10px 14px 10px 28px;border-radius:14px;background:var(--md-sys-color-surface-container-low,var(--app-surface-2));line-height:1.55;font-size:0.8125rem;overflow-wrap:anywhere}
+.passkey-capability-reasons li+li{margin-top:6px}
+.passkey-capability-storage{font-size:0.78125rem;line-height:1.5;color:var(--md-sys-color-on-surface-variant);margin:8px 2px 0}
+.passkey-capability-guidance{margin:8px 0 0;padding:10px 14px;border-radius:16px;background:var(--md-sys-color-surface-container-low,var(--app-surface-2));font-size:0.8125rem;line-height:1.55;color:var(--md-sys-color-on-surface-variant)}
+.passkey-capability-guidance summary{display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:600;color:var(--md-sys-color-on-surface,var(--app-text));min-height:36px}
+.passkey-capability-guidance summary m3e-icon{--m3e-icon-size:18px;color:var(--md-sys-color-primary,var(--app-primary));flex:none}
+.passkey-capability-guidance p{margin:8px 0 0;overflow-wrap:anywhere}
 </style>

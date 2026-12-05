@@ -11,6 +11,7 @@ import ContentOrderList from "./ContentOrderList.vue";
 import EditorContentSection from "./EditorContentSection.vue";
 import EditorIcon from "./EditorIcon.vue";
 import EditorIconTile from "./EditorIconTile.vue";
+import { resolveEditorIcon } from "../lib/editor-icons";
 import { tr } from "../i18n";
 import { translateRuntimeError } from "../i18n/runtime";
 import type { WalletAsset } from "../core/password-content";
@@ -35,6 +36,9 @@ const hasContent = computed(() => blocks.value.length > 0 || wallets.value.lengt
 const walletKinds: WalletKind[] = ["BANK_CARD", "DOCUMENT", "ADDRESS", "NOTE"];
 const walletLabels = computed<Record<WalletKind, string>>(() => ({ BANK_CARD: tr("银行卡副本"), DOCUMENT: tr("证件副本"), ADDRESS: tr("地址副本"), NOTE: tr("完整笔记副本") }));
 const icons: Record<string, string> = { API_KEY: 'api-key', API_TOKEN: 'api-token', SSH_KEY: 'ssh-terminal', GPG_KEY: 'gpg-seal', QR_CODE: 'qr-matrix', BANK_CARD: 'copy-card', DOCUMENT: 'copy-id', ADDRESS: 'copy-address', NOTE: 'copy-note' };
+const blockFieldKeys = computed(() => Object.keys(blockFields));
+const isSecretBlockKey = (key: string) => /^(key|token|privateKey|privateKeyOpenSsh|content)$/.test(key);
+const isMonospaceBlockKey = (key: string) => /^(key|token|privateKey|privateKeyOpenSsh|publicKey|publicKeyOpenSsh|fingerprint|fingerprintSha256|content|url|api_base)$/.test(key);
 
 let generation = 0;
 watch(() => props.fields, async fields => { const current = ++generation; const result = await readContentBlocks(fields); if (generation === current) blocks.value = markRaw(result); }, { deep: true, immediate: true });
@@ -123,6 +127,202 @@ defineExpose({
     </div>
     <footer slot="actions" end><m3e-button type="button" variant="filled" @click="orderOpen = false">{{ tr('完成') }}</m3e-button></footer>
   </m3e-dialog>
-  <m3e-dialog v-if="activeBlock" v-material-dialog open dismissible class="material-dialog material-editor-dialog editor-content-dialog" :close-label="tr('取消内容编辑')" @keydown="containKey" @closed.self="activeBlock=undefined"><h2 slot="header">{{ labels[activeBlock.kind] }}</h2><div class="editor-fields structured-editor editor-content-fields"><m3e-form-field v-field-label variant="filled"><label slot="label">{{ tr('内容名称') }}</label><input v-model="blockTitle" autocomplete="off" /></m3e-form-field><m3e-button type="button" variant="text" @click="showSecrets=!showSecrets">{{ showSecrets ? tr('隐藏敏感内容') : tr('显示敏感内容') }}</m3e-button><m3e-form-field v-for="key in Object.keys(blockFields)" :key="key" v-field-label variant="filled"><label slot="label">{{ labels[key] || key }}</label><textarea v-model="blockFields[key]" :class="{'concealed-secret': !showSecrets && /^(key|token|privateKey|privateKeyOpenSsh|content)$/.test(key)}" :aria-label="labels[key] || key" rows="3" autocomplete="off" spellcheck="false" /></m3e-form-field><p v-if="activeBlock.kind==='QR_CODE'" class="editor-hint">{{ tr('literal 为普通内容；template 与版本 1 使用 %ACCOUNT%、%PASSWORD% 等字段占位符，查看时临时展开。') }}</p><p v-if="error" role="alert" class="form-error">{{ error }}</p></div><footer slot="actions" end><m3e-button type="button" variant="text" @click="activeBlock=undefined">{{ tr('取消') }}</m3e-button><m3e-button type="button" variant="filled" :disabled="busy" @click="saveBlock">{{ tr('保存内容草稿') }}</m3e-button></footer></m3e-dialog>
+  <m3e-dialog v-if="activeBlock" v-material-dialog open dismissible class="material-dialog material-editor-dialog editor-content-dialog" :close-label="tr('取消内容编辑')" @keydown="containKey" @closed.self="activeBlock=undefined">
+    <div slot="header" class="editor-dialog-heading">
+      <EditorIconTile class="dialog-header-badge" tone="tertiary" size="38px" icon-size="21px" radius="12px">
+        <EditorIcon :name="resolveEditorIcon(icons[activeBlock.kind])" />
+      </EditorIconTile>
+      <h2>{{ labels[activeBlock.kind] }}</h2>
+    </div>
+    <div class="editor-fields structured-editor editor-content-fields block-editor-flow">
+      <m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field editor-pill-field block-title-field">
+        <label slot="label">{{ tr('内容名称') }}</label>
+        <input v-model="blockTitle" autocomplete="off" />
+      </m3e-form-field>
+
+      <div class="block-secret-bar">
+        <m3e-button
+          type="button"
+          class="block-secret-toggle"
+          :variant="showSecrets ? 'tonal' : 'outlined'"
+          :aria-pressed="showSecrets"
+          @click="showSecrets = !showSecrets"
+        >
+          <m3e-icon slot="icon" :name="showSecrets ? 'visibility_off' : 'visibility'" aria-hidden="true" />
+          {{ showSecrets ? tr('隐藏敏感内容') : tr('显示敏感内容') }}
+        </m3e-button>
+      </div>
+
+      <div class="editor-connected-fields block-fields-stack">
+        <m3e-form-field
+          v-for="(key, index) in blockFieldKeys"
+          :key="key"
+          v-field-label
+          variant="filled"
+          hide-required-marker
+          hide-subscript="always"
+          class="field editor-connected-item block-field-item"
+          :class="{
+            'is-first': index === 0 && blockFieldKeys.length > 1,
+            'is-last': index === blockFieldKeys.length - 1 && blockFieldKeys.length > 1,
+            'is-only': blockFieldKeys.length === 1,
+          }"
+        >
+          <label slot="label">{{ labels[key] || key }}</label>
+          <textarea
+            v-model="blockFields[key]"
+            :class="{
+              'concealed-secret': !showSecrets && isSecretBlockKey(key),
+              'block-mono-input': isMonospaceBlockKey(key),
+            }"
+            :aria-label="labels[key] || key"
+            rows="3"
+            autocomplete="off"
+            spellcheck="false"
+          />
+        </m3e-form-field>
+      </div>
+
+      <div v-if="activeBlock.kind === 'QR_CODE'" class="block-hint-banner">
+        <EditorIcon class="block-hint-icon" name="ui-info" />
+        <p class="editor-hint">{{ tr('literal 为普通内容；template 与版本 1 使用 %ACCOUNT%、%PASSWORD% 等字段占位符，查看时临时展开。') }}</p>
+      </div>
+    </div>
+    <footer slot="actions" end>
+      <p v-if="error" role="alert" class="form-error editor-footer-status block-error-banner">
+        <EditorIcon class="block-error-icon" name="ui-info" />
+        <span>{{ error }}</span>
+      </p>
+      <m3e-button type="button" variant="text" @click="activeBlock = undefined">{{ tr('取消') }}</m3e-button>
+      <m3e-button type="button" variant="filled" :disabled="busy" @click="saveBlock">{{ tr('保存内容草稿') }}</m3e-button>
+    </footer>
+  </m3e-dialog>
   <VaultItemEditor v-if="activeWallet && walletItem" :key="activeWallet.id" nested :item="walletItem" :initial-kind="walletItem.kind as any" :providers="providers" :save-item="saveWallet" @cancel="activeWallet=undefined;walletItem=undefined" />
 </template>
+
+<style scoped>
+.block-editor-flow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0;
+  padding-bottom: 4px;
+}
+
+.block-title-field,
+.block-fields-stack,
+.block-field-item {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.block-title-field {
+  --m3e-form-field-container-shape: 24px;
+}
+
+.block-secret-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.block-secret-toggle {
+  max-width: 100%;
+  white-space: normal;
+  --m3e-button-container-height: 38px;
+  --m3e-button-shape-round: 999px;
+}
+
+.block-fields-stack {
+  display: grid;
+  gap: 3px;
+}
+
+.block-field-item {
+  --m3e-form-field-container-shape: 6px;
+}
+
+.block-field-item.is-first {
+  --m3e-form-field-container-shape: 22px 22px 6px 6px;
+}
+
+.block-field-item.is-last {
+  --m3e-form-field-container-shape: 6px 6px 22px 22px;
+}
+
+.block-field-item.is-only {
+  --m3e-form-field-container-shape: 22px;
+}
+
+.block-mono-input {
+  font-family: ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, monospace;
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.block-hint-banner {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: var(--md-sys-color-surface-container, var(--app-surface));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 55%, transparent);
+}
+
+.block-hint-icon {
+  --editor-icon-size: 18px;
+  margin-top: 2px;
+  color: var(--md-sys-color-primary, var(--app-primary));
+}
+
+.block-hint-banner .editor-hint {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--md-sys-color-on-surface-variant, var(--app-muted));
+}
+
+.block-error-banner {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 10px 14px;
+  border-radius: 14px;
+  text-align: start;
+  font-size: 0.84rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  background: var(--md-sys-color-error-container, color-mix(in srgb, var(--md-sys-color-error, #b3261e) 14%, transparent));
+  color: var(--md-sys-color-on-error-container, var(--md-sys-color-error, #b3261e));
+}
+
+.block-error-icon {
+  --editor-icon-size: 18px;
+  margin-top: 1px;
+  color: currentColor;
+}
+
+@media (max-width: 420px) {
+  .block-hint-banner,
+  .block-error-banner {
+    padding: 8px 12px;
+  }
+}
+
+@media (forced-colors: active) {
+  .block-hint-banner,
+  .block-error-banner {
+    box-shadow: none;
+    border: 1px solid CanvasText;
+  }
+}
+</style>

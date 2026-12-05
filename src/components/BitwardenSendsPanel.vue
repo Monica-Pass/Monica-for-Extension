@@ -6,6 +6,7 @@ import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue";
 import type { ProviderAccount } from "../core/model";
 import { vaultClient } from "../runtime/client";
 import type { BitwardenSendDetail, BitwardenSendFileUploadInput, BitwardenSendSummary } from "../runtime/messages";
+import M3eIconBadge from "./M3eIconBadge.vue";
 
 const props = defineProps<{
   providers: ProviderAccount[];
@@ -485,7 +486,9 @@ function messageOf(cause: unknown): string {
     <div v-if="error" class="send-error" role="alert"><m3e-icon name="error"></m3e-icon><span>{{ error }}</span><m3e-button variant="text" type="button" @click="loadSends(true)">{{ tr('重试') }}</m3e-button></div>
 
     <div v-if="!bitwardenProviders.length" class="send-empty standalone">
-      <m3e-icon name="send"></m3e-icon>
+      <M3eIconBadge tone="primary" size="64px" icon-size="30px" :animate-on-hover="false" aria-hidden="true">
+        <m3e-icon name="send"></m3e-icon>
+      </M3eIconBadge>
       <h2 id="bitwarden-send-heading">{{ tr('尚未连接 Bitwarden') }}</h2>
       <p>{{ tr('安全发送使用 Bitwarden 或 Vaultwarden 的 Send API。请先在“密码源”中完成连接。') }}</p>
     </div>
@@ -515,7 +518,9 @@ function messageOf(cause: unknown): string {
           <m3e-button v-if="nextCursor" class="load-more" variant="text" :disabled="loadingMore" @click="loadSends(false)">{{ loadingMore ? tr('加载中…') : tr('加载更多') }}</m3e-button>
         </template>
         <div v-else class="send-empty compact">
-          <m3e-icon name="outbox"></m3e-icon>
+          <M3eIconBadge tone="secondary" size="52px" icon-size="24px" :animate-on-hover="false" aria-hidden="true">
+            <m3e-icon name="outbox"></m3e-icon>
+          </M3eIconBadge>
           <h3>{{ props.query ? tr('没有匹配的安全发送') : tr('还没有安全发送') }}</h3>
           <p>{{ props.query ? tr('换一个关键词试试。') : tr('新建文本或文件 Send 后，分享链接会显示在右侧详情。') }}</p>
         </div>
@@ -563,12 +568,26 @@ function messageOf(cause: unknown): string {
         </footer>
       </article>
 
-      <div v-else class="send-empty detail-placeholder"><m3e-icon name="send"></m3e-icon><h2>{{ tr('选择一个安全发送') }}</h2><p>{{ tr('查看分享链接、加密内容和访问策略。') }}</p></div>
+      <div v-else class="send-empty detail-placeholder">
+        <M3eIconBadge tone="primary" size="56px" icon-size="26px" :animate-on-hover="false" aria-hidden="true">
+          <m3e-icon name="send"></m3e-icon>
+        </M3eIconBadge>
+        <h2>{{ tr('选择一个安全发送') }}</h2>
+        <p>{{ tr('查看分享链接、加密内容和访问策略。') }}</p>
+      </div>
     </div>
 
     <div v-if="editorOpen" class="send-modal-backdrop" role="presentation" @mousedown.self="closeEditor">
       <section ref="editorDialog" class="send-editor" role="dialog" aria-modal="true" aria-labelledby="send-editor-title">
-        <header><div><h2 id="send-editor-title">{{ editorTitle }}</h2><p>{{ editorDescription }}</p></div><m3e-icon-button data-dialog-close :aria-label="tr('关闭安全发送编辑器')" :disabled="mutationBusy" @click="closeEditor"><m3e-icon name="close"></m3e-icon></m3e-icon-button></header>
+        <header>
+          <div class="send-editor-heading">
+            <M3eIconBadge tone="primary" size="42px" icon-size="22px" :animate-on-hover="false" aria-hidden="true">
+              <m3e-icon :name="editorMode === 'create-file' ? 'upload_file' : 'send'" />
+            </M3eIconBadge>
+            <div><h2 id="send-editor-title">{{ editorTitle }}</h2><p>{{ editorDescription }}</p></div>
+          </div>
+          <m3e-icon-button data-dialog-close :aria-label="tr('关闭安全发送编辑器')" :disabled="mutationBusy" @click="closeEditor"><m3e-icon name="close"></m3e-icon></m3e-icon-button>
+        </header>
         <form novalidate @submit.prevent="submitEditor">
           <m3e-form-field v-field-label variant="filled" hide-required-marker class="send-field"><label slot="label">{{ tr('标题 *') }}</label><input v-model="form.name" autofocus autocomplete="off" /></m3e-form-field>
 
@@ -630,8 +649,11 @@ function messageOf(cause: unknown): string {
 .send-toolbar {
   min-width: 0;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px 16px;
   flex-wrap: wrap;
+  padding: 12px 16px;
+  border-radius: 20px;
+  background: var(--md-sys-color-surface-container-low, var(--app-surface-2));
 }
 
 .toolbar-actions {
@@ -1095,6 +1117,31 @@ button:focus-visible,
   gap: 16px;
   border-bottom: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 55%, transparent);
   padding: 18px 24px;
+}
+
+.send-editor-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.send-editor-heading > div {
+  min-width: 0;
+}
+
+.send-editor-heading h2 {
+  margin: 0;
+  font-size: 1.25rem;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+
+.send-editor-heading p {
+  margin: 4px 0 0;
+  font-size: 0.84375rem;
+  color: var(--md-sys-color-on-surface-variant, var(--app-muted));
 }
 
 .send-editor > header > div {

@@ -208,6 +208,12 @@ test("MDBX2 diagnostics refresh safely and remain readable in narrow large-text 
     expect(await page.evaluate(() => (window as Window & { __mdbx2DiagnosticsRequests?: number }).__mdbx2DiagnosticsRequests)).toBe(3);
     await panel.locator(".mdbx2-health-guidance-row").first().scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath("mdbx2-health-guidance-dark-375-200.png") });
+    const guidanceLayout = await panel.locator('.mdbx2-health-guidance-row').evaluateAll(rows => rows.map(row => {
+      const outer = row.getBoundingClientRect().toJSON();
+      const texts = [...row.querySelectorAll('[slot="header"] strong, [slot="header"] small, .mdbx2-health-guidance-severity')].map(text => text.getBoundingClientRect().toJSON());
+      return { outer, texts, fits: texts.every(box => box.top >= outer.top - 1 && box.bottom <= outer.bottom + 1 && box.left >= outer.left - 1 && box.right <= outer.right + 1) };
+    }));
+    expect(guidanceLayout.every(row => row.fits), JSON.stringify(guidanceLayout)).toBe(true);
 
     const details = panel.locator(".mdbx2-diagnostics-details");
     await expect(details).not.toHaveAttribute("open", "");

@@ -51,7 +51,7 @@ test('local files and project copy use the real extension runtime and survive Ed
       { ...common, id: 'folder-anchor', title: 'Folder anchor', passwordGroupId: undefined, categoryId: 8, categoryName: 'Destination' }
     ] });
     await page.reload();
-    await chooseItemAction(page, 'attachments', 'Local source');
+    await chooseItemAction(page.locator('[data-item-id="source-one"]'), 'attachments');
     let attachments = dialogContent(page, { name: '附件 · Local source' });
     await expect(attachments).toContainText('附件随本地密码库加密保存。');
     await expect(attachments).not.toContainText('KeePass');
@@ -102,7 +102,11 @@ test('local files and project copy use the real extension runtime and survive Ed
     const filter = page.getByRole('dialog', { name: '筛选密码库', exact: true });
     await filter.locator('.folder-scope-list button').filter({ hasText: 'Destination' }).click();
     await filter.getByRole('button', { name: '完成', exact: true }).click();
-    const manageCopy = (await openItemMenu(page, 'Local source')).locator('[data-context-action="attachments"]');
+    // A copied multi-password project may display either member as its row.
+    // Scope to the copied IDs so the original project can never be selected.
+    const copiedProject = page.locator(targets.map((item: { id: string }) => `[data-item-id="${item.id}"]`).join(','));
+    await expect(copiedProject).toHaveCount(1);
+    const manageCopy = (await openItemMenu(copiedProject)).locator('[data-context-action="attachments"]');
     await expect(manageCopy).toHaveCount(1);
     await manageCopy.click();
     attachments = dialogContent(page, { name: '附件 · Local source' });

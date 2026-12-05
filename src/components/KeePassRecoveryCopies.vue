@@ -142,14 +142,17 @@ async function remove() {
   </section>
 </template>
 <style scoped>
-.recovery-copies,.joined { display:grid; gap:4px; min-width:0; }
-.recovery-copies { gap:12px; }
-p { margin:0; overflow-wrap:anywhere; }
-.row { display:grid; gap:12px; padding:16px; background:var(--md-sys-color-surface-container-high,var(--app-surface-2)); border-radius:4px; min-width:0; }
-.row:first-child { border-start-start-radius:24px; border-start-end-radius:24px; }
-.row:last-child { border-end-start-radius:24px; border-end-end-radius:24px; }
-label { display:grid; gap:8px; }
-input { box-sizing:border-box; width:100%; min-width:0; min-height:48px; padding:12px; font:inherit; color:inherit; background:var(--app-surface); border:1px solid var(--app-muted); border-radius:12px; }
+.recovery-copies,.joined { display:grid; gap:3px; min-width:0; }
+.recovery-copies { gap:10px; }
+.recovery-copies > m3e-button { justify-self: start; }
+p { margin:0; font-size:0.84375rem; line-height:1.5; color:var(--md-sys-color-on-surface-variant, var(--app-muted)); overflow-wrap:anywhere; }
+.row { display:grid; gap:10px; padding:12px 14px; background:var(--md-sys-color-surface-container,var(--app-surface-2)); border-radius:6px; min-width:0; }
+.row:first-child { border-start-start-radius:18px; border-start-end-radius:18px; }
+.row:last-child { border-end-start-radius:18px; border-end-end-radius:18px; }
+.row > span { font-size:0.8125rem; color:var(--md-sys-color-on-surface-variant, var(--app-muted)); overflow-wrap:anywhere; }
+label { display:grid; gap:6px; font-size:0.8125rem; font-weight:600; color:var(--md-sys-color-on-surface-variant, var(--app-muted)); }
+input { box-sizing:border-box; width:100%; min-width:0; min-height:44px; padding:10px 12px; font:inherit; font-weight:400; color:var(--md-sys-color-on-surface, var(--app-text)); background:var(--md-sys-color-surface-container-highest, var(--app-surface)); border:1px solid var(--md-sys-color-outline-variant, var(--app-outline)); border-radius:12px; }
+input:focus-visible { outline:3px solid var(--md-sys-color-primary); outline-offset:2px; }
 .actions { display:flex; flex-wrap:wrap; gap:8px; }
-@media(max-width:580px) { .actions > m3e-button { width:100%; min-height:48px; } }
+@media(max-width:580px) { .actions > m3e-button { width:100%; min-height:44px; } }
 </style>

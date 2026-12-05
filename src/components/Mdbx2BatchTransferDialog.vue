@@ -4,6 +4,7 @@ import { locale, tr } from '../i18n';
 
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import type { ProviderAccount, VaultItem } from "../core/model";
+import M3eIconBadge from "./M3eIconBadge.vue";
 import { itemIcon, itemKindLabel, itemSafeSummary, itemSearchText } from "../manager/item-metadata";
 import { presentMdbx2Collections, type Mdbx2CollectionPresentation } from "../providers/mdbx2/mdbx2-collections";
 import type { Mdbx2CollectionSummary, Mdbx2VaultRuntimeStatus } from "../providers/mdbx2/native-contract";
@@ -422,10 +423,14 @@ function errorMessage(cause: unknown): string {
   <div class="modal-backdrop mdbx2-batch-backdrop" role="presentation" @mousedown.self="closeDialog">
     <section class="editor-dialog mdbx2-batch-dialog" role="dialog" aria-modal="true" aria-labelledby="mdbx2-batch-title">
       <header class="mdbx2-batch-header">
-        <div>
-          <span class="dialog-eyebrow"><m3e-icon name="database"></m3e-icon>{{ scopeLabel ? `${scopeLabel} · ` : '' }}{{ tr('批量传输') }}</span>
-          <h2 id="mdbx2-batch-title">{{ tr('复制或移动项目') }}</h2>
-
+        <div class="mdbx2-batch-heading">
+          <M3eIconBadge tone="primary" size="44px" icon-size="22px" :animate-on-hover="false" aria-hidden="true">
+            <m3e-icon name="drive_file_move" />
+          </M3eIconBadge>
+          <div class="mdbx2-batch-title-copy">
+            <span class="dialog-eyebrow"><m3e-icon name="database"></m3e-icon>{{ scopeLabel ? `${scopeLabel} · ` : '' }}{{ tr('批量传输') }}</span>
+            <h2 id="mdbx2-batch-title">{{ tr('复制或移动项目') }}</h2>
+          </div>
         </div>
         <m3e-icon-button data-dialog-close :aria-label="tr('关闭批量传输')" :disabled="executing" @click="closeDialog"><m3e-icon name="close"></m3e-icon></m3e-icon-button>
       </header>
@@ -541,7 +546,7 @@ function errorMessage(cause: unknown): string {
 .batch-recovery-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .batch-pending-keepass { display: grid; gap: 8px; overflow-wrap: anywhere; }
 .batch-keep-both-confirm { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--md-sys-color-outline-variant); }
-.batch-keep-both-confirm > p { margin: 0 0 8px; font-size: 13px; line-height: 1.5; }
+.batch-keep-both-confirm > p { margin: 0 0 8px; font-size: 0.8125rem; line-height: 1.5; }
 .mdbx2-batch-backdrop {
   padding: 16px;
 }
@@ -610,6 +615,18 @@ function errorMessage(cause: unknown): string {
   max-width: 720px;
   margin: 6px 0 0;
   overflow-wrap: anywhere;
+}
+
+.mdbx2-batch-heading {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.mdbx2-batch-title-copy {
+  min-width: 0;
 }
 
 .mdbx2-batch-header > div {

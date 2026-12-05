@@ -46,7 +46,10 @@ const subtitle = computed(() =>
         <h2 id="settings-protection-heading">{{ tr('更改保护方式') }}</h2>
         <p>{{ subtitle }}</p>
       </div>
-      <span class="protection-mode-pill" :class="{ 'is-device-key': mode === 'device-key' }">{{ modeLabel }}</span>
+      <span class="protection-mode-pill" :class="{ 'is-device-key': mode === 'device-key' }">
+        <m3e-icon :name="badgeIcon" aria-hidden="true" />
+        <span>{{ modeLabel }}</span>
+      </span>
     </header>
 
     <form class="protection-form-well" @submit.prevent="submit">
@@ -76,7 +79,7 @@ const subtitle = computed(() =>
           {{ saving ? tr('正在重新加密…') : tr('更改主密码') }}
         </m3e-button>
       </div>
-      <p v-if="error" class="form-error" role="alert">{{ error }}</p>
+      <p v-if="error" class="form-error protection-error-banner" role="alert">{{ error }}</p>
     </form>
 
     <m3e-expansion-panel class="protection-disclosure">
@@ -94,7 +97,7 @@ const subtitle = computed(() =>
 <style scoped>
 .protection-mode-card {
   display: grid;
-  gap: 14px;
+  gap: 12px;
   min-width: 0;
 }
 h2, p {
@@ -113,13 +116,13 @@ h2, p {
   gap: 2px;
 }
 .protection-card-copy h2 {
-  font-size: 1.05rem;
+  font-size: 1rem;
   font-weight: 600;
   letter-spacing: -0.015em;
   overflow-wrap: anywhere;
 }
 .protection-card-copy p {
-  font-size: .84rem;
+  font-size: .82rem;
   color: var(--md-sys-color-on-surface-variant);
   line-height: 1.4;
   overflow-wrap: anywhere;
@@ -127,6 +130,7 @@ h2, p {
 .protection-mode-pill {
   display: inline-flex;
   align-items: center;
+  gap: 6px;
   padding: 5px 12px;
   border-radius: 999px;
   background: var(--md-sys-color-primary-container);
@@ -136,21 +140,27 @@ h2, p {
   max-width: 100%;
   overflow-wrap: anywhere;
 }
+.protection-mode-pill m3e-icon {
+  --m3e-icon-size: 15px;
+  flex: 0 0 auto;
+}
 .protection-mode-pill.is-device-key {
   background: var(--md-sys-color-secondary-container);
   color: var(--md-sys-color-on-secondary-container);
 }
 .protection-form-well {
   display: grid;
-  gap: 12px;
+  gap: 10px;
   min-width: 0;
-  padding-top: 2px;
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: var(--md-sys-color-surface-container-low, var(--app-surface-low));
 }
 .protection-password-pair {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: start;
-  gap: 12px;
+  gap: 10px 12px;
   min-width: 0;
 }
 .protection-form-actions {
@@ -158,25 +168,35 @@ h2, p {
   flex-wrap: wrap;
   align-items: center;
   gap: 10px;
+  padding-top: 2px;
 }
 .protection-form-actions m3e-button {
   max-width: 100%;
 }
+.protection-error-banner {
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--md-sys-color-error-container, #ffdad6);
+  color: var(--md-sys-color-on-error-container, #410002);
+  font-size: .84rem;
+  line-height: 1.45;
+  font-weight: 500;
+}
 .protection-disclosure {
-  border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 50%, transparent);
   border-radius: 0;
   background: transparent;
   --m3e-expansion-panel-container-color: transparent;
   --m3e-expansion-panel-shape: 12px;
   --m3e-expansion-panel-open-shape: 12px;
-  --m3e-expansion-panel-header-padding: 8px 4px;
-  --m3e-expansion-panel-content-padding: 0 4px 8px;
+  --m3e-expansion-panel-header-padding: 6px 4px;
+  --m3e-expansion-panel-content-padding: 0 4px 6px;
 }
 .protection-disclosure-header {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: .875rem;
+  font-size: .84rem;
   font-weight: 500;
   color: var(--md-sys-color-on-surface-variant);
 }
@@ -189,7 +209,7 @@ h2, p {
   gap: 6px;
 }
 .protection-disclosure-body p {
-  font-size: .84rem;
+  font-size: .82rem;
   line-height: 1.55;
   color: var(--md-sys-color-on-surface-variant);
   overflow-wrap: anywhere;
@@ -201,11 +221,14 @@ h2, p {
 }
 @media (max-width: 520px) {
   .protection-card-head {
-    grid-template-columns: 44px minmax(0, 1fr);
+    grid-template-columns: 38px minmax(0, 1fr);
   }
   .protection-mode-pill {
     grid-column: 1 / -1;
     justify-self: start;
+  }
+  .protection-form-well {
+    padding: 12px;
   }
   .protection-form-actions m3e-button {
     width: 100%;

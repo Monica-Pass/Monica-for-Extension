@@ -79,7 +79,7 @@ test('Android marked KDBX maFile is visible with a usable code after opening the
     const setup = await page.evaluate(() => chrome.runtime.sendMessage({ type: 'VAULT_SETUP', masterPassword: '' }));
     expect(setup.ok, setup.error).toBe(true); await page.reload();
     await page.getByRole('button', { name: '密码源', exact: true }).click();
-    await page.locator('m3e-list-action').filter({ hasText: '连接 KeePass' }).click();
+    await page.locator('.connect-source').filter({ has: page.getByText('连接 KeePass', { exact: true }) }).click();
     const dialog = page.locator('.keepass-provider-dialog[role="dialog"]');
     await dialog.getByLabel('显示名称', { exact: true }).fill('Synthetic Steam source');
     await dialog.getByLabel('KeePass 数据库文件', { exact: true }).setInputFiles(file);

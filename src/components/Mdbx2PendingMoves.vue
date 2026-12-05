@@ -99,22 +99,23 @@ async function resume(move: Mdbx2PendingMove) {
 </template>
 
 <style scoped>
-.pending-moves { display: grid; gap: 20px; min-width: 0; margin: 8px 12px 24px; }
-header, h2 { display: flex; align-items: center; gap: 12px; margin: 0; }
+.pending-moves { display: grid; gap: 16px; min-width: 0; padding: 16px; border-radius: 24px; background: var(--md-sys-color-surface-container-low, var(--app-surface-2)); }
+header, h2 { display: flex; align-items: center; gap: 10px; margin: 0; }
 header { justify-content: space-between; }
-h2 { font-size: 1.2rem; }
-.pending-operation, .pending-confirm { display: grid; gap: 16px; min-width: 0; }
-.pending-operation + .pending-operation { margin-top: 8px; }
-.joined { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; min-width: 0; }
-.pending-row { display: flex; align-items: center; gap: 16px; padding: 16px; min-height: 64px; box-sizing: border-box; border-radius: 4px; background: var(--md-sys-color-surface-container-low, var(--app-surface)); }
-.pending-row:first-child { border-start-start-radius: 24px; border-start-end-radius: 24px; }
-.pending-row:last-child { border-end-start-radius: 24px; border-end-end-radius: 24px; }
-.pending-row > div { display: grid; gap: 4px; min-width: 0; }
-.pending-row m3e-icon { color: var(--md-sys-color-primary, var(--app-primary)); flex: 0 0 auto; }
+h2 { font-size: 1.05rem; font-weight: 600; }
+h2 m3e-icon { width: 36px; height: 36px; border-radius: 999px; display: grid; place-items: center; --m3e-icon-size: 20px; background: var(--md-sys-color-tertiary-container, var(--app-selected)); color: var(--md-sys-color-on-tertiary-container, var(--app-primary)); }
+.pending-operation, .pending-confirm { display: grid; gap: 12px; min-width: 0; }
+.pending-operation + .pending-operation { margin-top: 6px; padding-top: 12px; border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 55%, transparent); }
+.joined { display: grid; gap: 3px; margin: 0; padding: 0; list-style: none; min-width: 0; }
+.pending-row { display: flex; align-items: center; gap: 14px; padding: 12px 16px; min-height: 56px; box-sizing: border-box; border-radius: 6px; background: var(--md-sys-color-surface-container-lowest, var(--app-surface)); }
+.pending-row:first-child { border-start-start-radius: 18px; border-start-end-radius: 18px; }
+.pending-row:last-child { border-end-start-radius: 18px; border-end-end-radius: 18px; }
+.pending-row > div { display: grid; gap: 2px; min-width: 0; }
+.pending-row m3e-icon { color: var(--md-sys-color-primary, var(--app-primary)); flex: 0 0 auto; --m3e-icon-size: 20px; }
 .pending-row span, .pending-row strong, small, p { overflow-wrap: anywhere; }
-small { color: var(--md-sys-color-on-surface-variant, var(--app-muted)); }
-.pending-check { display: flex; align-items: center; gap: 12px; padding: 8px 4px; }
-.pending-actions { display: flex; flex-wrap: wrap; gap: 12px; }
-.form-error { white-space: pre-wrap; }
+small { color: var(--md-sys-color-on-surface-variant, var(--app-muted)); font-size: 0.78125rem; }
+.pending-check { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 14px; background: var(--md-sys-color-surface-container, var(--app-surface)); }
+.pending-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.form-error { white-space: pre-wrap; margin: 0; }
 @media (max-width: 600px) { .pending-actions { display: grid; } .pending-operation > m3e-button, .pending-actions m3e-button { width: 100%; } }
 </style>

@@ -76,6 +76,8 @@ test('no-match chooser searches all records, keeps compact rows and fills the ch
   const picker = await chooser(app, page);
   await picker.setViewportSize({ width: 480, height: 680 });
   await expect(picker.getByRole('radio')).toHaveCount(20);
+  const rowHeights = await picker.getByRole('radio').evaluateAll(rows => rows.map(row => row.getBoundingClientRect().height));
+  expect(rowHeights.every(height => height >= 44 && height <= 72), JSON.stringify(rowHeights)).toBe(true);
   await picker.screenshot({ path: info.outputPath('manual-picker-normal.png') });
   await picker.setViewportSize({ width: 1000, height: 800 });
   expect(await picker.locator('.picker-footer').evaluate(element => element.getBoundingClientRect().bottom <= innerHeight)).toBe(true);
@@ -88,6 +90,11 @@ test('no-match chooser searches all records, keeps compact rows and fills the ch
   await picker.getByRole('button', { name: '下一页', exact: true }).click();
   await expect(picker.getByRole('radio').filter({ hasText: 'Unmatched account' })).toHaveCount(8);
   const search = picker.getByRole('searchbox');
+  await search.fill('No synthetic account matches this query');
+  await expect(picker.getByRole('radio')).toHaveCount(0);
+  await expect(picker.locator('.picker-empty-state')).toBeVisible();
+  await expect(picker.getByRole('button', { name: '填充', exact: true })).toBeDisabled();
+  await picker.screenshot({ path: info.outputPath('manual-picker-no-results.png') });
   await search.fill('alice23');
   await expect(picker.getByRole('radio').filter({ hasText: 'Unmatched account' })).toHaveCount(1);
   expect(await picker.locator('body').innerText()).not.toContain('manual-synthetic-');
@@ -131,6 +138,8 @@ test('manual search distinguishes Android project passwords and supports keyboar
   await picker.screenshot({ path: info.outputPath('manual-picker-dark-320.png'), fullPage: true });
   await picker.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
   await row.scrollIntoViewIfNeeded();
+  const textFits = await row.locator('.picker-row-title, .picker-row-identity, .picker-row-username, .picker-row-host').evaluateAll(nodes => nodes.every(node => node.scrollWidth <= node.clientWidth + 1 && node.scrollHeight <= node.clientHeight + 1));
+  expect(textFits, 'Essential account identity remains readable at 320px and 200% text').toBe(true);
   await picker.screenshot({ path: info.outputPath('manual-picker-project-dark.png'), fullPage: true });
   expect(await picker.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await row.focus(); await picker.keyboard.press('Enter');
@@ -140,13 +149,15 @@ test('manual search distinguishes Android project passwords and supports keyboar
   await expect(page.locator('#other-pass')).toHaveValue('');
 });
 
-test('cancel, relock and form replacement revoke the selection; a manager tab cannot impersonate the picker', async ({ app }) => {
+test('cancel, relock and form replacement revoke the selection; a manager tab cannot impersonate the picker', async ({ app }, info) => {
   const page = await target(app);
   let picker = await chooser(app, page);
   const requestId = new URL(picker.url()).searchParams.get('request')!;
   expect(await app.manager.evaluate(requestId => chrome.runtime.sendMessage({ type: 'AUTOFILL_PICKER_FILL', requestId, itemId: 'manual-0', associateOrigin: false }), requestId)).toMatchObject({ ok: false });
-  await picker.keyboard.press('Escape');
+  // Escape closes this window on keydown; do not send keyup to a closed page.
+  await picker.keyboard.down('Escape');
   await expect.poll(() => picker.isClosed()).toBe(true);
+  await page.keyboard.up('Escape');
   await expect(page.locator('#pass')).toHaveValue('');
   picker = await chooser(app, page);
   await picker.getByRole('searchbox').fill('alice0@');
@@ -154,11 +165,13 @@ test('cancel, relock and form replacement revoke the selection; a manager tab ca
   await page.locator('#pass').evaluate(input => input.replaceWith(input.cloneNode()));
   await picker.getByRole('button', { name: '填充', exact: true }).click();
   await expect(picker.getByRole('alert')).toBeVisible();
+  await picker.screenshot({ path: info.outputPath('manual-picker-form-replaced.png') });
   await expect(page.locator('#pass')).toHaveValue('');
   await picker.close();
   picker = await chooser(app, page);
   expect(await app.manager.evaluate(() => chrome.runtime.sendMessage({ type: 'VAULT_LOCK' }))).toMatchObject({ ok: true });
   await expect(picker.getByRole('radio').filter({ hasText: 'Unmatched account' })).toHaveCount(0);
+  await picker.screenshot({ path: info.outputPath('manual-picker-locked.png') });
   expect(await app.manager.evaluate(() => chrome.runtime.sendMessage({ type: 'VAULT_UNLOCK', masterPassword: 'Manual synthetic password' }))).toMatchObject({ ok: true });
   const reply = await picker.evaluate(() => chrome.runtime.sendMessage({ type: 'AUTOFILL_PICKER_FILL', requestId: new URL(location.href).searchParams.get('request'), itemId: 'manual-0', associateOrigin: true }));
   expect(reply).toMatchObject({ ok: false });
@@ -214,6 +227,8 @@ test('cross-origin frame chooser shows the frame destination and fills only that
     const frame = document.createElement('iframe'); frame.src = 'https://frame.example.net/login'; document.body.append(frame);
   });
   const frame = page.frameLocator('iframe');
+  // Like chooser(), activate the target tab before testing focus-bound menus.
+  await page.bringToFront();
   await frame.locator('#user').click();
   await expect(frame.locator(host)).toBeVisible();
   const created = app.context.waitForEvent('page');
@@ -225,7 +240,23 @@ test('cross-origin frame chooser shows the frame destination and fills only that
   await expect(picker.locator('.picker-destination-frame[title="https://manual.example.test"]')).toBeVisible();
   await picker.getByRole('searchbox').fill('alice0@');
   await expect(picker.getByRole('radio').filter({ hasText: 'Unmatched account 00' })).toBeVisible();
+  const rowBottom = await picker.getByRole('radio').evaluate(row => row.getBoundingClientRect().bottom);
+  const actionTop = await picker.getByRole('button', { name: '填充', exact: true }).evaluate(button => button.getBoundingClientRect().top);
+  expect(actionTop - rowBottom, 'A single result keeps its actions nearby').toBeLessThan(190);
   await picker.screenshot({ path: info.outputPath('manual-picker-frame.png') });
+  for (const [palette, scheme] of [['monica', 'dark'], ['sakura', 'light'], ['nothing', 'dark']] as const) {
+    await app.manager.evaluate(({ palette, scheme }) => { localStorage.setItem('monica.palette', palette); localStorage.setItem('monica.scheme', scheme); }, { palette, scheme });
+    await expect(picker.locator('html')).toHaveAttribute('data-palette', palette);
+    await expect(picker.locator('html')).toHaveAttribute('data-theme', scheme);
+    await expect(picker.getByRole('searchbox')).toHaveValue('alice0@');
+    await expect(picker.getByRole('radio')).toHaveCount(1);
+    await expect(picker.getByRole('checkbox')).not.toBeChecked();
+    await picker.screenshot({ path: info.outputPath(`manual-picker-frame-${palette}-${scheme}.png`) });
+  }
+  await app.manager.evaluate(() => { localStorage.setItem('monica.palette', 'monica'); localStorage.setItem('monica.scheme', 'light'); });
+  await picker.getByRole('radio').filter({ hasText: 'Unmatched account 00' }).click();
+  await expect(picker.getByRole('button', { name: '填充', exact: true })).toBeEnabled();
+  await picker.screenshot({ path: info.outputPath('manual-picker-frame-selected.png') });
   await chooseAccount(picker, 'Unmatched account 00');
   await expect(frame.locator('#pass')).toHaveValue('manual-synthetic-0');
   await expect(frame.locator('#other-pass')).toHaveValue('');

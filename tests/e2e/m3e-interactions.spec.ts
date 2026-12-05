@@ -206,8 +206,14 @@ test(`dismissing an open form picker retains the editor draft (${reducedMotion})
     await expect(editor.getByLabel("名称 *", { exact: true })).toHaveValue("Keep this draft");
     await picker.click();
     await expect(page.locator(".editor-type-menu:popover-open")).toBeVisible();
-    // Choose through the menu's actual keyboard focus, independent of its order.
-    await page.locator('.editor-type-menu:popover-open').getByRole('menuitem', { name: 'Wi-Fi', exact: true }).focus();
+    // Follow the menu's roving keyboard state; programmatic focus does not update it.
+    const options = page.locator('.editor-type-menu:popover-open [data-editor-type-option]');
+    const values = await options.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-editor-type-option')));
+    const wifiIndex = values.indexOf('WIFI');
+    expect(wifiIndex).toBeGreaterThanOrEqual(0);
+    await page.keyboard.press('Home');
+    for (let index = 0; index < wifiIndex; index++) await page.keyboard.press('ArrowDown');
+    await expect(options.nth(wifiIndex)).toBeFocused();
     await page.keyboard.press("Enter");
     const wifiEditor = dialogContent(page, { name: "添加Wi-Fi" });
     await expectEditorType(wifiEditor, "WIFI", '项目类型');

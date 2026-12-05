@@ -1,6 +1,6 @@
 # Monica Extension 文档索引
 
-`docs/` 全部 353 篇文档的分类索引。常青参考是维护与发版随时查阅的入口；编号过程记录（316–321 等阶段标记）按主题归组，保留原始决策与验证细节；历史开发记录（`RELEASE-0.1.36`–`0.1.45`）与验证记录（`VALIDATION-0.1.24`–`0.1.45`）已分别归档至 `releases/` 与 `verification/`。
+`docs/` 全部 354 篇文档的分类索引。常青参考是维护与发版随时查阅的入口；编号过程记录（316–321 等阶段标记）按主题归组，保留原始决策与验证细节；历史开发记录（`RELEASE-0.1.36`–`0.1.45`）与验证记录（`VALIDATION-0.1.24`–`0.1.45`）已分别归档至 `releases/` 与 `verification/`。
 
 > 机器可检索的解决方案库位于 `docs/solutions/`（YAML frontmatter：`module`、`tags`、`problem_type`）；共享领域词汇见仓库根 `CONCEPTS.md`。
 >
@@ -304,8 +304,9 @@ docs/releases/ 的发行说明、changelog 与历史阶段记录。
 - [RELEASE-0.1.44.md](releases/RELEASE-0.1.44.md) — 0.1.44 本地开发阶段记录：登录项网站图标
 - [RELEASE-0.1.45.md](releases/RELEASE-0.1.45.md) — 0.1.45 本地开发阶段记录：弹窗账号列表
 
-## 验证记录（106）
+## 验证记录（107）
 
+- [extension-secondary-m3e-20261205.md](verification/extension-secondary-m3e-20261205.md) — 二级页面、弹窗与账号选择窗口逐项审查和实测
 - [extension-editor-icons-20261205.md](verification/extension-editor-icons-20261205.md) — 编辑器图标重设计、主题适配与实际编辑流程验证。
 
 - [manual-autofill-20261205.md](verification/manual-autofill-20261205.md) — 无推荐项时搜索全部账号、原表单填写与可选网站关联验证

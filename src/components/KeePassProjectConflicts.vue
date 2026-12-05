@@ -106,15 +106,17 @@ async function run(operation?: KeePassProjectResolutionStatus, cancel = false) {
 </template>
 
 <style scoped>
-.project-conflicts { display: grid; gap: 12px; min-width: 0; }
-.project-conflicts p { margin: 0; overflow-wrap: anywhere; }
-.joined { border: 0; padding: 0; margin: 0 0 16px; display: grid; gap: 4px; min-width: 0; }
-legend { font-weight: 600; padding: 12px 0; overflow-wrap: anywhere; }
-.joined-row { display: grid; gap: 8px; padding: 16px; border-radius: 4px; background: var(--md-sys-color-surface-container-high, var(--app-surface-2)); overflow-wrap: anywhere; }
-.joined-row:first-of-type { border-start-start-radius: 24px; border-start-end-radius: 24px; }
-.joined-row:last-child { border-end-start-radius: 24px; border-end-end-radius: 24px; }
-select { min-width: 0; width: 100%; min-height: 48px; padding: 10px; font: inherit; color: inherit; background: var(--app-surface); border: 1px solid var(--app-muted); border-radius: 12px; }
+.project-conflicts { display: grid; gap: 10px; min-width: 0; }
+.project-conflicts > m3e-button { justify-self: start; }
+.project-conflicts p { margin: 0; font-size: 0.84375rem; line-height: 1.5; color: var(--md-sys-color-on-surface-variant, var(--app-muted)); overflow-wrap: anywhere; }
+.joined { border: 0; padding: 0; margin: 0 0 12px; display: grid; gap: 3px; min-width: 0; }
+legend { font-weight: 600; font-size: 0.875rem; padding: 8px 0; overflow-wrap: anywhere; }
+.joined-row { display: grid; gap: 6px; padding: 12px 14px; border-radius: 6px; background: var(--md-sys-color-surface-container, var(--app-surface-2)); overflow-wrap: anywhere; }
+.joined-row:first-of-type { border-start-start-radius: 18px; border-start-end-radius: 18px; }
+.joined-row:last-child { border-end-start-radius: 18px; border-end-end-radius: 18px; }
+.joined-row > span { font-size: 0.8125rem; color: var(--md-sys-color-on-surface-variant, var(--app-muted)); }
+select { min-width: 0; width: 100%; min-height: 44px; padding: 8px 12px; font: inherit; color: var(--md-sys-color-on-surface, var(--app-text)); background: var(--md-sys-color-surface-container-highest, var(--app-surface)); border: 1px solid var(--md-sys-color-outline-variant, var(--app-outline)); border-radius: 12px; }
 select:focus-visible { outline: 3px solid var(--md-sys-color-primary); outline-offset: 2px; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; }
-@media (max-width: 580px) { .actions > m3e-button { width: 100%; min-height: 48px; } }
+@media (max-width: 580px) { .actions > m3e-button { width: 100%; min-height: 44px; } }
 </style>

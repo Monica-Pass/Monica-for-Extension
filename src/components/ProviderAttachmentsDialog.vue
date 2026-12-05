@@ -20,6 +20,7 @@ import {
 import { base64ToBytes } from "../security/encoding";
 import { ExtensionRuntimeError, vaultClient } from "../runtime/client";
 import type { ProviderAttachmentRecoveryStatus } from "../runtime/messages";
+import M3eIconBadge from "./M3eIconBadge.vue";
 
 interface PendingUpload {
   expectedRevision?: string;
@@ -553,8 +554,11 @@ function transferErrorMessage(cause: unknown): string {
 <template>
   <div class="modal-backdrop attachment-backdrop" role="presentation" @mousedown.self="closeDialog">
     <section ref="dialogRoot" class="editor-dialog provider-attachments-dialog" data-nested-dialog role="dialog" aria-modal="true" aria-labelledby="provider-attachments-title">
-      <header>
-        <div>
+      <header class="attachments-dialog-header">
+        <div class="attachments-dialog-heading">
+          <M3eIconBadge tone="secondary" size="42px" icon-size="20px" :animate-on-hover="false" aria-hidden="true">
+            <m3e-icon name="attach_file" />
+          </M3eIconBadge>
           <h2 id="provider-attachments-title">{{ tr('附件 · {0}', { 0: item.title }) }}</h2>
         </div>
         <m3e-icon-button data-dialog-close :aria-label="tr('关闭附件管理')" :disabled="interactionLocked" @click="closeDialog"><m3e-icon name="close"></m3e-icon></m3e-icon-button>
@@ -725,48 +729,51 @@ function transferErrorMessage(cause: unknown): string {
 .provider-attachments-dialog > header {
   min-width: 0;
   overflow-x: clip;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 
-.provider-attachments-dialog > header > div {
+.attachments-dialog-heading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
   min-width: 0;
+  flex: 1 1 auto;
+}
+
+.attachments-dialog-heading h2 {
+  margin: 0;
+  font-size: 1.25rem;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
 }
 
 .attachment-toolbar {
   min-width: 0;
   display: flex;
-  align-items: end;
+  align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 12px;
+  padding: 12px 14px;
+  border-radius: 18px;
+  background: var(--md-sys-color-surface-container-low, var(--app-surface-2));
   overflow-x: clip;
 }
 
 .attachment-provider-field,
 .attachment-provider-summary {
   min-width: 0;
-  flex: 1 1 260px;
-}
-
-.attachment-provider-field {
-  display: grid;
-  gap: 6px;
-  font-weight: 600;
-}
-
-.attachment-provider-field select {
-  width: 100%;
-  min-height: 44px;
-  border: 1px solid var(--md-sys-color-outline, var(--app-outline));
-  border-radius: 8px;
-  padding: 8px 12px;
-  color: var(--app-text);
-  background: var(--md-sys-color-surface-container-lowest, var(--app-surface));
-  font: inherit;
+  flex: 1 1 240px;
 }
 
 .attachment-provider-summary {
-  min-height: 48px;
+  min-height: 44px;
   display: grid;
-  grid-template-columns: 32px minmax(0, 1fr);
+  grid-template-columns: 36px minmax(0, 1fr);
   align-items: center;
   gap: 12px;
 }

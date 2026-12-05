@@ -15,7 +15,7 @@ watch(value, (next) => {
 <template>
   <div class="settings-password-field">
     <label :for="id">{{ label }}</label>
-    <m3e-form-field class="settings-password-input" variant="filled" hide-required-marker hide-subscript="always">
+    <m3e-form-field class="settings-password-input" variant="outlined" hide-required-marker hide-subscript="always">
       <input
         :id="id"
         v-model="value"
@@ -42,13 +42,18 @@ watch(value, (next) => {
 <style scoped>
 .settings-password-field {
   display: grid;
-  gap: 8px;
+  gap: 4px;
   min-width: 0;
 }
 .settings-password-input {
   width: 100%;
   min-width: 0;
-  --m3e-form-field-container-shape: 20px;
+  --m3e-outlined-form-field-container-shape: 14px;
+  --m3e-form-field-container-shape: 14px;
+  --m3e-form-field-outline-color: color-mix(in srgb, var(--md-sys-color-outline, var(--app-outline-strong)) 68%, transparent);
+  --m3e-form-field-font-size: .9375rem;
+  --m3e-form-field-line-height: 1.35;
+  --md-sys-density-scale: -2;
 }
 .settings-password-input input {
   width: 100%;
@@ -61,13 +66,25 @@ watch(value, (next) => {
 }
 label, small {
   overflow-wrap: anywhere;
-  line-height: 1.5;
-  color: var(--md-sys-color-on-surface-variant);
+  color: var(--md-sys-color-on-surface-variant, var(--app-muted));
+  padding-inline: 2px;
 }
 label {
-  font-size: .875rem;
+  font-size: .8125rem;
+  font-weight: 500;
+  line-height: 1.35;
 }
 small {
-  font-size: .8125rem;
+  font-size: .78rem;
+  line-height: 1.4;
+}
+@media (max-width: 480px) {
+  .settings-password-field {
+    gap: 3px;
+  }
+  label {
+    font-size: .78rem;
+    line-height: 1.3;
+  }
 }
 </style>

@@ -106,7 +106,7 @@ function onKeydown(event: KeyboardEvent) {
     <span class="picker-row-indicator" aria-hidden="true">
       <m3e-loading-indicator v-if="filling" class="inline-loading-indicator" />
       <m3e-icon v-else-if="selected" class="picker-row-check picker-row-check--selected" name="check_circle" />
-      <m3e-icon v-else class="picker-row-chevron" name="chevron_right" />
+      <m3e-icon v-else class="picker-row-radio" name="radio_button_unchecked" />
     </span>
   </button>
 </template>

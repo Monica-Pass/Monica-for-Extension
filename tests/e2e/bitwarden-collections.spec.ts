@@ -76,6 +76,7 @@ test("Bitwarden organization Collections are permission-aware, manager-only, and
     await expect(dialog.getByText("Target", { exact: true })).toBeVisible();
     await expect(dialog.getByLabel("选择 Collection Target")).toBeEnabled();
     await expectNoGradients(dialog);
+    await manager.screenshot({ path: testInfo.outputPath("bitwarden-collections-dark-375.png") });
 
     await chooseOption(dialog.locator("[data-route-item]"), { label: "Shared account" });
     await dialog.getByLabel("选择 Collection Old").uncheck();

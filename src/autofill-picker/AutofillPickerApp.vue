@@ -489,11 +489,17 @@ onUnmounted(() => {
     strong-focus
   >
     <div class="picker-viewport">
-      <div class="picker-shell">
-        <div class="picker-top-band">
-          <header class="picker-header">
+      <div
+        class="picker-shell"
+        :class="{
+          'picker-shell--terminal': viewState === 'picker-loading' || viewState === 'picker-partial' || viewState === 'picker-error',
+          'picker-shell--scrollable': viewState === 'picker-ready' && !queryLoading && items.length > 5
+        }"
+      >
+        <header class="picker-top">
+          <div class="picker-header">
             <div class="picker-brand">
-              <img class="picker-logo" src="/icons/logo-256.png" width="22" height="22" alt="" />
+              <img class="picker-logo" src="/icons/logo-256.png" width="24" height="24" alt="" />
               <h1 class="picker-title">{{ tr("选择其他账号") }}</h1>
             </div>
             <div class="picker-header-trailing">
@@ -517,7 +523,7 @@ onUnmounted(() => {
                 <m3e-icon name="close" aria-hidden="true" />
               </m3e-icon-button>
             </div>
-          </header>
+          </div>
 
           <section
             v-if="origin && viewState !== 'picker-error'"
@@ -525,18 +531,27 @@ onUnmounted(() => {
             :class="{ 'picker-destination--frame': isCrossOriginFrame }"
             :aria-label="tr('目标网站')"
           >
-            <div class="picker-destination-line">
-              <span class="picker-destination-lead" aria-hidden="true">
+            <div class="picker-destination-row">
+              <M3eIconBadge
+                class="picker-destination-badge"
+                :tone="isCrossOriginFrame ? 'tertiary' : 'primary'"
+                size="36px"
+                icon-size="18px"
+                :animate-on-hover="false"
+                aria-hidden="true"
+              >
                 <WebsiteIcon class="picker-destination-icon" :url="origin" fallback="shield_lock" />
-              </span>
-              <span class="picker-destination-tag">{{ tr("填充目标") }}</span>
-              <p class="picker-destination-origin" :title="origin">
-                <span v-if="originParts.scheme" class="picker-origin-scheme">{{ originParts.scheme }}<wbr /></span><strong class="picker-origin-authority"><template v-for="(seg, idx) in originAuthoritySegments" :key="idx">{{ seg }}<wbr v-if="idx < originAuthoritySegments.length - 1" /></template></strong>
-              </p>
+              </M3eIconBadge>
+              <div class="picker-destination-copy">
+                <span class="picker-destination-tag">{{ tr("填充目标") }}</span>
+                <p class="picker-destination-origin" :title="origin">
+                  <span v-if="originParts.scheme" class="picker-origin-scheme">{{ originParts.scheme }}<wbr /></span><strong class="picker-origin-authority"><template v-for="(seg, idx) in originAuthoritySegments" :key="idx">{{ seg }}<wbr v-if="idx < originAuthoritySegments.length - 1" /></template></strong>
+                </p>
+              </div>
             </div>
             <p v-if="isCrossOriginFrame" class="picker-destination-frame" :title="topOrigin">
               <m3e-icon name="warning" aria-hidden="true" />
-              <span>{{ frameLabelParts.prefix }}<span class="picker-frame-authority"><template v-for="(seg, idx) in topOriginSegments" :key="idx">{{ seg }}<wbr v-if="idx < topOriginSegments.length - 1" /></template></span>{{ frameLabelParts.suffix }}</span>
+              <span class="picker-destination-frame-copy">{{ frameLabelParts.prefix }}<span class="picker-frame-authority"><template v-for="(seg, idx) in topOriginSegments" :key="idx">{{ seg }}<wbr v-if="idx < topOriginSegments.length - 1" /></template></span>{{ frameLabelParts.suffix }}</span>
             </p>
           </section>
 
@@ -582,7 +597,7 @@ onUnmounted(() => {
               </span>
             </div>
           </div>
-        </div>
+        </header>
 
         <main class="picker-main">
           <div v-if="viewState === 'picker-loading'" class="picker-stage" role="status" aria-live="polite">
@@ -597,7 +612,7 @@ onUnmounted(() => {
             role="status"
             aria-live="polite"
           >
-            <M3eIconBadge tone="tertiary" size="46px" icon-size="22px" :animate-on-hover="false" aria-hidden="true">
+            <M3eIconBadge tone="tertiary" size="50px" icon-size="24px" :animate-on-hover="false" aria-hidden="true">
               <m3e-icon name="check_circle" />
             </M3eIconBadge>
             <h2 class="picker-stage-heading">{{ tr("账号已填写，但未能关联网站") }}</h2>
@@ -620,7 +635,7 @@ onUnmounted(() => {
             class="picker-stage picker-stage--error"
             role="alert"
           >
-            <M3eIconBadge tone="error" size="46px" icon-size="22px" :animate-on-hover="false" aria-hidden="true">
+            <M3eIconBadge tone="error" size="50px" icon-size="24px" :animate-on-hover="false" aria-hidden="true">
               <m3e-icon :name="errorIcon" />
             </M3eIconBadge>
             <h2 class="picker-stage-heading">{{ errorTitle }}</h2>
@@ -657,7 +672,7 @@ onUnmounted(() => {
             class="picker-ledger"
           >
             <div v-if="queryLoading" class="picker-skeleton-list" aria-hidden="true">
-              <div v-for="slot in 5" :key="slot" class="picker-skeleton-row">
+              <div v-for="slot in 3" :key="slot" class="picker-skeleton-row">
                 <span class="picker-skeleton-avatar" />
                 <span class="picker-skeleton-lines">
                   <span class="picker-skeleton-bar picker-skeleton-bar--title" />
@@ -671,7 +686,7 @@ onUnmounted(() => {
               class="picker-empty-state"
               role="status"
             >
-              <M3eIconBadge tone="surface" size="42px" icon-size="20px" :animate-on-hover="false" aria-hidden="true">
+              <M3eIconBadge tone="surface" size="46px" icon-size="22px" :animate-on-hover="false" aria-hidden="true">
                 <m3e-icon :name="search.trim() ? 'search_off' : 'key_off'" />
               </M3eIconBadge>
               <strong class="picker-stage-heading">
@@ -740,7 +755,11 @@ onUnmounted(() => {
           v-if="viewState === 'picker-ready' || viewState === 'picker-filling'"
           class="picker-footer"
         >
-          <label v-choice-label class="picker-associate-toggle" :class="{ 'is-disabled': interactionDisabled }">
+          <label
+            v-choice-label
+            class="picker-associate-toggle"
+            :class="{ 'is-checked': associateOrigin, 'is-disabled': interactionDisabled }"
+          >
             <m3e-checkbox
               :checked.prop="associateOrigin"
               :disabled="interactionDisabled"

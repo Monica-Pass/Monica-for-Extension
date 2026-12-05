@@ -74,26 +74,35 @@ function download() {
 .diagnostics-metrics {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px 16px;
+  gap: 3px;
   margin: 0;
-  padding-bottom: 12px;
-  border-bottom: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 55%, transparent);
   min-width: 0;
 }
 .diagnostics-metric {
   display: grid;
-  gap: 3px;
+  gap: 4px;
   min-width: 0;
+  padding: 10px 14px;
+  border-radius: 6px;
+  background: var(--md-sys-color-surface-container-low, var(--app-surface-low));
 }
-.diagnostics-metric dt { font-size: .75rem; color: var(--md-sys-color-on-surface-variant, var(--app-muted)); }
-.diagnostics-metric dd { margin: 0; font-size: .875rem; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.diagnostics-metric:first-child {
+  border-start-start-radius: 18px;
+  border-end-start-radius: 18px;
+}
+.diagnostics-metric:last-child {
+  border-start-end-radius: 18px;
+  border-end-end-radius: 18px;
+}
+.diagnostics-metric dt { font-size: .75rem; font-weight: 500; color: var(--md-sys-color-on-surface-variant, var(--app-muted)); }
+.diagnostics-metric dd { margin: 0; font-size: .88rem; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .diagnostics-build-id { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-size: .8125rem; }
 .diagnostics-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .diagnostics-actions m3e-button { max-width: 100%; }
 .diagnostics-result {
   display: grid;
   gap: 8px;
-  padding: 14px 16px;
+  padding: 12px 14px;
   border-radius: 16px;
   background: var(--md-sys-color-secondary-container, var(--app-selected));
   color: var(--md-sys-color-on-secondary-container, var(--app-text));
@@ -102,25 +111,25 @@ function download() {
   background: var(--md-sys-color-error-container, #ffdad6);
   color: var(--md-sys-color-on-error-container, #410002);
 }
-.diagnostics-result p { margin: 0; font-size: .875rem; line-height: 1.5; }
+.diagnostics-result p { margin: 0; font-size: .85rem; line-height: 1.45; }
 .diagnostics-status-line { display: flex; align-items: flex-start; gap: 8px; font-weight: 600; }
 .diagnostics-status-line m3e-icon { --m3e-icon-size: 20px; flex: 0 0 auto; margin-top: 1px; }
 .diagnostics-detail-line { opacity: .9; }
 .diagnostics-alert-line { font-weight: 500; }
 .diagnostics-disclosure {
-  border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 55%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 50%, transparent);
   background: transparent;
   --m3e-expansion-panel-container-color: transparent;
   --m3e-expansion-panel-shape: 12px;
   --m3e-expansion-panel-open-shape: 12px;
-  --m3e-expansion-panel-header-padding: 8px 4px;
-  --m3e-expansion-panel-content-padding: 0 4px 8px;
+  --m3e-expansion-panel-header-padding: 6px 4px;
+  --m3e-expansion-panel-content-padding: 0 4px 6px;
 }
 .diagnostics-disclosure-header {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: .875rem;
+  font-size: .84rem;
   font-weight: 500;
   color: var(--md-sys-color-on-surface-variant, var(--app-muted));
 }
@@ -128,7 +137,9 @@ function download() {
 .diagnostics-notes { display: grid; gap: 6px; }
 .diagnostics-notes p { margin: 0; font-size: .8125rem; line-height: 1.55; color: var(--md-sys-color-on-surface-variant, var(--app-muted)); }
 @media (max-width: 640px) {
-  .diagnostics-metrics { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .diagnostics-metrics { grid-template-columns: minmax(0, 1fr); }
+  .diagnostics-metric:first-child { border-radius: 18px 18px 6px 6px; }
+  .diagnostics-metric:last-child { border-radius: 6px 6px 18px 18px; }
 }
 @media (max-width: 520px) {
   .diagnostics-actions m3e-button { width: 100%; }

@@ -10,6 +10,7 @@ import type {
   KeePassHistorySummary
 } from "../providers/keepass/keepass-history";
 import { vaultClient } from "../runtime/client";
+import M3eIconBadge from "./M3eIconBadge.vue";
 
 const props = defineProps<{
   item: VaultItem;
@@ -221,10 +222,15 @@ function errorMessage(cause: unknown): string {
 <template>
   <div class="modal-backdrop keepass-history-backdrop" role="presentation" @mousedown.self="closeDialog">
     <section ref="dialogRoot" class="editor-dialog keepass-history-dialog" role="dialog" aria-modal="true" :aria-labelledby="'keepass-history-title'">
-      <header>
-        <div>
-          <h2 id="keepass-history-title">{{ tr('KeePass 历史 · {0}', { 0: item.title }) }}</h2>
-          <p>{{ tr('历史值按字段逐项读取；恢复前会先保存当前版本，完成后需要导出 KDBX。') }}</p>
+      <header class="kp-dialog-header">
+        <div class="kp-dialog-heading">
+          <M3eIconBadge tone="tertiary" size="44px" icon-size="22px" :animate-on-hover="false" aria-hidden="true">
+            <m3e-icon name="history" />
+          </M3eIconBadge>
+          <div class="kp-dialog-title-copy">
+            <h2 id="keepass-history-title">{{ tr('KeePass 历史 · {0}', { 0: item.title }) }}</h2>
+            <p>{{ tr('历史值按字段逐项读取；恢复前会先保存当前版本，完成后需要导出 KDBX。') }}</p>
+          </div>
         </div>
         <m3e-icon-button data-dialog-close :aria-label="tr('关闭 KeePass 历史')" :disabled="restoreBusy" @click="closeDialog"><m3e-icon name="close"></m3e-icon></m3e-icon-button>
       </header>
@@ -307,11 +313,15 @@ function errorMessage(cause: unknown): string {
 .keepass-history-dialog :deep(m3e-icon-button) { --m3e-icon-button-icon-size: 20px; }
 .keepass-history-dialog :deep(m3e-button) { --m3e-button-icon-size: 20px; min-height: 44px; }
 .keepass-history-dialog > header, .keepass-history-dialog > header > div { min-width: 0; overflow-x: clip; }
-.keepass-history-boundary { display: flex; align-items: center; gap: 8px; padding: 0 2px 10px; font-size: .8rem; line-height: 1.45; color: var(--md-sys-color-on-surface-variant, var(--app-muted)); }
+.kp-dialog-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.kp-dialog-heading { display: flex; align-items: flex-start; gap: 14px; min-width: 0; flex: 1 1 auto; }
+.kp-dialog-title-copy { min-width: 0; }
+.kp-dialog-title-copy h2 { margin: 0; font-size: 1.25rem; line-height: 1.3; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.kp-dialog-title-copy p { margin: 4px 0 0; font-size: 0.84375rem; line-height: 1.45; color: var(--md-sys-color-on-surface-variant, var(--app-muted)); overflow-wrap: anywhere; }
+.keepass-history-boundary { display: flex; align-items: center; gap: 8px; padding: 8px 12px; margin-bottom: 12px; border-radius: 14px; background: var(--md-sys-color-surface-container-low, var(--app-surface-2)); font-size: .8rem; line-height: 1.45; color: var(--md-sys-color-on-surface-variant, var(--app-muted)); }
 .keepass-history-boundary > m3e-icon { --m3e-icon-size: 18px; flex: 0 0 auto; }
 .keepass-history-error { min-height: 44px; border-radius: 16px; display: grid; grid-template-columns: 24px minmax(0, 1fr); align-items: center; gap: 10px; padding: 10px 14px; margin-bottom: 12px; line-height: 1.5; border: 0; color: var(--md-sys-color-on-error-container, var(--app-text)); background: var(--md-sys-color-error-container, var(--app-surface-high)); }
-.keepass-history-provider { display: grid; gap: 6px; margin-bottom: 12px; font-weight: 600; }
-.keepass-history-provider select { min-height: 44px; border: 1px solid var(--md-sys-color-outline, var(--app-outline)); border-radius: 14px; padding: 8px 12px; color: var(--app-text); background: var(--md-sys-color-surface-container-lowest, var(--app-surface)); font: inherit; }
+.keepass-history-provider { width: 100%; min-width: 0; margin-bottom: 12px; }
 .keepass-history-status { min-height: 24px; margin: 0 0 8px; color: var(--md-sys-color-on-surface-variant, var(--app-muted)); line-height: 1.5; }
 .keepass-history-layout { min-width: 0; display: grid; grid-template-columns: minmax(280px, 0.82fr) minmax(0, 1.18fr); gap: 12px; align-items: start; }
 .keepass-history-list-shell, .keepass-history-detail-shell { min-width: 0; border: 0; border-radius: 20px; overflow: hidden; background: var(--md-sys-color-surface-container-low, var(--app-surface)); }

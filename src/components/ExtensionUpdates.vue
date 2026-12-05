@@ -71,8 +71,8 @@ function reload() {
 
     <div class="update-actions">
       <m3e-button variant="filled" :disabled="busy" @click="check">{{ busy ? tr('正在检查…') : tr('检查更新') }}</m3e-button>
-      <a v-if="downloadUrl && !firefox" :href="downloadUrl" target="_blank" rel="noopener noreferrer" data-update-download>{{ tr('下载扩展 ZIP') }}<m3e-icon name="download" aria-hidden="true" /></a>
-      <a :href="result?.kind === 'available' ? result.url : GITHUB_RELEASES_URL" target="_blank" rel="noopener noreferrer">{{ result?.kind === 'available' ? tr('查看新版本') : tr('打开 GitHub 发布页') }}<m3e-icon name="open_in_new" aria-hidden="true" /></a>
+      <a v-if="downloadUrl && !firefox" class="update-link update-link--tonal" :href="downloadUrl" target="_blank" rel="noopener noreferrer" data-update-download><m3e-icon name="download" aria-hidden="true" /><span>{{ tr('下载扩展 ZIP') }}</span></a>
+      <a class="update-link" :href="result?.kind === 'available' ? result.url : GITHUB_RELEASES_URL" target="_blank" rel="noopener noreferrer"><span>{{ result?.kind === 'available' ? tr('查看新版本') : tr('打开 GitHub 发布页') }}</span><m3e-icon name="open_in_new" aria-hidden="true" /></a>
     </div>
 
     <section v-if="!firefox" class="update-unpacked" aria-labelledby="unpacked-update-title">
@@ -83,7 +83,7 @@ function reload() {
           <m3e-button variant="outlined" @click="reload">{{ tr('已覆盖，重新加载扩展') }}</m3e-button>
         </div>
       </div>
-      <p v-if="actionError" role="alert" class="form-error">{{ actionError }}</p>
+      <p v-if="actionError" role="alert" class="form-error update-error-banner">{{ actionError }}</p>
       <m3e-expansion-panel class="update-disclosure">
         <span slot="header" class="update-disclosure-header">
           <m3e-icon name="info" aria-hidden="true" />
@@ -105,11 +105,19 @@ function reload() {
 </template>
 
 <style scoped>
-.extension-updates { min-width: 0; grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
-.update-version { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
+.extension-updates { min-width: 0; grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; gap: 12px; }
+.update-version {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px 14px;
+  border-radius: 18px;
+  background: var(--md-sys-color-surface-container-low, var(--app-surface-low));
+}
 .update-version > div { min-width: 0; display: grid; gap: 3px; }
-.update-version strong { font-size: .98rem; font-weight: 600; }
-.update-version small { font-size: .8rem; color: var(--md-sys-color-on-surface-variant); overflow-wrap: anywhere; }
+.update-version strong { font-size: .96rem; font-weight: 600; letter-spacing: -0.01em; }
+.update-version small { font-size: .78rem; color: var(--md-sys-color-on-surface-variant); font-family: var(--font-data, ui-monospace, monospace); overflow-wrap: anywhere; }
 .update-status {
   display: flex;
   align-items: center;
@@ -119,24 +127,65 @@ function reload() {
   background: var(--md-sys-color-surface-container-low);
 }
 .update-status > m3e-icon { flex: 0 0 20px; --m3e-icon-size: 20px; color: var(--md-sys-color-primary); }
-.update-status p { margin: 0; font-size: .875rem; line-height: 1.45; overflow-wrap: anywhere; }
-.extension-updates .update-status.update-available { background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); }
-.update-failed > m3e-icon { color: var(--md-sys-color-error); }
-.update-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; min-width: 0; }
+.update-status p { margin: 0; font-size: .85rem; line-height: 1.45; overflow-wrap: anywhere; }
+.extension-updates .update-status.update-available { background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); font-weight: 500; }
+.extension-updates .update-status.update-failed { background: var(--md-sys-color-error-container, #ffdad6); color: var(--md-sys-color-on-error-container, #410002); }
+.update-failed > m3e-icon { color: inherit; }
+.update-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; min-width: 0; }
 .update-actions m3e-button { min-width: 0; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
-.update-actions a { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; max-width: 100%; color: var(--md-sys-color-primary); font-size: .875rem; text-underline-offset: 4px; overflow-wrap: anywhere; }
-.update-actions a m3e-icon { flex-shrink: 0; --m3e-icon-size: 18px; }
-.update-actions a:focus-visible { outline: 2px solid var(--md-sys-color-primary); outline-offset: 4px; border-radius: 4px; }
+.update-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 8px 16px;
+  box-sizing: border-box;
+  max-width: 100%;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-outline, var(--app-outline-strong)) 65%, transparent);
+  background: transparent;
+  color: var(--md-sys-color-primary);
+  font-size: .875rem;
+  font-weight: 500;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  transition: background-color 160ms cubic-bezier(0.2, 0.7, 0.2, 1), border-color 160ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.update-link:hover {
+  background: var(--md-sys-color-surface-container-high);
+}
+.update-link--tonal {
+  border-color: transparent;
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+}
+.update-link--tonal:hover {
+  background: color-mix(in srgb, var(--md-sys-color-secondary-container) 82%, var(--md-sys-color-on-secondary-container) 8%);
+}
+.update-link m3e-icon { flex-shrink: 0; --m3e-icon-size: 18px; }
+.update-link:focus-visible { outline: 2px solid var(--md-sys-color-primary); outline-offset: 2px; }
 .update-unpacked {
   display: grid;
   gap: 10px;
-  padding-top: 14px;
-  border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent);
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: var(--md-sys-color-surface-container-low, var(--app-surface-low));
   min-width: 0;
 }
 .update-unpacked-head { display: grid; gap: 10px; }
-.update-unpacked h3 { margin: 0; font-size: .92rem; font-weight: 600; color: var(--md-sys-color-on-surface-variant); }
+.update-unpacked h3 { margin: 0; font-size: .9rem; font-weight: 600; color: var(--md-sys-color-on-surface); }
+.update-error-banner {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--md-sys-color-error-container, #ffdad6);
+  color: var(--md-sys-color-on-error-container, #410002);
+  font-size: .84rem;
+  font-weight: 500;
+}
 .update-disclosure {
+  border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 45%, transparent);
   background: transparent;
   --m3e-expansion-panel-container-color: transparent;
   --m3e-expansion-panel-shape: 12px;
@@ -153,10 +202,16 @@ function reload() {
   color: var(--md-sys-color-on-surface-variant);
 }
 .update-disclosure-header m3e-icon { --m3e-icon-size: 18px; flex: 0 0 auto; }
-.update-guide { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; min-width: 0; overflow-wrap: anywhere; font-size: .84rem; }
+.update-guide { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; min-width: 0; overflow-wrap: anywhere; font-size: .82rem; }
 .update-guide > * { min-width: 0; }
 .update-guide p, .update-guide ol { margin: 0; }
-.update-guide ol { padding-inline-start: 20px; display: grid; gap: 8px; line-height: 1.55; color: var(--md-sys-color-on-surface-variant); }
+.update-guide ol { padding-inline-start: 20px; display: grid; gap: 6px; line-height: 1.55; color: var(--md-sys-color-on-surface-variant); }
 .update-guide li { padding-inline-start: 4px; overflow-wrap: anywhere; }
-@media (max-width: 480px) { .update-actions { align-items: stretch; flex-direction: column; } }
+@media (max-width: 480px) {
+  .update-actions { align-items: stretch; flex-direction: column; }
+  .update-unpacked { padding: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .update-link { transition: none; }
+}
 </style>

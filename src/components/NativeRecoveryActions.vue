@@ -41,8 +41,12 @@ async function query() {
 </template>
 
 <style scoped>
-.native-recovery ul { list-style: none; margin: 12px 0; padding: 0; display: grid; gap: 8px; }
-.native-recovery li { display: grid; gap: 4px; padding: 12px; border-radius: 16px; background: var(--md-sys-color-surface-container); overflow-wrap: anywhere; }
-.native-recovery li span { font-size: .875rem; }
+.native-recovery { display: grid; gap: 10px; min-width: 0; }
+.native-recovery ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
+.native-recovery li { display: grid; gap: 2px; padding: 10px 14px; border-radius: 6px; background: var(--md-sys-color-surface-container-lowest, var(--md-sys-color-surface-container)); overflow-wrap: anywhere; }
+.native-recovery li:first-child { border-start-start-radius: 14px; border-start-end-radius: 14px; }
+.native-recovery li:last-child { border-end-start-radius: 14px; border-end-end-radius: 14px; }
+.native-recovery li span { font-size: .84rem; color: var(--md-sys-color-on-surface-variant, var(--app-muted)); }
+.native-recovery p { margin: 0; padding: 8px 12px; border-radius: 12px; font-size: .84rem; background: var(--md-sys-color-error-container, #ffdad6); color: var(--md-sys-color-on-error-container, #410002); overflow-wrap: anywhere; }
 .conflict-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 </style>

@@ -104,7 +104,7 @@ async function updateDelay(value: number) {
       </div>
     </div>
 
-    <p v-if="error" class="form-error" role="alert">{{ error }}</p>
+    <p v-if="error" class="form-error clipboard-error" role="alert">{{ error }}</p>
 
     <m3e-expansion-panel class="protection-disclosure">
       <span slot="header" class="protection-disclosure-header">
@@ -119,7 +119,7 @@ async function updateDelay(value: number) {
 <style scoped>
 .clipboard-settings {
   display: grid;
-  gap: 14px;
+  gap: 12px;
   min-width: 0;
 }
 h2, p {
@@ -138,13 +138,13 @@ h2, p {
   gap: 2px;
 }
 .clipboard-copy h2 {
-  font-size: 1.05rem;
+  font-size: 1rem;
   font-weight: 600;
   letter-spacing: -0.015em;
   overflow-wrap: anywhere;
 }
 .clipboard-copy p {
-  font-size: .84rem;
+  font-size: .82rem;
   color: var(--md-sys-color-on-surface-variant);
   line-height: 1.4;
   overflow-wrap: anywhere;
@@ -156,8 +156,9 @@ h2, p {
   display: grid;
   gap: 10px;
   min-width: 0;
-  padding-top: 12px;
-  border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent);
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: var(--md-sys-color-surface-container-low, var(--app-surface-low));
 }
 .clipboard-delay-head {
   display: flex;
@@ -167,17 +168,18 @@ h2, p {
   gap: 8px;
 }
 .clipboard-delay-label {
-  font-size: .875rem;
+  font-size: .8125rem;
+  font-weight: 500;
   color: var(--md-sys-color-on-surface-variant);
 }
 .clipboard-delay-pill {
   display: inline-flex;
   align-items: center;
-  padding: 4px 12px;
+  padding: 4px 10px;
   border-radius: 999px;
   background: var(--md-sys-color-tertiary-container);
   color: var(--md-sys-color-on-tertiary-container);
-  font-size: .8125rem;
+  font-size: .78rem;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -191,25 +193,34 @@ h2, p {
   flex: 0 1 auto;
   min-width: 0;
   max-width: 100%;
-  --m3e-chip-container-height: 40px;
+  --m3e-chip-container-height: 38px;
   --m3e-chip-container-shape: 999px;
   --m3e-chip-selected-container-shape: 12px;
 }
+.clipboard-error {
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--md-sys-color-error-container, #ffdad6);
+  color: var(--md-sys-color-on-error-container, #410002);
+  font-size: .84rem;
+  line-height: 1.45;
+  font-weight: 500;
+}
 .protection-disclosure {
-  border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 50%, transparent);
   border-radius: 0;
   background: transparent;
   --m3e-expansion-panel-container-color: transparent;
   --m3e-expansion-panel-shape: 12px;
   --m3e-expansion-panel-open-shape: 12px;
-  --m3e-expansion-panel-header-padding: 8px 4px;
-  --m3e-expansion-panel-content-padding: 0 4px 8px;
+  --m3e-expansion-panel-header-padding: 6px 4px;
+  --m3e-expansion-panel-content-padding: 0 4px 6px;
 }
 .protection-disclosure-header {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: .875rem;
+  font-size: .84rem;
   font-weight: 500;
   color: var(--md-sys-color-on-surface-variant);
 }
@@ -218,14 +229,14 @@ h2, p {
   flex: 0 0 auto;
 }
 .protection-disclosure-text {
-  font-size: .84rem;
+  font-size: .82rem;
   line-height: 1.55;
   color: var(--md-sys-color-on-surface-variant);
   overflow-wrap: anywhere;
 }
 @media (max-width: 420px) {
   .clipboard-head {
-    grid-template-columns: 44px minmax(0, 1fr);
+    grid-template-columns: 38px minmax(0, 1fr);
   }
   .clipboard-switch {
     grid-column: 1 / -1;

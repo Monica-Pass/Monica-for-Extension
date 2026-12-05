@@ -320,8 +320,16 @@ function formatDeviceTime(seconds?: number): string {
 <template>
   <article class="steam-account-panel">
     <header class="steam-account-header" :class="{ 'steam-account-header--compact': compactHeader }">
-      <div><span class="steam-account-label">Steam Guard</span><h2 v-if="!compactHeader">{{ item.title }}</h2><small>{{ item.steamId || tr('SteamID 未识别') }}</small></div>
-      <div class="steam-account-visual"><video v-if="profileBackground" :src="profileBackground.preferredUrl" autoplay muted loop playsinline :aria-label="tr('Steam 迷你资料背景')"></video><m3e-icon-button v-else :aria-label="tr('加载 Steam 迷你资料背景')" :title="tr('加载 Steam 迷你资料背景')" :disabled="Boolean(busy) || profileLoaded" @click="loadProfileBackground"><m3e-icon name="animated_images"></m3e-icon></m3e-icon-button><TotpCodeCell :item="item" allow-use /></div>
+      <div class="steam-account-identity">
+        <span class="steam-account-label">Steam Guard</span>
+        <h2 v-if="!compactHeader">{{ item.title }}</h2>
+        <small>{{ item.steamId || tr('SteamID 未识别') }}</small>
+      </div>
+      <div class="steam-account-visual">
+        <video v-if="profileBackground" :src="profileBackground.preferredUrl" autoplay muted loop playsinline :aria-label="tr('Steam 迷你资料背景')"></video>
+        <m3e-icon-button v-else :aria-label="tr('加载 Steam 迷你资料背景')" :title="tr('加载 Steam 迷你资料背景')" :disabled="Boolean(busy) || profileLoaded" @click="loadProfileBackground"><m3e-icon name="animated_images"></m3e-icon></m3e-icon-button>
+        <TotpCodeCell :item="item" allow-use />
+      </div>
     </header>
 
     <m3e-tabs variant="primary" stretch class="steam-tabs-m3" :aria-label="tr('Steam 账号功能')">
@@ -329,45 +337,70 @@ function formatDeviceTime(seconds?: number): string {
     </m3e-tabs>
 
     <section v-if="activeTab === 'approvals'" class="steam-tab-panel" role="tabpanel">
-      <div class="steam-panel-toolbar"><div><h3>{{ tr('待批准操作') }}</h3><small>{{ tr('{0} 项交易确认 · {1} 项登录请求', { 0: confirmations.length, 1: pendingLogins.length }) }}</small></div><span class="steam-row-actions"><m3e-button variant="text" :disabled="Boolean(busy) || qrBusy" @click="approveQrLogin"><m3e-icon slot="icon" name="qr_code_scanner"></m3e-icon>{{ tr('粘贴二维码') }}</m3e-button><m3e-icon-button :aria-label="tr('刷新待批准操作')" :disabled="Boolean(busy) || qrBusy" @click="loadApprovals"><m3e-icon name="refresh"></m3e-icon></m3e-icon-button></span></div>
+      <div class="steam-panel-toolbar">
+        <div class="steam-toolbar-copy">
+          <h3>{{ tr('待批准操作') }}</h3>
+          <small>{{ tr('{0} 项交易确认 · {1} 项登录请求', { 0: confirmations.length, 1: pendingLogins.length }) }}</small>
+        </div>
+        <div class="steam-toolbar-actions">
+          <m3e-button class="steam-qr-action" variant="tonal" :disabled="Boolean(busy) || qrBusy" @click="approveQrLogin"><m3e-icon slot="icon" name="qr_code_scanner"></m3e-icon>{{ tr('粘贴二维码') }}</m3e-button>
+          <m3e-icon-button :aria-label="tr('刷新待批准操作')" :disabled="Boolean(busy) || qrBusy" @click="loadApprovals"><m3e-icon name="refresh"></m3e-icon></m3e-icon-button>
+        </div>
+      </div>
       <div v-if="busy === 'approvals'" class="steam-loading" aria-live="polite">{{ tr('正在读取 Steam 待批准操作…') }}</div>
       <div v-else class="steam-split-list">
-        <section><h4>{{ tr('交易确认') }}</h4><ul v-if="filteredConfirmations.length" class="steam-item-list"><li v-for="confirmation in filteredConfirmations" :key="confirmation.id"><span class="steam-list-icon"><m3e-icon name="receipt_long"></m3e-icon></span><span class="steam-list-copy"><strong>{{ confirmation.headline || tr('Steam 交易') }}</strong><small>{{ confirmation.summary || tr('待确认操作') }}</small></span><span class="steam-row-actions"><m3e-button variant="tonal" :disabled="Boolean(busy)" @click="respondConfirmation(confirmation, true)">{{ tr('允许') }}</m3e-button><m3e-button variant="text" :disabled="Boolean(busy)" @click="respondConfirmation(confirmation, false)">{{ tr('取消') }}</m3e-button></span></li></ul><p v-else class="steam-empty">{{ tr('暂无匹配的交易确认') }}</p></section>
-        <section><h4>{{ tr('登录请求') }}</h4><ul v-if="filteredLogins.length" class="steam-item-list"><li v-for="login in filteredLogins" :key="login.clientId"><span class="steam-list-icon"><m3e-icon name="login"></m3e-icon></span><span class="steam-list-copy"><strong>{{ login.deviceName || tr('Steam 登录设备') }}</strong><small>{{ [login.ip, login.city, login.country].filter(Boolean).join(' · ') || tr('待批准登录') }}</small></span><span class="steam-row-actions"><m3e-button variant="tonal" :disabled="Boolean(busy)" @click="respondLogin(login, true)">{{ tr('批准') }}</m3e-button><m3e-button variant="text" :disabled="Boolean(busy)" @click="respondLogin(login, false)">{{ tr('拒绝') }}</m3e-button></span></li></ul><p v-else class="steam-empty">{{ tr('暂无匹配的登录请求') }}</p></section>
+        <section class="steam-card-group">
+          <header class="steam-card-group-head">
+            <m3e-icon name="receipt_long" aria-hidden="true" />
+            <h4>{{ tr('交易确认') }}</h4>
+            <span class="steam-count-pill">{{ filteredConfirmations.length }}</span>
+          </header>
+          <ul v-if="filteredConfirmations.length" class="steam-item-list"><li v-for="confirmation in filteredConfirmations" :key="confirmation.id"><span class="steam-list-icon"><m3e-icon name="receipt_long"></m3e-icon></span><span class="steam-list-copy"><strong>{{ confirmation.headline || tr('Steam 交易') }}</strong><small>{{ confirmation.summary || tr('待确认操作') }}</small></span><span class="steam-row-actions"><m3e-button variant="tonal" :disabled="Boolean(busy)" @click="respondConfirmation(confirmation, true)">{{ tr('允许') }}</m3e-button><m3e-button variant="text" :disabled="Boolean(busy)" @click="respondConfirmation(confirmation, false)">{{ tr('取消') }}</m3e-button></span></li></ul>
+          <p v-else class="steam-empty">{{ tr('暂无匹配的交易确认') }}</p>
+        </section>
+        <section class="steam-card-group">
+          <header class="steam-card-group-head">
+            <m3e-icon name="login" aria-hidden="true" />
+            <h4>{{ tr('登录请求') }}</h4>
+            <span class="steam-count-pill">{{ filteredLogins.length }}</span>
+          </header>
+          <ul v-if="filteredLogins.length" class="steam-item-list"><li v-for="login in filteredLogins" :key="login.clientId"><span class="steam-list-icon"><m3e-icon name="login"></m3e-icon></span><span class="steam-list-copy"><strong>{{ login.deviceName || tr('Steam 登录设备') }}</strong><small>{{ [login.ip, login.city, login.country].filter(Boolean).join(' · ') || tr('待批准登录') }}</small></span><span class="steam-row-actions"><m3e-button variant="tonal" :disabled="Boolean(busy)" @click="respondLogin(login, true)">{{ tr('批准') }}</m3e-button><m3e-button variant="text" :disabled="Boolean(busy)" @click="respondLogin(login, false)">{{ tr('拒绝') }}</m3e-button></span></li></ul>
+          <p v-else class="steam-empty">{{ tr('暂无匹配的登录请求') }}</p>
+        </section>
       </div>
     </section>
 
     <section v-else-if="activeTab === 'inventory'" class="steam-tab-panel" role="tabpanel">
-      <div class="steam-panel-toolbar"><div><h3>{{ tr('库存') }}</h3><small>{{ tr('{0} 个游戏 · {1} 个已加载项目', { 0: inventoryOverview?.games.length || 0, 1: inventoryItems.length }) }}</small></div><m3e-icon-button :aria-label="tr('刷新 Steam 库存')" :disabled="Boolean(busy)" @click="loadInventoryOverview"><m3e-icon name="refresh"></m3e-icon></m3e-icon-button></div>
+      <div class="steam-panel-toolbar"><div class="steam-toolbar-copy"><h3>{{ tr('库存') }}</h3><small>{{ tr('{0} 个游戏 · {1} 个已加载项目', { 0: inventoryOverview?.games.length || 0, 1: inventoryItems.length }) }}</small></div><m3e-icon-button :aria-label="tr('刷新 Steam 库存')" :disabled="Boolean(busy)" @click="loadInventoryOverview"><m3e-icon name="refresh"></m3e-icon></m3e-icon-button></div>
       <div v-if="inventoryOverview?.games.length" class="steam-inventory-controls">
         <m3e-form-field v-field-label variant="filled" hide-required-marker class="steam-field"><label slot="label">{{ tr('游戏与库存') }}</label><component :is="materialSelectTag" @input="selectedGameKey = ($event.target as HTMLElement &amp; { value: string }).value"  :disabled="Boolean(busy)" @change="changeInventoryGame"><component :is="materialOptionTag" :selected.prop="String(selectedGameKey ?? '') === String(gameKey(game.appId, game.contextId))" v-for="game in inventoryOverview.games" :key="gameKey(game.appId, game.contextId)" :value="gameKey(game.appId, game.contextId)">{{ game.name }} · {{ game.contextName }}（{{ game.itemCount }}）</component></component></m3e-form-field>
         <m3e-form-field v-field-label variant="filled" hide-required-marker class="steam-field"><label slot="label">{{ tr('定价方式') }}</label><component :is="materialSelectTag" @input="priceMode = ($event.target as HTMLElement &amp; { value: SteamBatchPriceMode }).value"  :disabled="Boolean(busy)"><component :is="materialOptionTag" :selected.prop="String(priceMode ?? '') === String('lowest-listing')" value="lowest-listing">{{ tr('最低挂单价') }}</component><component :is="materialOptionTag" :selected.prop="String(priceMode ?? '') === String('median')" value="median">{{ tr('中位价') }}</component><component :is="materialOptionTag" :selected.prop="String(priceMode ?? '') === String('recent-high')" value="recent-high">{{ tr('近期最高价') }}</component><component :is="materialOptionTag" :selected.prop="String(priceMode ?? '') === String('recent-low')" value="recent-low">{{ tr('近期最低价') }}</component><component :is="materialOptionTag" :selected.prop="String(priceMode ?? '') === String('manual')" value="manual">{{ tr('手动实收价') }}</component></component></m3e-form-field>
         <m3e-form-field v-field-label variant="filled" hide-required-marker v-if="priceMode === 'manual'" class="steam-field"><label slot="label">{{ tr('卖家实收') }}</label><input v-model.number="manualReceive" type="number" inputmode="numeric" min="1" step="1" /></m3e-form-field>
         <label v-choice-label class="steam-toggle"><m3e-checkbox :checked.prop="autoConfirm" @input="autoConfirm = ($event.target as HTMLElement &amp; { checked: boolean }).checked"   /><span>{{ tr('自动批准新市场确认') }}</span></label>
       </div>
-      <div v-if="selectedAssetIds.length" class="steam-selection-bar"><strong>{{ tr('已选择 {0} 项', { 0: selectedAssetIds.length }) }}</strong><span><m3e-button variant="tonal" :disabled="Boolean(busy)" @click="loadSelectedQuotes"><m3e-icon slot="icon" name="query_stats"></m3e-icon>{{ busy === 'quotes' ? tr('正在报价…') : tr('读取报价') }}</m3e-button><m3e-button variant="filled" :disabled="Boolean(busy)" @click="sellSelectedItems"><m3e-icon slot="icon" name="sell"></m3e-icon>{{ busy === 'sell' ? tr('正在提交…') : tr('出售选中项') }}</m3e-button></span></div>
+      <div v-if="selectedAssetIds.length" class="steam-selection-bar"><strong>{{ tr('已选择 {0} 项', { 0: selectedAssetIds.length }) }}</strong><span class="steam-row-actions"><m3e-button variant="tonal" :disabled="Boolean(busy)" @click="loadSelectedQuotes"><m3e-icon slot="icon" name="query_stats"></m3e-icon>{{ busy === 'quotes' ? tr('正在报价…') : tr('读取报价') }}</m3e-button><m3e-button variant="filled" :disabled="Boolean(busy)" @click="sellSelectedItems"><m3e-icon slot="icon" name="sell"></m3e-icon>{{ busy === 'sell' ? tr('正在提交…') : tr('出售选中项') }}</m3e-button></span></div>
       <div v-if="busy === 'inventory-overview' || busy === 'inventory-items'" class="steam-loading" aria-live="polite">{{ tr('正在读取 Steam 库存…') }}</div>
       <ul v-else-if="filteredInventory.length" class="steam-item-list steam-inventory-list"><li v-for="entry in filteredInventory" :key="entry.assetId"><label v-choice-label class="steam-select-control"><m3e-checkbox  :checked="selectedAssetIds.includes(entry.assetId)" :disabled="!entry.marketable || Boolean(busy)" :aria-label="tr('选择{0}', { 0: entry.name })" @change="toggleAsset(entry.assetId)" /></label><img v-if="entry.iconUrl" :src="entry.iconUrl" alt="" loading="lazy" width="48" height="48" /><span v-else class="steam-list-icon"><m3e-icon name="category"></m3e-icon></span><span class="steam-list-copy"><strong>{{ entry.name || entry.marketHashName }}</strong><small>{{ [entry.type, entry.amount > 1 ? tr('数量 {0}', { 0: entry.amount }) : '', entry.marketable ? tr('可出售') : tr('不可出售'), entry.tradable ? tr('可交易') : tr('不可交易')].filter(Boolean).join(' · ') }}</small><small v-if="quotes[entry.assetId]?.price">{{ tr('最低 {0} · 中位 {1}', { 0: quotes[entry.assetId].price?.lowestPrice || '—', 1: quotes[entry.assetId].price?.medianPrice || '—' }) }}</small></span></li></ul>
-      <p v-else class="steam-empty">{{ inventoryLoaded ? tr('暂无匹配的库存项目') : tr('选择刷新以读取库存') }}</p>
+      <p v-else class="steam-empty steam-empty--card">{{ inventoryLoaded ? tr('暂无匹配的库存项目') : tr('选择刷新以读取库存') }}</p>
       <m3e-button v-if="inventoryHasMore" class="steam-load-more" variant="text" :disabled="Boolean(busy)" @click="loadInventoryItems(false)">{{ tr('加载更多库存') }}</m3e-button>
     </section>
 
     <section v-else-if="activeTab === 'market'" class="steam-tab-panel" role="tabpanel">
-      <div class="steam-panel-toolbar"><div><h3>{{ tr('当前挂单') }}</h3><small>{{ tr('{0} 个已加载挂单', { 0: listings.length }) }}</small></div><m3e-icon-button :aria-label="tr('刷新 Steam 市场挂单')" :disabled="Boolean(busy)" @click="loadListings(true)"><m3e-icon name="refresh"></m3e-icon></m3e-icon-button></div>
+      <div class="steam-panel-toolbar"><div class="steam-toolbar-copy"><h3>{{ tr('当前挂单') }}</h3><small>{{ tr('{0} 个已加载挂单', { 0: listings.length }) }}</small></div><m3e-icon-button :aria-label="tr('刷新 Steam 市场挂单')" :disabled="Boolean(busy)" @click="loadListings(true)"><m3e-icon name="refresh"></m3e-icon></m3e-icon-button></div>
       <div v-if="selectedListingIds.length" class="steam-selection-bar"><strong>{{ tr('已选择 {0} 项', { 0: selectedListingIds.length }) }}</strong><m3e-button variant="tonal" :disabled="Boolean(busy)" @click="cancelSelectedListings"><m3e-icon slot="icon" name="remove_shopping_cart"></m3e-icon>{{ busy === 'cancel-listings' ? tr('正在撤销…') : tr('撤销选中挂单') }}</m3e-button></div>
       <div v-if="busy === 'listings'" class="steam-loading" aria-live="polite">{{ tr('正在读取 Steam 市场挂单…') }}</div>
       <ul v-else-if="filteredListings.length" class="steam-item-list"><li v-for="listing in filteredListings" :key="listing.listingId"><label v-choice-label class="steam-select-control"><m3e-checkbox  :checked="selectedListingIds.includes(listing.listingId)" :disabled="Boolean(busy)" :aria-label="tr('选择{0}', { 0: listing.name })" @change="toggleListing(listing.listingId)" /></label><img v-if="listing.iconUrl" :src="listing.iconUrl" alt="" loading="lazy" width="48" height="48" /><span v-else class="steam-list-icon"><m3e-icon name="sell"></m3e-icon></span><span class="steam-list-copy"><strong>{{ listing.name || listing.marketHashName }}</strong><small>{{ tr('实收 {0} · 手续费 {1} · 买家支付 {2}', { 0: listing.sellerReceives, 1: listing.fee, 2: listing.buyerPrice }) }}</small><small>{{ tr('挂单号 {0}', { 0: listing.listingId }) }}</small></span></li></ul>
-      <p v-else class="steam-empty">{{ listingsLoaded ? tr('暂无匹配的市场挂单') : tr('选择刷新以读取市场挂单') }}</p>
+      <p v-else class="steam-empty steam-empty--card">{{ listingsLoaded ? tr('暂无匹配的市场挂单') : tr('选择刷新以读取市场挂单') }}</p>
       <m3e-button v-if="listingsHasMore" class="steam-load-more" variant="text" :disabled="Boolean(busy)" @click="loadListings(false)">{{ tr('加载更多挂单') }}</m3e-button>
     </section>
 
     <section v-else class="steam-tab-panel" role="tabpanel">
-      <div class="steam-panel-toolbar"><div><h3>{{ tr('授权设备') }}</h3><small>{{ tr('{0} 台已授权设备', { 0: devices.length }) }}</small></div><m3e-icon-button :aria-label="tr('刷新 Steam 授权设备')" :disabled="Boolean(busy)" @click="loadDevices"><m3e-icon name="refresh"></m3e-icon></m3e-icon-button></div>
+      <div class="steam-panel-toolbar"><div class="steam-toolbar-copy"><h3>{{ tr('授权设备') }}</h3><small>{{ tr('{0} 台已授权设备', { 0: devices.length }) }}</small></div><m3e-icon-button :aria-label="tr('刷新 Steam 授权设备')" :disabled="Boolean(busy)" @click="loadDevices"><m3e-icon name="refresh"></m3e-icon></m3e-icon-button></div>
       <div v-if="busy === 'devices'" class="steam-loading" aria-live="polite">{{ tr('正在读取 Steam 授权设备…') }}</div>
       <ul v-else-if="filteredDevices.length" class="steam-item-list"><li v-for="device in filteredDevices" :key="device.tokenId"><span class="steam-list-icon"><m3e-icon :name="device.isCurrent ? 'devices' : 'unknown_med'"></m3e-icon></span><span class="steam-list-copy"><strong>{{ device.description || tr('未命名 Steam 设备') }}<span v-if="device.isCurrent" class="steam-current-badge">{{ tr('当前设备') }}</span></strong><small>{{ device.lastSeen?.location || device.firstSeen?.location || tr('位置未知') }} · {{ device.loggedIn ? tr('已登录') : tr('未登录') }}</small><small>{{ tr('最近使用 {0} · ID …{1}', { 0: formatDeviceTime(device.lastSeen?.timeSeconds), 1: device.tokenId.slice(-6) }) }}</small></span><m3e-button v-if="!device.isCurrent" variant="text" :disabled="Boolean(busy)" @click="openDeviceRevocation(device)">{{ tr('撤销') }}</m3e-button></li></ul>
-      <p v-else class="steam-empty">{{ devicesLoaded ? tr('暂无匹配的授权设备') : tr('选择刷新以读取授权设备') }}</p>
+      <p v-else class="steam-empty steam-empty--card">{{ devicesLoaded ? tr('暂无匹配的授权设备') : tr('选择刷新以读取授权设备') }}</p>
       <form v-if="revokeTarget" class="steam-revoke-panel" @submit.prevent="submitDeviceRevocation">
-        <div class="steam-panel-toolbar"><div><h4>{{ tr('撤销 {0}', { 0: revokeTarget.description || tr('设备 …{0}', { 0: revokeTarget.tokenId.slice(-6) }) }) }}</h4><small>{{ revokeTarget.lastSeen?.location || tr('位置未知') }}</small></div><m3e-icon-button type="button" :aria-label="tr('关闭设备撤销')" :disabled="Boolean(busy)" @click="closeDeviceRevocation"><m3e-icon name="close"></m3e-icon></m3e-icon-button></div>
+        <div class="steam-panel-toolbar"><div class="steam-toolbar-copy"><h4>{{ tr('撤销 {0}', { 0: revokeTarget.description || tr('设备 …{0}', { 0: revokeTarget.tokenId.slice(-6) }) }) }}</h4><small>{{ revokeTarget.lastSeen?.location || tr('位置未知') }}</small></div><m3e-icon-button type="button" :aria-label="tr('关闭设备撤销')" :disabled="Boolean(busy)" @click="closeDeviceRevocation"><m3e-icon name="close"></m3e-icon></m3e-icon-button></div>
         <div class="steam-revoke-fields"><m3e-form-field v-field-label variant="filled" hide-required-marker class="steam-field"><label slot="label">{{ tr('Steam 账号名') }}</label><input v-model="revokeAccountName" type="text" maxlength="128" autocomplete="username" required /></m3e-form-field><m3e-form-field v-field-label variant="filled" hide-required-marker class="steam-field"><label slot="label">{{ tr('Steam 密码') }}</label><input v-model="revokePassword" type="password" maxlength="1024" autocomplete="current-password" required /></m3e-form-field></div>
         <div class="steam-row-actions steam-revoke-actions"><m3e-button type="button" variant="text" :disabled="Boolean(busy)" @click="closeDeviceRevocation">{{ tr('取消') }}</m3e-button><m3e-button type="submit" variant="filled" :disabled="Boolean(busy) || !revokeAccountName.trim() || !revokePassword"><m3e-icon slot="icon" name="delete_forever"></m3e-icon>{{ busy.startsWith('revoke:') ? tr('正在撤销…') : tr('撤销设备授权') }}</m3e-button></div>
       </form>
@@ -377,3 +410,301 @@ function formatDeviceTime(seconds?: number): string {
     <p v-if="error" class="steam-action-error" role="alert"><m3e-icon name="error"></m3e-icon>{{ error }}</p>
   </article>
 </template>
+
+<style scoped>
+.steam-account-panel {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.steam-account-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+  padding: 14px 16px;
+  border-radius: 20px;
+  background: var(--md-sys-color-surface-container-low, var(--app-surface-2));
+  min-width: 0;
+}
+.steam-account-identity {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  flex: 1 1 160px;
+}
+.steam-account-label {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 0.71875rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  background: var(--md-sys-color-tertiary-container, var(--app-selected));
+  color: var(--md-sys-color-on-tertiary-container, var(--app-text));
+}
+.steam-account-identity h2 {
+  margin: 2px 0 0;
+  font-size: 1.125rem;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.steam-account-identity small {
+  color: var(--md-sys-color-on-surface-variant, var(--app-muted));
+  font-size: 0.78125rem;
+  overflow-wrap: anywhere;
+}
+.steam-account-visual {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+.steam-account-visual video {
+  width: 64px;
+  height: 36px;
+  border-radius: 10px;
+  object-fit: cover;
+}
+.steam-tabs-m3 {
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--md-sys-color-surface-container-low, var(--app-surface-2));
+}
+.steam-tab-panel {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.steam-panel-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: var(--md-sys-color-surface-container-low, var(--app-surface-2));
+  min-width: 0;
+}
+.steam-toolbar-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 160px;
+}
+.steam-toolbar-copy h3,
+.steam-toolbar-copy h4 {
+  margin: 0;
+  font-size: 0.9375rem;
+  line-height: 1.35;
+}
+.steam-toolbar-copy small {
+  color: var(--md-sys-color-on-surface-variant, var(--app-muted));
+  font-size: 0.78125rem;
+  overflow-wrap: anywhere;
+}
+.steam-toolbar-actions,
+.steam-row-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+.steam-qr-action {
+  white-space: nowrap;
+}
+.steam-split-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  gap: 12px;
+  min-width: 0;
+}
+.steam-card-group {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 18px;
+  background: var(--md-sys-color-surface-container-low, var(--app-surface-2));
+  min-width: 0;
+}
+.steam-card-group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.steam-card-group-head m3e-icon {
+  --m3e-icon-size: 18px;
+  color: var(--md-sys-color-primary, var(--app-primary));
+  flex: 0 0 auto;
+}
+.steam-card-group-head h4 {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.steam-count-pill {
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  background: var(--md-sys-color-surface-container-highest, var(--app-surface-high));
+  color: var(--md-sys-color-on-surface-variant, var(--app-muted));
+}
+.steam-loading,
+.steam-empty {
+  margin: 0;
+  padding: 14px 12px;
+  border-radius: 14px;
+  background: var(--md-sys-color-surface-container, var(--app-surface));
+  color: var(--md-sys-color-on-surface-variant, var(--app-muted));
+  font-size: 0.84375rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.steam-empty--card {
+  padding: 18px 16px;
+  background: var(--md-sys-color-surface-container-low, var(--app-surface-2));
+}
+.steam-item-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 3px;
+}
+.steam-item-list > li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: var(--md-sys-color-surface-container-lowest, var(--app-surface));
+  min-width: 0;
+}
+.steam-item-list > li:first-child {
+  border-start-start-radius: 16px;
+  border-start-end-radius: 16px;
+}
+.steam-item-list > li:last-child {
+  border-end-start-radius: 16px;
+  border-end-end-radius: 16px;
+}
+.steam-list-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  background: var(--md-sys-color-secondary-container, var(--app-selected));
+  color: var(--md-sys-color-on-secondary-container, var(--app-primary));
+  --m3e-icon-size: 18px;
+}
+.steam-list-copy {
+  display: grid;
+  gap: 2px;
+  flex: 1 1 160px;
+  min-width: 0;
+}
+.steam-list-copy strong {
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+.steam-list-copy small {
+  color: var(--md-sys-color-on-surface-variant, var(--app-muted));
+  font-size: 0.78125rem;
+  overflow-wrap: anywhere;
+}
+.steam-inventory-controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+  gap: 10px;
+  padding: 12px;
+  border-radius: 16px;
+  background: var(--md-sys-color-surface-container-low, var(--app-surface-2));
+}
+.steam-field {
+  min-width: 0;
+  width: 100%;
+}
+.steam-toggle {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.84375rem;
+}
+.steam-selection-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: var(--md-sys-color-secondary-container, var(--app-selected));
+  color: var(--md-sys-color-on-secondary-container, var(--app-text));
+}
+.steam-current-badge {
+  display: inline-block;
+  margin-inline-start: 6px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  background: var(--md-sys-color-primary-container, var(--app-selected));
+  color: var(--md-sys-color-on-primary-container, var(--app-primary));
+}
+.steam-revoke-panel {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 18px;
+  background: var(--md-sys-color-error-container, #ffdad6);
+  color: var(--md-sys-color-on-error-container, #410002);
+}
+.steam-revoke-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+  gap: 10px;
+}
+.steam-revoke-actions {
+  justify-content: flex-end;
+}
+.steam-notice,
+.steam-action-error {
+  margin: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  font-size: 0.84375rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.steam-notice {
+  background: var(--md-sys-color-secondary-container, var(--app-surface-2));
+  color: var(--md-sys-color-on-secondary-container, var(--app-text));
+}
+.steam-action-error {
+  background: var(--md-sys-color-error-container, #ffdad6);
+  color: var(--md-sys-color-on-error-container, #410002);
+}
+.steam-notice m3e-icon,
+.steam-action-error m3e-icon {
+  flex: 0 0 auto;
+  --m3e-icon-size: 18px;
+}
+</style>

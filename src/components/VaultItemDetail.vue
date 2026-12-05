@@ -381,12 +381,12 @@ const fieldSections = computed(() => {
         <div class="detail-body">
           <div class="detail-main" style="display:flex;flex-direction:column">
             <PasskeyStatus v-if="item.kind === 'passkey'" :item="item" :providers="providers" detail />
-            <section v-if="item.kind==='opaque'" class="detail-section"><h3>{{ tr('只读保护') }}</h3><p>{{ translateRuntimeError(item.readOnlyReason) }}</p><p>{{ tr('类型 {0} · 版本 {1}', { 0: item.nativeType, 1: item.payloadSchemaVersion }) }}</p><ProtectedValue v-if="item.originalPayload!==undefined" :label="tr('完整原始内容')" :value="item.originalPayload" secret /></section>
+            <section v-if="item.kind==='opaque'" class="detail-section detail-opaque-card"><h3>{{ tr('只读保护') }}</h3><p>{{ translateRuntimeError(item.readOnlyReason) }}</p><p>{{ tr('类型 {0} · 版本 {1}', { 0: item.nativeType, 1: item.payloadSchemaVersion }) }}</p><ProtectedValue v-if="item.originalPayload!==undefined" :label="tr('完整原始内容')" :value="item.originalPayload" secret /></section>
             <ProjectCredentialNavigation v-if="members.length > 1 || projectGroups" :item-id="item.id" :members="members" @open="member => emit('open', member)"><m3e-button v-if="canDetach && item.kind==='login'" type="button" variant="text" @click="emit('detach',item)">{{ tr('拆分为独立密码') }}</m3e-button></ProjectCredentialNavigation>
-            <section v-if="item.kind === 'login' && (item.boundNoteEntryId || item.boundNoteId != null)" class="detail-section" :style="{order:rank('NOTES')}">
-              <h3>{{ tr('关联笔记') }}</h3>
-              <template v-if="linkedNote"><p>{{ linkedNote.title }}</p><m3e-button type="button" variant="tonal" @click="noteOpen = true"><m3e-icon slot="icon" name="note"/>{{ tr('查看关联笔记') }}</m3e-button></template>
-              <p v-else>{{ tr('暂时找不到关联笔记，原有关联已保留。') }}</p>
+            <section v-if="item.kind === 'login' && (item.boundNoteEntryId || item.boundNoteId != null)" class="detail-section detail-linked-note" :style="{order:rank('NOTES')}">
+              <h3 class="detail-section-title">{{ tr('关联笔记') }}</h3>
+              <div v-if="linkedNote" class="detail-linked-note-row"><p>{{ linkedNote.title }}</p><m3e-button type="button" variant="tonal" @click="noteOpen = true"><m3e-icon slot="icon" name="note"/>{{ tr('查看关联笔记') }}</m3e-button></div>
+              <p v-else class="detail-empty">{{ tr('暂时找不到关联笔记，原有关联已保留。') }}</p>
             </section>
             <section v-if="['card','identity','billing-address'].includes(item.kind)" class="detail-section detail-card-face" style="order:-3"><template v-if="!draft"><WalletCardFace :item="item" :owner="attachmentOwner"/><AttachmentPreview v-if="cardFace?.imageAttachmentName" :owner="attachmentOwner||item" :name="cardFace.imageAttachmentName" :label="tr('打开卡面图片')"/></template><p v-else-if="cardFace?.imageAttachmentName">{{ cardFace.imageAttachmentName }} · {{ tr('附件请从当前数据库项目查看。') }}</p></section>
             <PasswordContentDetail v-if="item.kind==='login'" :item="item" :items="items" :providers="providers" :draft="draft" />
@@ -454,3 +454,31 @@ const fieldSections = computed(() => {
     <VaultItemDetail v-if="noteOpen && linkedNote" :item="linkedNote" :items="items" :providers="providers" :consume-otp="consumeOtp" :draft="draft" read-only @close="noteOpen = false" />
   </div>
 </template>
+
+<style scoped>
+.detail-opaque-card,
+.detail-linked-note {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: var(--md-sys-color-surface-container-low, var(--app-surface-2));
+}
+.detail-opaque-card h3,
+.detail-opaque-card p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.detail-linked-note-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+}
+.detail-linked-note-row p {
+  margin: 0;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+</style>

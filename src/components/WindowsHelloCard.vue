@@ -144,7 +144,7 @@ const callout = computed<{ tone: 'error' | 'info'; icon: string; text: string } 
       </m3e-button>
     </div>
 
-    <p v-if="error" class="form-error" role="alert">{{ error }}</p>
+    <p v-if="error" class="form-error hello-error" role="alert">{{ error }}</p>
 
     <m3e-expansion-panel class="protection-disclosure">
       <span slot="header" class="protection-disclosure-header">
@@ -159,7 +159,7 @@ const callout = computed<{ tone: 'error' | 'info'; icon: string; text: string } 
 <style scoped>
 .windows-hello-card {
   display: grid;
-  gap: 14px;
+  gap: 12px;
   min-width: 0;
 }
 h2, p {
@@ -178,13 +178,13 @@ h2, p {
   gap: 2px;
 }
 .hello-copy h2 {
-  font-size: 1.05rem;
+  font-size: 1rem;
   font-weight: 600;
   letter-spacing: -0.015em;
   overflow-wrap: anywhere;
 }
 .hello-copy p {
-  font-size: .84rem;
+  font-size: .82rem;
   color: var(--md-sys-color-on-surface-variant);
   line-height: 1.4;
   overflow-wrap: anywhere;
@@ -204,28 +204,31 @@ h2, p {
 .hello-metrics {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px 16px;
-  padding-block: 10px;
-  border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent);
-  border-bottom: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent);
+  gap: 3px;
   min-width: 0;
 }
 .hello-metric {
   min-width: 0;
   display: grid;
   gap: 4px;
-  padding: 4px 6px;
-  border-radius: 12px;
-  background: transparent;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: var(--md-sys-color-surface-container-low, var(--app-surface-low));
   color: var(--md-sys-color-on-surface);
 }
+.hello-metric:first-child {
+  border-start-start-radius: 18px;
+  border-end-start-radius: 18px;
+}
+.hello-metric:last-child {
+  border-start-end-radius: 18px;
+  border-end-end-radius: 18px;
+}
 .hello-metric.is-enrolled {
-  padding: 6px 10px;
   background: var(--md-sys-color-primary-container);
   color: var(--md-sys-color-on-primary-container);
 }
 .hello-metric.is-mismatch {
-  padding: 6px 10px;
   background: var(--md-sys-color-error-container);
   color: var(--md-sys-color-on-error-container);
 }
@@ -249,12 +252,12 @@ h2, p {
   color: var(--md-sys-color-primary);
 }
 .hello-metric-label small {
-  font-size: .78rem;
+  font-size: .76rem;
   line-height: 1.3;
   overflow-wrap: anywhere;
 }
 .hello-metric strong {
-  font-size: .95rem;
+  font-size: .9rem;
   font-weight: 600;
   line-height: 1.35;
   overflow-wrap: anywhere;
@@ -265,12 +268,12 @@ h2, p {
   grid-template-columns: 20px minmax(0, 1fr);
   align-items: start;
   gap: 10px;
-  padding: 12px 16px;
-  border-radius: 16px;
+  padding: 10px 14px;
+  border-radius: 14px;
   background: var(--md-sys-color-surface-container-low);
   color: var(--md-sys-color-on-surface-variant);
-  font-size: .875rem;
-  line-height: 1.5;
+  font-size: .84rem;
+  line-height: 1.45;
 }
 .hello-callout m3e-icon {
   --m3e-icon-size: 20px;
@@ -295,22 +298,31 @@ h2, p {
   min-height: 44px;
   max-width: 100%;
 }
+.hello-error {
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--md-sys-color-error-container, #ffdad6);
+  color: var(--md-sys-color-on-error-container, #410002);
+  font-size: .84rem;
+  line-height: 1.45;
+  font-weight: 500;
+}
 
 .protection-disclosure {
-  border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 50%, transparent);
   border-radius: 0;
   background: transparent;
   --m3e-expansion-panel-container-color: transparent;
   --m3e-expansion-panel-shape: 12px;
   --m3e-expansion-panel-open-shape: 12px;
-  --m3e-expansion-panel-header-padding: 8px 4px;
-  --m3e-expansion-panel-content-padding: 0 4px 8px;
+  --m3e-expansion-panel-header-padding: 6px 4px;
+  --m3e-expansion-panel-content-padding: 0 4px 6px;
 }
 .protection-disclosure-header {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: .875rem;
+  font-size: .84rem;
   font-weight: 500;
   color: var(--md-sys-color-on-surface-variant);
 }
@@ -319,7 +331,7 @@ h2, p {
   flex: 0 0 auto;
 }
 .protection-disclosure-text {
-  font-size: .84rem;
+  font-size: .82rem;
   line-height: 1.55;
   color: var(--md-sys-color-on-surface-variant);
   overflow-wrap: anywhere;
@@ -330,10 +342,10 @@ h2, p {
     grid-template-columns: minmax(0, 1fr);
   }
   .hello-metric:first-child {
-    border-radius: 20px 20px 6px 6px;
+    border-radius: 18px 18px 6px 6px;
   }
   .hello-metric:last-child {
-    border-radius: 6px 6px 20px 20px;
+    border-radius: 6px 6px 18px 18px;
   }
 }
 @media (max-width: 480px) {

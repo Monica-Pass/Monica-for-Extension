@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import MdbxConflictReview from './MdbxConflictReview.vue';
+import M3eIconBadge from './M3eIconBadge.vue';
 import { materialSelectTag, materialOptionTag } from "../lib/material-controls";
 import { tr, locale } from '../i18n';
 
@@ -1642,10 +1643,15 @@ function conflictErrorMessage(cause: unknown): string {
 <template>
   <div class="modal-backdrop" role="presentation" @mousedown.self="closeDialog">
     <section class="editor-dialog provider-dialog mdbx2-dialog" :class="{ 'new-source-dialog': !isExisting }" role="dialog" aria-modal="true" aria-labelledby="mdbx2-dialog-title">
-      <header>
-        <div>
-          <h2 id="mdbx2-dialog-title">{{ dialogTitle }}</h2>
-          <p>{{ tr('完整备份会保留数据库和附件；WebDAV 或 OneDrive 用于多设备同步。') }}</p>
+      <header class="mdbx2-dialog-header">
+        <div class="mdbx2-dialog-heading">
+          <M3eIconBadge tone="primary" size="44px" icon-size="22px" :animate-on-hover="false" aria-hidden="true">
+            <m3e-icon name="database" />
+          </M3eIconBadge>
+          <div class="mdbx2-dialog-title-copy">
+            <h2 id="mdbx2-dialog-title">{{ dialogTitle }}</h2>
+            <p>{{ tr('完整备份会保留数据库和附件；WebDAV 或 OneDrive 用于多设备同步。') }}</p>
+          </div>
         </div>
         <m3e-icon-button data-dialog-close :aria-label="tr('关闭 MDBX2 设置')" :disabled="dialogLocked" @click="closeDialog"><m3e-icon name="close"></m3e-icon></m3e-icon-button>
       </header>
@@ -1671,8 +1677,8 @@ function conflictErrorMessage(cause: unknown): string {
               <component :is="materialOptionTag" value="remote" :selected.prop="form.mode === 'remote'">WebDAV</component>
             </component>
           </m3e-form-field>
-          <m3e-form-field v-field-label variant="filled" hide-required-marker class="field"><label slot="label">{{ tr('显示名称') }}</label><input v-model="form.name" autocomplete="off" autofocus placeholder="Monica MDBX2" /></m3e-form-field>
-          <label v-choice-label class="favorite-row"><m3e-checkbox :checked.prop="form.isDefaultSaveTarget" @input="form.isDefaultSaveTarget = ($event.target as HTMLElement &amp; { checked: boolean }).checked"   /><span>{{ tr('设为新项目的默认保存目标') }}</span></label>
+          <m3e-form-field v-field-label variant="filled" hide-required-marker class="field field-wide"><label slot="label">{{ tr('显示名称') }}</label><input v-model="form.name" autocomplete="off" autofocus placeholder="Monica MDBX2" /></m3e-form-field>
+          <label v-choice-label class="favorite-row field-wide mdbx2-default-toggle"><m3e-checkbox :checked.prop="form.isDefaultSaveTarget" @input="form.isDefaultSaveTarget = ($event.target as HTMLElement &amp; { checked: boolean }).checked"   /><span>{{ tr('设为新项目的默认保存目标') }}</span></label>
         </template>
 
         <template v-if="!isExisting && form.mode === 'local'">
@@ -2511,8 +2517,12 @@ function conflictErrorMessage(cause: unknown): string {
 .mdbx2-dialog.new-source-dialog .mdbx2-form { gap: 12px; }
 .mdbx2-form { grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); grid-auto-rows: max-content; align-content: start; gap: 16px; }
 .mdbx2-form > * { min-block-size: max-content; }
-.mdbx2-dialog > header { min-width: 0; }
-.mdbx2-dialog > header > div { min-width: 0; flex: 1 1 auto; }
+.mdbx2-dialog > header { min-width: 0; display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.mdbx2-dialog-heading { display: flex; align-items: flex-start; gap: 14px; min-width: 0; flex: 1 1 auto; }
+.mdbx2-dialog-title-copy { min-width: 0; flex: 1 1 auto; }
+.mdbx2-dialog-title-copy h2 { margin: 0; font-size: 1.25rem; line-height: 1.3; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.mdbx2-dialog-title-copy p { margin: 4px 0 0; font-size: 0.84375rem; line-height: 1.45; color: var(--md-sys-color-on-surface-variant, var(--app-muted)); overflow-wrap: anywhere; }
+.mdbx2-default-toggle { padding: 8px 12px; border-radius: 14px; background: var(--md-sys-color-surface-container-low, var(--app-surface-2)); }
 .mdbx2-dialog > header > m3e-icon-button {
   flex: 0 0 44px;
   inline-size: 44px;
@@ -2658,7 +2668,25 @@ function conflictErrorMessage(cause: unknown): string {
 .mdbx2-health-guidance-list { border-top: 1px solid var(--md-sys-color-outline-variant, var(--app-outline)); }
 .mdbx2-health-guidance-heading { min-height: 56px; display: grid; align-content: center; gap: 2px; padding: 10px 16px; }
 .mdbx2-health-guidance-heading small { color: var(--app-muted); overflow-wrap: anywhere; }
-.mdbx2-health-guidance-row { border-top: 1px solid var(--md-sys-color-outline-variant, var(--app-outline)); }
+.mdbx2-health-guidance-row {
+  border-top: 1px solid var(--md-sys-color-outline-variant, var(--app-outline));
+  --m3e-expansion-header-collapsed-height: auto;
+  --m3e-expansion-header-expanded-height: auto;
+  --m3e-expansion-header-padding-left: 16px;
+  --m3e-expansion-header-padding-right: 16px;
+}
+.mdbx2-health-guidance-row > [slot="header"] {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr);
+  align-items: start;
+  gap: 6px 10px;
+  width: 100%;
+  padding-block: 14px;
+  white-space: normal;
+}
+.mdbx2-health-guidance-row .mdbx2-health-guidance-icon { grid-row: 1 / 3; }
+.mdbx2-health-guidance-row .mdbx2-health-guidance-severity { grid-column: 2; white-space: normal; }
+.mdbx2-health-guidance-copy strong { overflow-wrap: anywhere; line-height: 1.4; }
 .mdbx2-health-guidance-icon { inline-size: 38px; block-size: 38px; border-radius: 999px; display: grid; place-items: center; color: var(--app-primary); background: var(--md-sys-color-surface-container-high, var(--app-surface-high)); }
 .mdbx2-health-guidance-icon m3e-icon,
 .mdbx2-health-guidance-chevron { --m3e-icon-size: 20px; }

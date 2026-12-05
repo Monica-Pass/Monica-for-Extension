@@ -123,12 +123,14 @@ async function save() {
 
 <style scoped>
 .conflict-review { display:grid; gap:12px; min-width:0; }
-p { margin:0; line-height:1.5; }
-.comparison-field { padding:12px; border-radius:16px; background:var(--md-sys-color-surface-container); display:grid; gap:10px; min-width:0; }
+p { margin:0; font-size:0.84375rem; line-height:1.5; color:var(--md-sys-color-on-surface-variant, var(--app-muted)); overflow-wrap:anywhere; }
+.comparison-field { padding:14px; border-radius:18px; background:var(--md-sys-color-surface-container-low, var(--md-sys-color-surface-container)); display:grid; gap:10px; min-width:0; }
 .field-heading, .actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
 .field-heading { justify-content:space-between; overflow-wrap:anywhere; }
-.versions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
-pre { margin:6px 0; white-space:pre-wrap; overflow-wrap:anywhere; max-height:180px; overflow:auto; font:inherit; user-select:text; }
+.versions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+.versions > div { padding:10px 12px; border-radius:12px; background:var(--md-sys-color-surface-container-lowest, var(--app-surface)); min-width:0; }
+.versions > div > strong { display:block; font-size:0.75rem; color:var(--md-sys-color-on-surface-variant, var(--app-muted)); margin-bottom:4px; }
+pre { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; max-height:180px; overflow:auto; font:inherit; font-size:0.84375rem; user-select:text; }
 m3e-button { max-width:100%; }
 @media(max-width:420px) { .versions { grid-template-columns:1fr; } }
 </style>

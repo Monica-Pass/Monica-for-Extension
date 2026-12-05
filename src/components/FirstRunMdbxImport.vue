@@ -8,6 +8,7 @@ import { advertisedUnlockMethods, resolveImportUnlockMethod, sniffMdbxImportBlob
 import { mdbxImportUserMessage } from "../providers/mdbx2/mdbx-import-coordinator";
 import { bytesToBase64 } from "../security/encoding";
 import type { VaultItem } from "../core/model";
+import EditorIcon from "./EditorIcon.vue";
 
 const emit = defineEmits<{
   completed: [items: VaultItem[], protection: "master-password" | "device-key"];
@@ -249,9 +250,14 @@ async function readKey(): Promise<string> {
 
 <template>
   <div class="mdbx-first-import stack">
-    <p class="supporting">{{ isKdbx ? tr("将把 KeePass KDBX 作为密码源接入。原始文件不会被修改。") : tr("将在独立工作副本上升级为 MDBX-2。原始文件不会被修改。") }}</p>
-    <p class="supporting">{{ tr("主密码可选，也可使用设备密钥。此选项只保护插件，不用于解锁所选密码库。") }}</p>
-    <label class="file-action"><m3e-icon name="upload" aria-hidden="true"></m3e-icon><span>{{ file?.name || tr("选择 MDBX、KDBX 或完整备份 ZIP") }}</span><input type="file" accept=".mdbx,.kdbx,.zip,application/octet-stream,application/zip" :aria-label="tr('打开已有的密码库')" @change="selectFile" /></label>
+    <div class="first-run-summary">
+      <span class="first-run-summary-icon" aria-hidden="true"><EditorIcon :name="isKdbx ? 'vault-keepass' : 'vault-db'" /></span>
+      <div class="first-run-summary-copy">
+        <p class="supporting">{{ isKdbx ? tr("将把 KeePass KDBX 作为密码源接入。原始文件不会被修改。") : tr("将在独立工作副本上升级为 MDBX-2。原始文件不会被修改。") }}</p>
+        <p class="supporting">{{ tr("主密码可选，也可使用设备密钥。此选项只保护插件，不用于解锁所选密码库。") }}</p>
+      </div>
+    </div>
+    <label class="file-action first-run-file-picker"><m3e-icon name="upload" aria-hidden="true"></m3e-icon><span>{{ file?.name || tr("选择 MDBX、KDBX 或完整备份 ZIP") }}</span><input type="file" accept=".mdbx,.kdbx,.zip,application/octet-stream,application/zip" :aria-label="tr('打开已有的密码库')" @change="selectFile" /></label>
     <div v-if="isKdbx" class="mdbx2-inspection" role="status">
       <span><strong>KDBX</strong><small>{{ tr("文件格式") }}</small></span>
       <span><strong>KeePass</strong><small>{{ tr("运行时") }}</small></span>
@@ -262,19 +268,155 @@ async function readKey(): Promise<string> {
       <span><strong>{{ MDBX3_RUNTIME_NAME }}</strong><small>{{ tr("运行时") }}</small></span>
       <span><strong>{{ (inspection?.requiresUpgrade || sniff?.requiresMigration) ? tr("需要迁移") : tr("当前版本") }}</strong><small>{{ tr("打开前检查") }}</small></span>
     </div>
-    <p v-if="inspection?.requiresUpgrade || sniff?.requiresMigration" class="settings-safety-note">{{ tr("将在独立工作副本上升级为 MDBX-2。原始文件不会被修改。") }}</p>
+    <p v-if="inspection?.requiresUpgrade || sniff?.requiresMigration" class="settings-safety-note first-run-advisory">{{ tr("将在独立工作副本上升级为 MDBX-2。原始文件不会被修改。") }}</p>
     <template v-if="canUnlock">
-      <div v-if="!isKdbx && unlockChoices.length > 1" class="auth-action-picker" role="radiogroup" :aria-label="tr('解锁方式')">
+      <div v-if="!isKdbx && unlockChoices.length > 1" class="auth-action-picker first-run-unlock-picker" role="radiogroup" :aria-label="tr('解锁方式')">
         <button v-for="method in unlockChoices" :key="method" type="button" role="radio" :aria-checked="selectedUnlock === method" :class="{ selected: selectedUnlock === method }" @click="selectedUnlock = method">{{ method === "password" ? tr("密码") : method === "security-key" ? tr("安全密钥") : tr("密码 + 安全密钥") }}</button>
       </div>
-      <m3e-form-field v-if="needsPassword" v-field-label variant="outlined" hide-required-marker class="field auth-password-field"><label slot="label">{{ isKdbx ? tr("数据库密码（可留空）") : tr("MDBX 密码") }}</label><input v-model="vaultPassword" type="password" autocomplete="off" :aria-label="isKdbx ? tr('数据库密码（可留空）') : tr('MDBX 密码')" @keydown.enter.prevent="importVault" /></m3e-form-field>
-      <label v-if="needsSecurityKey || isKdbx" class="file-action"><m3e-icon name="key"></m3e-icon><span>{{ securityKeyFile?.name || (isKdbx ? tr("选择密钥文件（可选）") : tr("选择最大 64 KiB 的安全密钥文件")) }}</span><input type="file" :aria-label="isKdbx ? tr('选择密钥文件（可选）') : tr('MDBX2 安全密钥文件')" @change="securityKeyFile = ($event.target as HTMLInputElement).files?.[0] || undefined" /></label>
-      <m3e-form-field v-field-label variant="outlined" hide-required-marker class="field auth-password-field"><label slot="label">{{ tr("插件主密码（可选）") }}</label><input v-model="pluginPassword" type="password" autocomplete="new-password" :aria-label="tr('插件主密码（可选）')" @keydown.enter.prevent="importVault" /></m3e-form-field>
-      <m3e-form-field v-field-label variant="outlined" hide-required-marker class="field auth-password-field"><label slot="label">{{ tr("确认主密码") }}</label><input v-model="pluginConfirmation" type="password" autocomplete="new-password" :aria-label="tr('确认主密码')" @keydown.enter.prevent="importVault" /></m3e-form-field>
-      <p class="settings-safety-note">{{ pluginPassword ? tr("主密码保护：每次解锁需要主密码。请保存独立加密备份，忘记密码后无法直接找回。") : tr("设备密钥保护：依赖当前浏览器与操作系统，使用此浏览器配置的人可解锁。创建后可绑定 Windows Hello；请保存独立加密备份以便迁移或恢复。") }}</p>
-      <m3e-button variant="filled" type="button" :disabled="Boolean(busy)" @click="importVault">{{ busy ? tr("处理中…") : tr("打开并接入密码库") }}</m3e-button>
+      <div class="first-run-fields-well">
+        <m3e-form-field v-if="needsPassword" v-field-label variant="outlined" hide-required-marker hide-subscript="always" class="field auth-password-field"><label slot="label">{{ isKdbx ? tr("数据库密码（可留空）") : tr("MDBX 密码") }}</label><input v-model="vaultPassword" type="password" autocomplete="off" :aria-label="isKdbx ? tr('数据库密码（可留空）') : tr('MDBX 密码')" @keydown.enter.prevent="importVault" /></m3e-form-field>
+        <label v-if="needsSecurityKey || isKdbx" class="file-action first-run-file-picker"><m3e-icon name="key" aria-hidden="true"></m3e-icon><span>{{ securityKeyFile?.name || (isKdbx ? tr("选择密钥文件（可选）") : tr("选择最大 64 KiB 的安全密钥文件")) }}</span><input type="file" :aria-label="isKdbx ? tr('选择密钥文件（可选）') : tr('MDBX2 安全密钥文件')" @change="securityKeyFile = ($event.target as HTMLInputElement).files?.[0] || undefined" /></label>
+        <m3e-form-field v-field-label variant="outlined" hide-required-marker hide-subscript="always" class="field auth-password-field"><label slot="label">{{ tr("插件主密码（可选）") }}</label><input v-model="pluginPassword" type="password" autocomplete="new-password" :aria-label="tr('插件主密码（可选）')" @keydown.enter.prevent="importVault" /></m3e-form-field>
+        <m3e-form-field v-field-label variant="outlined" hide-required-marker hide-subscript="always" class="field auth-password-field"><label slot="label">{{ tr("确认主密码") }}</label><input v-model="pluginConfirmation" type="password" autocomplete="new-password" :aria-label="tr('确认主密码')" @keydown.enter.prevent="importVault" /></m3e-form-field>
+      </div>
+      <p class="settings-safety-note first-run-advisory">{{ pluginPassword ? tr("主密码保护：每次解锁需要主密码。请保存独立加密备份，忘记密码后无法直接找回。") : tr("设备密钥保护：依赖当前浏览器与操作系统，使用此浏览器配置的人可解锁。创建后可绑定 Windows Hello；请保存独立加密备份以便迁移或恢复。") }}</p>
+      <m3e-button class="first-run-submit" variant="filled" type="button" :disabled="Boolean(busy)" @click="importVault">{{ busy ? tr("处理中…") : tr("打开并接入密码库") }}</m3e-button>
     </template>
-    <p v-if="error" class="form-error" role="alert">{{ error }}</p>
-    <p v-if="pluginOrphan" class="form-error" role="alert">{{ tr("插件密码库已创建，所选密码库尚未接入。可在导入与导出中重试。") }}</p>
+    <p v-if="error" class="form-error first-run-error" role="alert"><m3e-icon name="error" aria-hidden="true" /><span>{{ error }}</span></p>
+    <p v-if="pluginOrphan" class="form-error first-run-error" role="alert"><m3e-icon name="error" aria-hidden="true" /><span>{{ tr("插件密码库已创建，所选密码库尚未接入。可在导入与导出中重试。") }}</span></p>
   </div>
 </template>
+
+<style scoped>
+.mdbx-first-import {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.first-run-summary {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: var(--md-sys-color-surface-container-low, var(--app-surface-low));
+}
+.first-run-summary-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+  --editor-icon-size: 18px;
+}
+.first-run-summary-copy {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.first-run-summary-copy .supporting {
+  margin: 0;
+  font-size: .8rem;
+  line-height: 1.45;
+  color: var(--md-sys-color-on-surface-variant, var(--app-muted));
+}
+.first-run-file-picker {
+  border-radius: 16px;
+  min-height: 46px;
+  padding: 8px 16px;
+  font-size: .875rem;
+}
+.first-run-file-picker > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.mdbx2-inspection {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 3px;
+  min-width: 0;
+}
+.mdbx2-inspection > span {
+  display: grid;
+  gap: 2px;
+  padding: 9px 10px;
+  border-radius: 6px;
+  background: var(--md-sys-color-surface-container-low, var(--app-surface-low));
+  min-width: 0;
+}
+.mdbx2-inspection > span:first-child { border-start-start-radius: 16px; border-end-start-radius: 16px; }
+.mdbx2-inspection > span:last-child { border-start-end-radius: 16px; border-end-end-radius: 16px; }
+.mdbx2-inspection strong { font-size: .84rem; font-weight: 600; overflow-wrap: anywhere; }
+.mdbx2-inspection small { font-size: .74rem; color: var(--md-sys-color-on-surface-variant, var(--app-muted)); overflow-wrap: anywhere; }
+.first-run-unlock-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 18px;
+  background: var(--md-sys-color-surface-container-low, var(--app-surface-low));
+}
+.first-run-unlock-picker button {
+  flex: 1 1 auto;
+  min-height: 40px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  color: var(--md-sys-color-on-surface-variant, var(--app-muted));
+  font: inherit;
+  font-size: .82rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+.first-run-unlock-picker button.selected {
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+  font-weight: 600;
+}
+.first-run-fields-well {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px;
+  border-radius: 18px;
+  background: var(--md-sys-color-surface-container-low, var(--app-surface-low));
+}
+.first-run-fields-well m3e-form-field {
+  --m3e-outlined-form-field-container-shape: 14px;
+  --md-sys-density-scale: -2;
+}
+.first-run-advisory {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--md-sys-color-surface-container-low, var(--app-surface-low));
+  color: var(--md-sys-color-on-surface-variant, var(--app-muted));
+  font-size: .8rem;
+  line-height: 1.45;
+}
+.first-run-submit { width: 100%; }
+.first-run-error {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--md-sys-color-error-container, #ffdad6);
+  color: var(--md-sys-color-on-error-container, #410002);
+  font-size: .82rem;
+  line-height: 1.45;
+  font-weight: 500;
+}
+.first-run-error m3e-icon { --m3e-icon-size: 18px; margin-top: 1px; }
+@media (max-width: 420px) {
+  .mdbx2-inspection { grid-template-columns: minmax(0, 1fr); }
+  .mdbx2-inspection > span:first-child { border-radius: 16px 16px 6px 6px; }
+  .mdbx2-inspection > span:last-child { border-radius: 6px 6px 16px 16px; }
+}
+</style>

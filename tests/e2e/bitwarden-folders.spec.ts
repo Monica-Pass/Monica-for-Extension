@@ -60,10 +60,11 @@ test("Bitwarden folders are encrypted, manager-only, conflict-aware, and route C
     const dialog = dialogContent(manager, { name: /Bitwarden 文件夹/ });
     await expect(dialog).toBeVisible();
     await expect(dialog).toHaveCSS("border-radius", "16px");
-    await expect(dialog.locator(".bitwarden-folders-list-shell")).toHaveCSS("border-radius", "8px");
+    await expect(dialog.locator(".bitwarden-folders-list-shell")).toHaveCSS("border-radius", "20px");
     await expect(dialog.getByText("名称按 Bitwarden 用户密钥加密", { exact: false })).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Work 1 个项目" })).toBeVisible();
     await expectNoGradients(dialog);
+    await manager.screenshot({ path: testInfo.outputPath("bitwarden-folders-dark-375.png") });
 
     await dialog.getByRole("button", { name: "新建文件夹" }).click();
     await dialog.getByLabel("文件夹名称").fill("Personal");
@@ -85,6 +86,7 @@ test("Bitwarden folders are encrypted, manager-only, conflict-aware, and route C
     await dialog.getByRole("button", { name: /Personal/ }).click();
     await dialog.getByRole("button", { name: "删除" }).click();
     await expect(dialog.getByRole("button", { name: "确认删除" })).toBeFocused();
+    await manager.screenshot({ path: testInfo.outputPath("bitwarden-folder-delete-confirm.png") });
     await dialog.getByRole("button", { name: "确认删除" }).click();
     expect(server.folders.has("folder-personal")).toBe(false);
     expect(server.cipher.folderId).toBeNull();
