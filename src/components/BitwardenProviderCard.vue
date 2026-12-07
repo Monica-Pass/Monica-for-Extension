@@ -124,6 +124,7 @@ function queueDetail(): string {
 
 function conflictSides(conflict: ProviderConflictSummary): string {
   if (conflict.local && conflict.remote) return tr('浏览器版本与 Bitwarden 版本都存在');
+  if (conflict.local && conflict.uploadFailed) return tr('仅存在浏览器版本；尚未上传到 Bitwarden');
   if (conflict.local) return tr('浏览器版本存在；远端已删除');
   if (conflict.remote) return tr('Bitwarden 版本存在；浏览器版本已删除');
   return tr('仅保留冲突元数据，无法安全选择版本');
@@ -185,8 +186,8 @@ function toggleConflicts() {
           <article v-for="conflict in visibleConflicts" :key="conflict.id" class="provider-conflict">
             <div class="bitwarden-conflict-copy"><strong>{{ conflict.local?.title || conflict.remote?.title || tr('密码源级冲突') }}</strong><p>{{ tr(conflict.reason) }}</p><small>{{ tr('{0} · 检测于 {1}', { 0: conflictSides(conflict), 1: new Date(conflict.detectedAt).toLocaleString(locale) }) }}</small></div>
             <div v-if="conflict.local || conflict.remote" class="conflict-actions">
-              <m3e-button v-if="conflict.local" variant="tonal" type="button" :disabled="busy || activeSync" @click="emit('resolveConflict', conflict, 'keep-local')">{{ tr('保留浏览器版本') }}</m3e-button>
-              <m3e-button variant="text" type="button" :disabled="busy || activeSync" @click="emit('resolveConflict', conflict, 'use-remote')">{{ conflict.remote ? tr('采用 Bitwarden 版本') : tr('接受远端删除') }}</m3e-button>
+              <m3e-button v-if="conflict.local" variant="tonal" type="button" :disabled="busy || activeSync" @click="emit('resolveConflict', conflict, 'keep-local')">{{ conflict.uploadFailed ? tr('保留并重试上传') : tr('保留浏览器版本') }}</m3e-button>
+              <m3e-button v-if="!conflict.uploadFailed" variant="text" type="button" :disabled="busy || activeSync" @click="emit('resolveConflict', conflict, 'use-remote')">{{ conflict.remote ? tr('采用 Bitwarden 版本') : tr('接受远端删除') }}</m3e-button>
             </div>
           </article>
         </div>

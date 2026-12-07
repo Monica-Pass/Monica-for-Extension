@@ -4479,5 +4479,11 @@
   "请核对目标网址，所选账号将直接填写到此页面。": "Hãy kiểm tra địa chỉ đích. Tài khoản đã chọn sẽ được điền vào trang này.",
   "请返回网页重新选择输入框。": "Hãy quay lại trang web và chọn lại ô nhập.",
   "账号已填写，但未能关联网站": "Đã điền tài khoản nhưng chưa liên kết trang web",
-  "选择要填写的账号": "Chọn tài khoản để điền"
+  "选择要填写的账号": "Chọn tài khoản để điền",
+  "仅存在浏览器版本；尚未上传到 Bitwarden": "Chỉ tồn tại trên trình duyệt; chưa được tải lên Bitwarden",
+  "保留并重试上传": "Giữ lại và thử tải lên lại",
+  "读取 Bitwarden 账户资料失败": "Không thể đọc hồ sơ tài khoản Bitwarden",
+  "Bitwarden 账户身份不可用，请先重新同步或重新登录账户。": "Không có thông tin định danh tài khoản Bitwarden. Hãy đồng bộ lại hoặc đăng nhập lại tài khoản trước.",
+  "Bitwarden 账户已变化，请重新登录。": "Tài khoản Bitwarden đã thay đổi. Vui lòng đăng nhập lại.",
+  "此项目尚未上传到 Bitwarden，无法接受远端删除。": "Mục này chưa được tải lên Bitwarden nên không thể chấp nhận thao tác xóa từ xa."
 }

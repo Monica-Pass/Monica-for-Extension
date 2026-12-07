@@ -41,7 +41,7 @@ describe("Android 1.0.315 Bitwarden data contract", () => {
     expect(JSON.stringify(wallet.raw.future)).toBe('{"big":9007199254740993,"decimal":1.234567890123456789}');
     expect(result.notes).toBeNull();
     expect((result.login as Record<string, unknown>).password).toBe(raw.login.password);
-    expect((result.login as Record<string, unknown>).uris).toEqual(raw.login.uris);
+    expect((result.login as Record<string, unknown>).uris).toEqual([expect.objectContaining({ ...raw.login.uris[0], uriChecksum: expect.any(String) })]);
   });
 
   it("roundtrips all Android card fields, boolean custom values and future card-face metadata", async () => {

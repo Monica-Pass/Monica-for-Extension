@@ -4479,5 +4479,11 @@
   "请核对目标网址，所选账号将直接填写到此页面。": "Comprueba la dirección de destino. La cuenta seleccionada se rellenará en esta página.",
   "请返回网页重新选择输入框。": "Vuelve a la página web y selecciona de nuevo el campo.",
   "账号已填写，但未能关联网站": "Cuenta rellenada; sitio sin vincular",
-  "选择要填写的账号": "Elegir la cuenta para rellenar"
+  "选择要填写的账号": "Elegir la cuenta para rellenar",
+  "仅存在浏览器版本；尚未上传到 Bitwarden": "Solo existe en el navegador; aún no se ha subido a Bitwarden",
+  "保留并重试上传": "Conservar y reintentar subida",
+  "读取 Bitwarden 账户资料失败": "No se pudo leer el perfil de la cuenta de Bitwarden",
+  "Bitwarden 账户身份不可用，请先重新同步或重新登录账户。": "La identidad de la cuenta de Bitwarden no está disponible. Sincroniza o vuelve a iniciar sesión en la cuenta primero.",
+  "Bitwarden 账户已变化，请重新登录。": "La cuenta de Bitwarden ha cambiado. Vuelve a iniciar sesión.",
+  "此项目尚未上传到 Bitwarden，无法接受远端删除。": "Este elemento aún no se ha subido a Bitwarden, por lo que no se puede aceptar la eliminación remota."
 }

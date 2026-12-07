@@ -446,6 +446,8 @@ export interface ProviderConflictInput {
   reason: string;
   /** Recovery retained data that ordinary refresh must not silently discard. */
   requiresExplicitResolution?: true;
+  /** Local write/upload failed and the item was never confirmed on the remote server. */
+  uploadFailed?: true;
   nativeReview?: true;
   nativeReviewed?: true;
   nativePending?: true;
@@ -468,6 +470,7 @@ export interface ProviderConflictSummary {
   id: string;
   providerId: string;
   reason: string;
+  uploadFailed?: true;
   local?: { title: string };
   remote?: { title: string };
   detectedAt: string;

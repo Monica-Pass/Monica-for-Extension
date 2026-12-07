@@ -2,6 +2,7 @@ import { base64ToBytes, bytesToBase64 } from "../../security/encoding";
 import { ProviderTransportError, providerHttpError, resilientFetch, type ProviderResponseConsumer, type ProviderTransportPolicy } from "../provider-transport";
 import { readBoundedResponseText } from "../bounded-body";
 import { parseLosslessJson } from "../../core/lossless-json";
+import { isValidBitwardenUserId } from "./bitwarden-cipher-protocol";
 import {
   decryptBitwardenSymmetricKey,
   deriveBitwardenMasterKey,
@@ -260,6 +261,20 @@ export class BitwardenClient {
 
   async sync(session: BitwardenSessionConfig, signal?: AbortSignal): Promise<{ session: BitwardenSessionConfig; payload: Record<string, unknown> }> {
     return this.authorizedJson(session, "/sync?excludeDomains=true", { method: "GET", signal }, "同步 Bitwarden 密码库失败");
+  }
+
+  /** Fetch the authenticated account profile when a write runs before the first /sync. */
+  async getProfile(session: BitwardenSessionConfig, signal?: AbortSignal): Promise<{ session: BitwardenSessionConfig; userId: string; payload: Record<string, unknown> }> {
+    const result = await this.authorizedJson(session, "/accounts/profile", { method: "GET", signal }, "读取 Bitwarden 账户资料失败");
+    const email = stringValue(result.payload, "Email", "email").trim();
+    if (email && email.toLowerCase() !== session.email.trim().toLowerCase()) {
+      throw new Error("Bitwarden 账户已变化，请重新登录。");
+    }
+    const userId = stringValue(result.payload, "Id", "id");
+    if (!isValidBitwardenUserId(userId)) {
+      throw new Error("Bitwarden 账户身份不可用，请先重新同步或重新登录账户。");
+    }
+    return { session: result.session, userId, payload: result.payload };
   }
 
   /** The official browser uses this small response to detect missed notifications. */

@@ -10,6 +10,7 @@ import { assertWritableSshKeyData } from "../../core/ssh-key-data";
 import { PROJECT_CREDENTIAL_FIELD, readProjectCredential } from "../../core/project-credentials";
 import { parsePasswordCoverField } from "../../core/password-cover";
 import { walletFieldsToItem, walletItemToFields, walletManagedNames, type WalletItem } from "./bitwarden-wallet-fields";
+import { encryptBitwardenUriChecksum } from "./bitwarden-cipher-protocol";
 
 export const BITWARDEN_CUSTOM_FIELDS_VERSION = 1 as const;
 
@@ -349,10 +350,11 @@ export async function encodeBitwardenCipher(item: VaultItem, encryptionKey: Bitw
         const index = previousUris.findIndex((entry) => entry.uri === rule.uri);
         const previous = index < 0 ? undefined : previousUris.splice(index, 1)[0];
         const raw = { ...previous?.raw };
-        delete raw.Uri; delete raw.Match;
+        delete raw.Uri; delete raw.Match; delete raw.UriChecksum;
         const match = hasAndroidUrlRules(item.customFields) ? previous ? value(previous.raw, 'Match', 'match') ?? null : null
           : previous && bitwardenMatchType(value(previous.raw, 'Match', 'match')) === rule.matchType ? value(previous.raw, 'Match', 'match') : bitwardenMatchCode(rule.matchType);
-        return { ...raw, uri: previous ? value(previous.raw, "Uri", "uri") : await encryptBitwardenString(rule.uri, encryptionKey), match };
+        const uriChecksum = await encryptBitwardenUriChecksum(rule.uri, encryptionKey, previous ? value(previous.raw, "UriChecksum", "uriChecksum") : undefined);
+        return { ...raw, uri: previous ? value(previous.raw, "Uri", "uri") : await encryptBitwardenString(rule.uri, encryptionKey), match, uriChecksum };
       }));
       login.fido2Credentials = login.fido2Credentials ?? null;
       base.login = login;
@@ -496,10 +498,15 @@ export function mergeBitwardenCipherProjection(
   else delete merged.folderId;
   if (hasCollectionPatch || hasResponseCollections || hasOriginalCollections) merged.collectionIds = collectionIds;
   else delete merged.collectionIds;
+  const hasResponseEncryptedFor = Object.prototype.hasOwnProperty.call(response, "EncryptedFor") || Object.prototype.hasOwnProperty.call(response, "encryptedFor");
   delete merged.Id;
   delete merged.RevisionDate;
   delete merged.FolderId;
   delete merged.CollectionIds;
+  if (!hasResponseEncryptedFor) {
+    delete merged.EncryptedFor;
+    delete merged.encryptedFor;
+  }
   for (const [canonical, pascal] of [["login", "Login"], ["card", "Card"], ["identity", "Identity"], ["secureNote", "SecureNote"], ["sshKey", "SshKey"]] as const) {
     const originalNested = isRecord(original[canonical]) ? original[canonical] : original[pascal];
     const responseNested = isRecord(response[canonical]) ? response[canonical] : response[pascal];
@@ -1023,7 +1030,11 @@ export async function encodeBitwardenPasskeyCipher(
         username: await encryptOptional(item.userName, encryptionKey),
         password: null,
         totp: null,
-        uris: [{ uri: await encryptBitwardenString(`https://${item.rpId}`, encryptionKey), match: null }],
+        uris: [{
+          uri: await encryptBitwardenString(`https://${item.rpId}`, encryptionKey),
+          match: null,
+          uriChecksum: await encryptBitwardenUriChecksum(`https://${item.rpId}`, encryptionKey)
+        }],
         fido2Credentials
       }
     };
@@ -1045,12 +1056,37 @@ export async function encodeBitwardenPasskeyCipher(
   login.username = value(preservedLogin, "Username", "username") ?? null;
   login.password = value(preservedLogin, "Password", "password") ?? null;
   login.totp = value(preservedLogin, "Totp", "totp") ?? null;
-  login.uris = value(preservedLogin, "Uris", "uris") ?? [];
+  login.uris = await ensureBitwardenUriChecksums(value(preservedLogin, "Uris", "uris"), encryptionKey);
   login.passwordRevisionDate = value(preservedLogin, "PasswordRevisionDate", "passwordRevisionDate") ?? null;
   login.autofillOnPageLoad = value(preservedLogin, "AutofillOnPageLoad", "autofillOnPageLoad") ?? null;
   login.fido2Credentials = fido2Credentials;
   base.login = login;
   return base;
+}
+
+async function ensureBitwardenUriChecksums(rawUris: unknown, encryptionKey: BitwardenSymmetricKey): Promise<unknown> {
+  if (rawUris == null) return [];
+  if (!Array.isArray(rawUris)) return rawUris;
+  return Promise.all(rawUris.map(async (entry) => {
+    if (!isRecord(entry)) return entry;
+    const encryptedUri = value(entry, "Uri", "uri");
+    if (typeof encryptedUri !== "string" || !encryptedUri) return entry;
+    try {
+      const plainUri = await decryptBitwardenString(encryptedUri, encryptionKey);
+      const raw = { ...entry };
+      const match = value(entry, "Match", "match") ?? null;
+      const existingChecksum = value(entry, "UriChecksum", "uriChecksum");
+      delete raw.Uri; delete raw.Match; delete raw.UriChecksum;
+      return {
+        ...raw,
+        uri: encryptedUri,
+        match,
+        uriChecksum: await encryptBitwardenUriChecksum(plainUri, encryptionKey, existingChecksum)
+      };
+    } catch {
+      return entry;
+    }
+  }));
 }
 
 export function assertKnownBitwardenCipher(raw: Record<string, unknown>): void {

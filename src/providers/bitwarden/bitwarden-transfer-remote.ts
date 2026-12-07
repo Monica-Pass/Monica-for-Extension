@@ -8,6 +8,7 @@ import { resolveBitwardenOrganizationKeys } from './bitwarden-organization';
 import type { BitwardenSymmetricKey } from './bitwarden-crypto';
 import type { BitwardenCopyRemote, BitwardenCopySessionStore } from './bitwarden-transfer-execution';
 import { verifyBitwardenTransferCipher } from './bitwarden-transfer-cipher';
+import { extractBitwardenUserId, resolveBitwardenUserId, withBitwardenEncryptedFor } from './bitwarden-cipher-protocol';
 import { PROVIDER_ATTACHMENT_CHUNK_BYTES } from '../attachments/attachment-contract';
 
 /** Production client/attachment adapter. The caller holds the provider queue,
@@ -15,13 +16,14 @@ import { PROVIDER_ATTACHMENT_CHUNK_BYTES } from '../attachments/attachment-contr
 export class BitwardenTransferRemote implements BitwardenCopyRemote {
   private keys = new Map<string, BitwardenSymmetricKey>();
   private ownerKey?: BitwardenSymmetricKey;
+  private userId?: string;
   constructor(private readonly copyId: string, private readonly store: BitwardenCopySessionStore,
     private readonly client: BitwardenClient, private readonly downloads: BitwardenAttachmentDownloadService,
     private readonly mutations: BitwardenAttachmentMutationService) {}
 
   dispose() {
     for (const key of [...this.keys.values(), ...(this.ownerKey ? [this.ownerKey] : [])]) { key.encKey.fill(0); key.macKey.fill(0); }
-    this.keys.clear(); this.ownerKey = undefined;
+    this.keys.clear(); this.ownerKey = undefined; this.userId = undefined;
   }
 
   private async account(signal?: AbortSignal) { signal?.throwIfAborted(); return this.store.account(this.copyId); }
@@ -34,6 +36,7 @@ export class BitwardenTransferRemote implements BitwardenCopyRemote {
     const result = await this.client.sync(account.config as BitwardenSessionConfig, signal);
     await this.save(account, result.session, signal);
     this.dispose(); this.ownerKey = this.client.vaultKey(result.session);
+    this.userId = extractBitwardenUserId(result.payload, account.config);
     this.keys = (await resolveBitwardenOrganizationKeys(result.payload, this.ownerKey)).keys;
     const list = result.payload.ciphers ?? result.payload.Ciphers;
     if (!Array.isArray(list) || list.length > 50_000 || result.payload.ciphers !== undefined && result.payload.Ciphers !== undefined)
@@ -63,7 +66,12 @@ export class BitwardenTransferRemote implements BitwardenCopyRemote {
     if (record.stage !== 'attempted' || JSON.stringify(payload) !== record.prepared.payloadJson)
       throw new Error('Bitwarden 迁移创建缺少已持久保存的原始计划。');
     const account = await this.account(signal);
-    const result = await this.client.createCipherOnce(account.config as BitwardenSessionConfig, payload, signal);
+    const session = account.config as BitwardenSessionConfig;
+    const resolvedUser = this.userId
+      ? { session, userId: this.userId }
+      : await resolveBitwardenUserId(this.client, session, { accountConfig: account.config, signal });
+    this.userId = resolvedUser.userId;
+    const result = await this.client.createCipherOnce(resolvedUser.session, withBitwardenEncryptedFor(payload, resolvedUser.userId), signal);
     await this.save(account, result.session, signal); return result.payload;
   }
 

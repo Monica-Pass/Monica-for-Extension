@@ -11,11 +11,11 @@ import { PROJECT_CREDENTIAL_FIELD, rebaseProjectCredentialFields } from '../../c
 export const BITWARDEN_TRANSFER_MARKER = 'monica.cipher-transfer.v1';
 const MAX_JSON_BYTES = 8 * 1024 * 1024;
 const MAX_NODES = 50_000;
-const serverFields = new Set(['id', 'object', 'creationDate', 'revisionDate', 'lastKnownRevisionDate', 'edit', 'viewPassword', 'organizationUseTotp']);
+const serverFields = new Set(['id', 'object', 'creationDate', 'revisionDate', 'lastKnownRevisionDate', 'encryptedFor', 'edit', 'viewPassword', 'organizationUseTotp']);
 const known: Record<string, Set<string>> = Object.fromEntries(Object.entries({
   root: ['id', 'object', 'type', 'name', 'notes', 'favorite', 'reprompt', 'key', 'organizationId', 'collectionIds', 'folderId', 'fields',
     'login', 'card', 'identity', 'secureNote', 'sshKey', 'attachments', 'passwordHistory', 'archivedDate', 'deletedDate',
-    'creationDate', 'revisionDate', 'lastKnownRevisionDate', 'edit', 'viewPassword', 'organizationUseTotp'],
+    'creationDate', 'revisionDate', 'lastKnownRevisionDate', 'encryptedFor', 'edit', 'viewPassword', 'organizationUseTotp'],
   login: ['username', 'password', 'totp', 'uris', 'fido2Credentials', 'passwordRevisionDate', 'autofillOnPageLoad'],
   fields: ['name', 'value', 'type', 'linkedId'], uris: ['uri', 'match', 'uriChecksum'],
   fido2Credentials: ['credentialId', 'keyType', 'keyAlgorithm', 'keyCurve', 'keyValue', 'rpId', 'rpName', 'counter', 'userHandle', 'userName', 'userDisplayName', 'discoverable', 'creationDate'],

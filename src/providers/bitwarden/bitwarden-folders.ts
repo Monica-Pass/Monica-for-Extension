@@ -1,6 +1,7 @@
 import { decryptBitwardenString, encryptBitwardenString, type BitwardenSymmetricKey } from "./bitwarden-crypto";
 import { BitwardenClient, type BitwardenFolderRequest, type BitwardenSessionConfig } from "./bitwarden-client";
 import { mergeBitwardenCipherProjection, routeBitwardenCipherToFolder } from "./bitwarden-cipher-codec";
+import { resolveBitwardenUserId, withBitwardenEncryptedFor } from "./bitwarden-cipher-protocol";
 
 export interface BitwardenFolderSummary {
   folderId: string;
@@ -159,7 +160,10 @@ export class BitwardenFolderService {
       if (previousFolderId === normalizedTarget) {
         return { session: synced.session, result: { changed: false, previousFolderId, targetFolderId: normalizedTarget, rawCipher: raw } };
       }
-      const updated = await this.client.updateCipher(synced.session, cipherId, routeBitwardenCipherToFolder(raw, normalizedTarget), signal);
+      const resolvedUser = await resolveBitwardenUserId(this.client, synced.session, { syncPayload: synced.payload, accountConfig: synced.session, signal });
+      const movePayload = withBitwardenEncryptedFor(routeBitwardenCipherToFolder(raw, normalizedTarget), resolvedUser.userId);
+      if (currentRevision) movePayload.lastKnownRevisionDate = currentRevision;
+      const updated = await this.client.updateCipher(resolvedUser.session, cipherId, movePayload, signal);
       const responseRaw = unwrapCipherRecord(updated.payload);
       const responseRevision = stringValue(responseRaw, "RevisionDate", "revisionDate");
       if (stringValue(responseRaw, "Id", "id") !== cipherId || !responseRevision || !Number.isFinite(Date.parse(responseRevision))) {

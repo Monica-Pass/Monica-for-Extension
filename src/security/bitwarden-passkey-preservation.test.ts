@@ -72,9 +72,10 @@ async function fixture(memberCount = 2, removePrimary = false, withFolder = fals
   }
   await vault.applyProviderSync(account.id, acknowledged, undefined, [], envelopes, staged.items);
   const client = new BitwardenClient();
-  const sync = vi.spyOn(client, 'sync').mockImplementation(async session => ({ session, payload: { ciphers: cloneLosslessJson([...raw.values()]), folders: cloneLosslessJson(folders) } }));
+  const sync = vi.spyOn(client, 'sync').mockImplementation(async session => ({ session, payload: { profile: { id: 'preservation-user' }, ciphers: cloneLosslessJson([...raw.values()]), folders: cloneLosslessJson(folders) } }));
   const details = vi.spyOn(client, 'getCipherDetails').mockImplementation(async (session, id) => ({ session, payload: cloneLosslessJson(raw.get(id) || null) }));
   const creates = vi.spyOn(client, 'createCipherOnce').mockImplementation(async (session, payload) => {
+    expect(payload.encryptedFor).toBe('preservation-user');
     const copy = { ...cloneLosslessJson(payload), id: crypto.randomUUID(), creationDate: date, revisionDate: date }; raw.set(copy.id, copy); return { session, payload: cloneLosslessJson(copy) };
   });
   const deletes = vi.spyOn(client, 'softDeleteCipher').mockRejectedValue(new Error('Deletion must remain disabled'));
@@ -185,7 +186,7 @@ async function removalFixture(memberCount = 2, removePrimary = false, withFolder
   const f = await fixture(memberCount, removePrimary, withFolder), deletedAt = '2026-10-09T12:10:00.000Z';
   const provider = new BitwardenProvider(async (input, init) => {
     if (String(input).includes('/sync') && (!init?.method || init.method === 'GET'))
-      return new Response(JSON.stringify({ ciphers: [...f.raw.values()], folders: f.folders }), { status: 200 });
+      return new Response(JSON.stringify({ profile: { id: 'preservation-user' }, ciphers: [...f.raw.values()], folders: f.folders }), { status: 200 });
     throw new Error('Unexpected synthetic provider request');
   });
   f.deletes.mockImplementation(async (session, id) => {

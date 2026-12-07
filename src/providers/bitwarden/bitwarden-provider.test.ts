@@ -119,6 +119,7 @@ describe("Bitwarden provider", () => {
     let folderPostCount = 0;
     const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
+      if (url.endsWith("/accounts/profile")) return json({ Id: "user", Email: "alice@example.com" });
       if (url.endsWith("/folders") && init?.method === "POST") { folderPostCount += 1; return json({ Id: "unexpected-folder" }); }
       if (url.endsWith("/folders")) return json({ Data: [{ Id: "folder-work", Name: await encryptBitwardenString("工作账号", KEY) }] });
       if (url.endsWith("/ciphers") && init?.method === "POST") {
@@ -132,7 +133,7 @@ describe("Bitwarden provider", () => {
       customFields: [], favorite: false, notes: "", categoryName: "工作账号", createdAt: OLD_REVISION, updatedAt: OLD_REVISION, providerRefs: []
     };
     const created = await new BitwardenProvider(fetcher).create(account(), item);
-    expect(written).toMatchObject({ folderId: "folder-work" });
+    expect(written).toMatchObject({ folderId: "folder-work", encryptedFor: "user" });
     expect(created.providerRefs).toEqual([expect.objectContaining({ providerId: "provider-1", remoteFolderId: "folder-work" })]);
     expect(folderPostCount).toBe(0);
   });

@@ -1825,6 +1825,7 @@ export class SecureVaultService {
           resolved.providerRefs = [...existingRefs.filter(ref => ref.providerId !== provider.id), resolvedReference];
         }
       } else if (resolution === "use-remote") {
+        if (conflict.uploadFailed) throw new Error("此项目尚未上传到 Bitwarden，无法接受远端删除。");
         const current = state.items.find(item => item.id === conflict.itemId) || conflict.local;
         let remote = conflict.remote ? structuredClone(conflict.remote) : undefined;
         if (current?.kind === "passkey" && remote?.kind === "passkey") {

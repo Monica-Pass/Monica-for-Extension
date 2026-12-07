@@ -11,6 +11,7 @@ import { bitwardenRemovalSnapshotSha256 } from './bitwarden-project-removal-tran
 import { hasBitwardenPasskeyPreservationMarker, planBitwardenPasskeyPreservation, verifyBitwardenPasskeyPreservationCopy, verifyBitwardenPasskeyPreservationPlan,
   type BitwardenPasskeyPreservationCopy, type BitwardenPasskeyPreservationPlan } from './bitwarden-passkey-preservation';
 import { BitwardenPasskeyPreservationTransaction } from './bitwarden-passkey-preservation-transaction';
+import { extractBitwardenUserId, resolveBitwardenUserId, withBitwardenEncryptedFor } from './bitwarden-cipher-protocol';
 
 const fail = () => new Error('无法确认 Passkey 保留副本，原始密码和凭据均已保留。');
 const clear = (key: BitwardenSymmetricKey) => { key.encKey.fill(0); key.macKey.fill(0); };
@@ -24,6 +25,7 @@ const field = (raw: Record<string, unknown>, name: string): unknown => {
  * No source deletion is enabled by preparing these durable copies alone. */
 export class BitwardenPasskeyPreservationPreparation {
   private session: BitwardenSessionConfig;
+  private userId?: string;
   private active?: Promise<void>;
   constructor(private readonly client: BitwardenClient, private readonly account: ProviderAccount,
     private readonly vault: SecureVaultService, private readonly operationId: string, private readonly signal?: AbortSignal,
@@ -60,7 +62,9 @@ export class BitwardenPasskeyPreservationPreparation {
     await this.guard(requireJournal);
     const result = await this.client.sync(this.session, this.signal); await this.acceptSession(result.session);
     if (!Array.isArray(field(result.payload, 'ciphers')) || field(result.payload, 'continuationToken') != null) throw fail();
-    ciphersOf(result.payload); return result.payload;
+    ciphersOf(result.payload);
+    this.userId = extractBitwardenUserId(result.payload, this.account.config) || this.userId;
+    return result.payload;
   }
 
   private async details(id: string, requireJournal = true) {
@@ -119,7 +123,16 @@ export class BitwardenPasskeyPreservationPreparation {
         findCopies: copy => this.findCopies(copy),
         createCopy: async copy => {
           await this.guard();
-          const result = await this.client.createCipherOnce(this.session, parseLosslessJson(copy.payloadJson) as Record<string, unknown>, this.signal);
+          const resolvedUser = this.userId
+            ? { session: this.session, userId: this.userId }
+            : await resolveBitwardenUserId(this.client, this.session, { accountConfig: this.account.config, signal: this.signal });
+          this.userId = resolvedUser.userId;
+          await this.acceptSession(resolvedUser.session);
+          const result = await this.client.createCipherOnce(
+            this.session,
+            withBitwardenEncryptedFor(parseLosslessJson(copy.payloadJson) as Record<string, unknown>, resolvedUser.userId),
+            this.signal
+          );
           await this.acceptSession(result.session); return result.payload;
         },
         verifyCopy: async (copy, raw) => {

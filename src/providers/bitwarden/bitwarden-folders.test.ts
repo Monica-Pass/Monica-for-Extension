@@ -81,7 +81,7 @@ describe("Bitwarden folder service", () => {
     let written: Record<string, unknown> | undefined;
     const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
-      if (url.includes("/sync")) return json({ Folders: [target], Ciphers: [raw] });
+      if (url.includes("/sync")) return json({ Profile: { Id: "user" }, Folders: [target], Ciphers: [raw] });
       if (init?.method === "PUT") {
         written = JSON.parse(String(init.body)) as Record<string, unknown>;
         return json({ ...raw, ...written, Id: "cipher-1", RevisionDate: "2026-08-08T08:04:00.000Z" });
@@ -90,7 +90,7 @@ describe("Bitwarden folder service", () => {
     }) as unknown as typeof fetch;
     const result = await new BitwardenFolderService(new BitwardenClient(fetcher, fastTransport())).moveCipher(activeSession(), "cipher-1", "folder-work", REVISION, REVISION);
     expect(result.result).toMatchObject({ changed: true, previousFolderId: "folder-old", targetFolderId: "folder-work" });
-    expect(written).toMatchObject({ folderId: "folder-work", futureCipherField: { untouched: true } });
+    expect(written).toMatchObject({ folderId: "folder-work", encryptedFor: "user", lastKnownRevisionDate: REVISION, futureCipherField: { untouched: true } });
     expect((written?.login as Record<string, unknown>).Fido2Credentials).toEqual(raw.Login.Fido2Credentials);
     expect(written).not.toHaveProperty("FolderId");
   });
@@ -99,7 +99,7 @@ describe("Bitwarden folder service", () => {
     const target = await rawFolder("Work", "folder-work", REVISION);
     const raw = { Id: "cipher-1", RevisionDate: REVISION, FolderId: null };
     const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      if (String(input).includes("/sync")) return json({ Folders: [target], Ciphers: [raw] });
+      if (String(input).includes("/sync")) return json({ Profile: { Id: "user" }, Folders: [target], Ciphers: [raw] });
       if (init?.method === "PUT") return json({ Id: "cipher-1", FolderId: "folder-work" });
       throw new Error("unexpected request");
     }) as unknown as typeof fetch;

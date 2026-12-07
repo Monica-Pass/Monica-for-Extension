@@ -404,7 +404,12 @@ export class RecordedBitwardenContractServer {
 
   private createCipher(body: BodyInit | null | undefined): Response {
     this.stats.createCipher += 1;
-    const raw = canonicalCipher(parseJson(body));
+    const parsed = parseJson(body);
+    if (text(parsed.encryptedFor ?? parsed.EncryptedFor) !== "recorded-user") {
+      return json({ error: "missing field encryptedFor" }, 422);
+    }
+    const raw = canonicalCipher(parsed);
+    delete raw.encryptedFor;
     const id = `cipher-created-${++this.createdCipherCounter}`;
     raw.id = id;
     raw.creationDate = this.nextRevision();
@@ -416,7 +421,12 @@ export class RecordedBitwardenContractServer {
   private updateCipher(cipherId: string, body: BodyInit | null | undefined): Response {
     this.stats.updateCipher += 1;
     const current = this.requireCipher(cipherId);
-    const updated = canonicalCipher(parseJson(body));
+    const parsed = parseJson(body);
+    if (text(parsed.encryptedFor ?? parsed.EncryptedFor) !== "recorded-user") {
+      return json({ error: "missing field encryptedFor" }, 422);
+    }
+    const updated = canonicalCipher(parsed);
+    delete updated.encryptedFor;
     updated.id = cipherId;
     updated.creationDate = text(updated.creationDate) || text(current.creationDate) || BITWARDEN_INTEROP_INITIAL_REVISION;
     updated.revisionDate = this.nextRevision();
