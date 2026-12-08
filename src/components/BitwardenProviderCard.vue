@@ -270,7 +270,10 @@ function toggleConflicts() {
   --m3e-expansion-panel-container-color: transparent;
   --m3e-expansion-panel-shape: 12px;
   --m3e-expansion-panel-open-shape: 12px;
-  --m3e-expansion-panel-header-padding: 6px 4px;
+  --m3e-expansion-header-collapsed-height: auto;
+  --m3e-expansion-header-expanded-height: auto;
+  --m3e-expansion-header-padding-left: 4px;
+  --m3e-expansion-header-padding-right: 10px;
   --m3e-expansion-panel-content-padding: 0 4px 8px;
 }
 .bitwarden-capability-details p { margin: 0; font-size: .8125rem; line-height: 1.55; }

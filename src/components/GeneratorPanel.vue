@@ -255,33 +255,46 @@ onMounted(async () => {
 
 <template>
   <section class="generator-panel" aria-labelledby="generator-result-title">
-    <m3e-card variant="filled" class="generator-result"><div slot="content" class="generator-result-content">
-      <div class="generator-result-lead">
-        <m3e-loading-indicator v-if="generating" class="generator-loading" variant="contained" aria-hidden="true"></m3e-loading-indicator>
-        <M3eIconBadge v-else class="generator-strength-badge" :tone="resultBadge.tone" :animate-on-hover="false" size="48px" icon-size="22px" aria-hidden="true"><m3e-icon :name="resultBadge.icon" /></M3eIconBadge>
-        <div class="generator-result-copy"><span id="generator-result-title">{{ tr('生成结果') }}</span><output aria-live="polite">{{ result }}</output><small v-if="mode === 'password'" class="generator-entropy-pill">{{ tr('约 {0} bit', { 0: entropy }) }}</small></div>
+    <m3e-card variant="filled" class="generator-result" :class="{ 'generator-result--ssh': mode === 'ssh' }">
+      <div v-if="mode !== 'ssh'" slot="content" class="generator-result-content">
+        <div class="generator-result-lead">
+          <m3e-loading-indicator v-if="generating" class="generator-loading" variant="contained" aria-hidden="true"></m3e-loading-indicator>
+          <M3eIconBadge v-else class="generator-strength-badge" :tone="resultBadge.tone" :animate-on-hover="false" size="48px" icon-size="22px" aria-hidden="true"><m3e-icon :name="resultBadge.icon" /></M3eIconBadge>
+          <div class="generator-result-copy"><span id="generator-result-title">{{ tr('生成结果') }}</span><output aria-live="polite">{{ result }}</output><small v-if="mode === 'password'" class="generator-entropy-pill">{{ tr('约 {0} bit', { 0: entropy }) }}</small></div>
+        </div>
+        <div class="generator-result-actions"><m3e-icon-button :aria-label="tr('重新生成')" :title="tr('重新生成')" @click="generate"><m3e-icon name="refresh"></m3e-icon></m3e-icon-button><m3e-icon-button :aria-label="tr('复制结果')" :title="tr('复制结果')" @click="copyResult"><m3e-icon name="content_copy"></m3e-icon></m3e-icon-button></div>
       </div>
-      <div class="generator-result-actions"><m3e-icon-button :aria-label="tr('重新生成')" :title="tr('重新生成')" @click="generate"><m3e-icon name="refresh"></m3e-icon></m3e-icon-button><m3e-icon-button :aria-label="tr('复制结果')" :title="tr('复制结果')" @click="copyResult"><m3e-icon name="content_copy"></m3e-icon></m3e-icon-button></div>
-    </div></m3e-card>
+
+      <div v-else slot="content" class="generator-ssh-card">
+        <div class="generator-ssh-head">
+          <m3e-loading-indicator v-if="generating" class="generator-loading" variant="contained" aria-hidden="true"></m3e-loading-indicator>
+          <M3eIconBadge v-else class="generator-strength-badge" :tone="resultBadge.tone" :animate-on-hover="false" size="48px" icon-size="22px" aria-hidden="true"><m3e-icon :name="resultBadge.icon" /></M3eIconBadge>
+          <div class="generator-ssh-heading">
+            <span id="generator-result-title" class="generator-ssh-title">{{ tr('SSH 密钥') }}</span>
+            <small v-if="sshResult" class="generator-ssh-algo-pill">{{ tr('{0} · {1} 位', { 0: sshResult.algorithm, 1: sshResult.keySize }) }}</small>
+          </div>
+        </div>
+
+        <div v-if="sshResult" class="generator-ssh-result">
+          <dl class="generator-ssh-facts">
+            <div><dt>{{ tr('算法') }}</dt><dd>{{ tr('{0} · {1} 位', { 0: sshResult.algorithm, 1: sshResult.keySize }) }}</dd></div>
+            <div><dt>{{ tr('指纹') }}</dt><dd><code>{{ sshResult.fingerprintSha256 }}</code></dd></div>
+          </dl>
+          <m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field field-wide"><label slot="label">{{ tr('公钥（OpenSSH）') }}</label><textarea class="generator-ssh-text" readonly rows="3" :value="sshResult.publicKeyOpenSsh" :aria-label="tr('公钥内容')"></textarea></m3e-form-field>
+          <div class="generator-ssh-actions">
+            <m3e-button variant="tonal" type="button" @click="copyText(sshResult.publicKeyOpenSsh)"><m3e-icon slot="icon" name="content_copy" aria-hidden="true"></m3e-icon>{{ tr('复制公钥') }}</m3e-button>
+            <m3e-button variant="outlined" type="button" @click="revealedPrivateKey = !revealedPrivateKey"><m3e-icon slot="icon" :name="revealedPrivateKey ? 'visibility_off' : 'visibility'" aria-hidden="true"></m3e-icon>{{ revealedPrivateKey ? tr('隐藏私钥') : tr('显示私钥') }}</m3e-button>
+            <m3e-button v-if="revealedPrivateKey" variant="outlined" type="button" @click="copyText(sshResult.privateKeyOpenSsh)"><m3e-icon slot="icon" name="content_copy" aria-hidden="true"></m3e-icon>{{ tr('复制私钥') }}</m3e-button>
+          </div>
+          <m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" v-if="revealedPrivateKey" class="field field-wide"><label slot="label">{{ tr('私钥（OpenSSH，请妥善保管）') }}</label><textarea class="generator-ssh-text" readonly rows="8" :value="sshResult.privateKeyOpenSsh" :aria-label="tr('私钥内容')"></textarea></m3e-form-field>
+          <p class="generator-ssh-note"><m3e-icon name="shield_lock" aria-hidden="true"></m3e-icon><span>{{ tr('私钥仅保存在本页面内存中，不会写入密码库或同步数据。') }}</span></p>
+        </div>
+      </div>
+    </m3e-card>
 
     <m3e-tabs variant="primary" stretch class="generator-tabs" :aria-label="tr('生成类型')">
       <m3e-tab v-for="entry in ([['password','密码','password'],['word','单词','abc'],['pin','PIN','pin'],['passphrase','短语','text_fields'],['ssh','SSH 密钥','key']] as const)" :key="entry[0]" :selected.prop="mode === entry[0]" @input="changeMode(entry[0])"><m3e-icon slot="icon" :name="entry[2]"></m3e-icon><span>{{ tr(entry[1]) }}</span></m3e-tab>
     </m3e-tabs>
-
-    <div v-if="mode === 'ssh' && sshResult" class="generator-ssh-result field-wide">
-      <dl class="generator-ssh-facts">
-        <div><dt>{{ tr('算法') }}</dt><dd>{{ tr('{0} · {1} 位', { 0: sshResult.algorithm, 1: sshResult.keySize }) }}</dd></div>
-        <div><dt>{{ tr('指纹') }}</dt><dd><code>{{ sshResult.fingerprintSha256 }}</code></dd></div>
-      </dl>
-      <m3e-form-field v-field-label variant="filled" hide-required-marker class="field field-wide"><label slot="label">{{ tr('公钥（OpenSSH）') }}</label><textarea class="generator-ssh-text" readonly rows="3" :value="sshResult.publicKeyOpenSsh" :aria-label="tr('公钥内容')"></textarea></m3e-form-field>
-      <div class="generator-result-actions">
-        <m3e-icon-button :aria-label="tr('复制公钥')" :title="tr('复制公钥')" @click="copyText(sshResult.publicKeyOpenSsh)"><m3e-icon name="content_copy"></m3e-icon></m3e-icon-button>
-        <m3e-icon-button :aria-label="revealedPrivateKey ? tr('隐藏私钥') : tr('显示私钥')" :title="revealedPrivateKey ? tr('隐藏私钥') : tr('显示私钥')" @click="revealedPrivateKey = !revealedPrivateKey"><m3e-icon :name="revealedPrivateKey ? 'visibility_off' : 'visibility'"></m3e-icon></m3e-icon-button>
-        <m3e-icon-button v-if="revealedPrivateKey" :aria-label="tr('复制私钥')" :title="tr('复制私钥')" @click="copyText(sshResult.privateKeyOpenSsh)"><m3e-icon name="content_copy"></m3e-icon></m3e-icon-button>
-      </div>
-      <m3e-form-field v-field-label variant="filled" hide-required-marker v-if="revealedPrivateKey" class="field field-wide"><label slot="label">{{ tr('私钥（OpenSSH，请妥善保管）') }}</label><textarea class="generator-ssh-text" readonly rows="8" :value="sshResult.privateKeyOpenSsh" :aria-label="tr('私钥内容')"></textarea></m3e-form-field>
-      <p class="generator-history-empty">{{ tr('私钥仅保存在本页面内存中，不会写入密码库或同步数据。') }}</p>
-    </div>
 
     <form class="generator-form" @submit.prevent="generate">
       <template v-if="mode === 'password'">
@@ -379,6 +392,124 @@ onMounted(async () => {
 </template>
 
 <style scoped>
+.generator-ssh-card {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.generator-ssh-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+.generator-ssh-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.generator-ssh-title {
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  color: var(--md-sys-color-on-surface, var(--app-text));
+  overflow-wrap: anywhere;
+}
+.generator-ssh-algo-pill {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  max-width: 100%;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--md-sys-color-primary-container, var(--app-selected));
+  color: var(--md-sys-color-on-primary-container, var(--app-primary));
+  font-size: 0.75rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.generator-ssh-card .generator-ssh-result {
+  display: grid;
+  gap: 12px;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  min-width: 0;
+}
+.generator-ssh-card .generator-ssh-facts {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: var(--md-sys-color-surface-container-low, var(--app-surface-2));
+  min-width: 0;
+}
+.generator-ssh-card .generator-ssh-facts > div {
+  display: grid;
+  grid-template-columns: minmax(0, auto) minmax(0, 1fr);
+  align-items: baseline;
+  gap: 4px 12px;
+  min-width: 0;
+}
+.generator-ssh-card .generator-ssh-facts dt {
+  font-size: 0.78125rem;
+  font-weight: 600;
+  color: var(--md-sys-color-on-surface-variant, var(--app-muted));
+}
+.generator-ssh-card .generator-ssh-facts dd {
+  margin: 0;
+  min-width: 0;
+  font-size: 0.875rem;
+  color: var(--md-sys-color-on-surface, var(--app-text));
+  overflow-wrap: anywhere;
+}
+.generator-ssh-card .generator-ssh-facts code {
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  color: var(--md-sys-color-on-surface, var(--app-text));
+  overflow-wrap: anywhere;
+}
+.generator-ssh-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.generator-ssh-actions m3e-button {
+  max-width: 100%;
+  white-space: normal;
+}
+.generator-ssh-note {
+  margin: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--md-sys-color-surface-container-low, var(--app-surface-2));
+  color: var(--md-sys-color-on-surface-variant, var(--app-muted));
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.generator-ssh-note m3e-icon {
+  --m3e-icon-size: 18px;
+  flex: 0 0 auto;
+  margin-top: 1px;
+  color: var(--md-sys-color-primary, var(--app-primary));
+}
+.generator-ssh-note span {
+  min-width: 0;
+  color: inherit;
+}
 .generator-options--primary {
   display: flex;
   flex-wrap: wrap;
@@ -401,13 +532,17 @@ onMounted(async () => {
   --m3e-expansion-panel-container-color: transparent;
   --m3e-expansion-panel-shape: 12px;
   --m3e-expansion-panel-open-shape: 12px;
-  --m3e-expansion-panel-header-padding: 8px 4px;
+  --m3e-expansion-header-collapsed-height: auto;
+  --m3e-expansion-header-expanded-height: auto;
+  --m3e-expansion-header-padding-left: 4px;
+  --m3e-expansion-header-padding-right: 10px;
   --m3e-expansion-panel-content-padding: 4px 4px 12px;
 }
 .generator-advanced-header {
-  display: inline-flex;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px 8px;
   font-size: .875rem;
   font-weight: 500;
   color: var(--md-sys-color-on-surface-variant, var(--app-muted));
@@ -453,6 +588,12 @@ onMounted(async () => {
   gap: 8px;
 }
 @media (max-width: 560px) {
+  .generator-ssh-card .generator-ssh-facts > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .generator-ssh-actions m3e-button {
+    flex: 1 1 auto;
+  }
   .generator-min-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

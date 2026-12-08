@@ -24,10 +24,10 @@ body.popup-body {
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
-  padding: 12px;
+  padding: 10px 12px 12px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   font-family: var(--font-ui);
   color: var(--md-sys-color-on-surface, var(--app-text));
   background: var(--md-sys-color-surface, var(--app-bg));
@@ -128,11 +128,11 @@ body.popup-body {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px 10px;
-  min-height: 52px;
-  padding: 7px 10px;
-  border-radius: 18px;
-  background: var(--md-sys-color-surface-container-low, var(--app-surface));
+  gap: 6px 10px;
+  min-height: 48px;
+  padding: 6px 10px;
+  border-radius: 16px;
+  background: var(--md-sys-color-surface-container-low, var(--app-surface-low, var(--app-surface)));
   border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 42%, transparent);
 }
 
@@ -225,15 +225,15 @@ body.popup-body {
    --------------------------------------------------------------------------- */
 .popup-state {
   flex: 0 0 auto;
-  min-height: 224px;
+  min-height: 204px;
   display: grid;
   place-items: center;
   align-content: center;
   gap: 10px;
   padding: 20px 16px;
   border-radius: 22px;
-  background: var(--md-sys-color-surface-container-lowest, var(--app-surface));
-  border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 36%, transparent);
+  background: var(--md-sys-color-surface-container-low, var(--app-surface-low, var(--app-surface)));
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 38%, transparent);
   text-align: center;
 }
 
@@ -270,28 +270,35 @@ body.popup-body {
 }
 
 /* ---------------------------------------------------------------------------
-   Unlock Card (Compact M3E sheet that fits comfortably inside 600px with dock)
+   Unlock Card & Manager Handoff (Connected M3E stack sized for 514px viewports)
    --------------------------------------------------------------------------- */
+.popup-unlock-stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 3px;
+  min-width: 0;
+}
+
 .popup-unlock {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
+  gap: 9px;
   padding: 12px 14px;
-  border-radius: 22px;
-  background: var(--md-sys-color-surface-container-lowest, var(--app-surface));
-  border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 38%, transparent);
+  border-radius: 22px 22px 10px 10px;
+  background: var(--md-sys-color-surface-container-low, var(--app-surface-low, var(--app-surface)));
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 42%, transparent);
 }
 
 .popup-unlock-compact {
-  padding: 12px;
-  gap: 9px;
+  padding: 11px 12px;
+  gap: 8px;
 }
 
 .popup-unlock-head {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px 10px;
+  gap: 6px 10px;
   min-width: 0;
   width: 100%;
 }
@@ -300,7 +307,7 @@ body.popup-body {
   min-width: 0;
   flex: 1 1 6rem;
   display: grid;
-  gap: 2px;
+  gap: 1px;
 }
 
 .popup-unlock-copy strong {
@@ -314,7 +321,7 @@ body.popup-body {
 .popup-unlock-copy small {
   color: var(--md-sys-color-on-surface-variant, var(--app-muted));
   font-size: 0.75rem;
-  line-height: 1.45;
+  line-height: 1.4;
   white-space: normal;
 }
 
@@ -332,12 +339,12 @@ body.popup-body {
   margin: 0;
   display: grid;
   gap: 4px;
-  padding: 10px 12px;
+  padding: 9px 11px;
   border-radius: 14px;
-  background: var(--md-sys-color-surface-container-low, var(--app-surface-high));
+  background: var(--md-sys-color-surface-container, var(--app-surface-high));
   color: var(--md-sys-color-on-surface-variant, var(--app-muted));
-  font-size: 0.75rem;
-  line-height: 1.5;
+  font-size: 0.74rem;
+  line-height: 1.45;
   animation: popup-settle var(--popup-spring);
 }
 
@@ -353,6 +360,24 @@ body.popup-body {
 
 .popup-password-toggle {
   --m3e-icon-button-icon-size: 20px;
+}
+
+.popup-manager-handoff {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 6px 8px;
+  border-radius: 10px 10px 22px 22px;
+  background: var(--md-sys-color-surface-container, var(--app-surface-mid, var(--app-surface-high)));
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 42%, transparent);
+}
+
+.popup-hello-button {
+  width: 100%;
+  min-width: 0;
+  --m3e-button-leading-space: 12px;
+  --m3e-button-trailing-space: 12px;
+  --m3e-button-small-leading-space: 12px;
+  --m3e-button-small-trailing-space: 12px;
 }
 
 .popup-hello-button m3e-icon[slot="trailing-icon"] {
@@ -480,14 +505,19 @@ body.popup-body {
 }
 
 .section-count {
-  min-width: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.75em;
+  min-height: 22px;
   border-radius: 999px;
-  padding: 2px 8px;
+  padding: 2px 7px;
   background: var(--md-sys-color-secondary-container, var(--app-selected));
   color: var(--md-sys-color-on-secondary-container, var(--app-text));
   text-align: center;
   font-size: 0.72rem;
   font-weight: 700;
+  line-height: 1.2;
   font-variant-numeric: tabular-nums;
 }
 
@@ -532,7 +562,7 @@ body.popup-body {
 
 .match-list > :is(.credential-card, .passkey-card, .wallet-row) {
   border-radius: 6px;
-  background: var(--md-sys-color-surface-container-lowest, var(--app-surface));
+  background: var(--md-sys-color-surface-container-low, var(--app-surface-low, var(--app-surface)));
   overflow: hidden;
   transition:
     border-radius var(--popup-spring),
@@ -775,14 +805,14 @@ body.popup-body {
 }
 
 .popup-footer {
-  margin-top: auto;
+  margin-top: 2px;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 4px;
   padding: 4px;
   border-radius: 18px;
-  background: var(--md-sys-color-surface-container-low, var(--app-surface));
+  background: var(--md-sys-color-surface-container-low, var(--app-surface-low, var(--app-surface)));
   border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 42%, transparent);
 }
 
@@ -858,6 +888,7 @@ body.popup-body {
 @media (forced-colors: active) {
   .site-summary,
   .popup-unlock,
+  .popup-manager-handoff,
   .popup-state,
   .popup-footer,
   .match-list > :is(.credential-card, .passkey-card, .wallet-row) {

@@ -318,11 +318,14 @@ function restoreSource() {
   --m3e-expansion-panel-container-color: transparent;
   --m3e-expansion-panel-shape: 12px;
   --m3e-expansion-panel-open-shape: 12px;
-  --m3e-expansion-panel-header-padding: 6px 2px;
-  --m3e-expansion-panel-content-padding: 4px 2px 6px;
+  --m3e-expansion-header-collapsed-height: auto;
+  --m3e-expansion-header-expanded-height: auto;
+  --m3e-expansion-header-padding-left: 4px;
+  --m3e-expansion-header-padding-right: 10px;
+  --m3e-expansion-panel-content-padding: 4px 4px 6px;
   border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 45%, transparent);
 }
-.backup-scope-header { display: inline-flex; align-items: center; gap: 8px; font-size: .82rem; font-weight: 500; color: var(--md-sys-color-on-surface-variant, var(--app-muted)); }
+.backup-scope-header { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; white-space: normal; overflow-wrap: anywhere; font-size: .82rem; font-weight: 500; color: var(--md-sys-color-on-surface-variant, var(--app-muted)); }
 .backup-scope-header m3e-icon { --m3e-icon-size: 18px; flex: 0 0 auto; }
 .backup-scope-body { display: grid; gap: 6px; font-size: .8rem; line-height: 1.45; }
 .backup-scope-body p, .backup-inventory p { margin: 0; }

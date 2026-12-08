@@ -39,6 +39,7 @@ test('popup password reveal resets after clearing, unlocking and relocking witho
     const input = popup.getByLabel('主密码', { exact: true });
     const attempts = () => popup.evaluate(() => (window as typeof window & { popupUnlockRequests: number }).popupUnlockRequests);
     await expect(input).toHaveAttribute('type', 'password');
+    await expect(popup.getByText('设备密钥模式可留空解锁。', { exact: true })).not.toBeVisible();
     await expect(popup.getByRole('button', { name: '显示密码', exact: true })).toHaveAttribute('aria-pressed', 'false');
     await input.fill('Wrong synthetic password');
     await popup.getByRole('button', { name: '显示密码', exact: true }).click();
@@ -70,5 +71,29 @@ test('popup password reveal resets after clearing, unlocking and relocking witho
     await expect(popup.getByRole('button', { name: '显示密码', exact: true })).toHaveAttribute('aria-pressed', 'false');
     await expect(help).toHaveAttribute('aria-expanded', 'false');
     expect(await send({ type: 'VAULT_STATUS' })).toMatchObject({ ok: true, data: 'locked' });
+  } finally { await context.close(); }
+});
+
+test('popup still unlocks a device-key vault with an empty password', async ({}, info) => {
+  const extension = path.resolve('dist');
+  const context = await launchTestContext(info.outputPath('profile'), {
+    channel: 'chromium', headless: true, locale: 'zh-CN', reducedMotion: 'reduce',
+    viewport: { width: 320, height: 600 },
+    args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`]
+  });
+  try {
+    const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
+    const base = `chrome-extension://${new URL(worker.url()).host}`;
+    const manager = await context.newPage();
+    await manager.goto(`${base}/index.html`);
+    const send = (message: object) => manager.evaluate(input => chrome.runtime.sendMessage(input), message);
+    expect(await send({ type: 'VAULT_SETUP', masterPassword: '' })).toMatchObject({ ok: true });
+    expect(await send({ type: 'VAULT_LOCK' })).toMatchObject({ ok: true });
+
+    const popup = await context.newPage();
+    await popup.goto(`${base}/popup.html`);
+    await popup.getByRole('button', { name: '解锁', exact: true }).click();
+    await expect(popup.getByRole('searchbox')).toBeVisible();
+    expect(await send({ type: 'VAULT_STATUS' })).toMatchObject({ ok: true, data: 'unlocked' });
   } finally { await context.close(); }
 });

@@ -315,11 +315,14 @@ async function finishExport(result: VaultExportResult) {
   --m3e-expansion-panel-container-color: transparent;
   --m3e-expansion-panel-shape: 12px;
   --m3e-expansion-panel-open-shape: 12px;
-  --m3e-expansion-panel-header-padding: 6px 4px;
+  --m3e-expansion-header-collapsed-height: auto;
+  --m3e-expansion-header-expanded-height: auto;
+  --m3e-expansion-header-padding-left: 4px;
+  --m3e-expansion-header-padding-right: 10px;
   --m3e-expansion-panel-content-padding: 4px 4px 8px;
 }
 .format-guide-header {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 8px;
   font-size: .84rem;

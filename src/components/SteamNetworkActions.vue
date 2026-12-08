@@ -323,12 +323,14 @@ function formatDeviceTime(seconds?: number): string {
       <div class="steam-account-identity">
         <span class="steam-account-label">Steam Guard</span>
         <h2 v-if="!compactHeader">{{ item.title }}</h2>
-        <small>{{ item.steamId || tr('SteamID 未识别') }}</small>
+        <small class="steam-account-id">{{ item.steamId || tr('SteamID 未识别') }}</small>
       </div>
       <div class="steam-account-visual">
+        <div class="steam-code-well">
+          <TotpCodeCell :item="item" allow-use />
+        </div>
         <video v-if="profileBackground" :src="profileBackground.preferredUrl" autoplay muted loop playsinline :aria-label="tr('Steam 迷你资料背景')"></video>
-        <m3e-icon-button v-else :aria-label="tr('加载 Steam 迷你资料背景')" :title="tr('加载 Steam 迷你资料背景')" :disabled="Boolean(busy) || profileLoaded" @click="loadProfileBackground"><m3e-icon name="animated_images"></m3e-icon></m3e-icon-button>
-        <TotpCodeCell :item="item" allow-use />
+        <m3e-icon-button v-else class="steam-bg-trigger" :aria-label="tr('加载 Steam 迷你资料背景')" :title="tr('加载 Steam 迷你资料背景')" :disabled="Boolean(busy) || profileLoaded" @click="loadProfileBackground"><m3e-icon name="animated_images"></m3e-icon></m3e-icon-button>
       </div>
     </header>
 
@@ -414,98 +416,176 @@ function formatDeviceTime(seconds?: number): string {
 <style scoped>
 .steam-account-panel {
   display: grid;
-  gap: 14px;
+  gap: 12px;
   min-width: 0;
 }
-.steam-account-header {
+.steam-account-panel .steam-account-header,
+.steam-account-panel .steam-account-header.steam-account-header--compact {
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 12px 16px;
   padding: 14px 16px;
-  border-radius: 20px;
+  border-radius: 22px;
   background: var(--md-sys-color-surface-container-low, var(--app-surface-2));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 35%, transparent);
   min-width: 0;
 }
-.steam-account-identity {
+.steam-account-panel .steam-account-identity {
   display: grid;
-  gap: 3px;
+  align-content: start;
+  justify-items: start;
+  gap: 4px;
   min-width: 0;
   flex: 1 1 160px;
 }
-.steam-account-label {
+.steam-account-panel .steam-account-label {
   display: inline-flex;
   align-items: center;
+  align-self: start;
+  justify-self: start;
   width: fit-content;
-  padding: 2px 10px;
+  max-width: 100%;
+  padding: 3px 10px;
   border-radius: 999px;
   font-size: 0.71875rem;
   font-weight: 700;
-  letter-spacing: 0.02em;
+  line-height: 1.3;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
   background: var(--md-sys-color-tertiary-container, var(--app-selected));
   color: var(--md-sys-color-on-tertiary-container, var(--app-text));
 }
-.steam-account-identity h2 {
+.steam-account-panel .steam-account-identity h2 {
   margin: 2px 0 0;
   font-size: 1.125rem;
   line-height: 1.3;
   overflow-wrap: anywhere;
 }
-.steam-account-identity small {
+.steam-account-panel .steam-account-id {
   color: var(--md-sys-color-on-surface-variant, var(--app-muted));
   font-size: 0.78125rem;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
-.steam-account-visual {
+.steam-account-panel .steam-account-visual {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 8px 10px;
   min-width: 0;
 }
-.steam-account-visual video {
+.steam-code-well {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  padding: 4px 12px 4px 6px;
+  border-radius: 16px;
+  background: var(--md-sys-color-surface-container-lowest, var(--app-surface));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 42%, transparent);
+}
+.steam-code-well :deep(.totp-code-cell) {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+.steam-code-well :deep(.otp-copy-button) {
+  min-height: 38px;
+  --m3e-button-container-shape: 12px;
+}
+.steam-code-well :deep(.otp-copy-button strong) {
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  font-size: 1.125rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.steam-code-well :deep(.otp-remaining) {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--md-sys-color-secondary-container, var(--app-selected));
+  color: var(--md-sys-color-on-secondary-container, var(--app-text));
+  font-size: 0.75rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.steam-code-well :deep(.otp-expiring .otp-remaining) {
+  background: var(--md-sys-color-error-container, #ffdad6);
+  color: var(--md-sys-color-on-error-container, #410002);
+}
+.steam-code-well :deep(.otp-copy-status:not(:empty)) {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--md-sys-color-primary, var(--app-primary));
+}
+.steam-bg-trigger {
+  flex: 0 0 auto;
+  color: var(--md-sys-color-on-surface-variant, var(--app-muted));
+}
+.steam-account-panel .steam-account-visual video {
   width: 64px;
   height: 36px;
   border-radius: 10px;
   object-fit: cover;
+  flex: 0 0 auto;
 }
-.steam-tabs-m3 {
-  border-radius: 14px;
+.steam-account-panel .steam-tabs-m3 {
+  margin-bottom: 0;
+  border-radius: 18px;
   overflow: hidden;
   background: var(--md-sys-color-surface-container-low, var(--app-surface-2));
+  --m3e-tab-padding-start: 0.75rem;
+  --m3e-tab-padding-end: 0.75rem;
+  --m3e-tab-icon-size: 1.25rem;
+  --m3e-tab-font-size: 0.8125rem;
+  --m3e-tab-line-height: 1.15rem;
+  --m3e-tabs-paginator-button-icon-size: 1.25rem;
 }
 .steam-tab-panel {
   display: grid;
   gap: 12px;
   min-width: 0;
 }
-.steam-panel-toolbar {
+.steam-account-panel .steam-panel-toolbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px 12px;
-  padding: 10px 14px;
-  border-radius: 16px;
+  padding: 12px 14px;
+  border-radius: 18px;
   background: var(--md-sys-color-surface-container-low, var(--app-surface-2));
   min-width: 0;
 }
-.steam-toolbar-copy {
+.steam-account-panel .steam-toolbar-copy {
   display: grid;
+  align-content: start;
   gap: 2px;
   min-width: 0;
-  flex: 1 1 160px;
+  flex: 1 1 150px;
 }
 .steam-toolbar-copy h3,
 .steam-toolbar-copy h4 {
   margin: 0;
   font-size: 0.9375rem;
+  font-weight: 600;
   line-height: 1.35;
+  overflow-wrap: anywhere;
 }
 .steam-toolbar-copy small {
   color: var(--md-sys-color-on-surface-variant, var(--app-muted));
   font-size: 0.78125rem;
+  line-height: 1.4;
   overflow-wrap: anywhere;
 }
 .steam-toolbar-actions,
@@ -516,10 +596,18 @@ function formatDeviceTime(seconds?: number): string {
   gap: 6px;
   min-width: 0;
 }
-.steam-qr-action {
-  white-space: nowrap;
+.steam-toolbar-actions m3e-button,
+.steam-row-actions m3e-button,
+.steam-selection-bar m3e-button,
+.steam-load-more {
+  max-width: 100%;
+  white-space: normal;
 }
-.steam-split-list {
+.steam-qr-action {
+  max-width: 100%;
+  white-space: normal;
+}
+.steam-account-panel .steam-split-list {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
   gap: 12px;
@@ -551,19 +639,22 @@ function formatDeviceTime(seconds?: number): string {
   font-weight: 600;
   flex: 1 1 auto;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 .steam-count-pill {
+  flex: 0 0 auto;
   padding: 2px 9px;
   border-radius: 999px;
   font-size: 0.75rem;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
   background: var(--md-sys-color-surface-container-highest, var(--app-surface-high));
   color: var(--md-sys-color-on-surface-variant, var(--app-muted));
 }
 .steam-loading,
 .steam-empty {
   margin: 0;
-  padding: 14px 12px;
+  padding: 12px 14px;
   border-radius: 14px;
   background: var(--md-sys-color-surface-container, var(--app-surface));
   color: var(--md-sys-color-on-surface-variant, var(--app-muted));
@@ -572,31 +663,33 @@ function formatDeviceTime(seconds?: number): string {
   overflow-wrap: anywhere;
 }
 .steam-empty--card {
-  padding: 18px 16px;
+  padding: 16px;
   background: var(--md-sys-color-surface-container-low, var(--app-surface-2));
 }
-.steam-item-list {
+.steam-account-panel .steam-item-list {
   list-style: none;
   margin: 0;
   padding: 0;
+  border-block: 0;
   display: grid;
   gap: 3px;
 }
-.steam-item-list > li {
+.steam-account-panel .steam-item-list > li {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 10px 12px;
   padding: 10px 12px;
   border-radius: 6px;
+  border-bottom: 0;
   background: var(--md-sys-color-surface-container-lowest, var(--app-surface));
   min-width: 0;
 }
-.steam-item-list > li:first-child {
+.steam-account-panel .steam-item-list > li:first-child {
   border-start-start-radius: 16px;
   border-start-end-radius: 16px;
 }
-.steam-item-list > li:last-child {
+.steam-account-panel .steam-item-list > li:last-child {
   border-end-start-radius: 16px;
   border-end-end-radius: 16px;
 }
@@ -611,10 +704,10 @@ function formatDeviceTime(seconds?: number): string {
   color: var(--md-sys-color-on-secondary-container, var(--app-primary));
   --m3e-icon-size: 18px;
 }
-.steam-list-copy {
+.steam-account-panel .steam-list-copy {
   display: grid;
   gap: 2px;
-  flex: 1 1 160px;
+  flex: 1 1 140px;
   min-width: 0;
 }
 .steam-list-copy strong {
@@ -624,9 +717,10 @@ function formatDeviceTime(seconds?: number): string {
 .steam-list-copy small {
   color: var(--md-sys-color-on-surface-variant, var(--app-muted));
   font-size: 0.78125rem;
+  line-height: 1.4;
   overflow-wrap: anywhere;
 }
-.steam-inventory-controls {
+.steam-account-panel .steam-inventory-controls {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
   gap: 10px;
@@ -644,8 +738,12 @@ function formatDeviceTime(seconds?: number): string {
   align-items: center;
   gap: 8px;
   font-size: 0.84375rem;
+  min-width: 0;
 }
-.steam-selection-bar {
+.steam-toggle span {
+  overflow-wrap: anywhere;
+}
+.steam-account-panel .steam-selection-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -674,7 +772,7 @@ function formatDeviceTime(seconds?: number): string {
   background: var(--md-sys-color-error-container, #ffdad6);
   color: var(--md-sys-color-on-error-container, #410002);
 }
-.steam-revoke-fields {
+.steam-account-panel .steam-revoke-fields {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
   gap: 10px;
@@ -706,5 +804,70 @@ function formatDeviceTime(seconds?: number): string {
 .steam-action-error m3e-icon {
   flex: 0 0 auto;
   --m3e-icon-size: 18px;
+}
+@media (max-width: 560px) {
+  .steam-account-panel .steam-account-header,
+  .steam-account-panel .steam-account-header.steam-account-header--compact {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding: 12px 14px;
+    border-radius: 20px;
+  }
+  .steam-account-panel .steam-account-identity {
+    flex: 0 0 auto;
+    width: 100%;
+  }
+  .steam-account-panel .steam-account-header--compact .steam-account-identity {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 10px;
+  }
+  .steam-account-panel .steam-account-visual {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .steam-code-well {
+    flex: 1 1 auto;
+    justify-content: space-between;
+  }
+  .steam-account-panel .steam-account-visual video {
+    width: 56px;
+    height: 32px;
+  }
+  .steam-account-panel .steam-panel-toolbar {
+    align-items: flex-start;
+  }
+  .steam-account-panel .steam-selection-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+@media (max-width: 480px) {
+  .steam-account-panel .steam-tabs-m3 {
+    border-radius: 16px;
+    --m3e-tab-padding-start: 0.25rem;
+    --m3e-tab-padding-end: 0.25rem;
+    --m3e-tab-icon-size: 1.125rem;
+    --m3e-tab-font-size: 0.75rem;
+    --m3e-tab-line-height: 1.05rem;
+  }
+  .steam-card-group {
+    padding: 12px;
+    border-radius: 16px;
+  }
+  .steam-account-panel .steam-panel-toolbar {
+    padding: 10px 12px;
+    border-radius: 16px;
+  }
+  .steam-toolbar-actions {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .steam-qr-action {
+    flex: 1 1 auto;
+  }
 }
 </style>

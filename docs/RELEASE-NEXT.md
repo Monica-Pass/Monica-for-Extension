@@ -13,6 +13,9 @@
 - Bitwarden creates, updates, folder moves, transfers and passkey preservation copies include `encryptedFor`. Ordinary login/passkey encoding and newly prepared transfers generate encrypted URI checksums. Raw folder moves and preservation copies that retain their original key do not promise to add missing checksums.
 - Accepting a Bitwarden remote deletion now requires sync evidence for the same bound remote item and no pending create intent. Legacy conflicts, failed uploads and unknown create results after another sync retain the browser version. A fresh sync can confirm a real deletion; keeping and retrying remains an explicit choice.
 
+- 修复窄窗大字号下 Bitwarden 连接弹窗滚不到提交按钮、Bitwarden 与 KeePass 键盘 Tab 跳过底部操作的问题。工具栏锁定页收紧布局，区分主密码解锁和管理页的 Windows Hello 入口；改善长标题折叠说明、窄窗 Steam 详情和 SSH 生成结果。
+- Make the Bitwarden connection form scroll to its actions in narrow windows with large text and restore normal Tab order in Bitwarden and KeePass. Keep locked toolbar actions near the top and explain that Windows Hello opens the manager. Improve long settings disclosures, narrow Steam details and the SSH generator result.
+
 ## 中文
 
 - [1.0.107 发行说明](releases/Monica-Extension-1.0.107.md)

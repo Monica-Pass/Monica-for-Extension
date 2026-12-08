@@ -167,6 +167,7 @@ function onSessionChanged(changes: Record<string, chrome.storage.StorageChange>,
   search.value = "";
   masterPassword.value = "";
   showMasterPassword.value = false;
+  showUnlockHelp.value = false;
   lifecycle.value = "locked";
   websiteIconCache.clear();
   void initialize(true);
@@ -489,7 +490,7 @@ function isSensitivePageAllowed(raw: string): boolean {
       </header>
 
       <section v-if="showSiteContext" class="site-summary" :aria-label="tr('当前网站')">
-        <M3eIconBadge class="popup-site-badge" :tone="siteBadgeTone" size="38px" icon-size="20px" :animate-on-hover="false">
+        <M3eIconBadge class="popup-site-badge" :tone="siteBadgeTone" size="36px" icon-size="19px" :animate-on-hover="false">
           <WebsiteIcon class="site-icon" :url="scan?.url || tabUrl" :fallback="siteFallbackIcon" />
         </M3eIconBadge>
         <div class="site-summary-copy">
@@ -578,70 +579,75 @@ function isSensitivePageAllowed(raw: string): boolean {
           <ListPagination :page="matchPagination.page.value" :total="matches.length" :page-size="20" target="popup-locked-matches" @change="matchPagination.change" />
         </section>
 
-        <form class="popup-unlock popup-stage-card" :class="{ 'popup-unlock-compact': matches.length > 0 }" @submit.prevent="unlock">
-          <div class="popup-unlock-head">
-            <M3eIconBadge class="unlock-icon" tone="primary" :size="matches.length ? '34px' : '38px'" :icon-size="matches.length ? '18px' : '20px'" :animate-on-hover="false" aria-hidden="true">
-              <m3e-icon name="lock" />
-            </M3eIconBadge>
-            <div class="popup-unlock-copy">
-              <strong>{{ tr('密码库已锁定') }}</strong>
-              <small>{{ matches.length ? tr('解锁可使用验证码、Passkey 和其他项目。') : tr('设备密钥模式可留空解锁。') }}</small>
+        <div class="popup-unlock-stack">
+          <form class="popup-unlock popup-stage-card" :class="{ 'popup-unlock-compact': matches.length > 0 }" @submit.prevent="unlock">
+            <div class="popup-unlock-head">
+              <M3eIconBadge class="unlock-icon" tone="primary" :size="matches.length ? '34px' : '36px'" :icon-size="matches.length ? '18px' : '19px'" :animate-on-hover="false" aria-hidden="true">
+                <m3e-icon name="lock" />
+              </M3eIconBadge>
+              <div class="popup-unlock-copy">
+                <strong>{{ tr('密码库已锁定') }}</strong>
+                <small>{{ matches.length ? tr('解锁可使用验证码、Passkey 和其他项目。') : tr('仅解锁当前浏览器会话。') }}</small>
+              </div>
+              <m3e-icon-button
+                class="popup-help-toggle"
+                type="button"
+                :aria-label="tr('解锁说明')"
+                :aria-expanded="showUnlockHelp"
+                :title="tr('解锁说明')"
+                @click="showUnlockHelp = !showUnlockHelp"
+              >
+                <m3e-icon name="info" aria-hidden="true" />
+              </m3e-icon-button>
             </div>
-            <m3e-icon-button
-              class="popup-help-toggle"
+            <p v-if="showUnlockHelp" class="popup-disclosure-well">
+              <span>{{ tr('解锁以使用密码库，或先在管理页为该账号开启免解锁填写。') }}</span>
+              <span>{{ tr('设备密钥模式可留空；后台仍会重新派生密钥并拒绝无效输入。') }}</span>
+              <span>{{ tr('Windows Hello 仅在管理页验证') }}</span>
+            </p>
+            <m3e-form-field v-field-label variant="outlined" hide-required-marker hide-subscript="always" class="auth-password-field">
+              <label slot="label">{{ tr('主密码') }}</label>
+              <input
+                v-model="masterPassword"
+                :aria-label="tr('主密码')"
+                :type="showMasterPassword ? 'text' : 'password'"
+                autocomplete="current-password"
+                :autofocus="!matches.length"
+              />
+              <m3e-icon-button
+                slot="suffix"
+                type="button"
+                class="popup-password-toggle"
+                :aria-label="showMasterPassword ? tr('隐藏密码') : tr('显示密码')"
+                toggle
+                :selected.prop="showMasterPassword"
+                @beforeinput.prevent
+                @click="showMasterPassword = !showMasterPassword"
+              >
+                <m3e-icon :name="showMasterPassword ? 'visibility_off' : 'visibility'" aria-hidden="true" />
+              </m3e-icon-button>
+            </m3e-form-field>
+            <m3e-button variant="filled" type="submit" :disabled="unlocking">
+              <m3e-icon v-if="!unlocking" slot="icon" name="lock_open" aria-hidden="true" />
+              {{ unlocking ? tr('解锁中…') : tr('解锁') }}
+            </m3e-button>
+          </form>
+
+          <div class="popup-manager-handoff popup-stage-card">
+            <m3e-button
+              variant="tonal"
               type="button"
-              :aria-label="tr('解锁说明')"
-              :aria-expanded="showUnlockHelp"
-              :title="tr('解锁说明')"
-              @click="showUnlockHelp = !showUnlockHelp"
+              class="popup-hello-button"
+              :disabled="unlocking"
+              :title="tr('Windows Hello 仅在管理页验证')"
+              @click="openManager"
             >
-              <m3e-icon name="info" aria-hidden="true" />
-            </m3e-icon-button>
+              <m3e-icon slot="icon" name="fingerprint" aria-hidden="true" />
+              {{ tr('在管理页使用 Windows Hello') }}
+              <m3e-icon slot="trailing-icon" name="open_in_new" aria-hidden="true" />
+            </m3e-button>
           </div>
-          <p v-if="showUnlockHelp" class="popup-disclosure-well">
-            <span>{{ tr('解锁以使用密码库，或先在管理页为该账号开启免解锁填写。') }}</span>
-            <span>{{ tr('Windows Hello 仅在管理页验证') }}</span>
-          </p>
-          <m3e-form-field v-field-label variant="outlined" hide-required-marker hide-subscript="always" class="auth-password-field">
-            <label slot="label">{{ tr('主密码') }}</label>
-            <input
-              v-model="masterPassword"
-              :aria-label="tr('主密码')"
-              :type="showMasterPassword ? 'text' : 'password'"
-              autocomplete="current-password"
-              :autofocus="!matches.length"
-            />
-            <m3e-icon-button
-              slot="suffix"
-              type="button"
-              class="popup-password-toggle"
-              :aria-label="showMasterPassword ? tr('隐藏密码') : tr('显示密码')"
-              toggle
-              :selected.prop="showMasterPassword"
-              @beforeinput.prevent
-              @click="showMasterPassword = !showMasterPassword"
-            >
-              <m3e-icon :name="showMasterPassword ? 'visibility_off' : 'visibility'" aria-hidden="true" />
-            </m3e-icon-button>
-          </m3e-form-field>
-          <m3e-button variant="filled" type="submit" :disabled="unlocking">
-            <m3e-icon v-if="!unlocking" slot="icon" name="lock_open" aria-hidden="true" />
-            {{ unlocking ? tr('解锁中…') : tr('解锁') }}
-          </m3e-button>
-          <m3e-button
-            variant="tonal"
-            type="button"
-            class="popup-hello-button"
-            :disabled="unlocking"
-            :aria-label="tr('在管理页使用 Windows Hello')"
-            :title="tr('在管理页使用 Windows Hello')"
-            @click="openManager"
-          >
-            <m3e-icon slot="icon" name="fingerprint" aria-hidden="true" />
-            Windows Hello
-            <m3e-icon slot="trailing-icon" name="open_in_new" aria-hidden="true" />
-          </m3e-button>
-        </form>
+        </div>
       </template>
 
       <template v-else>

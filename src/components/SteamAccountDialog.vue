@@ -31,15 +31,16 @@ const emit = defineEmits<{ close: []; details: [] }>();
 .steam-dialog-heading {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
   min-width: 0;
 }
 .steam-dialog-copy {
   min-width: 0;
+  flex: 1 1 auto;
 }
 .steam-dialog-copy h2 {
   margin: 0;
-  font-size: 1.25rem;
+  font-size: clamp(1.05rem, 0.95rem + 0.4vw, 1.25rem);
   line-height: 1.3;
   letter-spacing: -0.01em;
   overflow-wrap: anywhere;
@@ -54,6 +55,15 @@ const emit = defineEmits<{ close: []; details: [] }>();
   display: flex;
   justify-content: flex-end;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 8px 10px;
+}
+.steam-dialog-actions m3e-button {
+  max-width: 100%;
+  white-space: normal;
+}
+@media (max-width: 380px) {
+  .steam-dialog-heading {
+    gap: 10px;
+  }
 }
 </style>

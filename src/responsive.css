@@ -269,14 +269,17 @@ body.popup-body .popup-shell {
   max-height: min(600px, 100dvh);
   width: 100%;
   max-width: 100%;
-  padding: 12px;
+  padding: 10px 12px 12px;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
-  gap: 10px;
+  gap: 8px;
 }
 /* Give the toolbar popup its full height on first paint. Its viewport is
-   derived from the document, so dvh cannot grow it after the loading view. */
+   derived from the document, so dvh cannot grow it after the loading view.
+   Real browsers may clamp the visible viewport below 600px (e.g. ~514px), so
+   primary locked controls and footer actions stay in top flow rather than
+   anchoring to the 600px bottom edge. */
 html.action-popup body.popup-body .popup-shell {
   min-height: 600px;
   max-height: 600px;

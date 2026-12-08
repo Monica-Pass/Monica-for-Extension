@@ -1206,17 +1206,57 @@ m3e-theme > * {
   font-weight: 500;
   color: var(--md-sys-color-on-surface-variant);
 }
+/* ---------------------------------------------------------------------------
+   Expansion Panel Disclosures (Wrapping Multi-line Headers at 200% Text)
+   --------------------------------------------------------------------------- */
+#root m3e-expansion-panel {
+  --m3e-expansion-header-collapsed-height: auto;
+  --m3e-expansion-header-expanded-height: auto;
+  --m3e-expansion-header-padding-left: 12px;
+  --m3e-expansion-header-padding-right: 14px;
+  --m3e-expansion-header-spacing: 8px;
+  --m3e-expansion-header-toggle-icon-size: 20px;
+  --m3e-expansion-header-line-height: 1.35;
+}
+#root m3e-expansion-panel > [slot="header"] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding-block: 9px;
+  box-sizing: border-box;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
+  line-height: 1.35;
+}
+#root m3e-expansion-panel > [slot="header"] > * {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#root m3e-expansion-panel > [slot="header"] > m3e-icon {
+  flex: 0 0 auto;
+}
+#root .steam-account-panel .steam-tabs-m3 {
+  margin-bottom: 0;
+}
+
 #root .source-note-disclosure {
   background: transparent;
   --m3e-expansion-panel-container-color: transparent;
   --m3e-expansion-panel-shape: 12px;
   --m3e-expansion-panel-open-shape: 12px;
-  --m3e-expansion-panel-header-padding: 6px 2px;
-  --m3e-expansion-panel-content-padding: 6px 2px 4px;
+  --m3e-expansion-header-padding-left: 4px;
+  --m3e-expansion-header-padding-right: 10px;
+  --m3e-expansion-panel-content-padding: 6px 4px 4px;
   border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 45%, transparent);
 }
 #root .source-note-header {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 8px;
   font-size: .82rem;

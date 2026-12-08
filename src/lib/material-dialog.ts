@@ -61,15 +61,33 @@ M3eDialogElement.elementStyles = [...M3eDialogElement.elementStyles, css`
 // @m3e/web 2.6.1's focus trap skips slots directly inside a shadow root,
 // including dialog content. Preserve its modal and focus behavior, correcting
 // only Tab at either boundary with the actual composed-tree order.
-function tabStops(root: Element | ShadowRoot, parents: Element[] = []): HTMLElement[] {
+export function tabStops(root: Element | ShadowRoot, parents: Element[] = []): HTMLElement[] {
   const stops: HTMLElement[] = [];
-  const children = root instanceof HTMLSlotElement ? root.assignedElements({ flatten: true }) : [...root.children];
+  const assigned = root instanceof HTMLSlotElement ? root.assignedElements({ flatten: true }) : [];
+  const children = assigned.length ? assigned : [...root.children];
   for (const element of children) {
     if (element.matches("[inert], [aria-hidden='true']")) continue;
     if (element instanceof HTMLElement && element.tabIndex >= 0 && M3eInteractivityChecker.isFocusable(element, parents)) stops.push(element);
     stops.push(...tabStops(element.shadowRoot ?? element, [...parents, element]));
   }
   return stops;
+}
+
+/** Let the browser traverse intermediate controls. A focused descendant can
+ * be inside a shadow tree or use tabindex=-1, and is not a wrap boundary. */
+export function containTab(event: KeyboardEvent, root: HTMLElement) {
+  if (event.key !== "Tab" || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+  const stops = tabStops(root);
+  const first = stops[0];
+  const last = stops[stops.length - 1];
+  const path = event.composedPath();
+  const focused = path.find((node) => node instanceof HTMLElement && stops.includes(node));
+  const outside = !path.includes(root);
+  const destination = event.shiftKey
+    ? (outside || focused === first ? last : undefined)
+    : (outside || focused === last ? first : undefined);
+  if (destination || !stops.length) event.preventDefault();
+  destination?.focus();
 }
 
 function wrapDialogFocus(event: KeyboardEvent) {

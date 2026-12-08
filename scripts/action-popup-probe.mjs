@@ -16,14 +16,20 @@ if (!headless && process.platform === "linux" && !process.env.DISPLAY && !proces
 
 const root = resolve(import.meta.dirname, "..");
 const extensionPath = resolve(root, "dist");
-const profile = await mkdtemp(join(tmpdir(), "monica-action-popup-"));
+const retainProfile = process.env.MONICA_E2E_RETAIN_PROFILES === "1";
+const profileRoot = retainProfile && process.env.MONICA_E2E_PROFILE_ROOT ? resolve(process.env.MONICA_E2E_PROFILE_ROOT) : tmpdir();
+await mkdir(profileRoot, { recursive: true });
+const profile = await mkdtemp(join(profileRoot, "monica-action-popup-"));
+const edgeExecutable = process.env.MONICA_POPUP_PROBE_EDGE_EXECUTABLE;
+if (edgeExecutable) assert(basename(edgeExecutable).toLowerCase() === "msedge.exe", "The Edge executable must be msedge.exe.");
 const debuggingPort = await reservePort();
 let ownerContext;
 let attachedBrowser;
 
 try {
   ownerContext = await chromium.launchPersistentContext(profile, {
-    channel: "chromium",
+    channel: edgeExecutable ? "msedge" : "chromium",
+    executablePath: edgeExecutable,
     headless, locale: "zh-CN",
     args: [
       `--remote-debugging-port=${debuggingPort}`,
@@ -34,6 +40,7 @@ try {
       "--no-default-browser-check"
     ]
   });
+  if (edgeExecutable) assert(/Edg\//.test(await ownerContext.pages()[0].evaluate(() => navigator.userAgent)), "Popup probe did not start Microsoft Edge.");
   const worker = ownerContext.serviceWorkers()[0] || await ownerContext.waitForEvent("serviceworker");
   const extensionId = new URL(worker.url()).host;
   await ownerContext.route("https://popup-probe.example.test/**", (route) => route.fulfill({
@@ -85,6 +92,7 @@ try {
   assert(metrics.shellHeight === 600, `Action Popup must reserve its full list height on first paint; received ${metrics.shellHeight}px.`);
   assert(metrics.scrollWidth <= metrics.clientWidth + 1, `Action Popup has horizontal overflow: client=${metrics.clientWidth}px scroll=${metrics.scrollWidth}px.`);
   assert(metrics.text.includes("Monica") && metrics.text.includes("密码库已锁定") && metrics.text.includes("管理密码库"), "Action Popup did not render the expected locked Monica controls.");
+  assert(!metrics.text.includes("设备密钥模式可留空解锁。"), "A master-password vault must not be shown the empty device-key instruction.");
   const firstPaintActions = await popup.evaluate(() => {
     const selectors = ['.popup-unlock m3e-button:not(.popup-hello-button)', '.popup-hello-button', '.popup-footer'];
     return selectors.map((selector) => {
@@ -92,13 +100,14 @@ try {
       return { selector, visible: Boolean(rect && rect.height > 0 && rect.top >= 0 && rect.bottom <= innerHeight + 1) };
     });
   });
-  assert(firstPaintActions.every((action) => action.visible), `Action Popup hides locked-state actions below the initial viewport: ${firstPaintActions.filter((action) => !action.visible).map((action) => action.selector).join(', ')}.`);
   if (process.env.MONICA_POPUP_SCREENSHOT_NORMAL) {
     const screenshotPath = resolve(root, process.env.MONICA_POPUP_SCREENSHOT_NORMAL);
     await mkdir(dirname(screenshotPath), { recursive: true });
     await popup.screenshot({ path: screenshotPath, animations: "disabled" });
     console.log(`Saved normal Action Popup screenshot to ${screenshotPath}.`);
   }
+  if (process.env.MONICA_POPUP_DIAGNOSTICS) console.log(JSON.stringify({ ...metrics, firstPaintActions }));
+  assert(firstPaintActions.every((action) => action.visible), `Action Popup hides locked-state actions below the initial viewport: ${firstPaintActions.filter((action) => !action.visible).map((action) => action.selector).join(', ')}.`);
   await popup.emulateMedia({ colorScheme: "dark" });
   await popup.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
   await popup.waitForTimeout(250);
@@ -263,30 +272,36 @@ try {
   await popup.getByText(/已填充 当前网站的工作账号/).waitFor({ timeout: 5000 });
   assert(await site.locator('input[autocomplete="username"]').inputValue() === "work@example.test" && await site.locator('input[type="password"]').inputValue() === "synthetic-work-secret", "The M3E account row did not fill the selected login.");
 
-  await site.goto("chrome://version/");
-  await popup.evaluate(() => window.__monicaPopupRefresh());
-  await popup.getByText("此浏览器页面不允许自动填充").waitFor({ timeout: 15000 });
-  await popup.getByLabel("搜索全部登录项").fill("");
-  await popup.waitForTimeout(300);
-  const unsupportedText = await popup.locator(".popup-shell").innerText();
-  assert(unsupportedText.includes("全部登录项"), "Action Popup hid the global login list on an unsupported page.");
-  assert(await popup.locator(".login-row-main").getByRole("button").count() === 0, "An unsupported page must expose account information without an active fill button.");
-  await popup.evaluate(() => { document.querySelector(".popup-shell").scrollTop = 0; });
-  await saveListScreenshot(popup, "MONICA_POPUP_SCREENSHOT_LIST_UNSUPPORTED");
-  await popup.getByLabel("搜索全部登录项").fill("论坛");
-  await popup.waitForTimeout(300);
-  const unsupportedFiltered = await popup.locator(".popup-shell").innerText();
-  assert(unsupportedFiltered.includes("论坛账号"), "Action Popup search failed on an unsupported page.");
-  await popup.getByRole("button", { name: "复制密码" }).first().click();
-  await popup.getByText("已复制密码").waitFor({ timeout: 5000 });
-  console.log("Verified Action Popup global search and copy fallback on an unsupported page.");
+  if (edgeExecutable && process.argv.includes("--supported-only")) {
+    console.log("Verified Edge Action Popup geometry, search, copy and fill. The restricted browser-page scenario is excluded from this installed-Edge run.");
+  } else {
+    await site.goto("chrome://version/");
+    await popup.evaluate(() => window.__monicaPopupRefresh());
+    await popup.getByText("此浏览器页面不允许自动填充").waitFor({ timeout: 15000 });
+    await popup.getByLabel("搜索全部登录项").fill("");
+    await popup.waitForTimeout(300);
+    const unsupportedText = await popup.locator(".popup-shell").innerText();
+    assert(unsupportedText.includes("全部登录项"), "Action Popup hid the global login list on an unsupported page.");
+    assert(await popup.locator(".login-row-main").getByRole("button").count() === 0, "An unsupported page must expose account information without an active fill button.");
+    await popup.evaluate(() => { document.querySelector(".popup-shell").scrollTop = 0; });
+    await saveListScreenshot(popup, "MONICA_POPUP_SCREENSHOT_LIST_UNSUPPORTED");
+    await popup.getByLabel("搜索全部登录项").fill("论坛");
+    await popup.waitForTimeout(300);
+    const unsupportedFiltered = await popup.locator(".popup-shell").innerText();
+    assert(unsupportedFiltered.includes("论坛账号"), "Action Popup search failed on an unsupported page.");
+    await popup.getByRole("button", { name: "复制密码" }).first().click();
+    await popup.getByText("已复制密码").waitFor({ timeout: 5000 });
+    console.log("Verified Action Popup global search and copy fallback on an unsupported page.");
+  }
 } finally {
   await attachedBrowser?.close().catch(() => undefined);
   await ownerContext?.close().catch(() => undefined);
-  const resolvedProfile = await realpath(profile);
-  const profileTempRoot = await realpath(tmpdir());
-  assert(dirname(resolvedProfile) === profileTempRoot && basename(resolvedProfile).startsWith("monica-action-popup-"), "Refusing to remove an unexpected Popup profile directory.");
-  await rm(resolvedProfile, { recursive: true, force: true });
+  if (!retainProfile) {
+    const resolvedProfile = await realpath(profile);
+    const profileTempRoot = await realpath(tmpdir());
+    assert(dirname(resolvedProfile) === profileTempRoot && basename(resolvedProfile).startsWith("monica-action-popup-"), "Refusing to remove an unexpected Popup profile directory.");
+    await rm(resolvedProfile, { recursive: true, force: true });
+  }
 }
 
 async function saveListScreenshot(popup, variable) {

@@ -4,6 +4,8 @@
 
 ## 中文
 
+- 未发布：Bitwarden 连接弹窗在窄窗大字号下可用滚轮到达底部操作，KeePass 与 Bitwarden 的 Tab 顺序正常经过操作区。缩短工具栏锁定页并纠正解锁提示，调整设置说明、Steam 窄窗详情和 SSH 结果布局。
+
 - Bitwarden 同步跳过无法解密、缺组织密钥或未知类型的远端项目时，保留未确认修改及持久回执；恢复可读后继续同步，受回读阻塞的已提交回执也继续保留。备用账号资料接口取得的有效 ID 写入加密缓存，缺失或无效的同步 ID 不再清掉有效缓存。 详见 [验证记录](../verification/bitwarden-partial-sync-recovery.md)。
 
 - 未发布：补齐 Bitwarden 创建失败／结果未知冲突在再次同步与重启后的防误删保护；只有与当前条目身份一致、无待确认创建操作的远端删除证据才开放接受删除。新迁移计划在哈希和持久化前用目标 Cipher 密钥补齐 URI 校验值，保留 URI 字节、顺序和匹配规则；旧的已尝试计划不改写。详见 [验证记录](../verification/bitwarden-conflict-uri-followup.md)。
@@ -101,6 +103,8 @@
 - 减少无变化时的重复写盘：解锁时若锁定自动填充缓存的内容与密码库摘要都未变，跳过重写；缓存损坏或内容变化仍自动重建，摘要绑定与最小化字段投影不变。自动同步重复失败不再改写密码源记录、不追加完全相同的诊断；队列中有待写修改时的重试计数、恢复回执与成功诊断同事务提交的语义保持不变。重新加载扩展并解锁后，无改动的本地库不再产生额外写入，重复同步失败不再刷穿诊断环形缓冲。
 
 ## English
+
+- Unreleased: Bitwarden connection actions are reachable by scrolling in narrow windows with large text. Tab reaches the Bitwarden and KeePass dialog footers. Tighten the locked toolbar layout and unlock copy, and improve settings disclosures, narrow Steam details and SSH results.
 
 - Bitwarden sync retains unacknowledged mutations and durable receipts when remote records cannot be decrypted, lack organization keys or use unsupported types. Retries resume when readable; committed receipts blocked by readback also remain pending. Valid fallback profile IDs are cached in the encrypted vault and survive missing or invalid sync IDs. See [verification](../verification/bitwarden-partial-sync-recovery.md).
 

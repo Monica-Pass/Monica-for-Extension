@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { materialSelectTag, materialOptionTag } from "./lib/material-controls";
+import { containTab, tabStops } from "./lib/material-dialog";
 import { tr, locale } from './i18n';
 import { useDraftClose } from './manager/draft-close';
 import DiscardChangesDialog from './components/DiscardChangesDialog.vue';
@@ -657,15 +658,8 @@ function handleNavigationKeydown(event: KeyboardEvent) {
     return;
   }
   if (event.key !== "Tab") return;
-  const controls = focusableDialogElements(document.querySelector("#primary-navigation"));
-  const index = controls.indexOf(document.activeElement as HTMLElement);
-  if (event.shiftKey && index <= 0) {
-    event.preventDefault();
-    controls[controls.length - 1]?.focus();
-  } else if (!event.shiftKey && (index < 0 || index === controls.length - 1)) {
-    event.preventDefault();
-    controls[0]?.focus();
-  }
+  const navigation = document.querySelector<HTMLElement>("#primary-navigation");
+  if (navigation) containTab(event, navigation);
 }
 
 const hasOpenDialog = computed(() => passkeyGuideOpen.value || unifiedBackupDialogOpen.value || Boolean(pendingSelectionTrash.value) || Boolean(restoringProject.value) || createDialogOpen.value || apiTokenEditorOpen.value || filterDialogOpen.value || editorOpen.value || vaultEditorOpen.value || Boolean(vaultDetailItem.value) || Boolean(nativeReviewDraftItem.value) || Boolean(selectedSteamItem.value) || mdbx2DialogOpen.value || mdbx2BatchTransferDialogOpen.value || webDavDialogOpen.value || bitwardenDialogOpen.value || keePassDialogOpen.value || oneDriveDialogOpen.value || Boolean(bitwardenFoldersProvider.value) || Boolean(bitwardenCollectionsProvider.value) || Boolean(keePassGroupsProvider.value) || Boolean(keePassHistoryItem.value) || exportBackupDialogOpen.value || attachmentDialogOpen.value || Boolean(confirmationDialog.value));
@@ -678,7 +672,7 @@ watch(hasOpenDialog, async (open, wasOpen) => {
     document.addEventListener("keydown", handleDialogKeydown, true);
     await nextTick();
     const dialog = activeDialog();
-    const target = dialog?.querySelector<HTMLElement>("[autofocus]") || focusableDialogElements(dialog)[0];
+    const target = dialog?.querySelector<HTMLElement>("[autofocus]") || (dialog && tabStops(dialog)[0]);
     target?.focus();
   } else if (!open && wasOpen) {
     document.removeEventListener("keydown", handleDialogKeydown, true);
@@ -708,19 +702,13 @@ async function focusActiveDialog() {
     }
   }
   if (dialog && !dialog.contains(document.activeElement)) {
-    (dialog.querySelector<HTMLElement>('[autofocus]') || focusableDialogElements(dialog)[0])?.focus();
+    (dialog.querySelector<HTMLElement>('[autofocus]') || tabStops(dialog)[0])?.focus();
   }
 }
 
 function activeDialog(): HTMLElement | null {
   const dialogs = Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"], m3e-dialog[open]')).filter(dialog => !dialog.closest('.dialog-leave-active'));
   return dialogs[dialogs.length - 1] || null;
-}
-
-function focusableDialogElements(dialog: HTMLElement | null): HTMLElement[] {
-  if (!dialog) return [];
-  const selector = 'summary,a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"]),m3e-button:not([disabled]),m3e-icon-button:not([disabled]),m3e-filter-chip:not([disabled])';
-  return Array.from(dialog.querySelectorAll<HTMLElement>(selector)).filter((element) => element.getClientRects().length > 0 && element.getAttribute("aria-hidden") !== "true");
 }
 
 function handleDialogKeydown(event: KeyboardEvent) {
@@ -764,18 +752,7 @@ function handleDialogKeydown(event: KeyboardEvent) {
     }
     return;
   }
-  if (event.key !== "Tab") return;
-  const focusable = focusableDialogElements(dialog);
-  if (!focusable.length) return void event.preventDefault();
-  const active = document.activeElement as HTMLElement | null;
-  const index = active ? focusable.indexOf(active) : -1;
-  if (event.shiftKey && index <= 0) {
-    event.preventDefault();
-    focusable[focusable.length - 1]?.focus();
-  } else if (!event.shiftKey && (index < 0 || index === focusable.length - 1)) {
-    event.preventDefault();
-    focusable[0].focus();
-  }
+  containTab(event, dialog);
 }
 
 async function initialize() {
@@ -3917,7 +3894,7 @@ function errorCode(error: unknown): string | undefined {
 
 
 
-    <div v-if="bitwardenDialogOpen" class="modal-backdrop" role="presentation" @mousedown.self="closeBitwardenDialog"><section class="editor-dialog provider-dialog embedded-provider-dialog" role="dialog" aria-modal="true" aria-labelledby="bitwarden-dialog-title"><header class="embedded-provider-header"><div class="embedded-provider-heading"><M3eIconBadge :tone="providerTone('bitwarden')" size="44px" icon-size="22px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="shield" /></M3eIconBadge><div class="embedded-provider-title-copy"><h2 id="bitwarden-dialog-title">{{ editingBitwardenId ? tr('重新登录 Bitwarden') : tr('连接 Bitwarden') }}</h2><p>{{ tr('主密码只用于本次登录和密钥派生，不会保存。') }}</p></div></div><m3e-icon-button :aria-label="tr('关闭')" @click="closeBitwardenDialog"><m3e-icon name="close"></m3e-icon></m3e-icon-button></header><form class="editor-form embedded-bitwarden-form" @submit.prevent="connectBitwarden">
+    <div v-if="bitwardenDialogOpen" class="modal-backdrop" role="presentation" @mousedown.self="closeBitwardenDialog"><section class="editor-dialog provider-dialog embedded-provider-dialog" role="dialog" aria-modal="true" aria-labelledby="bitwarden-dialog-title"><header class="embedded-provider-header"><div class="embedded-provider-heading"><M3eIconBadge :tone="providerTone('bitwarden')" size="44px" icon-size="22px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="shield" /></M3eIconBadge><div class="embedded-provider-title-copy"><h2 id="bitwarden-dialog-title">{{ editingBitwardenId ? tr('重新登录 Bitwarden') : tr('连接 Bitwarden') }}</h2><p>{{ tr('主密码只用于本次登录和密钥派生，不会保存。') }}</p></div></div><m3e-icon-button :aria-label="tr('关闭')" @click="closeBitwardenDialog"><m3e-icon name="close"></m3e-icon></m3e-icon-button></header><form class="provider-form embedded-provider-form embedded-bitwarden-form" @submit.prevent="connectBitwarden">
       <div class="embedded-bw-row">
         <m3e-form-field v-field-label variant="filled" hide-required-marker class="field"><label slot="label">{{ tr('显示名称') }}</label><input v-model="bitwardenForm.name" autocomplete="off" /></m3e-form-field>
         <m3e-form-field v-field-label variant="filled" hide-required-marker class="field"><label slot="label">{{ tr('服务区域') }}</label><component :is="materialSelectTag" id="bitwarden-server-region" :disabled="bitwardenBusy" @input="selectBitwardenServerRegion(($event.target as HTMLElement &amp; { value: string }).value)"><component :is="materialOptionTag" value="us" :selected.prop="bitwardenServerRegion === 'us'">{{ tr('美国（bitwarden.com）') }}</component><component :is="materialOptionTag" value="eu" :selected.prop="bitwardenServerRegion === 'eu'">{{ tr('欧洲（bitwarden.eu）') }}</component><component :is="materialOptionTag" value="custom" :selected.prop="bitwardenServerRegion === 'custom'">{{ tr('自托管') }}</component></component></m3e-form-field>
