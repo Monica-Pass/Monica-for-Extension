@@ -4,6 +4,8 @@
 
 ## 中文
 
+- 未发布：补齐 Bitwarden 创建失败／结果未知冲突在再次同步与重启后的防误删保护；只有与当前条目身份一致、无待确认创建操作的远端删除证据才开放接受删除。新迁移计划在哈希和持久化前用目标 Cipher 密钥补齐 URI 校验值，保留 URI 字节、顺序和匹配规则；旧的已尝试计划不改写。详见 [验证记录](../verification/bitwarden-conflict-uri-followup.md)。
+
 - 后续 Release 同时提供 Firefox XPI 及校验文件，Preview 自动下载并核对同批 Firefox 产物后再发布；缺包或不一致阻止更新。现阶段明确标为未签名，仅供临时加载，正常永久安装仍需 Mozilla 签名。
 
 - 修复窄屏大字号下较长项目类型撑高编辑器标题、挤出保存按钮的问题；类型保留完整名称提示，列表主操作维持至少 44px 点击区域。浏览器回归更新为改版后的更多菜单、备注编辑和数据库信息展开流程。
@@ -97,6 +99,8 @@
 - 减少无变化时的重复写盘：解锁时若锁定自动填充缓存的内容与密码库摘要都未变，跳过重写；缓存损坏或内容变化仍自动重建，摘要绑定与最小化字段投影不变。自动同步重复失败不再改写密码源记录、不追加完全相同的诊断；队列中有待写修改时的重试计数、恢复回执与成功诊断同事务提交的语义保持不变。重新加载扩展并解锁后，无改动的本地库不再产生额外写入，重复同步失败不再刷穿诊断环形缓冲。
 
 ## English
+
+- Unreleased: retain failed and unknown Bitwarden creates through repeat sync and restart. Accepting deletion requires remote-deletion evidence for the current item identity and no unconfirmed create intent. New transfer plans generate target-key URI checksums before hashing and persistence, preserving URI bytes, order and matching rules. Previously attempted plans remain unchanged. See the [verification record](../verification/bitwarden-conflict-uri-followup.md).
 
 - Include the Firefox XPI and checksum in future releases. Preview verifies the Firefox artifact against the same build before publishing; missing or mismatched packages block the update. Current XPIs are explicitly unsigned for temporary loading; normal permanent installation still requires Mozilla signing.
 

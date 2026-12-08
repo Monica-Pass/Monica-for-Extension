@@ -2,6 +2,7 @@ import { requiredVaultSchema } from '../core/vault-schema';
 import { Mdbx2LocalWriteCoordinator, Mdbx2LocalWritePendingError, Mdbx2LocalWriteConflictError } from '../providers/mdbx2/local-write-coordinator';
 import { applyLocalWriteProjection, assertLocalWriteUnchanged, localWriteItemIds, readMdbx2LocalWrites, readMdbx2LocalWriteAcks, type Mdbx2LocalWrite } from '../providers/mdbx2/local-write-journal';
 import { createEmptyVaultState, type PasskeyItem, type PendingMutation, type ProviderAccount, type ProviderConflict, type ProviderConflictInput, type ProviderConflictResolution, type ProviderDiagnostic, type ProviderDiagnosticExport, type ProviderMutationReceipt, type ProviderReference, type ProviderSourceRecord, type VaultItem, type VaultState, type WindowsHelloBinding } from "../core/model";
+import { canAcceptBitwardenDeletion } from './bitwarden-conflict';
 import { validAutoLockMinutes } from '../core/auto-lock';
 import { sameProviderBinding, type ProviderAcknowledgedMutation, type ProviderRequestedMutation, type ProviderSyncGuard } from "../core/provider";
 import type { BitwardenSyncProbe } from '../providers/bitwarden/bitwarden-durable-sync';
@@ -1704,7 +1705,10 @@ export class SecureVaultService {
     })));
     return [...state.providerConflicts, ...reviews].filter((conflict) => !providerId || conflict.providerId === providerId).map((conflict) => {
       const current = state.items.find((item) => item.id === conflict.itemId);
-      return structuredClone({ ...conflict, local: conflict.requiresExplicitResolution ? conflict.local : current || conflict.local });
+      const bitwarden = state.providers.some(provider => provider.id === conflict.providerId && provider.kind === 'bitwarden');
+      return structuredClone({ ...conflict,
+        remoteDeletedId: bitwarden && !canAcceptBitwardenDeletion(state, conflict) ? undefined : conflict.remoteDeletedId,
+        local: conflict.requiresExplicitResolution ? conflict.local : current || conflict.local });
     });
   }
 
@@ -1825,6 +1829,8 @@ export class SecureVaultService {
           resolved.providerRefs = [...existingRefs.filter(ref => ref.providerId !== provider.id), resolvedReference];
         }
       } else if (resolution === "use-remote") {
+        if (provider.kind === 'bitwarden' && !conflict.remote && !canAcceptBitwardenDeletion(state, conflict))
+          throw new Error("远端删除尚未确认，浏览器版本已保留。请重新同步后处理冲突。");
         if (conflict.uploadFailed) throw new Error("此项目尚未上传到 Bitwarden，无法接受远端删除。");
         const current = state.items.find(item => item.id === conflict.itemId) || conflict.local;
         let remote = conflict.remote ? structuredClone(conflict.remote) : undefined;
@@ -4982,7 +4988,8 @@ function mergeProviderSyncItems(
         replacementById.set(id, undefined);
         continue;
       }
-      conflicts.push({ itemId: id, reason: "此项目已在远端删除，但浏览器中仍保留本地版本。", local });
+      conflicts.push({ itemId: id, reason: "此项目已在远端删除，但浏览器中仍保留本地版本。", local,
+        remoteDeletedId: before?.providerRefs.find(reference => reference.providerId === providerId)?.remoteId });
       continue;
     }
     if (!localChanged) {

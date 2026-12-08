@@ -37,7 +37,7 @@ async function execute(copyId: string, loseReceipt = false) {
 
 export async function first(host: string) {
   const sourceKey = { encKey: new Uint8Array(32).fill(5), macKey: new Uint8Array(32).fill(6) };
-  const login = createLoginItem({ title: 'Synthetic project', username: 'synthetic', password: 'private source password' });
+  const login = createLoginItem({ title: 'Synthetic project', username: 'synthetic', password: 'private source password', uris: [origin] });
   login.totpSecret = 'JBSWY3DPEHPK3PXP';
   login.passwordHistory = [{ password: 'private previous password', lastUsedAt: stamp }];
   login.customFields = [{ name: 'Repeated', value: 'first', protected: true }, { name: 'Repeated', value: 'second', protected: true }];
@@ -52,6 +52,9 @@ export async function first(host: string) {
       discoverable: true, sourceMode: 'bitwarden' };
     native = await encodeBitwardenPasskeyCipher(passkey, sourceKey, native); passkeys.push(passkey); publicKeys.push(created.publicKeySpki);
   }
+  // Legacy Ciphers can have URI ciphertext without a checksum. A new copy
+  // gets its own Cipher key and must become compatible with strict URI readers.
+  for (const uri of (native.login as { uris: Array<Record<string, unknown>> }).uris) delete uri.uriChecksum;
   const files = await Promise.all([0, 1].map(async index => {
     const bytes = new Uint8Array([index, 1, 42, 255]);
     const sha256 = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(n => n.toString(16).padStart(2, '0')).join('');

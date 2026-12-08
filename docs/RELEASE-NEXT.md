@@ -6,8 +6,10 @@
 
 ## 待发布 / Unreleased
 
-- 修复 Bitwarden 创建与更新项目缺少 `encryptedFor` 及登录 URI 缺少 `uriChecksum` 导致新版 Vaultwarden／Bitwarden 服务端拒绝同步的问题；区分“尚未上传失败”与“远端已删除”冲突状态，避免误点删除尚未上传的本地项目。
-- Include `encryptedFor` and encrypted login `uriChecksum` on Bitwarden cipher creates, updates, folder moves, transfers, and passkey preservation copies for compatibility with current Vaultwarden/Bitwarden servers; distinguish failed local uploads from remote deletions in conflict resolution so unsynced items cannot be accidentally deleted.
+- Bitwarden 创建、更新、移动文件夹、迁移及 Passkey 保留副本的请求补齐 `encryptedFor`；普通登录／Passkey 编码和新迁移计划为登录 URI 生成加密 `uriChecksum`。沿用原密钥的原始移动／保留副本不承诺补写缺失校验值。
+- Bitwarden 冲突只有在同步确认已绑定的远端条目缺失、当前条目身份一致且没有待确认创建操作时才允许接受远端删除。旧冲突、上传失败和再次同步后的结果未知冲突保留浏览器版本；重新同步可确认真实删除，保留并重试仍需明确操作。
+- Bitwarden creates, updates, folder moves, transfers and passkey preservation copies include `encryptedFor`. Ordinary login/passkey encoding and newly prepared transfers generate encrypted URI checksums. Raw folder moves and preservation copies that retain their original key do not promise to add missing checksums.
+- Accepting a Bitwarden remote deletion now requires sync evidence for the same bound remote item and no pending create intent. Legacy conflicts, failed uploads and unknown create results after another sync retain the browser version. A fresh sync can confirm a real deletion; keeping and retrying remains an explicit choice.
 
 ## 中文
 

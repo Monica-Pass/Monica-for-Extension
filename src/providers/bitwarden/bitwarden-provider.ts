@@ -99,6 +99,7 @@ export class BitwardenProvider implements ProviderAdapter {
         conflicts: unsynchronizedForEmptyRemote.map((local) => ({
           itemId: local.id,
           reason: "服务器为空，但此项目仍有未同步修改；已保留完整本地缓存。",
+          remoteDeletedId: providerReference(local, account.id)?.remoteId,
           local
         })),
         warnings: ["Bitwarden 空密码库确认未生效；请先处理本地修改或同步冲突。"],
@@ -382,7 +383,8 @@ export class BitwardenProvider implements ProviderAdapter {
               { mutationId: pending.id, itemId: local.id, operation: "delete", remoteId: providerReference(local, account.id)!.remoteId! }
             );
           } else {
-            conflicts.push({ itemId: local.id, reason: "此项目已在 Bitwarden 删除，但浏览器中也有未同步修改。", local });
+            conflicts.push({ itemId: local.id, reason: "此项目已在 Bitwarden 删除，但浏览器中也有未同步修改。", local,
+              remoteDeletedId: providerReference(local, account.id)?.remoteId });
           }
         }
         merged.push(...workingLocals.filter((item) => itemChanged(item, account.id)));

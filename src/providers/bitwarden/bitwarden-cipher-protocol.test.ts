@@ -338,7 +338,7 @@ describe("Bitwarden cipher upload protocol (encryptedFor & uriChecksum)", () => 
     expect(conflicts[0].uploadFailed).toBe(true);
 
     // Accepting "remote deletion" must be rejected so the local entry is never lost.
-    await expect(vault.resolveProviderConflict(conflicts[0].id, "use-remote")).rejects.toThrow(/尚未上传到 Bitwarden/);
+    await expect(vault.resolveProviderConflict(conflicts[0].id, "use-remote")).rejects.toThrow(/远端删除尚未确认/);
     expect(await vault.getItem(localNew.id)).toMatchObject({ id: localNew.id, title: "Unsynced Local Entry" });
 
     // Keeping local clears the conflict and requeues creation for retry.

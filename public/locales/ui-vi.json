@@ -4485,5 +4485,7 @@
   "读取 Bitwarden 账户资料失败": "Không thể đọc hồ sơ tài khoản Bitwarden",
   "Bitwarden 账户身份不可用，请先重新同步或重新登录账户。": "Không có thông tin định danh tài khoản Bitwarden. Hãy đồng bộ lại hoặc đăng nhập lại tài khoản trước.",
   "Bitwarden 账户已变化，请重新登录。": "Tài khoản Bitwarden đã thay đổi. Vui lòng đăng nhập lại.",
-  "此项目尚未上传到 Bitwarden，无法接受远端删除。": "Mục này chưa được tải lên Bitwarden nên không thể chấp nhận thao tác xóa từ xa."
+  "此项目尚未上传到 Bitwarden，无法接受远端删除。": "Mục này chưa được tải lên Bitwarden nên không thể chấp nhận thao tác xóa từ xa.",
+  "远端状态尚未确认；浏览器版本已保留": "Chưa xác nhận trạng thái từ xa; phiên bản trình duyệt được giữ lại",
+  "远端删除尚未确认，浏览器版本已保留。请重新同步后处理冲突。": "Chưa xác nhận việc xóa từ xa. Phiên bản trình duyệt được giữ lại. Hãy đồng bộ lại trước khi giải quyết xung đột này."
 }

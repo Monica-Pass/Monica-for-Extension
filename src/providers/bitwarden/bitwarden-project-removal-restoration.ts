@@ -118,8 +118,8 @@ export async function mergeBitwardenProjectRestoration(record: PasswordProjectRe
     }
     // An independently removed embedded credential stays locally available for
     // an explicit conflict decision. Never discard a private key on rollback.
-    conflicts.push(...[...localByRemote.entries()].filter(([id]) => !seenRemote.has(id)).map(([, local]) => ({
-      itemId: local.id, local: structuredClone(local), requiresExplicitResolution: true as const,
+    conflicts.push(...[...localByRemote.entries()].filter(([id]) => !seenRemote.has(id)).map(([remoteDeletedId, local]) => ({
+      itemId: local.id, local: structuredClone(local), remoteDeletedId, requiresExplicitResolution: true as const,
       reason: '补偿恢复后远端已移除此关联凭据，本地版本已保留，请核对后选择。'
     })));
     return { items: [...current.filter(row => !seenIds.has(row.id)), ...incoming], conflicts };

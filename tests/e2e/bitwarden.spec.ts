@@ -58,8 +58,9 @@ test("Bitwarden status conflict permission and recovery UI is truthful responsiv
       let conflicts = [
         { id: "conflict-1", providerId, itemId: "item-1", reason: "服务器与浏览器都修改了此项目。", detectedAt: now, local: makeItem("local-1", "工作账号"), remote: makeItem("remote-1", "工作账号") },
         { id: "conflict-2", providerId, itemId: "item-2", reason: "远端 Revision 已变化。", detectedAt: now, local: makeItem("local-2", "财务账号"), remote: makeItem("remote-2", "财务账号") },
-        { id: "conflict-3", providerId, itemId: "item-3", reason: "浏览器修改与远端删除冲突。", detectedAt: now, local: makeItem("local-3", "第三个账号") },
-        { id: "conflict-4", providerId, itemId: "item-4", reason: "远端修改与浏览器删除冲突。", detectedAt: now, remote: makeItem("remote-4", "第四个账号") }
+        { id: "conflict-3", remoteDeleted: true, providerId, itemId: "item-3", reason: "浏览器修改与远端删除冲突。", detectedAt: now, local: makeItem("local-3", "第三个账号") },
+        { id: "conflict-4", providerId, itemId: "item-4", reason: "远端修改与浏览器删除冲突。", detectedAt: now, remote: makeItem("remote-4", "第四个账号") },
+        { id: "legacy-conflict", providerId, itemId: "legacy-item", reason: "创建操作结果未知。", detectedAt: now, local: makeItem("legacy-item", "未确认账号") }
       ];
 
       Object.defineProperty(chrome.runtime, "sendMessage", {
@@ -144,7 +145,7 @@ test("Bitwarden status conflict permission and recovery UI is truthful responsiv
     await expect(card).toHaveCSS("border-radius", "24px");
     await expect(card.getByText("vault.example.test", { exact: true })).toBeVisible();
     await expect(card).not.toContainText("never-render-url-token");
-    await expect(card.getByText("4 个冲突", { exact: true })).toBeVisible();
+    await expect(card.getByText("5 个冲突", { exact: true })).toBeVisible();
     await expect(card.getByText("5 待同步 · 1 恢复中 · 2 失败", { exact: true })).toBeVisible();
     await expect(card.getByText("1 个", { exact: true })).toBeVisible();
     await expect(card.getByText("连接超时，请检查服务器状态。", { exact: true })).toHaveCount(1);
@@ -163,12 +164,19 @@ test("Bitwarden status conflict permission and recovery UI is truthful responsiv
     await expectNoHorizontalOverflow(page.locator("html"));
 
     const conflictToggle = card.locator(".bitwarden-conflict-toggle");
-    await expect(conflictToggle).toContainText("查看其余 2 个冲突");
+    await expect(conflictToggle).toContainText("查看其余 3 个冲突");
     await conflictToggle.click();
     await expect(conflictToggle).toHaveAttribute("aria-expanded", "true");
     await expect(conflictToggle).toContainText("收起其余冲突");
     await expect(card.getByText("第三个账号", { exact: true })).toBeVisible();
     await expect(card.getByText("第四个账号", { exact: true })).toBeVisible();
+    const unknown = card.locator('.provider-conflict').filter({ hasText: '未确认账号' });
+    await expect(unknown).toContainText('远端状态尚未确认；浏览器版本已保留');
+    await expect(unknown.getByRole('button', { name: '接受远端删除' })).toHaveCount(0);
+    await expect(unknown.getByRole('button', { name: '保留浏览器版本' })).toBeVisible();
+    const deleted = card.locator('.provider-conflict').filter({ hasText: '第三个账号' });
+    await expect(deleted.getByRole('button', { name: '接受远端删除' })).toBeVisible();
+
 
     await card.getByRole("button", { name: "采用 Bitwarden 版本" }).first().click();
     const conflictDialog = dialogContent(page, { name: "采用 Bitwarden 版本？" });
@@ -180,7 +188,7 @@ test("Bitwarden status conflict permission and recovery UI is truthful responsiv
     await expectSecretsAbsent(page);
     await conflictDialog.getByRole("button", { name: "确认采用 Bitwarden 版本" }).click();
     await expect(conflictDialog).toHaveCount(0);
-    await expect(card.getByText("3 个冲突", { exact: true })).toBeVisible();
+    await expect(card.getByText("4 个冲突", { exact: true })).toBeVisible();
 
     const emptyButton = card.getByRole("button", { name: "查看并确认空库" });
     await emptyButton.click();

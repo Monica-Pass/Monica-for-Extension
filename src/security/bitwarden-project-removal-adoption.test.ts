@@ -282,6 +282,7 @@ describe('atomic local Bitwarden project compensation', () => {
     expect(state.items.find(row => row.id === before.id)).toEqual(before);
     expect(state.providerConflicts).toHaveLength(1); expect(state.providerConflicts[0]).toMatchObject({ itemId: before.id, local: before });
     expect(state.providerConflicts[0].remote).toBeUndefined(); expect(state.mutationQueue).toHaveLength(0);
+    expect(state.providerConflicts[0].remoteDeletedId).toBe(before.providerRefs.find(ref => ref.providerId === f.account.id)?.remoteId);
     await f.restart();
     const { BitwardenDurableSyncCoordinator } = await import('../providers/bitwarden/bitwarden-durable-sync');
     const { BitwardenProvider } = await import('../providers/bitwarden/bitwarden-provider');

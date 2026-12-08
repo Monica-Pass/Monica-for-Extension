@@ -83,6 +83,12 @@ test('full Bitwarden Cipher and files recover through HTTP loss, real IndexedDB 
     }
     const cipherKey = await resolveBitwardenCipherKey(rows[0], { encKey: new Uint8Array(32).fill(24), macKey: new Uint8Array(32).fill(25) });
     try {
+      const uriRows = (rows[0].login as { uris: Array<Record<string, unknown>> }).uris;
+      expect(uriRows.length).toBeGreaterThan(0);
+      for (const row of uriRows) {
+        const uri = await decryptBitwardenString(String(row.uri), cipherKey);
+        expect(await decryptBitwardenString(String(row.uriChecksum), cipherKey)).toBe(createHash('sha256').update(uri, 'utf8').digest('base64'));
+      }
       expect(await decryptBitwardenString(rows[0].FutureData.secret, cipherKey)).toBe('private future field');
       for (const [index, attachment] of rows[0].attachments.entries()) {
         const fileKey = await decryptBitwardenSymmetricKey(attachment.key, cipherKey), wire = Uint8Array.from(files.get(attachment.id)!);

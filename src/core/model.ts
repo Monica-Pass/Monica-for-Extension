@@ -448,6 +448,8 @@ export interface ProviderConflictInput {
   requiresExplicitResolution?: true;
   /** Local write/upload failed and the item was never confirmed on the remote server. */
   uploadFailed?: true;
+  /** A complete provider read observed this previously bound remote ID missing. */
+  remoteDeletedId?: string;
   nativeReview?: true;
   nativeReviewed?: true;
   nativePending?: true;
@@ -471,6 +473,8 @@ export interface ProviderConflictSummary {
   providerId: string;
   reason: string;
   uploadFailed?: true;
+  /** Revalidated against the current item and pending writes by the vault. */
+  remoteDeleted?: true;
   local?: { title: string };
   remote?: { title: string };
   detectedAt: string;

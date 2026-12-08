@@ -4485,5 +4485,7 @@
   "读取 Bitwarden 账户资料失败": "Bitwarden-Kontoprofil konnte nicht gelesen werden",
   "Bitwarden 账户身份不可用，请先重新同步或重新登录账户。": "Die Bitwarden-Kontoidentität ist nicht verfügbar. Synchronisieren Sie das Konto zuerst erneut oder melden Sie sich neu an.",
   "Bitwarden 账户已变化，请重新登录。": "Das Bitwarden-Konto hat sich geändert. Bitte melden Sie sich erneut an.",
-  "此项目尚未上传到 Bitwarden，无法接受远端删除。": "Dieses Element wurde noch nicht zu Bitwarden hochgeladen, daher kann keine Remote-Löschung übernommen werden."
+  "此项目尚未上传到 Bitwarden，无法接受远端删除。": "Dieses Element wurde noch nicht zu Bitwarden hochgeladen, daher kann keine Remote-Löschung übernommen werden.",
+  "远端状态尚未确认；浏览器版本已保留": "Der Remote-Status ist noch nicht bestätigt; die Browser-Version bleibt erhalten",
+  "远端删除尚未确认，浏览器版本已保留。请重新同步后处理冲突。": "Die Remote-Löschung wurde nicht bestätigt. Die Browser-Version bleibt erhalten. Synchronisiere erneut, bevor du diesen Konflikt löst."
 }

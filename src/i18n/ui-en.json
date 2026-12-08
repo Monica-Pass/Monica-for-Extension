@@ -4485,5 +4485,7 @@
   "读取 Bitwarden 账户资料失败": "Failed to read Bitwarden account profile",
   "Bitwarden 账户身份不可用，请先重新同步或重新登录账户。": "Bitwarden account identity is unavailable. Sync or sign in to the account again first.",
   "Bitwarden 账户已变化，请重新登录。": "The Bitwarden account has changed. Sign in again.",
-  "此项目尚未上传到 Bitwarden，无法接受远端删除。": "This item has not been uploaded to Bitwarden yet, so remote deletion cannot be accepted."
+  "此项目尚未上传到 Bitwarden，无法接受远端删除。": "This item has not been uploaded to Bitwarden yet, so remote deletion cannot be accepted.",
+  "远端状态尚未确认；浏览器版本已保留": "Remote status is not yet confirmed; the browser version is preserved",
+  "远端删除尚未确认，浏览器版本已保留。请重新同步后处理冲突。": "Remote deletion has not been confirmed. The browser version is preserved. Sync again before resolving this conflict."
 }
