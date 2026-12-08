@@ -56,6 +56,7 @@ export class BitwardenProvider implements ProviderAdapter {
       && !localScoped.some(item => item.updatedAt !== providerReference(item, account.id)?.revision);
     const synced = prefetched && mayReuse ? prefetched : await this.syncCache.read(account.id, session, context.syncHint, mayReuse, context.signal);
     session = synced.session;
+    let cachedUserId = extractBitwardenUserId(synced.payload, account.config);
     // An unchanged Cipher revision does not mean its attachment was readable on
     // the previous attempt. Retry incomplete Steam projections from the snapshot.
     const incompleteSteam = localScoped.some(item => item.kind === 'login' && isSteamMaFileLogin(item)
@@ -82,7 +83,7 @@ export class BitwardenProvider implements ProviderAdapter {
     if (!rawCiphers.length && hasExistingBaseline && !context.allowEmptyRemote && !verifiedEmptyDelta) {
       return {
         items: context.localItems,
-        accountPatch: { lastError: "Bitwarden 返回空密码库，已启用防误删保护。", config: bitwardenAccountConfig(session, synced.payload), requiresEmptyRemoteConfirmation: true },
+        accountPatch: { lastError: "Bitwarden 返回空密码库，已启用防误删保护。", config: bitwardenAccountConfig(session, synced.payload, cachedUserId), requiresEmptyRemoteConfirmation: true },
         conflicts: [{ itemId: account.id, reason: "Bitwarden 返回空密码库，但本地存在已同步项目。" }],
         warnings: ["Bitwarden 返回空密码库，未删除本地缓存；请确认服务器状态后重试。"],
         sourceRecords: await bitwardenSourceRecords(rawCiphers, account.id)
@@ -93,7 +94,7 @@ export class BitwardenProvider implements ProviderAdapter {
         items: context.localItems,
         accountPatch: {
           lastError: "Bitwarden 空密码库确认已暂停：浏览器仍有未同步修改。",
-          config: bitwardenAccountConfig(session, synced.payload),
+          config: bitwardenAccountConfig(session, synced.payload, cachedUserId),
           requiresEmptyRemoteConfirmation: true
         },
         conflicts: unsynchronizedForEmptyRemote.map((local) => ({
@@ -107,7 +108,6 @@ export class BitwardenProvider implements ProviderAdapter {
       };
     }
 
-    let cachedUserId = extractBitwardenUserId(synced.payload, account.config);
     const ensureUserId = async (): Promise<string> => {
       if (cachedUserId) return cachedUserId;
       const resolved = await resolveBitwardenUserId(this.client, session, { syncPayload: synced.payload, accountConfig: account.config, signal: context.signal });
@@ -253,7 +253,13 @@ export class BitwardenProvider implements ProviderAdapter {
       const remoteId = receipt.remoteId ? baseCipherId(receipt.remoteId) : undefined;
       if (receipt.operation === "delete") {
         const raw = remoteId ? rawByCipherId.get(remoteId) : undefined;
-        if ((!raw || Boolean(stringValue(raw, "DeletedDate", "deletedDate"))) && receipt.remoteId) {
+        // Removing a FIDO2 child updates its parent Cipher rather than trashing
+        // it. Only a readable parent with that exact child absent proves success.
+        const siblings = remoteItems.filter(item => baseCipherId(providerReference(item, account.id)?.remoteId) === remoteId);
+        const removedPasskey = local?.kind === 'passkey' && receipt.remoteId === providerReference(local, account.id)?.remoteId
+          && Boolean(remoteId && !skippedCipherIds.has(remoteId)) && siblings.some(item => item.kind === 'login')
+          && !findEquivalent(local, siblings);
+        if ((!raw || Boolean(stringValue(raw, "DeletedDate", "deletedDate")) || removedPasskey) && receipt.remoteId) {
           await registerAcknowledgement(receipt, { mutationId: receipt.mutationId, itemId: receipt.itemId, operation: "delete", remoteId: receipt.remoteId });
         } else if (raw && remoteId) {
           // The previous request may have committed and then been restored on
@@ -500,7 +506,10 @@ export class BitwardenProvider implements ProviderAdapter {
         for (const change of changes) {
           const pending = pendingByItemId?.get(change.id);
           const candidate = decoded.items.find((item) => findEquivalent(change, [item]));
-          const remoteId = candidate && providerReference(candidate, account.id)?.remoteId;
+          const removedPasskey = change.kind === 'passkey' && change.deletedAt && pending?.operation === 'delete'
+            && !candidate && !decoded.warning && !decoded.historyWarning && decoded.items.some(item => item.kind === 'login');
+          const remoteId = candidate ? providerReference(candidate, account.id)?.remoteId
+            : removedPasskey ? providerReference(change, account.id)?.remoteId : undefined;
           if (pending && remoteId) {
             await registerAcknowledgement(receiptsByMutationId.get(pending.id), { mutationId: pending.id, itemId: change.id, operation: pending.operation, remoteId }, candidate);
           }
@@ -547,7 +556,7 @@ export class BitwardenProvider implements ProviderAdapter {
     return {
       items: merged,
       accountPatch: {
-        config: bitwardenAccountConfig(session, synced.payload),
+        config: bitwardenAccountConfig(session, synced.payload, cachedUserId),
         lastSyncAt: context.now,
         lastError: conflicts.length ? `发现 ${conflicts.length} 个 Bitwarden 同步冲突。` : undefined,
         requiresEmptyRemoteConfirmation: false,
@@ -1031,7 +1040,7 @@ function arrayValue(raw: Record<string, unknown>, ...names: string[]): unknown[]
 }
 
 /** Persist only non-sensitive account metadata from the latest sync response. */
-function bitwardenAccountConfig(session: BitwardenSessionConfig, payload: Record<string, unknown>): Record<string, unknown> {
+function bitwardenAccountConfig(session: BitwardenSessionConfig, payload: Record<string, unknown>, userId?: string): Record<string, unknown> {
   const profile = record(value(payload, "Profile", "profile"));
   const organizations = bitwardenOrganizationRecords(payload).map((organization) => ({
     id: stringValue(organization, "Id", "id"),
@@ -1050,7 +1059,9 @@ function bitwardenAccountConfig(session: BitwardenSessionConfig, payload: Record
   return {
     ...session,
     accountState: {
-      userId: stringValue(profile, "Id", "id") || undefined,
+      // The authenticated profile fallback may be newer than /sync. Missing or
+      // invalid profile IDs must not discard a previously validated identity.
+      userId: extractBitwardenUserId(payload, { accountState: { userId } }),
       organizations,
       policies,
       serverRevision: stringValue(payload, "RevisionDate", "revisionDate", "ServerRevision", "serverRevision") || undefined,

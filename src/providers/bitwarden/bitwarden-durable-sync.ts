@@ -236,7 +236,14 @@ export class BitwardenDurableSyncCoordinator {
     if (eligiblePending.length > pending.length) {
       result.warnings = [...result.warnings, `本轮处理了 ${pending.length} 条 Bitwarden 修改，其余修改将在下次同步继续；同一密码项目的修改会一起处理。`];
     }
-    const acknowledgements = uniqueAcknowledgements([...committed, ...(result.acknowledgedMutations || [])]);
+    // The provider revalidates committed receipts against the current read too.
+    // Do not force one through if its Cipher could not be confirmed this round.
+    const acknowledgements = uniqueAcknowledgements(result.acknowledgedMutations || []);
+    // A successful read (including a skipped unreadable Cipher) is not a write
+    // acknowledgement. Preserve every unconfirmed intent and its receipt so a
+    // later sync/restart can retry or reconcile it without losing the queue.
+    const acknowledgedIds = new Set(acknowledgements.map(row => row.mutationId));
+    deferredMutationIds.push(...pending.filter(row => !acknowledgedIds.has(row.id)).map(row => row.id));
     if (acknowledgements.length) await this.vault.commitProviderMutationReceipts(account.id, acknowledgements);
     await this.vault.applyProviderSync(
       account.id,

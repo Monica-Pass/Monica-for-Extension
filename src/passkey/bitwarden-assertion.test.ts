@@ -210,6 +210,41 @@ describe("Bitwarden official assertion counter policy", () => {
     expect(remote.items.filter(item => item.kind === "passkey").map(item => item.signCount)).toEqual([21]);
     expect(remote.items.find(item => item.kind === "login")).toMatchObject({ username: "parent user", password: "parent password" });
     expect((await f.vault.readState()).mutationQueue).toEqual([]);
+    expect((await f.vault.readState()).providerMutationReceipts).toEqual([]);
+  });
+
+  it.each(['readable', 'unreadable', 'restored'])('reconciles a lost child-delete response only with readable absence: %s', async scenario => {
+    const f = await fixture(8);
+    try {
+      await f.vault.deleteItem(f.selected.id); f.loseResponse();
+      await f.sync.synchronize(account);
+      const attempted = (await f.vault.readState()).providerMutationReceipts;
+      expect(attempted).toEqual([expect.objectContaining({ stage: 'attempted', operation: 'delete' })]);
+      const writes = f.events.filter(event => event === 'write').length;
+      await f.vault.lock(); await f.vault.unlock('');
+      const restarted = new BitwardenDurableSyncCoordinator(new BitwardenProvider(f.fetcher), f.vault);
+      if (scenario === 'unreadable') {
+        const raw = f.raw(), originalName = raw.Name;
+        raw.Name = await encryptBitwardenString('Unreadable', { encKey: new Uint8Array(32).fill(19), macKey: new Uint8Array(32).fill(29) });
+        await restarted.synchronize(account);
+        expect((await f.vault.readState()).mutationQueue).toHaveLength(1);
+        expect((await f.vault.readState()).providerMutationReceipts).toEqual(attempted);
+        if (originalName === undefined) delete raw.Name; else raw.Name = originalName;
+      }
+      if (scenario === 'restored') await f.setRemoteCounter(8);
+      await restarted.synchronize(account);
+      const final = await f.vault.readState();
+      expect(f.events.filter(event => event === 'write')).toHaveLength(writes);
+      if (scenario === 'restored') {
+        expect(final.mutationQueue).toHaveLength(1); expect(final.providerMutationReceipts).toEqual(attempted);
+        expect(final.providerConflicts).toHaveLength(1);
+      } else {
+        expect(final.mutationQueue).toEqual([]); expect(final.providerMutationReceipts).toEqual([]);
+        const remote = await f.remote();
+        expect(remote.items.filter(item => item.kind === 'passkey').map(item => item.signCount)).toEqual([21]);
+        expect(remote.items.find(item => item.kind === 'login')).toMatchObject({ username: 'parent user', password: 'parent password' });
+      }
+    } finally { await f.vault.lock(); }
   });
 
   it("remembers a higher remote counter observed during a conflicting local edit", async () => {
