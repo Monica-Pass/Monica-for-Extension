@@ -35,11 +35,6 @@ m3e-theme > * {
   flex: 0 0 auto;
 }
 
-/* Decorative stars must not inherit the manager's 24px minimum icon box. */
-#root .website-icon__favorite m3e-icon {
-  inline-size: 12px;
-  block-size: 12px;
-}
 
 /* ---------------------------------------------------------------------------
    Manager Shell, Sidebar & Typography

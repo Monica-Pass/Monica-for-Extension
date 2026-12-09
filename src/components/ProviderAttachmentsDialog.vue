@@ -780,8 +780,8 @@ function transferErrorMessage(cause: unknown): string {
 
 .attachment-provider-summary > m3e-icon {
   --m3e-icon-size: 20px;
-  width: 36px;
-  height: 36px;
+  box-sizing: content-box;
+  padding: 8px;
   display: grid;
   place-items: center;
   border-radius: 999px;
@@ -851,8 +851,8 @@ function transferErrorMessage(cause: unknown): string {
 
 .keepass-managed-photos > header > m3e-icon {
   flex: 0 0 36px;
-  width: 36px;
-  height: 36px;
+  box-sizing: content-box;
+  padding: 8px;
   display: grid;
   place-items: center;
   color: var(--md-sys-color-on-secondary-container, var(--app-primary));
@@ -922,8 +922,8 @@ function transferErrorMessage(cause: unknown): string {
 }
 
 .attachment-recovery-panel > m3e-icon {
-  width: 32px;
-  height: 32px;
+  box-sizing: content-box;
+  padding: 6px;
   display: grid;
   place-items: center;
   --m3e-icon-size: 20px;
@@ -1095,8 +1095,8 @@ function transferErrorMessage(cause: unknown): string {
 
 .attachment-transfer-panel > m3e-icon {
   --m3e-icon-size: 20px;
-  width: 32px;
-  height: 32px;
+  box-sizing: content-box;
+  padding: 6px;
   display: grid;
   place-items: center;
 }
@@ -1154,8 +1154,8 @@ function transferErrorMessage(cause: unknown): string {
 
 .attachment-transfer-content > p m3e-icon {
   --m3e-icon-size: 20px;
-  width: 24px;
-  height: 24px;
+  box-sizing: content-box;
+  padding: 2px;
   display: grid;
   place-items: center;
 }
@@ -1179,8 +1179,8 @@ function transferErrorMessage(cause: unknown): string {
 
 .attachment-delete-confirmation > m3e-icon {
   --m3e-icon-size: 20px;
-  width: 32px;
-  height: 32px;
+  box-sizing: content-box;
+  padding: 6px;
   display: grid;
   place-items: center;
 }

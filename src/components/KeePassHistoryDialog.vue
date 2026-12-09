@@ -339,7 +339,7 @@ function errorMessage(cause: unknown): string {
 .keepass-history-copy strong { overflow-wrap: anywhere; }
 .keepass-history-more { border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 55%, transparent); display: flex; justify-content: center; padding: 4px 12px; }
 .keepass-history-empty { min-height: 120px; border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 55%, transparent); display: flex; align-items: center; justify-content: center; gap: 8px; padding: 16px; color: var(--md-sys-color-on-surface-variant, var(--app-muted)); text-align: center; line-height: 1.5; }
-.keepass-history-empty > m3e-icon { inline-size: 24px; block-size: 24px; flex: 0 0 24px; display: grid; place-items: center; line-height: 1; }
+.keepass-history-empty > m3e-icon { box-sizing: content-box; padding: 2px; flex: none; }
 .keepass-history-detail { border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 55%, transparent); }
 .keepass-history-facts { margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .keepass-history-facts > div { min-width: 0; display: grid; gap: 2px; padding: 10px 12px; border-bottom: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 55%, transparent); }

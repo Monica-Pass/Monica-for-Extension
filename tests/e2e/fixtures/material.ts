@@ -12,6 +12,30 @@ export function dialogSurface(content: Locator) {
   return content.locator("dialog").or(content.and(content.page().locator(":not(m3e-dialog)")));
 }
 
+/** Check the drawn symbol's em square, without counting the font's unused descender space. */
+export async function expectFixedMaterialSymbols(root: Locator): Promise<void> {
+  const issues = await root.evaluate(async (container) => {
+    await document.fonts.ready;
+    return [...container.querySelectorAll("m3e-icon")].map((icon) => {
+      const host = icon.getBoundingClientRect();
+      if (!host.width || !host.height) return null;
+      const glyph = icon.shadowRoot?.querySelector(".icon");
+      const range = document.createRange();
+      if (!glyph) return { name: icon.name, issue: "missing symbol" };
+      range.selectNodeContents(glyph);
+      const text = range.getBoundingClientRect();
+      const em = parseFloat(getComputedStyle(glyph).fontSize);
+      const dx = text.x + text.width / 2 - host.x - host.width / 2;
+      const dy = text.y + text.height / 2 - host.y - host.height / 2;
+      const fits = Math.abs(text.width - em) <= 1 && em <= Math.min(host.width, host.height) + 1;
+      return em <= 24.1 && fits && Math.abs(dx) <= 1 && Math.abs(dy) <= 1
+        ? null
+        : { name: icon.name, em, advance: text.width, width: host.width, height: host.height, dx, dy };
+    }).filter(Boolean);
+  });
+  expect(issues).toEqual([]);
+}
+
 /** Exercise the actual option panel, including its focus and input events. */
 export async function chooseOption(control: Locator, choice: string | { label: string }) {
   if (await control.getAttribute('data-editor-type-trigger') !== null) {

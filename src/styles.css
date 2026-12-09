@@ -40,6 +40,8 @@
   --app-shape-dialog: 16px;
   --app-icon-small: 20px;
   --app-icon-medium: 24px;
+  /* Each Material Symbol uses a square of one em; controls can inherit a different icon size. */
+  --m3e-icon-size: var(--app-icon-medium);
   --motion-fast: 140ms;
   --motion-medium: 240ms;
   --motion-ease: cubic-bezier(0.2, 0, 0, 1);
@@ -187,16 +189,6 @@ m3e-card > [slot="content"] {
 
 m3e-button {
   white-space: nowrap;
-}
-
-m3e-icon {
-  --m3e-icon-size: var(--app-icon-medium);
-  display: inline-grid;
-  width: var(--app-icon-medium);
-  height: var(--app-icon-medium);
-  place-items: center;
-  line-height: 1;
-  vertical-align: middle;
 }
 
 m3e-icon-button {
@@ -1150,8 +1142,8 @@ tr.row-clickable:focus-within td {
 }
 
 .mini-row m3e-icon {
-  width: 32px;
-  height: 32px;
+  box-sizing: content-box;
+  padding: 4px;
   border-radius: var(--app-shape-card);
   display: grid;
   place-items: center;

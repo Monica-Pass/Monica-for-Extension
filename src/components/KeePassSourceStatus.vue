@@ -45,8 +45,8 @@ dt { display: contents; font-size: .75rem; color: var(--md-sys-color-on-surface-
 dt > m3e-icon {
   grid-column: 1;
   grid-row: 1 / 3;
-  width: 32px;
-  height: 32px;
+  box-sizing: content-box;
+  padding: 7px;
   display: grid;
   place-items: center;
   border-radius: 999px;

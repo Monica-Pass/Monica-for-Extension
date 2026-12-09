@@ -30,6 +30,8 @@
 - Update Google Material Symbols to 0.50.0 while keeping the existing icon set and filled icons for selected navigation items.
 - Wi-Fi 同步把配对放到页首，二维码和链接输入在入口下方展开。新建和详情使用一致的侧栏标题与操作区；详情的来源和时间可按需展开。
 - Wi-Fi Sync puts pairing first and opens the QR code or link field beneath it. Creation and detail sheets share a header and action treatment; source and timestamps are available in a disclosure.
+- 修复管理页、工具栏弹窗和自动填充选择器中的小图标偏离圆底中心的问题。
+- Center smaller Material Symbols on their backgrounds in the manager, toolbar popup, and autofill picker.
 
 ## 中文
 

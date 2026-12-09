@@ -103,7 +103,7 @@ async function resume(move: Mdbx2PendingMove) {
 header, h2 { display: flex; align-items: center; gap: 10px; margin: 0; }
 header { justify-content: space-between; }
 h2 { font-size: 1.05rem; font-weight: 600; }
-h2 m3e-icon { width: 36px; height: 36px; border-radius: 999px; display: grid; place-items: center; --m3e-icon-size: 20px; background: var(--md-sys-color-tertiary-container, var(--app-selected)); color: var(--md-sys-color-on-tertiary-container, var(--app-primary)); }
+h2 m3e-icon { box-sizing: content-box; padding: 8px; border-radius: 999px; display: grid; place-items: center; --m3e-icon-size: 20px; background: var(--md-sys-color-tertiary-container, var(--app-selected)); color: var(--md-sys-color-on-tertiary-container, var(--app-primary)); }
 .pending-operation, .pending-confirm { display: grid; gap: 12px; min-width: 0; }
 .pending-operation + .pending-operation { margin-top: 6px; padding-top: 12px; border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 55%, transparent); }
 .joined { display: grid; gap: 3px; margin: 0; padding: 0; list-style: none; min-width: 0; }

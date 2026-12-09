@@ -10,6 +10,7 @@
 - 未发布：Material 3 Expressive 组件升级到 2.14.1。保留现有主题配色，适配列表读屏名称和详情页焦点。
 - 未发布：更新 Google Material Symbols 至 0.50.0，保留原有图标及其选中态。
 - 未发布：Wi-Fi 同步把扫码和粘贴链接的入口放到页首，新建和详情统一侧栏样式，详情的来源与时间可展开查看。
+- 未发布：修复管理页、工具栏弹窗和自动填充选择器的小图标偏移。
 
 - 未发布：Bitwarden 连接弹窗在窄窗大字号下可用滚轮到达底部操作，KeePass 与 Bitwarden 的 Tab 顺序正常经过操作区。缩短工具栏锁定页并纠正解锁提示，调整设置说明、Steam 窄窗详情和 SSH 结果布局。
 
@@ -116,6 +117,7 @@
 - Unreleased: Wi-Fi Sync uses a Material 3 Expressive device list and connected pairing buttons. QR codes, the pairing link field and sync settings open on demand. Component setup, transfer status and receive confirmations remain available.
 - Unreleased: Update the Material 3 Expressive components to 2.14.1. Preserve existing palettes, accessible list labels and focus in item details.
 - Unreleased: Wi-Fi Sync puts QR and link pairing first. Creation and detail sheets share a visual treatment, with source and timestamps available on demand.
+- Unreleased: Center smaller icons in the manager, toolbar popup, and autofill picker.
 - Unreleased: Update Google Material Symbols to 0.50.0 and preserve the existing icon set and selected icon states.
 
 - Unreleased: Bitwarden connection actions are reachable by scrolling in narrow windows with large text. Tab reaches the Bitwarden and KeePass dialog footers. Tighten the locked toolbar layout and unlock copy, and improve settings disclosures, narrow Steam details and SSH results.

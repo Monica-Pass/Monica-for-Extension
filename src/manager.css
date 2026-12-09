@@ -2,11 +2,7 @@
   --app-drawer-width: clamp(256px, 16rem, 360px);
 }
 
-#root m3e-icon {
-  inline-size: max(var(--m3e-icon-size, var(--app-icon-medium)), var(--app-icon-medium));
-  block-size: max(var(--m3e-icon-size, var(--app-icon-medium)), var(--app-icon-medium));
-  flex: 0 0 auto;
-}
+#root m3e-icon { flex: none; }
 
 #root m3e-button {
   --m3e-button-icon-size: var(--app-icon-small);
@@ -866,8 +862,8 @@
 .keepass-remote-error > m3e-icon,
 .keepass-dialog-notice > m3e-icon {
   --m3e-icon-size: 20px;
-  width: 24px;
-  height: 24px;
+  box-sizing: content-box;
+  padding: 2px;
   display: grid;
   place-items: center;
 }

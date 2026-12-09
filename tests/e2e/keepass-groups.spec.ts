@@ -1,5 +1,5 @@
 import { launchTestContext } from './fixtures/edge';
-import { chooseOption, dialogContent } from "./fixtures/material";
+import { chooseOption, dialogContent, expectFixedMaterialSymbols } from "./fixtures/material";
 import { expect, test, type BrowserContext, type Download, type Locator, type Page, type TestInfo } from "@playwright/test";
 import * as kdbxweb from "kdbxweb";
 import path from "node:path";
@@ -82,7 +82,7 @@ test("KeePass groups preserve nested KDBX data through create rename move recycl
     await expect(groupRow(dialog, "Work")).toContainText("Accounts > Work");
     await expectNoGradients(dialog);
     await expectNoHorizontalOverflow(dialog);
-    await expectIconsRemainFixedSize(dialog);
+    await expectFixedMaterialSymbols(dialog);
     await expectVisibleTargetsAtLeast44(dialog);
     const closeButton = dialog.locator('m3e-icon-button[aria-label="关闭 KeePass 分组管理"]');
     await expectMinimumTarget(closeButton);
@@ -141,7 +141,7 @@ test("KeePass groups preserve nested KDBX data through create rename move recycl
     await expect(lightDialog).toHaveCSS("background-image", "none");
     await expectNoGradients(lightDialog);
     await expectNoHorizontalOverflow(lightDialog);
-    await expectIconsRemainFixedSize(lightDialog);
+    await expectFixedMaterialSymbols(lightDialog);
     await expectVisibleTargetsAtLeast44(lightDialog);
     await page.screenshot({ path: testInfo.outputPath("keepass-groups-light-375-large-text.png") });
     await lightDialog.getByRole("button", { name: "关闭", exact: true }).click();
@@ -235,22 +235,6 @@ async function expectVisibleTargetsAtLeast44(locator: Locator): Promise<void> {
   const targets = locator.locator("m3e-button:visible, m3e-icon-button:visible, button:visible, select:visible");
   const count = await targets.count();
   for (let index = 0; index < count; index += 1) await expectMinimumTarget(targets.nth(index));
-}
-
-async function expectIconsRemainFixedSize(locator: Locator): Promise<void> {
-  const issues = await locator.evaluate((root) => [...root.querySelectorAll<HTMLElement>("m3e-icon")].flatMap((icon) => {
-    const rect = icon.getBoundingClientRect();
-    if (!rect.width || !rect.height) return [];
-    const fontSize = parseFloat(getComputedStyle(icon).fontSize);
-    const glyph = icon.shadowRoot?.querySelector<HTMLElement>(".icon");
-    const glyphRect = glyph?.getBoundingClientRect();
-    const glyphSize = glyph ? parseFloat(getComputedStyle(glyph).fontSize) : fontSize;
-    // Icon font descenders can contribute invisible scroll overflow. Check
-    // the actual glyph container and type size against the rendered slot.
-    const cropped = glyphRect && (glyphRect.left < rect.left - 1 || glyphRect.right > rect.right + 1 || glyphRect.top < rect.top - 1 || glyphRect.bottom > rect.bottom + 1);
-    return fontSize > 24.1 || glyphSize > Math.min(rect.width, rect.height) + 1 || cropped ? [{ glyph: glyph?.textContent, fontSize, glyphSize, width: rect.width, height: rect.height, glyphRect }] : [];
-  }));
-  expect(issues).toEqual([]);
 }
 
 async function expectMinimumTarget(locator: Locator): Promise<void> {
