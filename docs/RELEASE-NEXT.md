@@ -26,6 +26,8 @@
 - Wi-Fi Sync uses a Material 3 Expressive segmented device list and connected buttons for showing a QR code or entering a pairing link. Pairing content and settings open on demand. Setup guidance and receive and deletion confirmations remain available.
 - Material 3 Expressive 组件升级到 2.14.1，保留现有主题配色、列表读屏名称和项目详情的键盘焦点。
 - Update the Material 3 Expressive components to 2.14.1 while preserving existing palettes, accessible list labels and keyboard focus in item details.
+- 更新 Google Material Symbols 至 0.50.0，保留原有图标及导航选中时的填充样式。
+- Update Google Material Symbols to 0.50.0 while keeping the existing icon set and filled icons for selected navigation items.
 
 ## 中文
 

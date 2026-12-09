@@ -41,6 +41,8 @@ for file in (root / "src").rglob("*"):
     text = file.read_text(encoding="utf-8")
     text = re.sub(r'''\.createElement\(["'][a-z][a-z0-9-]*["']\)''', "", text)
     text = re.sub(r'''\brole=["'][a-z][a-z0-9-]*["']''', "", text)
+    # Match the verifier: static button shape values are not icon names.
+    text = re.sub(r'''(<m3e-button\b[^<>]*?)\s+shape=(["'])(?:rounded|square)\2''', r"\1", text)
     used.update(re.findall(r'''["']([a-z][a-z0-9_]*)["']''', text))
 # Retain the reviewed subset: persisted custom icons and data-driven names may
 # not occur as string literals in the current sources. Pruning needs a separate
