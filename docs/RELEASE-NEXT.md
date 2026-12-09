@@ -28,6 +28,8 @@
 - Update the Material 3 Expressive components to 2.14.1 while preserving existing palettes, accessible list labels and keyboard focus in item details.
 - 更新 Google Material Symbols 至 0.50.0，保留原有图标及导航选中时的填充样式。
 - Update Google Material Symbols to 0.50.0 while keeping the existing icon set and filled icons for selected navigation items.
+- Wi-Fi 同步把配对放到页首，二维码和链接输入在入口下方展开。新建和详情使用一致的侧栏标题与操作区；详情的来源和时间可按需展开。
+- Wi-Fi Sync puts pairing first and opens the QR code or link field beneath it. Creation and detail sheets share a header and action treatment; source and timestamps are available in a disclosure.
 
 ## 中文
 

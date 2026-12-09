@@ -432,14 +432,23 @@ const fieldSections = computed(() => {
             <p v-if="!fieldSections.length && item.kind !== 'secure-note' && item.kind !== 'opaque' && !item.notes" class="detail-empty">{{ tr('暂无内容') }}</p>
           </div>
 
-          <aside class="detail-sidebar" aria-labelledby="detail-metadata-title">
-            <h3 id="detail-metadata-title" class="detail-section-title">{{ tr('来源与记录') }}</h3>
-            <dl class="detail-grid detail-meta">
-              <div class="detail-row"><dt>{{ tr('密码源') }}</dt><dd><span>{{ providerName }}</span></dd></div>
-              <div v-if="item.keepassGroupPath" class="detail-row"><dt>{{ tr('KeePass 分组') }}</dt><dd><span>{{ item.keepassGroupPath }}</span></dd></div>
-              <div class="detail-row"><dt>{{ tr('创建时间') }}</dt><dd><time :datetime="item.createdAt">{{ formatDateTime(item.createdAt) }}</time></dd></div>
-              <div class="detail-row"><dt>{{ tr('更新时间') }}</dt><dd><time :datetime="item.updatedAt">{{ formatDateTime(item.updatedAt) }}</time></dd></div>
-            </dl>
+          <aside class="detail-sidebar" :class="{ 'detail-sidebar--disclosure': sideSheet }" :aria-labelledby="titleId + '-metadata'">
+            <component :is="sideSheet ? 'm3e-expansion-panel' : 'div'" class="detail-metadata">
+              <span v-if="sideSheet" slot="header" class="detail-metadata-summary">
+                <m3e-icon name="history" aria-hidden="true" />
+                <span class="detail-metadata-label">
+                  <strong :id="titleId + '-metadata'">{{ tr('来源与记录') }}</strong>
+                  <small>{{ providerName }}</small>
+                </span>
+              </span>
+              <h3 v-else :id="titleId + '-metadata'" class="detail-section-title">{{ tr('来源与记录') }}</h3>
+              <dl class="detail-grid detail-meta">
+                <div v-if="!sideSheet" class="detail-row"><dt>{{ tr('密码源') }}</dt><dd><span>{{ providerName }}</span></dd></div>
+                <div v-if="item.keepassGroupPath" class="detail-row"><dt>{{ tr('KeePass 分组') }}</dt><dd><span>{{ item.keepassGroupPath }}</span></dd></div>
+                <div class="detail-row"><dt>{{ tr('创建时间') }}</dt><dd><time :datetime="item.createdAt">{{ formatDateTime(item.createdAt) }}</time></dd></div>
+                <div class="detail-row"><dt>{{ tr('更新时间') }}</dt><dd><time :datetime="item.updatedAt">{{ formatDateTime(item.updatedAt) }}</time></dd></div>
+              </dl>
+            </component>
           </aside>
         </div>
       </div>
@@ -457,6 +466,22 @@ const fieldSections = computed(() => {
 </template>
 
 <style scoped>
+.detail-metadata {
+  display: block;
+  min-width: 0;
+  --m3e-expansion-panel-container-color: var(--md-sys-color-surface-container);
+  --m3e-expansion-panel-shape: 20px;
+  --m3e-expansion-panel-open-shape: 20px;
+  --m3e-expansion-header-collapsed-height: auto;
+  --m3e-expansion-header-expanded-height: auto;
+  --m3e-expansion-panel-content-padding: 0 16px 16px;
+}
+.detail-metadata-summary { display: flex; align-items: center; min-height: 56px; min-width: 0; gap: 10px; padding-block: 8px; }
+.detail-metadata-summary > m3e-icon { flex: none; --m3e-icon-size: 22px; color: var(--md-sys-color-primary); }
+.detail-metadata-label { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.detail-metadata-label strong { font-weight: 600; }
+.detail-metadata-label small { color: var(--md-sys-color-on-surface-variant); }
+
 .detail-opaque-card,
 .detail-linked-note {
   display: grid;

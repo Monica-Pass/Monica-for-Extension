@@ -44,6 +44,11 @@ M3eDialogElement.elementStyles = [...M3eDialogElement.elementStyles, css`
   }
   /* The native modal still owns the scrim, scroll lock and focus. Only the
      primary vault editors use the workspace's right-side motion. */
+  :host(.workspace-sheet) :is(.header, .actions) {
+    border: 0;
+    background: var(--workspace-sheet-chrome, var(--md-sys-color-surface-container-high));
+  }
+  :host(.workspace-sheet) .content { padding-block-start: 16px; }
   :host(.workspace-sheet) .base[open] {
     opacity: 1;
     transform: translateX(0);
@@ -74,8 +79,15 @@ M3eDialogElement.elementStyles = [...M3eDialogElement.elementStyles, css`
       max-block-size: none;
       border-radius: var(--workspace-sheet-shape, 28px);
     }
-    :host(.workspace-sheet) .base,
-    :host(.workspace-sheet) .actions { border: 0; }
+    :host(.workspace-sheet) .base { border: 0; }
+    :host(.workspace-sheet) .header {
+      border-start-start-radius: var(--workspace-sheet-shape, 28px);
+      border-start-end-radius: var(--workspace-sheet-shape, 28px);
+    }
+    :host(.workspace-sheet) .actions {
+      border-end-start-radius: var(--workspace-sheet-shape, 28px);
+      border-end-end-radius: var(--workspace-sheet-shape, 28px);
+    }
   }
   @media (forced-colors: active) {
     :host(.workspace-sheet) .base { border: 1px solid CanvasText; }

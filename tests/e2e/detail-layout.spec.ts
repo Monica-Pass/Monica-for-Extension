@@ -97,8 +97,13 @@ for (const theme of ["dark", "light"] as const) {
         await manager.setViewportSize({ width: 320, height: 360 });
         await manager.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
         await expectLayoutFits(manager, detail);
-        await detail.locator(".detail-scroll").evaluate(el => { el.scrollTop = el.scrollHeight; });
-        await expect(detail.locator(".detail-meta time").last()).toBeInViewport();
+        const metadata = detail.locator("m3e-expansion-panel.detail-metadata");
+        await expect(metadata).not.toHaveAttribute("open");
+        await metadata.locator('[slot="header"]').click();
+        await expect(metadata).toHaveAttribute("open", "");
+        const updatedAt = metadata.locator(".detail-meta time").last();
+        await updatedAt.scrollIntoViewIfNeeded();
+        await expect(updatedAt).toBeInViewport();
         await detail.locator("footer").getByRole("button", { name: "关闭", exact: true }).click();
         await expect(detail).toHaveCount(0);
         await manager.evaluate(() => { document.documentElement.style.fontSize = "100%"; });

@@ -13,7 +13,6 @@ const props = defineProps<{
   modelValue: string;
   providers: ProviderAccount[];
   disabled?: boolean;
-  hint?: string;
 }>();
 const emit = defineEmits<{ "update:modelValue": [value: string] }>();
 
@@ -168,8 +167,6 @@ onBeforeUnmount(() => {
         <span class="editor-storage-value">{{ providerLabel(current) }}</span>
       </span>
     </div>
-
-    <p v-if="hint" class="editor-storage-hint">{{ hint }}</p>
   </div>
 </template>
 
@@ -188,19 +185,13 @@ onBeforeUnmount(() => {
   min-width: 0;
   min-height: 44px;
   padding: 6px 12px 6px 7px;
-  border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 62%, transparent);
-  border-radius: 16px;
-  background: transparent;
+  border: 0;
+  border-radius: 18px;
+  background: var(--md-sys-color-surface-container, var(--app-surface-2));
   color: var(--md-sys-color-on-surface, var(--app-text));
   font: inherit;
   text-align: start;
-  transition:
-    background-color 160ms cubic-bezier(0.2, 0.7, 0.2, 1),
-    border-color 160ms cubic-bezier(0.2, 0.7, 0.2, 1);
-}
-
-.editor-storage-bar.is-readonly {
-  border-color: color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 40%, transparent);
+  transition: background-color 160ms cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 
 .editor-storage-bar.is-interactive {
@@ -209,12 +200,10 @@ onBeforeUnmount(() => {
 
 .editor-storage-bar.is-interactive:hover {
   background: var(--md-sys-color-surface-container-high, var(--app-surface-high));
-  border-color: var(--md-sys-color-outline-variant, var(--app-outline));
 }
 
 .editor-storage-bar.is-interactive.is-open {
-  background: color-mix(in srgb, var(--md-sys-color-primary-container, var(--app-selected)) 28%, transparent);
-  border-color: color-mix(in srgb, var(--md-sys-color-primary, var(--app-primary)) 55%, transparent);
+  background: var(--md-sys-color-secondary-container, var(--app-selected));
 }
 
 .editor-storage-bar.is-interactive:focus-visible {
@@ -277,13 +266,6 @@ onBeforeUnmount(() => {
   color: var(--md-sys-color-on-surface, var(--app-text));
   font: 500 0.875rem/1.35 var(--font-ui);
   cursor: pointer;
-}
-
-.editor-storage-hint {
-  margin: 2px 10px 0;
-  font-size: 0.75rem;
-  line-height: 1.45;
-  color: var(--md-sys-color-on-surface-variant, var(--app-muted));
 }
 
 @media (prefers-reduced-motion: reduce) {

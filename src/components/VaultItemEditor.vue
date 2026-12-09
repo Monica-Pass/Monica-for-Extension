@@ -972,11 +972,6 @@ function exportMaFile() {
       failure instanceof Error ? failure.message : tr('导出失败，请重试。');
   }
 }
-const storageHint = computed(() =>
-  kind.value === "billing-address" || kind.value === "payment-account" || kind.value === "totp"
-    ? tr("Bitwarden 不支持该独立记录类型，因此不会显示为目标。")
-    : undefined
-);
 const draftClose = useDraftClose(() => ({ fields, kind: kind.value, walletContentOrders, drafts: [...walletDrafts] }), () => true, () => saving.value, () => emit('cancel'));
 </script>
 
@@ -996,7 +991,7 @@ const draftClose = useDraftClose(() => ({ fields, kind: kind.value, walletConten
   </div>
 </div>
 <form id="vault-item-form" class="material-editor-form editor-form editor-with-actions" @submit.prevent="submit">
-        <div class="editor-fields vault-item-form structured-editor"><div class="desktop-editor-top"><EditorStorageBar v-model="fields.providerId" :providers="eligibleProviders" :disabled="Boolean(item)" :hint="storageHint" /><m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field editor-pill-field"><label slot="label">{{ tr('名称 *') }}</label><input v-model="fields.title" autofocus autocomplete="off" /></m3e-form-field></div><section v-if="kind === 'card'" class="editor-section"><div class="editor-section-head"><M3eIconBadge tone="tertiary" size="32px" icon-size="18px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="credit_card" aria-hidden="true" /></M3eIconBadge><h3>{{ tr('银行卡信息') }}</h3></div><div class="editor-field-grid"><m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field field-wide"
+        <div class="editor-fields vault-item-form structured-editor"><div class="desktop-editor-top"><EditorStorageBar v-model="fields.providerId" :providers="eligibleProviders" :disabled="Boolean(item)" /><m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field editor-pill-field"><label slot="label">{{ tr('名称 *') }}</label><input v-model="fields.title" autofocus autocomplete="off" /></m3e-form-field></div><section v-if="kind === 'card'" class="editor-section"><div class="editor-section-head"><M3eIconBadge tone="tertiary" size="32px" icon-size="18px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="credit_card" aria-hidden="true" /></M3eIconBadge><h3>{{ tr('银行卡信息') }}</h3></div><div class="editor-field-grid"><m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field field-wide"
             ><label slot="label">{{ tr('银行卡号 *') }}</label><input
               v-model="fields.number"
               inputmode="numeric"

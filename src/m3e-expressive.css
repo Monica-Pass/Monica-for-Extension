@@ -496,9 +496,10 @@ m3e-theme > * {
   --workspace-sheet-inset: 14px;
   --workspace-sheet-width: min(620px, calc(100vw - 2 * var(--workspace-sheet-inset)));
   --workspace-sheet-shape: 28px;
-  --workspace-sheet-travel: 36px;
-  --workspace-sheet-enter: 260ms;
-  --workspace-sheet-ease: cubic-bezier(.2, .7, .2, 1);
+  --workspace-sheet-travel: 64px;
+  --workspace-sheet-enter: 300ms;
+  --workspace-sheet-ease: cubic-bezier(.05, .7, .1, 1);
+  --workspace-sheet-chrome: var(--md-sys-color-surface-container-high);
   --m3e-dialog-scrim-opacity: 36%;
 }
 
@@ -508,7 +509,26 @@ m3e-theme > * {
   animation: none;
 }
 #root .workspace-detail-sheet > .detail-dialog {
+  border: 0;
   background: var(--md-sys-color-surface-container-low);
+}
+#root .workspace-detail-sheet > .detail-dialog > :is(.detail-header, .detail-actions) {
+  border: 0;
+  background: var(--workspace-sheet-chrome);
+}
+#root .workspace-detail-sheet > .detail-dialog > .detail-header > m3e-icon-button { border-radius: 50%; }
+#root .workspace-detail-sheet > .detail-dialog > .detail-scroll { padding-block-start: 16px; }
+#root .workspace-detail-sheet > .detail-dialog .detail-sidebar--disclosure { padding: 0; border: 0; background: transparent; }
+@container item-detail (max-width: 20rem) {
+  #root .workspace-detail-sheet .detail-actions { gap: 8px; }
+  #root .workspace-detail-sheet .detail-action-buttons {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #root .workspace-detail-sheet .detail-action-buttons > :only-child { grid-column: 2; }
+}
+@media (max-height: 480px) {
+  #root .workspace-detail-sheet .detail-status { max-block-size: min(3lh, 22dvh); }
 }
 @media (min-width: 581px) {
   #root .modal-backdrop.workspace-detail-sheet { padding: var(--workspace-sheet-inset); place-items: stretch end; }
