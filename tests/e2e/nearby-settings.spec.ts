@@ -21,6 +21,10 @@ test('missing communication helper keeps pairing input usable and explains setup
     await page.getByRole('button',{name:'显示本机邀请',exact:true}).click();
     await expect(page.getByRole('alert')).toContainText('本机通信组件');
     const input=page.getByRole('textbox',{name:'配对邀请',exact:true});
+    const paste=page.getByRole('button',{name:'输入配对链接',exact:true});
+    await expect(input).not.toBeVisible();
+    await paste.press('Enter');
+    await expect(input).toBeFocused();
     await input.fill('monica-lan:2:192.168.1.2:12345:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA');
     await expect(input).toHaveValue(/monica-lan:2:/);
     await expect(page.getByRole('button',{name:'连接设备',exact:true})).toBeEnabled();
@@ -64,6 +68,7 @@ test('settings UI pairs, discovers, synchronizes and cancels using actual Native
     for (const page of [a, b]) await runtime(page, { type: 'VAULT_SETUP', masterPassword: '' });
     await runtime(a, { type: 'VAULT_IMPORT_ITEMS', items: [createLoginItem({ title: 'Synthetic UI sync login', username: 'alice', password: 'synthetic UI password' })] });
     await settings(a); await settings(b);
+    await a.getByRole('button', { name: '输入配对链接', exact: true }).click();
     await a.getByRole('button', { name: '显示本机邀请', exact: true }).click();
     await expect(a.getByRole('img', { name: '本次配对邀请二维码' })).toBeVisible();
     await a.getByRole('textbox',{name:'配对邀请',exact:true}).fill('retained input while showing QR');
@@ -73,6 +78,7 @@ test('settings UI pairs, discovers, synchronizes and cancels using actual Native
     await a.getByRole('button', { name: '显示本机邀请', exact: true }).click();
     const invite = await a.getByRole('textbox', { name: '本次配对邀请', exact: true }).inputValue();
     await expect(a.getByRole('img', { name: '本次配对邀请二维码' })).toBeVisible();
+    await b.getByRole('button', { name: '输入配对链接', exact: true }).click();
     await b.getByRole('textbox', { name: '配对邀请', exact: true }).fill(invite);
     await b.getByRole('button', { name: '连接设备', exact: true }).click();
     for (const page of [a, b]) {

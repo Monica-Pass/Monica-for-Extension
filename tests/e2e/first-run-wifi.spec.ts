@@ -136,6 +136,7 @@ for (const interruption of ['none', 'cancel-reload', 'cancel-send', 'cancel-cold
     await receiver.getByRole('button', { name: '显示本机邀请', exact: true }).click();
     const invitation = receiver.locator('.nearby-settings textarea[readonly]');
     await expect(invitation).toHaveValue(/^monica-lan:2:/);
+    await sender.getByRole('button', { name: '输入配对链接', exact: true }).click();
     await sender.getByRole('textbox', { name: '配对邀请', exact: true }).fill(await invitation.inputValue());
     await sender.getByRole('button', { name: '连接设备', exact: true }).click();
     for (const page of [receiver, sender]) await expect(page.getByRole('region', { name: '同步状态', exact: true }).getByRole('status')).toContainText('配对成功，尚未同步数据', { timeout: 25_000 });

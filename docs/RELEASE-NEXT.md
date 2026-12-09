@@ -22,8 +22,8 @@
 - Remove repeated introductions from list and settings pages and the idle update message. Build and extension IDs are available under Version details; update results and confirmations remain visible.
 - 桌面管理页的新建表单和条目详情从右侧平滑展开；窄窗保留全屏表单。
 - Vault creation forms and item details slide in from the right in the desktop manager. Forms remain full-screen in narrow windows.
-- Wi-Fi 同步把配对入口和已配对设备放在最前面，二维码跟随配对区域显示，同步设置默认收起。缺少通信组件时显示安装指引；保留接收和删除确认。
-- Wi-Fi Sync puts pairing and paired devices first, displays the QR code within the pairing area, and folds sync settings by default. It explains how to install the connection component when needed and keeps the receive and deletion confirmations.
+- Wi-Fi 同步用 Material 3 Expressive 分段列表展示设备，把显示二维码和输入配对链接放进连接按钮组。配对内容和同步选项按需展开；安装指引、接收与删除确认保留。
+- Wi-Fi Sync uses a Material 3 Expressive segmented device list and connected buttons for showing a QR code or entering a pairing link. Pairing content and settings open on demand. Setup guidance and receive and deletion confirmations remain available.
 
 ## 中文
 

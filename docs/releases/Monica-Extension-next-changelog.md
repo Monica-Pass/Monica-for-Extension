@@ -6,7 +6,7 @@
 
 - 未发布：调整管理页的导航、搜索与操作栏、标题和结果分组。项目列表以 Material 3 色面区分行和选中状态。清理列表、设置和工具栏的重复说明，更新页的构建标识和扩展 ID 收到「版本详情」。
 - 未发布：桌面管理页的新建表单与条目详情从右侧展开，窄窗使用全屏表单并遵循系统的减少动态效果设置。
-- 未发布：Wi-Fi 同步先展示配对和设备列表，二维码显示在配对区，同步设置默认折叠。保留组件安装指引、传输状态与接收确认。
+- 未发布：Wi-Fi 同步改用 Material 3 Expressive 分段设备列表与连接按钮组，按需显示二维码或输入配对链接。同步设置默认折叠，保留安装指引、传输状态与接收确认。
 
 - 未发布：Bitwarden 连接弹窗在窄窗大字号下可用滚轮到达底部操作，KeePass 与 Bitwarden 的 Tab 顺序正常经过操作区。缩短工具栏锁定页并纠正解锁提示，调整设置说明、Steam 窄窗详情和 SSH 结果布局。
 
@@ -110,7 +110,7 @@
 
 - Unreleased: Refine manager navigation, search and actions, headings, and result groups. Vault lists use Material tonal surfaces to distinguish rows and selection. Trim repeated explanations in lists, settings, and the toolbar, and move update identifiers to Version details.
 - Unreleased: Vault creation forms and item details slide in from the right on desktop. Narrow windows keep full-screen forms, and motion follows the system preference.
-- Unreleased: Wi-Fi Sync shows pairing and paired devices first, displays the QR code in the pairing area, and folds sync settings by default. Component setup, transfer status and receive confirmations remain available.
+- Unreleased: Wi-Fi Sync uses a Material 3 Expressive device list and connected pairing buttons. QR codes, the pairing link field and sync settings open on demand. Component setup, transfer status and receive confirmations remain available.
 
 - Unreleased: Bitwarden connection actions are reachable by scrolling in narrow windows with large text. Tab reaches the Bitwarden and KeePass dialog footers. Tighten the locked toolbar layout and unlock copy, and improve settings disclosures, narrow Steam details and SSH results.
 

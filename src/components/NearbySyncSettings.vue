@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import QRCode from 'qrcode';
 import { parseNearbyHotspotInvitation } from '../nearby/hotspot-invitation';
 import { nativeInstallerBrowser } from '../runtime/browser-platform';
@@ -31,6 +31,7 @@ watch(invitation, value => { hotspotExpires = parseNearbyHotspotInvitation(value
 const helperChecked = ref(false);
 const setupOpen = ref(false), helperAvailable = ref(false), setupCopied = ref(false);
 const invitationInput = ref<HTMLTextAreaElement>();
+const linkEntryOpen = ref(false);
 const extensionId = chrome.runtime.id;
 const helperDownload = chrome.runtime.getURL('nearby-helper/monica-wifi-windows-x64.zip');
 const setupCommand = `powershell -NoProfile -ExecutionPolicy Bypass -File .\\install-wifi.ps1 -${nativeInstallerBrowser()}ExtensionId ${extensionId}`;
@@ -46,6 +47,18 @@ async function enterInvitation() {
   const text = invitation.value;
   cancel(); await connect(); invitation.value = text;
   invitationInput.value?.focus();
+}
+async function toggleLinkEntry() {
+  if (view.value.phase === 'pairing') {
+    linkEntryOpen.value = true;
+    await enterInvitation();
+    return;
+  }
+  linkEntryOpen.value = !linkEntryOpen.value;
+  if (linkEntryOpen.value) {
+    await nextTick();
+    invitationInput.value?.focus();
+  }
 }
 let client: NearbyManagerClient | undefined, disposed = false, generation = 0, timer: ReturnType<typeof setTimeout> | undefined;
 let nextAutomatic = 0, automaticCursor = 0, searchStarted = 0, waitingStarted = 0, pendingEndpoint: NearbyEndpoint | undefined;
@@ -281,56 +294,22 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); window.removeEventList
       </div>
     </section>
 
-    <div v-if="preferences" class="nearby-workspace">
-      <section class="nearby-work-card nearby-pair" aria-labelledby="nearby-pair">
-        <header class="nearby-section-head nearby-work-heading">
-          <M3eIconBadge tone="primary" size="48px" icon-size="24px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="qr_code_2" /></M3eIconBadge>
-          <div>
-            <h2 id="nearby-pair">{{ tr('配对新设备') }}</h2>
-            <p class="supporting">{{ tr('粘贴另一台设备的邀请，或让对方扫描本机邀请。') }}</p>
-          </div>
-        </header>
-        <div class="nearby-actions">
-          <m3e-button variant="filled" :disabled="!editable || preferences.peers.length>=8" @click="pair(false)"><m3e-icon slot="icon" name="qr_code_2" aria-hidden="true" />{{ tr('显示本机邀请') }}</m3e-button>
-          <m3e-button v-if="view.phase==='pairing'" variant="text" :disabled="busy" @click="enterInvitation">{{ tr('改为输入配对链接') }}</m3e-button>
-        </div>
-        <div v-if="view.pairing?.invitations.length" class="nearby-invitation-card">
-          <div v-if="qr" class="nearby-qr-frame"><img :src="qr" width="148" height="148" :alt="tr('本次配对邀请二维码')" /></div>
-          <div class="nearby-invitation-copy">
-            <label class="nearby-field-label"><span>{{ tr('本次配对邀请') }}</span><textarea readonly :value="view.pairing.invitations[0]" rows="3" :aria-label="tr('本次配对邀请')" spellcheck="false" /></label>
-            <div class="nearby-actions"><m3e-button variant="tonal" @click="copyInvitation"><m3e-icon slot="icon" name="content_copy" aria-hidden="true" />{{ copied ? tr('已复制') : tr('复制邀请') }}</m3e-button></div>
-            <small>{{ tr('邀请仅供可信设备使用。取消或离开页面后失效。') }}</small>
-          </div>
-        </div>
-        <div class="nearby-join-form">
-          <m3e-form-field v-field-label variant="filled" hide-subscript="always" class="nearby-filled-field">
-            <label slot="label">{{ tr('配对邀请') }}</label>
-            <textarea ref="invitationInput" v-model="invitation" :disabled="!connected || busy || !!recovery" rows="2" maxlength="1100" autocomplete="off" spellcheck="false" :aria-label="tr('配对邀请')" />
-          </m3e-form-field>
-          <div v-if="hotspot" class="nearby-hotspot-card" data-nearby-hotspot>
-            <p class="supporting">{{ tr('请先在系统 Wi-Fi 设置中连接以下热点，再点击连接设备。浏览器无法自动加入热点；邀请会在取消、锁定、离开页面或超时后清除。') }}</p>
-            <p class="nearby-hotspot-line">{{ tr('热点名称') }}：<strong>{{ hotspot.ssid }}</strong></p>
-            <p class="nearby-hotspot-line">{{ tr('热点密码') }}：<code>{{ hotspot.passphrase }}</code></p>
-          </div>
-          <m3e-button variant="tonal" :disabled="!editable || !invitation.trim()" @click="pair(true)">{{ tr('连接设备') }}</m3e-button>
-        </div>
-      </section>
-      <section class="nearby-work-card nearby-devices" aria-labelledby="nearby-peers">
-        <header class="nearby-section-head nearby-work-heading">
-          <M3eIconBadge v-if="preferences.peers.length" tone="secondary" size="48px" icon-size="24px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="devices" /></M3eIconBadge>
-          <h2 id="nearby-peers">{{ tr('已配对设备') }}</h2>
-          <span v-if="preferences.peers.length" class="nearby-count-pill" aria-hidden="true">{{ preferences.peers.length }}</span>
-        </header>
-        <div v-if="!preferences.peers.length" class="nearby-empty-devices">
-          <M3eIconBadge tone="secondary" size="64px" icon-size="30px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="devices" /></M3eIconBadge>
-          <p class="supporting">{{ tr('先配对设备，再开始同步。') }}</p>
-        </div>
-        <div v-else class="nearby-rows">
-          <div v-for="peer in preferences.peers" :key="peer.deviceId" class="nearby-row peer-row">
-            <m3e-icon class="peer-row-icon" name="devices" aria-hidden="true" />
-            <div><strong>{{ peer.name || tr('Monica 设备') }}</strong><small>{{ discovered.some(row=>row.deviceId===peer.deviceId) ? tr('附近可连接') : tr('等待另一端开启同步') }} · {{ peer.lastSyncedAt ? new Date(peer.lastSyncedAt).toLocaleString() : tr('尚未同步') }}</small></div>
-            <m3e-button variant="tonal" :disabled="!editable" :data-nearby-sync="peer.deviceId" @click="sync(peer.deviceId)">{{ tr('同步') }}</m3e-button>
-            <m3e-icon-button :disabled="!editable" :aria-label="tr('移除设备 {0}',{0:peer.name})" @click="forgetId = peer.deviceId"><m3e-icon name="link_off" /></m3e-icon-button>
+    <section v-if="preferences" class="nearby-device-section" aria-labelledby="nearby-peers">
+      <header class="nearby-device-header">
+        <h2 id="nearby-peers">{{ tr('已配对设备') }} <span v-if="preferences.peers.length" class="nearby-count-pill">{{ preferences.peers.length }}</span></h2>
+        <m3e-button v-if="preferences.peers.length" variant="text" :disabled="!editable" @click="discover">{{ searching ? tr('正在查找…') : tr('查找附近设备') }}</m3e-button>
+      </header>
+      <m3e-list variant="segmented" class="nearby-device-list" aria-labelledby="nearby-peers">
+        <m3e-list-item v-if="!preferences.peers.length" class="nearby-empty-row">
+          <M3eIconBadge slot="leading" tone="secondary" size="40px" icon-size="22px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="devices" /></M3eIconBadge>
+          <strong>{{ tr('暂无配对设备') }}</strong>
+          <span slot="supporting-text">{{ tr('先配对设备，再开始同步。') }}</span>
+        </m3e-list-item>
+        <m3e-list-item v-for="peer in preferences.peers" :key="peer.deviceId" class="peer-row">
+          <M3eIconBadge slot="leading" :tone="discovered.some(row=>row.deviceId===peer.deviceId) ? 'primary' : 'secondary'" size="40px" icon-size="22px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="devices" /></M3eIconBadge>
+          <strong>{{ peer.name || tr('Monica 设备') }}</strong>
+          <div slot="supporting-text" class="nearby-peer-details">
+            <span>{{ discovered.some(row=>row.deviceId===peer.deviceId) ? tr('附近可连接') : tr('等待另一端开启同步') }} · {{ peer.lastSyncedAt ? new Date(peer.lastSyncedAt).toLocaleString() : tr('尚未同步') }}</span>
             <div v-if="forgetId===peer.deviceId" class="forget">
               <span>{{ tr('移除后需要重新配对，密码库内容保持原样。') }}</span>
               <div class="forget-actions">
@@ -339,13 +318,38 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); window.removeEventList
               </div>
             </div>
           </div>
+          <div slot="trailing" class="nearby-peer-actions">
+            <m3e-icon-button variant="tonal" :disabled="!editable" :data-nearby-sync="peer.deviceId" :aria-label="tr('同步')" :title="tr('同步')" @click="sync(peer.deviceId)"><m3e-icon name="sync" aria-hidden="true" /></m3e-icon-button>
+            <m3e-icon-button :disabled="!editable" :aria-label="tr('移除设备 {0}',{0:peer.name})" :title="tr('移除设备 {0}',{0:peer.name})" @click="forgetId = peer.deviceId"><m3e-icon name="link_off" aria-hidden="true" /></m3e-icon-button>
+          </div>
+        </m3e-list-item>
+      </m3e-list>
+      <small v-if="discovered.length" class="nearby-found-pill">{{ tr('找到 {0} 台已配对设备',{0:discovered.length}) }}</small>
+      <m3e-button-group variant="connected" size="medium" class="nearby-pair-actions" :aria-label="tr('配对新设备')">
+        <m3e-button variant="filled" :disabled="!editable || preferences.peers.length>=8" @click="pair(false)"><m3e-icon slot="icon" name="qr_code_2" aria-hidden="true" />{{ tr('显示本机邀请') }}</m3e-button>
+        <m3e-button variant="tonal" :disabled="busy" :aria-expanded="linkEntryOpen" aria-controls="nearby-link-entry" @click="toggleLinkEntry">{{ view.phase==='pairing' ? tr('改为输入配对链接') : tr('输入配对链接') }}</m3e-button>
+      </m3e-button-group>
+      <div v-if="view.pairing?.invitations.length" class="nearby-invitation-card">
+        <div v-if="qr" class="nearby-qr-frame"><img :src="qr" width="148" height="148" :alt="tr('本次配对邀请二维码')" /></div>
+        <div class="nearby-invitation-copy">
+          <label class="nearby-field-label"><span>{{ tr('本次配对邀请') }}</span><textarea readonly :value="view.pairing.invitations[0]" rows="3" :aria-label="tr('本次配对邀请')" spellcheck="false" /></label>
+          <div class="nearby-actions"><m3e-button variant="tonal" @click="copyInvitation"><m3e-icon slot="icon" name="content_copy" aria-hidden="true" />{{ copied ? tr('已复制') : tr('复制邀请') }}</m3e-button></div>
+          <small>{{ tr('邀请仅供可信设备使用。取消或离开页面后失效。') }}</small>
         </div>
-        <div v-if="preferences.peers.length" class="nearby-actions">
-          <m3e-button variant="tonal" :disabled="!editable" @click="discover">{{ searching ? tr('正在查找…') : tr('查找附近设备') }}</m3e-button>
-          <small v-if="discovered.length" class="nearby-found-pill">{{ tr('找到 {0} 台已配对设备',{0:discovered.length}) }}</small>
+      </div>
+      <div v-show="linkEntryOpen" id="nearby-link-entry" class="nearby-join-form">
+        <m3e-form-field v-field-label variant="filled" hide-subscript="always" class="nearby-filled-field">
+          <label slot="label">{{ tr('配对邀请') }}</label>
+          <textarea ref="invitationInput" v-model="invitation" :disabled="!connected || busy || !!recovery" rows="2" maxlength="1100" autocomplete="off" spellcheck="false" :aria-label="tr('配对邀请')" />
+        </m3e-form-field>
+        <div v-if="hotspot" class="nearby-hotspot-card" data-nearby-hotspot>
+          <p class="supporting">{{ tr('请先在系统 Wi-Fi 设置中连接以下热点，再点击连接设备。浏览器无法自动加入热点；邀请会在取消、锁定、离开页面或超时后清除。') }}</p>
+          <p class="nearby-hotspot-line">{{ tr('热点名称') }}：<strong>{{ hotspot.ssid }}</strong></p>
+          <p class="nearby-hotspot-line">{{ tr('热点密码') }}：<code>{{ hotspot.passphrase }}</code></p>
         </div>
-      </section>
-    </div>
+        <m3e-button variant="tonal" :disabled="!editable || !invitation.trim()" @click="pair(true)">{{ tr('连接设备') }}</m3e-button>
+      </div>
+    </section>
 
     <section v-if="(view.phase !== 'idle' && !error) || searching || busy" class="nearby-panel nearby-progress" aria-labelledby="nearby-status">
       <header class="nearby-section-head">
@@ -422,33 +426,37 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); window.removeEventList
 .nearby-settings p { margin: 0; line-height: 1.5; }
 .supporting, small { color: var(--md-sys-color-on-surface-variant); font-size: .8rem; line-height: 1.45; }
 
-.nearby-workspace { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 14px; }
-.nearby-work-card {
-  display: grid;
-  align-content: start;
-  gap: 16px;
+.nearby-device-section { display: grid; gap: 12px; min-width: 0; }
+.nearby-device-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; min-width: 0; }
+.nearby-device-header h2 { margin: 0; min-width: 0; display: flex; align-items: center; gap: 8px; font-size: 1.24rem; line-height: 1.3; font-weight: 600; }
+.nearby-device-list {
   min-width: 0;
-  padding: clamp(14px, 2.2vw, 24px);
-  border-radius: 28px;
-  background: var(--md-sys-color-surface-container);
-  color: var(--md-sys-color-on-surface);
+  padding: 0;
+  --m3e-segmented-list-segment-gap: 4px;
+  --m3e-segmented-list-container-shape: 24px;
+  --m3e-segmented-list-item-container-shape: 6px;
+  --m3e-segmented-list-item-container-color: var(--md-sys-color-surface-container);
 }
-.nearby-pair {
-  container: nearby-pair / inline-size;
-  background: color-mix(in srgb, var(--md-sys-color-secondary-container) 65%, var(--md-sys-color-surface));
+.nearby-device-list > m3e-list-item {
+  min-width: 0;
+  --m3e-list-item-leading-space: 14px;
+  --m3e-list-item-trailing-space: 10px;
+  --m3e-list-item-between-space: 10px;
+  --m3e-list-item-two-line-height: max(68px, calc(2.5rem + 24px));
+  --m3e-list-item-three-line-height: max(86px, calc(3.75rem + 24px));
 }
-.nearby-work-heading { min-height: 48px; }
-.nearby-work-heading > div { min-width: 0; }
-.nearby-work-card .nearby-work-heading h2 { font-size: 1.28rem; line-height: 1.25; letter-spacing: -.015em; }
-.nearby-work-heading .supporting { margin-top: 4px; }
-.nearby-join-form { display: grid; gap: 8px; min-width: 0; }
+.nearby-device-list strong { font-size: .975rem; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.nearby-peer-details { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.nearby-peer-actions { display: flex; gap: 4px; }
+.nearby-peer-actions m3e-icon-button { --m3e-icon-button-icon-size: 20px; }
+.nearby-device-section > m3e-button-group { justify-self: start; max-width: 100%; }
+.nearby-device-section > .nearby-found-pill { justify-self: start; }
+.nearby-join-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; min-width: 0; }
 .nearby-join-form > m3e-button { justify-self: start; }
-.nearby-filled-field { min-width: 0; --m3e-form-field-container-color: var(--md-sys-color-surface-container-lowest); --m3e-form-field-container-shape: 16px; }
+.nearby-join-form:has(.nearby-hotspot-card) { grid-template-columns: minmax(0, 1fr); }
+.nearby-filled-field { min-width: 0; --m3e-form-field-container-color: var(--md-sys-color-surface-container); --m3e-form-field-container-shape: 16px; }
 .nearby-filled-field :is(textarea, input) { min-width: 0; overflow-wrap: anywhere; }
 .nearby-filled-field textarea { resize: vertical; }
-.nearby-devices .peer-row { background: var(--md-sys-color-surface-container-low); }
-.nearby-devices:has(.nearby-empty-devices) { grid-template-rows: auto 1fr; }
-.nearby-empty-devices { display: grid; justify-items: center; align-self: center; gap: 12px; padding: 8px 0; text-align: center; }
 .nearby-connection { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px 16px; padding: 0 8px; min-width: 0; }
 .nearby-connection-copy { min-width: 0; overflow-wrap: anywhere; }
 .nearby-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
@@ -472,19 +480,15 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); window.removeEventList
 .nearby-invitation-copy { min-width: 0; display: grid; align-content: start; gap: 8px; }
 .nearby-invitation-card { grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); }
 
-@container nearby-pair (min-width: 24rem) {
-  .nearby-join-form:not(:has(.nearby-hotspot-card)) { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
-}
 @container nearby-ui (max-width: 43rem) {
-  .nearby-workspace, .nearby-preference-fields { grid-template-columns: minmax(0, 1fr); }
+  .nearby-preference-fields { grid-template-columns: minmax(0, 1fr); }
 }
 @container nearby-ui (max-width: 28rem) {
-  .nearby-work-card { border-radius: 24px; }
-  .nearby-empty-devices { justify-items: start; padding: 0; text-align: start; }
-  .nearby-empty-devices > .m3e-icon-badge { display: none; }
+  .nearby-join-form, .nearby-device-name { grid-template-columns: minmax(0, 1fr); }
   .nearby-connection { padding: 0 4px; }
-  .nearby-device-name { grid-template-columns: minmax(0, 1fr); }
   .nearby-device-name > m3e-button { justify-self: start; }
+  .nearby-device-list > m3e-list-item { --m3e-list-item-leading-space: 10px; --m3e-list-item-trailing-space: 6px; --m3e-list-item-between-space: 7px; }
+  .peer-row > [slot="leading"] { display: none; }
 }
 
 .nearby-error-banner {
@@ -597,10 +601,6 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); window.removeEventList
 .toggle-row > div { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .toggle-row strong { font-size: .9rem; font-weight: 600; }
 .toggle-row small, .peer-row small { display: block; }
-.peer-row { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto auto; gap: 10px; align-items: center; }
-.peer-row-icon { color: var(--md-sys-color-primary); --m3e-icon-size: 20px; }
-.peer-row > div { min-width: 0; display: grid; gap: 2px; }
-.peer-row strong { font-size: .9rem; font-weight: 600; overflow-wrap: anywhere; }
 .forget {
   grid-column: 1 / -1;
   display: flex;
@@ -713,8 +713,6 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); window.removeEventList
 
 @media (max-width: 520px) {
   .nearby-panel { padding: 12px; }
-  .peer-row { grid-template-columns: minmax(0, 1fr) auto auto; }
-  .peer-row-icon { display: none; }
   .nearby-actions m3e-button { flex: 1 1 auto; }
 }
 </style>

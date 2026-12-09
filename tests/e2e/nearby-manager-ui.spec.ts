@@ -50,6 +50,7 @@ test("nearby sync page pairs through the background owner and explains a missing
     const encode = (text: string) => Buffer.from(text).toString('base64url');
     const hotspot = `monica-hotspot:1:${encode('Monica synthetic')}:${encode('synthetic-only')}:${encode(lan)}`;
     const invitation = page.getByRole('textbox', { name: '配对邀请', exact: true });
+    await page.getByRole('button', { name: '输入配对链接', exact: true }).click();
     await invitation.fill(hotspot);
     await expect(page.locator('[data-nearby-hotspot]')).toContainText('浏览器无法自动加入热点');
     await expect(page.locator('[data-nearby-hotspot]')).toContainText('Monica synthetic');
