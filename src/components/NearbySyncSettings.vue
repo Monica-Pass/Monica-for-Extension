@@ -238,35 +238,20 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); window.removeEventList
 
 <template>
   <section class="nearby-settings" :aria-label="tr('Wi-Fi 同步')" data-nearby-settings>
-    <div class="nearby-intro">
-      <M3eIconBadge tone="primary" size="36px" icon-size="20px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="wifi" /></M3eIconBadge>
-      <div class="nearby-intro-copy">
-        <p class="supporting">{{ tr('附近设备自动同步需要保持本页打开并连接本机通信组件。离开页面、锁库或断开组件后暂停；再次打开后恢复检查。') }}</p>
-        <p class="supporting">{{ tr('通过同一 Wi-Fi 或局域网加密同步选定密码库。云端密码源仍使用各自的同步设置。') }}</p>
-      </div>
-    </div>
-
-    <div class="nearby-overview-block">
-      <ol class="nearby-steps" data-nearby-steps>
-        <li :class="{ 'is-done': helperChecked }">
-          <strong>{{ tr('安装并检测通信组件') }}</strong>
-          <p role="status">{{ helperChecked ? tr('通信组件已响应，可以继续配对。') : tr('尚未检测通信组件。安装后点击检测，查找附近设备。') }}</p>
-          <m3e-button variant="tonal" :disabled="busy || searching || active" @click="checkConnection">{{ tr('检测连接并查找设备') }}</m3e-button>
-        </li>
-        <li :class="{ 'is-done': Boolean(preferences?.peers.length) }">
-          <strong>{{ tr('配对设备') }}</strong>
-          <p>{{ preferences?.peers.length ? tr('已配对 {0} 台设备', {0: preferences.peers.length}) : tr('在下方显示邀请，或输入另一台设备的邀请。') }}</p>
-        </li>
-        <li :class="{ 'is-done': view.phase === 'completed' && view.kind === 'sync' }">
-          <strong>{{ tr('同步与接收') }}</strong>
-          <p>{{ view.phase === 'completed' && view.kind === 'sync' ? tr('本次同步已完成。') : tr('配对后选择设备开始同步；接收前核对并确认内容。') }}</p>
-        </li>
-      </ol>
+    <section class="nearby-connection" aria-labelledby="nearby-helper-title" data-nearby-connection>
+      <header class="nearby-section-head">
+        <M3eIconBadge :tone="helperChecked ? 'primary' : 'surface'" size="36px" icon-size="20px" :animate-on-hover="false" aria-hidden="true"><m3e-icon :name="helperChecked ? 'check_circle' : 'wifi'" /></M3eIconBadge>
+        <div class="nearby-connection-copy">
+          <h2 id="nearby-helper-title">{{ tr('本机通信组件') }}</h2>
+          <p class="supporting" role="status">{{ helperChecked ? tr('通信组件已响应，可以继续配对。') : tr('尚未检测通信组件。') }}</p>
+        </div>
+      </header>
       <div class="nearby-toolbar">
+        <m3e-button variant="tonal" :disabled="busy || searching || active" @click="checkConnection">{{ tr('检测连接并查找设备') }}</m3e-button>
         <m3e-button variant="text" @click="showSetup"><m3e-icon slot="icon" name="settings" aria-hidden="true" />{{ tr('配置本机通信组件') }}</m3e-button>
         <m3e-button v-if="!connected" variant="filled" :disabled="busy" @click="connect"><m3e-icon slot="icon" name="refresh" aria-hidden="true" />{{ tr('重新连接') }}</m3e-button>
       </div>
-    </div>
+    </section>
 
     <p v-if="error" class="form-error nearby-error-banner" role="alert"><m3e-icon name="error" aria-hidden="true" /><span>{{ error }}</span></p>
 
@@ -318,7 +303,7 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); window.removeEventList
             </component>
           </m3e-form-field>
           <div class="nearby-row toggle-row"><div><strong id="nearby-incremental-label">{{ tr('只同步新增和修改') }}</strong><small>{{ tr('开启后，本机的删除和清空回收站只保留在本机，不会发送到另一端；另一端删除的内容仍会正常应用。') }}</small></div><m3e-switch :checked.prop="preferences.incrementalOnly" :disabled="!editable" aria-labelledby="nearby-incremental-label" @beforeinput.prevent="change({kind:'preferences',incrementalOnly:!preferences.incrementalOnly})" /></div>
-          <div v-if="!props.receiveOnly" class="nearby-row toggle-row"><div><strong id="nearby-auto-label">{{ tr('页面打开时自动同步') }}</strong><small>{{ tr('锁定密码库或离开此页面后停止。') }}</small></div><m3e-switch :checked.prop="preferences.enabled" :disabled="!editable" aria-labelledby="nearby-auto-label" @beforeinput.prevent="change({kind:'preferences',enabled:!preferences.enabled,intervalSeconds:preferences.intervalSeconds || 300})" /></div>
+          <div v-if="!props.receiveOnly" class="nearby-row toggle-row"><div><strong id="nearby-auto-label">{{ tr('页面打开时自动同步') }}</strong><small id="nearby-auto-description">{{ tr('锁定密码库或离开此页面后停止。') }}</small></div><m3e-switch :checked.prop="preferences.enabled" :disabled="!editable" aria-labelledby="nearby-auto-label" aria-describedby="nearby-auto-description" @beforeinput.prevent="change({kind:'preferences',enabled:!preferences.enabled,intervalSeconds:preferences.intervalSeconds || 300})" /></div>
           <m3e-form-field v-if="preferences.enabled && !props.receiveOnly" v-field-label variant="filled" hide-subscript="always" class="nearby-row nearby-select-row"><label slot="label">{{ tr('同步间隔') }}</label><component :is="materialSelectTag" :disabled="!editable" :aria-label="tr('同步间隔')" @change="change({kind:'preferences',intervalSeconds:Number(value($event))})"><component v-for="seconds in [0,60,300,900,3600]" :key="seconds" :is="materialOptionTag" :value="String(seconds)" :selected.prop="preferences.intervalSeconds === seconds">{{ seconds ? tr('{0} 分钟',{0:seconds/60}) : tr('手动') }}</component><component v-if="![0,60,300,900,3600].includes(preferences.intervalSeconds)" :is="materialOptionTag" :value="String(preferences.intervalSeconds)" :selected.prop="true">{{ tr('{0} 秒',{0:preferences.intervalSeconds}) }}</component></component></m3e-form-field>
         </div>
       </section>
@@ -329,7 +314,7 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); window.removeEventList
           <h2 id="nearby-peers">{{ tr('已配对设备') }}</h2>
           <span class="nearby-count-pill" :class="{ 'has-items': preferences.peers.length }" aria-hidden="true">{{ preferences.peers.length }}</span>
         </header>
-        <p v-if="!preferences.peers.length" class="nearby-empty-hint supporting">{{ tr('先在两端完成一次配对，再同步密码库。') }}</p>
+        <p v-if="!preferences.peers.length" class="nearby-empty-hint supporting">{{ tr('先配对设备，再开始同步。') }}</p>
         <div v-else class="nearby-rows">
           <div v-for="peer in preferences.peers" :key="peer.deviceId" class="nearby-row peer-row">
             <m3e-icon class="peer-row-icon" name="devices" aria-hidden="true" />
@@ -356,7 +341,7 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); window.removeEventList
           <M3eIconBadge tone="tertiary" size="34px" icon-size="18px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="qr_code_2" /></M3eIconBadge>
           <h2 id="nearby-pair">{{ tr('配对新设备') }}</h2>
         </header>
-        <p class="supporting">{{ tr('在 Android 的附近设备同步页面显示配对邀请，复制完整邀请到此处；也可让 Android 扫描本机邀请。配对过程仅建立信任，随后点击同步才传输内容。') }}</p>
+        <p class="supporting">{{ tr('粘贴另一台设备的邀请，或让对方扫描本机邀请。') }}</p>
         <div class="nearby-pair-well">
           <label class="nearby-field-label"><span>{{ tr('配对邀请') }}</span><textarea ref="invitationInput" v-model="invitation" :disabled="!connected || busy || !!recovery" rows="2" maxlength="1100" autocomplete="off" spellcheck="false" :aria-label="tr('配对邀请')" /></label>
           <div v-if="hotspot" class="nearby-hotspot-card" data-nearby-hotspot>
@@ -420,48 +405,18 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); window.removeEventList
 .nearby-settings p { margin: 0; line-height: 1.5; }
 .supporting, small { color: var(--md-sys-color-on-surface-variant); font-size: .8rem; line-height: 1.45; }
 
-.nearby-intro {
+.nearby-connection {
   display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 12px 14px;
-  border-radius: 18px;
-  background: var(--md-sys-color-surface-container-low, var(--app-surface-low));
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  padding: 14px;
+  border-radius: 20px;
   min-width: 0;
+  background: var(--md-sys-color-surface-container, var(--app-surface-mid));
 }
-.nearby-intro-copy { display: grid; gap: 4px; min-width: 0; }
-
-.nearby-overview-block { display: grid; gap: 10px; min-width: 0; }
-.nearby-steps {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 3px;
-  margin: 0;
-  padding: 0;
-  list-style-position: inside;
-  min-width: 0;
-}
-.nearby-steps li {
-  min-width: 0;
-  padding: 12px 14px;
-  border-radius: 6px;
-  background: var(--md-sys-color-surface-container-low, var(--app-surface-low));
-  overflow-wrap: anywhere;
-  font-size: .82rem;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.nearby-steps li:first-child { border-start-start-radius: 18px; border-end-start-radius: 18px; }
-.nearby-steps li:last-child { border-start-end-radius: 18px; border-end-end-radius: 18px; }
-.nearby-steps li.is-done {
-  background: var(--md-sys-color-secondary-container);
-  color: var(--md-sys-color-on-secondary-container);
-}
-.nearby-steps li.is-done p { color: inherit; opacity: .88; }
-.nearby-steps li strong { font-size: .86rem; font-weight: 600; }
-.nearby-steps p { margin: 0 0 6px; color: var(--md-sys-color-on-surface-variant); font-size: .78rem; line-height: 1.45; }
-.nearby-steps li > m3e-button { align-self: flex-start; margin-top: auto; }
+.nearby-connection-copy { min-width: 0; overflow-wrap: anywhere; }
 .nearby-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 
 .nearby-error-banner {
@@ -728,12 +683,8 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); window.removeEventList
 .nearby-settings :disabled { opacity: .6; }
 
 @media (max-width: 680px) {
-  .nearby-steps { grid-template-columns: minmax(0, 1fr); }
-  .nearby-steps li:first-child { border-radius: 18px 18px 6px 6px; }
-  .nearby-steps li:last-child { border-radius: 6px 6px 18px 18px; }
 }
 @media (max-width: 520px) {
-  .nearby-intro { flex-direction: column; padding: 12px; }
   .nearby-pair-well, .nearby-panel { padding: 12px; }
   .peer-row { grid-template-columns: minmax(0, 1fr) auto auto; }
   .peer-row-icon { display: none; }

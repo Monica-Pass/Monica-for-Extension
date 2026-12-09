@@ -116,11 +116,7 @@ for (const completedKind of ['pairing', 'sync'] as const) test(`Wi-Fi ${complete
     await page.getByRole('button', { name: '设置与备份', exact: true }).click();
     await page.locator('[data-settings-entry="wifi-sync"]').click();
     await page.getByRole('button', { name: '显示本机邀请', exact: true }).click();
-    await expect(page.locator('[data-nearby-phase]')).toContainText(completedKind === 'pairing' ? '配对成功，尚未同步数据' : '同步完成');
-    if (completedKind === 'pairing') {
-      await expect(page.locator('[data-nearby-steps]')).not.toContainText('本次同步已完成。');
-      await expect(page.locator('[data-nearby-steps] li').nth(2)).toContainText('配对后选择设备开始同步');
-    } else await expect(page.locator('[data-nearby-steps] li').nth(2)).toContainText('本次同步已完成。');
+    await expect(page.locator('[data-nearby-phase]')).toHaveText(completedKind === 'pairing' ? '配对成功，尚未同步数据' : '同步完成');
     const items = await page.evaluate(() => chrome.runtime.sendMessage({ type: 'VAULT_LIST_ITEMS' }));
     expect(items).toMatchObject({ ok: true, data: [] });
   } finally { await context.close(); }

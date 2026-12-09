@@ -49,9 +49,29 @@ m3e-theme > * {
   color: var(--md-sys-color-on-surface);
 }
 
-#root .sidebar {
-  background: var(--md-sys-color-surface-container-low);
-  border-inline-end: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent);
+:root #root {
+  --app-drawer-width: clamp(248px, 15.75rem, 360px);
+}
+
+#root .shell > .sidebar {
+  background: var(--md-sys-color-surface-container);
+  border: 0;
+}
+
+#root .sidebar .sidebar-brand {
+  min-height: 58px;
+  margin-block-end: 4px;
+  padding-block: 4px 8px;
+}
+
+#root .sidebar nav {
+  gap: 4px;
+  padding-block: 2px 8px;
+}
+
+#root .sidebar .nav-item {
+  min-height: 44px;
+  padding-block: 6px;
 }
 
 #root .sidebar-brand .sidebar-wordmark,
@@ -70,15 +90,16 @@ m3e-theme > * {
   color: var(--md-sys-color-on-surface-variant);
 }
 
-#root .sidebar .nav-title {
+#root .sidebar nav .nav-title {
   font: 600 0.72rem/1.35 var(--font-ui);
   letter-spacing: 0.03em;
-  color: var(--md-sys-color-on-surface-variant);
-  padding: 6px 12px 4px;
+  color: var(--md-sys-color-primary);
+  margin: 0;
+  padding: 4px 12px 2px;
 }
 
-#root .sidebar nav section + section {
-  margin-top: 2px;
+#root .sidebar nav section {
+  gap: 0;
 }
 
 #root .nav-item {
@@ -137,8 +158,10 @@ m3e-theme > * {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--md-sys-color-error) 22%, transparent);
 }
 
-#root .sidebar-footer {
-  border-top-color: color-mix(in srgb, var(--md-sys-color-outline-variant) 65%, transparent);
+#root .sidebar .sidebar-footer {
+  border: 0;
+  padding-block-start: 8px;
+  gap: 6px;
 }
 
 #root .local-badge {
@@ -159,8 +182,66 @@ m3e-theme > * {
   justify-content: flex-end;
 }
 
-#root .appbar-search {
-  --m3e-search-bar-container-color: var(--md-sys-color-surface-container-high);
+#root .page-appbar {
+  min-height: 64px;
+  padding-block: 8px;
+}
+
+#root .page-appbar .appbar-search {
+  --m3e-search-bar-container-height: clamp(44px, 3rem, 72px);
+  --m3e-search-bar-container-color: var(--md-sys-color-surface-container);
+  --m3e-search-bar-icon-size: 22px;
+  --m3e-search-bar-leading-space: 16px;
+  --m3e-search-bar-trailing-space: 12px;
+  --m3e-search-bar-leading-actions-trailing-space: 12px;
+}
+
+/* Keep heading, result count and selection in one visual row when they fit.
+   Narrow and enlarged layouts retain the normal reading and tab order. */
+@container manager-content (min-width: 48rem) {
+  #root .page-view:has(> .page-heading):has(> .vault-browse-bar) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) fit-content(46%);
+    column-gap: 16px;
+    align-items: start;
+  }
+  #root .page-view:has(> .page-heading):has(> .vault-browse-bar) > :not(.page-heading, .vault-browse-bar) {
+    grid-column: 1 / -1;
+  }
+  #root .page-view:has(> .vault-browse-bar) > .page-heading {
+    grid-area: 1 / 1;
+    padding-block: 12px;
+  }
+  #root .page-view:has(> .page-heading) > .vault-browse-bar {
+    grid-area: 1 / 2;
+    align-self: end;
+    margin-block-end: 8px;
+  }
+}
+
+@container manager-content (max-width: 38rem) {
+  #root .page-appbar .appbar-actions {
+    gap: 6px;
+  }
+  #root .page-appbar .appbar-actions .appbar-filter {
+    flex: 0 1 auto;
+    min-width: 44px;
+    --m3e-button-leading-space: 8px;
+    --m3e-button-trailing-space: 8px;
+    --m3e-button-icon-label-space: 4px;
+    --m3e-button-icon-size: 18px;
+  }
+  #root .page-appbar .appbar-actions .create-split {
+    flex: 0 1 auto;
+    max-width: 100%;
+  }
+  #root .page-appbar .appbar-actions .create-split .appbar-create {
+    --m3e-button-leading-space: 8px;
+    --m3e-button-trailing-space: 8px;
+    --m3e-button-small-leading-space: 8px;
+    --m3e-button-small-trailing-space: 8px;
+    --m3e-button-icon-label-space: 4px;
+  }
 }
 
 #root .page-heading h1 {
@@ -194,8 +275,8 @@ m3e-theme > * {
   margin: 0 0 10px;
   padding: 6px 10px;
   border-radius: 18px;
-  background: color-mix(in srgb, var(--md-sys-color-secondary-container) 48%, var(--md-sys-color-surface-container-low));
-  border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 48%, transparent);
+  background: var(--md-sys-color-surface-container-low);
+  border: 0;
   min-width: 0;
 }
 
@@ -222,13 +303,13 @@ m3e-theme > * {
   min-height: 44px;
   max-width: 100%;
   padding: 6px 12px;
-  border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent);
+  border: 0;
   border-radius: 999px;
-  background: var(--md-sys-color-surface-container-lowest);
-  color: var(--md-sys-color-on-surface);
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
   font: 500 0.8125rem/1.3 var(--font-ui);
   cursor: pointer;
-  transition: background-color var(--m3e-ease-effects), border-color var(--m3e-ease-effects);
+  transition: background-color var(--m3e-ease-effects), color var(--m3e-ease-effects);
 }
 
 #root .active-filter-chip > span {
@@ -251,6 +332,7 @@ m3e-theme > * {
 
 #root .active-filter-chip:hover {
   background: var(--md-sys-color-surface-container-high);
+  color: var(--md-sys-color-on-surface);
 }
 
 #root .active-filter-chip:focus-visible {
@@ -280,8 +362,7 @@ m3e-theme > * {
 
 #root .vault-list-card .item-card {
   border-radius: 6px;
-  background: var(--md-sys-color-surface-container-lowest);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--md-sys-color-outline-variant) 32%, transparent);
+  box-shadow: none;
   padding: 6px 8px 6px 12px;
   transition:
     border-radius var(--m3e-spring-spatial),
@@ -300,6 +381,11 @@ m3e-theme > * {
 
 #root .vault-list-card .item-card:only-child {
   border-radius: 22px;
+}
+
+#root .vault-list-card .empty-state {
+  border: 0;
+  background: var(--md-sys-color-surface-container-low);
 }
 
 #root .vault-list-card .item-card:is(:hover, :focus-within, .item-card--menu-open) {
@@ -404,6 +490,46 @@ m3e-theme > * {
   background: var(--md-sys-color-surface);
   border-color: color-mix(in srgb, var(--md-sys-color-outline-variant) 70%, transparent);
   box-shadow: var(--app-elevation-dialog);
+}
+
+#root m3e-theme > :is(.workspace-detail-sheet, .workspace-sheet) {
+  --workspace-sheet-inset: 14px;
+  --workspace-sheet-width: min(620px, calc(100vw - 2 * var(--workspace-sheet-inset)));
+  --workspace-sheet-shape: 28px;
+  --workspace-sheet-travel: 36px;
+  --workspace-sheet-enter: 260ms;
+  --workspace-sheet-ease: cubic-bezier(.2, .7, .2, 1);
+  --m3e-dialog-scrim-opacity: 36%;
+}
+
+#root .modal-backdrop.workspace-detail-sheet {
+  overflow-x: clip;
+  background: color-mix(in srgb, var(--md-sys-color-scrim, #000) 36%, transparent);
+  animation: none;
+}
+#root .workspace-detail-sheet > .detail-dialog {
+  background: var(--md-sys-color-surface-container-low);
+}
+@media (min-width: 581px) {
+  #root .modal-backdrop.workspace-detail-sheet { padding: var(--workspace-sheet-inset); place-items: stretch end; }
+  #root .workspace-detail-sheet > .detail-dialog {
+    width: var(--workspace-sheet-width);
+    max-height: none;
+    border-radius: var(--workspace-sheet-shape);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #root .workspace-detail-sheet.dialog-enter-active { transition: opacity var(--workspace-sheet-enter) ease-out; }
+  #root .workspace-detail-sheet.dialog-enter-active > .detail-dialog {
+    transition: transform var(--workspace-sheet-enter) var(--workspace-sheet-ease);
+  }
+  #root .workspace-detail-sheet:is(.dialog-enter-from, .dialog-leave-to) > .detail-dialog {
+    transform: translateX(var(--workspace-sheet-travel));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #root .workspace-detail-sheet:is(.dialog-enter-from, .dialog-leave-to) { opacity: 1; }
+  #root .workspace-detail-sheet:is(.dialog-enter-from, .dialog-leave-to) > .detail-dialog { transform: none; }
 }
 
 #root .detail-heading {
@@ -789,6 +915,7 @@ m3e-theme > * {
 }
 
 @media (forced-colors: active) {
+  #root .workspace-detail-sheet > .detail-dialog { border: 1px solid CanvasText; }
   #root .vault-list-card .item-card.item-selected,
   #root .nav-item.selected {
     outline: 2px solid Highlight;

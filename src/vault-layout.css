@@ -23,7 +23,7 @@
   padding: 6px 8px 6px 12px;
   border: 0;
   border-radius: 4px;
-  background: var(--app-surface);
+  background: color-mix(in srgb, var(--app-bg) 80%, var(--app-selected));
   box-shadow: none;
 }
 #root .vault-list-card .item-card:first-child { border-start-start-radius: 12px; border-start-end-radius: 12px; }

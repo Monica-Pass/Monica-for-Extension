@@ -16,6 +16,13 @@
 - 修复窄窗大字号下 Bitwarden 连接弹窗滚不到提交按钮、Bitwarden 与 KeePass 键盘 Tab 跳过底部操作的问题。工具栏锁定页收紧布局，区分主密码解锁和管理页的 Windows Hello 入口；改善长标题折叠说明、窄窗 Steam 详情和 SSH 生成结果。
 - Make the Bitwarden connection form scroll to its actions in narrow windows with large text and restore normal Tab order in Bitwarden and KeePass. Keep locked toolbar actions near the top and explain that Windows Hello opens the manager. Improve long settings disclosures, narrow Steam details and the SSH generator result.
 
+- 整理管理页的导航、搜索与项目列表。标题和结果操作衔接更紧凑，列表用色面和形状区分分组、悬停与选中，窄窗保留可用的搜索和操作入口。
+- Refine navigation, search and vault lists in the manager. Bring headings and result actions closer together, use tonal surfaces and shape for grouped rows and selection, and keep search and actions usable in narrow windows.
+- 移除列表和设置里重复的简介及更新页的空闲提示；构建标识和扩展 ID 可在「版本详情」展开查看，检查结果和确认提示继续显示。
+- Remove repeated introductions from list and settings pages and the idle update message. Build and extension IDs are available under Version details; update results and confirmations remain visible.
+- 桌面管理页的新建表单和条目详情从右侧平滑展开；窄窗保留全屏表单。Wi‑Fi 同步只显示一个通信组件状态区，保留配对和接收确认。
+- Vault creation forms and item details slide in from the right in the desktop manager. Forms remain full-screen in narrow windows. Wi-Fi Sync shows one connection status and keeps pairing and receive confirmations.
+
 ## 中文
 
 - [1.0.107 发行说明](releases/Monica-Extension-1.0.107.md)

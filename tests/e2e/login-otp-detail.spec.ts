@@ -105,7 +105,7 @@ test("editing an Android legacy binding preserves its selection and an explicit 
   await expect(detail.locator(".totp-code-cell")).toBeVisible();
   await detail.getByRole("button", { name: "编辑", exact: true }).click();
   const editor = dialogContent(manager, { name: "编辑密码", exact: true });
-  await editor.getByRole("button", { name: "两步验证", exact: true }).click();
+  await editor.locator('[data-content-section="两步验证"]').getByRole("button", { name: "两步验证", exact: true }).click();
   await expect(editor.getByRole("combobox", { name: "绑定独立验证器", exact: true })).toHaveJSProperty("value", authenticator.id);
   await chooseOption(editor.getByRole("combobox", { name: "绑定独立验证器", exact: true }), "");
   await expect(editor.getByLabel("内嵌验证码密钥", { exact: true })).toBeVisible();
@@ -193,7 +193,8 @@ for (const linked of [false, true]) {
 }
 
 test("invalid secrets and missing bindings show unavailable, never a copyable placeholder", async ({ manager }) => {
-  const detail = await openLogin(manager, [{ ...login, totpSecret: "not a valid OTP secret!" }]);
+  // Formatting characters can be stripped; use an input with no Base32 symbols.
+  const detail = await openLogin(manager, [{ ...login, totpSecret: "!!!" }]);
   await expect(detail.getByText("不可用", { exact: true })).toBeVisible();
   await expect(detail.locator(".totp-code-cell").getByRole("button", { disabled: false })).toHaveCount(0);
   await detail.getByRole("button", { name: "关闭", exact: true }).click();

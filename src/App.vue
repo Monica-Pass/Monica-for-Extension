@@ -527,7 +527,7 @@ const sshBitwardenFormatHint = computed(() => {
     ? tr('Monica Android 兼容格式（Type 1 + 加密字段）：适用于官方 Bitwarden 与 Vaultwarden。')
     : tr('保存到 Bitwarden 时将使用 Monica Android 兼容格式（Type 1 + 加密字段）。');
 });
-const restoreCurrentPasswordHint = computed(() => protectionMode.value === "master-password" ? tr('替换主密码库时必须验证当前主密码。') : tr('设备密钥模式可留空；后台仍会重新派生密钥并拒绝无效输入。'));
+const restoreCurrentPasswordHint = computed(() => protectionMode.value === "master-password" ? undefined : tr('设备密钥模式可留空解锁。'));
 const keePassProtectionPreview = computed(() => {
   if (keePassKeyFile.value && keePassForm.password) return tr('密码 + 密钥文件');
   if (keePassKeyFile.value) return tr('仅密钥文件');
@@ -1188,9 +1188,14 @@ function sectionTitle(section: Section): string {
   return ({ vault: tr('全部项目'), 'api-tokens': tr('API 密钥'), passwords: tr('登录项'), wallet: tr('钱包与身份'), notes: tr('安全笔记'), totp: tr('动态验证码'), steam: "Steam", passkeys: "Passkey", sends: tr('安全发送'), archive: tr('归档'), trash: tr('回收站'), generator: tr('生成器'), providers: tr('密码源'), settings: tr('设置与备份') } as const)[section];
 }
 
-function sectionDescription(section: Section): string {
-  return ({ vault: tr('浏览当前范围内的全部项目。'), 'api-tokens': tr('管理服务商密钥、访问令牌与补充信息。'), passwords: tr('登录密码只在解锁后显示和编辑。'), wallet: tr('管理证件、账单地址、银行卡与支付账号。'), notes: tr('只管理加密安全笔记，不混入验证码。'), totp: tr('管理 TOTP、HOTP、Yandex、mOTP 和 Steam Guard 验证器。'), steam: tr('管理 Steam 登录批准、交易确认、库存、市场与授权设备。'), passkeys: tr('查看 Passkey 来源与使用状态；私钥始终保持隐藏。'), sends: tr('创建和管理 Bitwarden 文本与文件 Send；内容只在选择后由后台解密。'), archive: tr('归档项目从普通分类、自动填充和 Passkey 候选中隐藏，取消归档后恢复使用。'), trash: tr('已删除的项目可在此恢复，不会自动永久删除。'), generator: tr('使用浏览器加密随机源生成密码、PIN 与密码短语。'), providers: tr('连接 MDBX2、Monica Android WebDAV、KeePass、Bitwarden 或使用本地库。'), settings: tr('管理外观、导入导出与安全边界。') } as const)[section];
-}
+const sectionLead = computed(() => {
+  switch (activeSection.value) {
+    case "passkeys": return tr('查看 Passkey 来源与使用状态；私钥始终保持隐藏。');
+    case "archive": return tr('归档项目从普通分类、自动填充和 Passkey 候选中隐藏，取消归档后恢复使用。');
+    case "trash": return tr('已删除的项目可在此恢复，不会自动永久删除。');
+    default: return "";
+  }
+});
 
 function filterManagerItems(items: VaultItem[]): VaultItem[] {
   return items.filter(matchesManagerFilters);
@@ -3250,7 +3255,7 @@ function errorCode(error: unknown): string | undefined {
           </section>
           <form v-else class="stack auth-form" @submit.prevent="submitAuthForm">
           <button v-if="lifecycle === 'uninitialized'" type="button" class="auth-back" :disabled="authBusy || Boolean(securityBusy) || firstRunImportBusy" @click="chooseFirstRunAction('start')"><m3e-icon name="arrow_back" aria-hidden="true" />{{ tr('返回') }}</button>
-          <div class="login-heading"><h1 class="auth-step-heading" tabindex="-1">{{ lifecycle === 'uninitialized' ? authAction === 'wifi' ? tr('通过 Wi-Fi 导入') : authAction === 'create' ? tr('创建加密密码库') : authAction === 'mdbx' ? tr('打开已有的密码库') : tr('恢复备份') : tr('解锁 Monica') }}</h1><p class="supporting">{{ lifecycle === 'uninitialized' ? (authAction === 'wifi' ? tr('先设置本机保护，再从另一台设备接收。Wi-Fi 导入需要本机通信组件；取消或失败会保留已创建的密码库。') : authAction === 'create' ? tr('主密码可选，也可使用设备密钥。') : authAction === 'mdbx' ? tr('打开已有的 MDBX、KDBX 或完整备份，并同时选择插件保护方式。') : tr('选择备份并核对内容，再确认恢复。原文件会保留。')) : protectionMode === 'device-key' ? tr('设备密钥模式可留空解锁。') : tr('输入主密码解锁。') }}</p></div>
+          <div class="login-heading"><h1 class="auth-step-heading" tabindex="-1">{{ lifecycle === 'uninitialized' ? authAction === 'wifi' ? tr('通过 Wi-Fi 导入') : authAction === 'create' ? tr('创建加密密码库') : authAction === 'mdbx' ? tr('打开已有的密码库') : tr('恢复备份') : tr('解锁 Monica') }}</h1><p v-if="lifecycle === 'uninitialized' || protectionMode === 'device-key'" class="supporting">{{ lifecycle === 'uninitialized' ? (authAction === 'wifi' ? tr('先设置本机保护，再从另一台设备接收。Wi-Fi 导入需要本机通信组件；取消或失败会保留已创建的密码库。') : authAction === 'create' ? tr('主密码可选，也可使用设备密钥。') : authAction === 'mdbx' ? tr('打开已有的 MDBX、KDBX 或完整备份，并同时选择插件保护方式。') : tr('选择备份并核对内容，再确认恢复。原文件会保留。')) : protectionMode === 'device-key' ? tr('设备密钥模式可留空解锁。') : '' }}</p></div>
           <template v-if="lifecycle !== 'uninitialized' || authAction === 'create' || authAction === 'wifi'">
           <m3e-form-field v-field-label variant="outlined" hide-required-marker class="field auth-password-field"><label slot="label">{{ lifecycle === 'uninitialized' || protectionMode === 'device-key' ? tr('主密码（可选）') : tr('主密码') }}</label><input v-model="auth.masterPassword" :aria-label="tr('主密码')" type="password" :minlength="auth.masterPassword ? MIN_MASTER_PASSWORD_LENGTH : undefined" autocomplete="current-password" autofocus /></m3e-form-field>
           <m3e-form-field v-field-label variant="outlined" hide-required-marker v-if="lifecycle === 'uninitialized'" class="field auth-password-field"><label slot="label">{{ tr('确认主密码') }}</label><input v-model="auth.confirmation" type="password" :minlength="auth.confirmation ? MIN_MASTER_PASSWORD_LENGTH : undefined" autocomplete="new-password" /></m3e-form-field>
@@ -3326,7 +3331,7 @@ function errorCode(error: unknown): string | undefined {
         <header class="page-appbar" :class="{ 'page-appbar--settings': activeSection === 'settings' || activeSection === 'generator' || (activeSection === 'providers' && syncableBitwardenProviders.length <= 1), 'page-appbar--no-search': !searchableSection && activeSection !== 'settings' }">
           <m3e-icon-button class="mobile-menu" :aria-label="tr('打开导航')" aria-controls="primary-navigation" :aria-expanded="mobileNavOpen" @click="openNavigation"><m3e-icon name="menu"></m3e-icon></m3e-icon-button>
           <div v-if="activeSection !== 'settings'" class="appbar-trailing">
-            <m3e-search-bar v-if="searchableSection" class="appbar-search" clearable :clear-label="tr('清除搜索')" @clear="query = ''"><m3e-icon slot="leading" name="search"></m3e-icon><input slot="input" v-model="query" type="search" autocomplete="off" :spellcheck="false" :aria-label="tr('搜索密码库')" :placeholder="tr('搜索当前分类')" /></m3e-search-bar>
+            <m3e-search-bar v-if="searchableSection" class="appbar-search" clearable :clear-label="tr('清除搜索')" @clear="query = ''"><m3e-icon slot="leading" name="search"></m3e-icon><input slot="input" v-model="query" type="search" autocomplete="off" :spellcheck="false" :aria-label="tr('搜索密码库')" :placeholder="tr('搜索')" /></m3e-search-bar>
             <div class="appbar-actions">
               <m3e-button v-if="activeSection === 'providers' && syncableBitwardenProviders.length > 1" variant="tonal" :disabled="syncingAllBitwarden || Boolean(activeSyncProviderId)" @click="syncAllBitwarden"><m3e-icon slot="icon" name="sync"></m3e-icon>{{ syncingAllBitwarden ? tr('正在同步') : tr('同步全部') }}</m3e-button>
               <m3e-button v-if="filterableSection" class="appbar-filter" variant="tonal" :title="managerFilterSummary || tr('筛选')" :aria-label="tr('筛选')" @click="filterDialogOpen = true"><m3e-icon slot="icon" name="tune"></m3e-icon><span class="appbar-action-label">{{ tr('筛选') }}</span><span v-if="hasActiveManagerFilter" class="filter-count">{{ (databaseSourceFilter !== 'all' ? 1 : 0) + (folderFilter !== 'all' ? 1 : 0) + activeQuickFilters.length + (kindFilter ? 1 : 0) }}</span></m3e-button>
@@ -3339,7 +3344,7 @@ function errorCode(error: unknown): string | undefined {
         <div :key="activeSection" class="page-view">
         <h1 v-if="activeSection === 'passwords'" class="visually-hidden">{{ sectionTitle(activeSection) }}</h1>
         <div v-else-if="activeSection !== 'settings'" class="page-heading">
-          <div><h1>{{ sectionTitle(activeSection) }}</h1><p>{{ sectionDescription(activeSection) }}</p></div>
+          <div><h1>{{ sectionTitle(activeSection) }}</h1><p v-if="sectionLead">{{ sectionLead }}</p></div>
         </div>
         <p class="sr-status" aria-live="polite">{{ notice }}</p>
         <div v-if="filterableSection" class="vault-browse-bar" :inert="filterDialogOpen">
@@ -3562,7 +3567,7 @@ function errorCode(error: unknown): string | undefined {
           </section>
         </section>
 
-        <SettingsNavigation v-else v-model="settingsPage" :entries="settingsEntries" :groups="settingsGroups" :subtitle="sectionDescription('settings')" :busy="settingsChildBusy || Boolean(securityBusy) || Boolean(windowsHelloBusy && windowsHelloBusy !== 'status')">
+        <SettingsNavigation v-else v-model="settingsPage" :entries="settingsEntries" :groups="settingsGroups" :busy="settingsChildBusy || Boolean(securityBusy) || Boolean(windowsHelloBusy && windowsHelloBusy !== 'status')">
           <template #home-general>
             <div class="settings-control"><M3eIconBadge class="settings-control-icon" :tone="settingsEntryTone('language')" size="42px" icon-size="22px" aria-hidden="true"><m3e-icon name="language" /></M3eIconBadge><LanguagePicker :label="tr('界面语言')" /></div>
             <div class="settings-control"><M3eIconBadge class="settings-control-icon" :tone="settingsEntryTone('display-mode')" size="42px" icon-size="22px" aria-hidden="true"><m3e-icon name="palette" /></M3eIconBadge><DisplayModePicker /></div>
@@ -3642,8 +3647,8 @@ function errorCode(error: unknown): string | undefined {
       </main>
       <m3e-nav-bar v-show="!selectingItems" class="portrait-navigation" mode="compact" :aria-label="tr('主导航')" :inert="mobileNavOpen || hasOpenDialog" :aria-hidden="mobileNavOpen || hasOpenDialog ? true : undefined" @beforeinput.prevent>
         <m3e-nav-item :selected.prop="activeSection === 'passwords'" @click="navigate('passwords')"><m3e-icon slot="icon" name="password" /><span class="portrait-navigation-label">{{ tr('登录项') }}</span></m3e-nav-item>
-        <m3e-nav-item :selected.prop="activeSection === 'totp'" @click="navigate('totp')"><m3e-icon slot="icon" name="timer" /><span class="portrait-navigation-label">{{ tr('动态验证码') }}</span></m3e-nav-item>
-        <m3e-nav-item :selected.prop="activeSection === 'wallet'" @click="navigate('wallet')"><m3e-icon slot="icon" name="wallet" /><span class="portrait-navigation-label">{{ tr('钱包与身份') }}</span></m3e-nav-item>
+        <m3e-nav-item :selected.prop="activeSection === 'totp'" :aria-label="tr('动态验证码')" @click="navigate('totp')"><m3e-icon slot="icon" name="timer" /><span class="portrait-navigation-label">{{ tr('验证码') }}</span></m3e-nav-item>
+        <m3e-nav-item :selected.prop="activeSection === 'wallet'" :aria-label="tr('钱包与身份')" @click="navigate('wallet')"><m3e-icon slot="icon" name="wallet" /><span class="portrait-navigation-label">{{ tr('钱包') }}</span></m3e-nav-item>
         <m3e-nav-item class="portrait-navigation-more" :selected.prop="!['passwords', 'totp', 'wallet'].includes(activeSection)" :aria-label="tr('更多')" aria-controls="primary-navigation" :aria-expanded="mobileNavOpen" @click="openNavigation"><m3e-icon slot="icon" name="menu" /><span class="portrait-navigation-label">{{ tr('更多') }}</span></m3e-nav-item>
       </m3e-nav-bar>
     </div>
@@ -3673,12 +3678,12 @@ function errorCode(error: unknown): string | undefined {
       <template #notice><section class="detail-section" data-native-draft><h3>{{ tr('保留草稿（只读）') }}</h3><p>{{ tr('此处显示原草稿，不代表已完整保存。附件请从当前数据库项目查看。') }}</p><div class="conflict-actions"><m3e-button v-for="item in nativeReviewDraft" :key="item.id" variant="text" @click="nativeReviewDraftItem = item">{{ item.title }}</m3e-button></div></section></template>
     </VaultItemDetail>
 
-    <VaultItemDetail v-else-if="vaultDetailItem" :key="vaultDetailItem.id" :item="vaultDetailItem" :items="[...vaultItems, ...archivedItems]" :providers="providers" :consume-otp="advanceHotpItem" :delete-history="deletePasswordHistory" @close="vaultDetailItem = undefined" @edit="editFromDetail" @open="openVaultDetail" @detach="requestPasswordDetach" />
+    <VaultItemDetail v-else-if="vaultDetailItem" :key="vaultDetailItem.id" side-sheet :item="vaultDetailItem" :items="[...vaultItems, ...archivedItems]" :providers="providers" :consume-otp="advanceHotpItem" :delete-history="deletePasswordHistory" @close="vaultDetailItem = undefined" @edit="editFromDetail" @open="openVaultDetail" @detach="requestPasswordDetach" />
 
-    <VaultItemEditor v-else-if="vaultEditorOpen" :item="vaultEditorItem" :initial-kind="vaultEditorKind" :initial-wallet-template="vaultEditorTemplate" :providers="providers" :save-item="saveVaultItem" @cancel="vaultEditorOpen = false" />
+    <VaultItemEditor v-else-if="vaultEditorOpen" side-sheet :item="vaultEditorItem" :initial-kind="vaultEditorKind" :initial-wallet-template="vaultEditorTemplate" :providers="providers" :save-item="saveVaultItem" @cancel="vaultEditorOpen = false" />
 
 
-      <m3e-dialog v-material-dialog v-else-if="editorOpen" open class="material-dialog material-editor-dialog" :disableClose.prop="credentialSaving" :dismissible="!credentialSaving" :close-label="tr('关闭')" @closing.self="requestLoginClose" @closed.self="editorOpen = false">
+      <m3e-dialog v-material-dialog v-else-if="editorOpen" open class="material-dialog material-editor-dialog workspace-sheet" :disableClose.prop="credentialSaving" :dismissible="!credentialSaving" :close-label="tr('关闭')" @closing.self="requestLoginClose" @closed.self="editorOpen = false">
 <div slot="header" class="editor-dialog-heading editor-dialog-heading--desktop">
   <h2 :id="editingId ? 'editor-title-edit' : 'editor-title-new'">{{ editingId ? tr('编辑{0}', { 0: loginEditorTypeLabel }) : tr('添加{0}', { 0: loginEditorTypeLabel }) }}</h2>
   <div v-if="!removalReview && !removalRequest" class="editor-header-controls">

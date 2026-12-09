@@ -128,7 +128,7 @@ test('common settings act directly while grouped configuration pages retain focu
         await expect(secondary.getByText('留空新主密码并保存可切换为设备密钥模式。')).toBeVisible();
       } else if (['diagnostics', 'updates', 'transfer', 'backup'].includes(id)) {
         if (id === 'backup') await secondary.locator('.legacy-backup-options > summary').click();
-        const guides = secondary.locator('m3e-expansion-panel');
+        const guides = secondary.locator(id === 'updates' ? '.update-unpacked m3e-expansion-panel' : 'm3e-expansion-panel');
         await expect(guides).toHaveCount(1);
         await expect(guides).not.toHaveAttribute('open');
         await expect(guides.locator('input,m3e-button,m3e-switch,m3e-filter-chip')).toHaveCount(0);

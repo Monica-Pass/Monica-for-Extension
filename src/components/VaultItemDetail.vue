@@ -40,6 +40,7 @@ const props = defineProps<{
   consumeOtp: (item: LoginItem | TotpItem) => Promise<void>;
   readOnly?: boolean;
   draft?: boolean;
+  sideSheet?: boolean;
   attachmentOwner?: VaultItem;
   deleteHistory?: (item: LoginItem, index: number) => Promise<void>;
 }>();
@@ -360,7 +361,7 @@ const fieldSections = computed(() => {
 </script>
 
 <template>
-  <div class="modal-backdrop" role="presentation" @mousedown.self="emit('close')">
+  <div class="modal-backdrop" :class="{ 'workspace-detail-sheet': sideSheet }" role="presentation" @mousedown.self="emit('close')">
     <section class="editor-dialog vault-item-dialog detail-dialog" :data-item-kind="item.kind" :data-nested-dialog="readOnly?'':undefined" role="dialog" aria-modal="true" :aria-labelledby="titleId">
         <header class="detail-header">
           <div class="detail-heading">

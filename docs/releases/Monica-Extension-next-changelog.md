@@ -4,6 +4,9 @@
 
 ## 中文
 
+- 未发布：调整管理页的导航、搜索与操作栏、标题和结果分组。项目列表以 Material 3 色面区分行和选中状态。清理列表、设置和工具栏的重复说明，更新页的构建标识和扩展 ID 收到「版本详情」。
+- 未发布：桌面管理页的新建表单与条目详情从右侧展开，窄窗使用全屏表单并遵循系统的减少动态效果设置。Wi‑Fi 同步将连接与配置收在一处，配对、失败与接收确认保留各自的状态提示。
+
 - 未发布：Bitwarden 连接弹窗在窄窗大字号下可用滚轮到达底部操作，KeePass 与 Bitwarden 的 Tab 顺序正常经过操作区。缩短工具栏锁定页并纠正解锁提示，调整设置说明、Steam 窄窗详情和 SSH 结果布局。
 
 - Bitwarden 同步跳过无法解密、缺组织密钥或未知类型的远端项目时，保留未确认修改及持久回执；恢复可读后继续同步，受回读阻塞的已提交回执也继续保留。备用账号资料接口取得的有效 ID 写入加密缓存，缺失或无效的同步 ID 不再清掉有效缓存。 详见 [验证记录](../verification/bitwarden-partial-sync-recovery.md)。
@@ -103,6 +106,9 @@
 - 减少无变化时的重复写盘：解锁时若锁定自动填充缓存的内容与密码库摘要都未变，跳过重写；缓存损坏或内容变化仍自动重建，摘要绑定与最小化字段投影不变。自动同步重复失败不再改写密码源记录、不追加完全相同的诊断；队列中有待写修改时的重试计数、恢复回执与成功诊断同事务提交的语义保持不变。重新加载扩展并解锁后，无改动的本地库不再产生额外写入，重复同步失败不再刷穿诊断环形缓冲。
 
 ## English
+
+- Unreleased: Refine manager navigation, search and actions, headings, and result groups. Vault lists use Material tonal surfaces to distinguish rows and selection. Trim repeated explanations in lists, settings, and the toolbar, and move update identifiers to Version details.
+- Unreleased: Vault creation forms and item details slide in from the right on desktop. Narrow windows keep full-screen forms, and motion follows the system preference. Wi-Fi Sync groups connection and setup actions and keeps distinct pairing, error, and receive confirmation messages.
 
 - Unreleased: Bitwarden connection actions are reachable by scrolling in narrow windows with large text. Tab reaches the Bitwarden and KeePass dialog footers. Tighten the locked toolbar layout and unlock copy, and improve settings disclosures, narrow Steam details and SSH results.
 

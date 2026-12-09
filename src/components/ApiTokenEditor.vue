@@ -118,7 +118,7 @@ const draftClose = useDraftClose(() => fields, () => true, () => saving.value, (
 </script>
 
 <template>
-  <m3e-dialog v-material-dialog open class="material-dialog material-editor-dialog" :disableClose.prop="saving" :dismissible="!saving" :close-label="tr('关闭')" @closing.self="draftClose.closing" @closed.self="emit('cancel')">
+  <m3e-dialog v-material-dialog open class="material-dialog material-editor-dialog workspace-sheet" :disableClose.prop="saving" :dismissible="!saving" :close-label="tr('关闭')" @closing.self="draftClose.closing" @closed.self="emit('cancel')">
     <div slot="header" class="editor-dialog-heading editor-dialog-heading--desktop">
       <h2 id="api-token-editor-title">{{ item ? tr('编辑 API 令牌') : tr('添加 API 令牌') }}</h2>
       <div class="editor-header-controls">

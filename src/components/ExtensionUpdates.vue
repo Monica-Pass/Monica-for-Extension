@@ -24,7 +24,7 @@ const status = computed(() => {
   if (result.value?.kind === 'available') return tr('发现新版本 {0}', { 0: result.value.version });
   if (result.value?.kind === 'current') return tr('未发现更新（GitHub 最新发布 {0}）。', { 0: result.value.version });
   if (result.value?.kind === 'none') return tr('GitHub 暂无正式发布版本。');
-  return tr('点击检查 GitHub 正式发布');
+  return '';
 });
 async function check() {
   if (busy.value) return;
@@ -57,16 +57,14 @@ function reload() {
       <M3eIconBadge tone="primary" size="38px" icon-size="20px" :animate-on-hover="false" aria-hidden="true">
         <m3e-icon name="extension" aria-hidden="true" />
       </M3eIconBadge>
-      <div>
-        <strong>{{ tr('当前版本 {0}', {0: runtimeInfo.version}) }} · {{ RELEASE_CODENAME }}</strong>
-        <small>{{ tr('构建标识：{0}', {0: runtimeInfo.buildId}) }}</small>
-        <small v-if="extensionId">{{ tr('扩展 ID：{0}', {0: extensionId}) }}</small>
-      </div>
+      <strong>{{ tr('当前版本 {0}', {0: runtimeInfo.version}) }} · {{ RELEASE_CODENAME }}</strong>
     </div>
 
-    <div class="update-status" :class="{'update-available': result?.kind === 'available', 'update-failed': failure}" role="status" aria-live="polite" aria-atomic="true" :aria-busy="busy">
-      <m3e-icon :name="result?.kind === 'available' ? 'download' : failure ? 'error' : 'info'" aria-hidden="true" />
-      <p>{{ status }}</p>
+    <div class="update-announcement" role="status" aria-live="polite" aria-atomic="true">
+      <div v-if="status" class="update-status" :class="{'update-available': result?.kind === 'available', 'update-failed': failure}">
+        <m3e-icon :name="result?.kind === 'available' ? 'download' : failure ? 'error' : 'info'" aria-hidden="true" />
+        <p>{{ status }}</p>
+      </div>
     </div>
 
     <div class="update-actions">
@@ -74,6 +72,17 @@ function reload() {
       <a v-if="downloadUrl && !firefox" class="update-link update-link--tonal" :href="downloadUrl" target="_blank" rel="noopener noreferrer" data-update-download><m3e-icon name="download" aria-hidden="true" /><span>{{ tr('下载扩展 ZIP') }}</span></a>
       <a class="update-link" :href="result?.kind === 'available' ? result.url : GITHUB_RELEASES_URL" target="_blank" rel="noopener noreferrer"><span>{{ result?.kind === 'available' ? tr('查看新版本') : tr('打开 GitHub 发布页') }}</span><m3e-icon name="open_in_new" aria-hidden="true" /></a>
     </div>
+
+    <m3e-expansion-panel class="update-disclosure update-version-disclosure">
+      <span slot="header" class="update-disclosure-header">
+        <m3e-icon name="info" aria-hidden="true" />
+        <span>{{ tr('版本详情') }}</span>
+      </span>
+      <div class="update-version-details">
+        <small>{{ tr('构建标识：{0}', {0: runtimeInfo.buildId}) }}</small>
+        <small v-if="extensionId">{{ tr('扩展 ID：{0}', {0: extensionId}) }}</small>
+      </div>
+    </m3e-expansion-panel>
 
     <section v-if="!firefox" class="update-unpacked" aria-labelledby="unpacked-update-title">
       <div class="update-unpacked-head">
@@ -115,9 +124,10 @@ function reload() {
   border-radius: 18px;
   background: var(--md-sys-color-surface-container-low, var(--app-surface-low));
 }
-.update-version > div { min-width: 0; display: grid; gap: 3px; }
 .update-version strong { font-size: .96rem; font-weight: 600; letter-spacing: -0.01em; }
-.update-version small { font-size: .78rem; color: var(--md-sys-color-on-surface-variant); font-family: var(--font-data, ui-monospace, monospace); overflow-wrap: anywhere; }
+.update-version-details { display: grid; gap: 4px; padding: 4px; overflow-wrap: anywhere; }
+.update-version-details small { font-size: .78rem; color: var(--md-sys-color-on-surface-variant); font-family: var(--font-data, ui-monospace, monospace); }
+.update-announcement:empty { position: absolute; inline-size: 1px; block-size: 1px; clip-path: inset(50%); overflow: hidden; }
 .update-status {
   display: flex;
   align-items: center;

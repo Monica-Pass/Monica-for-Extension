@@ -38,7 +38,7 @@ async function toggle(): Promise<void> {
       <div class="automatic-sync-row">
         <strong id="automatic-sync-label">{{ tr('自动同步') }}</strong>
         <m3e-switch :checked.prop="enabled" @beforeinput.prevent="toggle"    aria-labelledby="automatic-sync-label" aria-describedby="automatic-sync-description" :disabled="!ready || saving" ></m3e-switch>
-        <p id="automatic-sync-description">{{ tr('云端密码源在解锁时由后台同步，锁库后暂停。附近设备同步需保持其设置页打开。关闭后仍可手动同步。') }}</p>
+        <p id="automatic-sync-description">{{ tr('解锁时自动同步云端密码源。') }}</p>
       </div>
       <p v-if="failed" class="form-error" role="alert">{{ tr('未能保存同步设置，请重试。') }}</p>
     </section>

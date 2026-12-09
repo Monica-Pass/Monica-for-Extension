@@ -127,7 +127,7 @@ test('backup guidance supports independent local restore and actionable unlock r
   } finally { await context.close(); await target?.context.close(); }
 });
 
-test('Wi-Fi steps detect a missing helper without claiming success or changing records', async ({}, info) => {
+test('Wi-Fi settings detect a missing helper without claiming success or changing records', async ({}, info) => {
   const { context, page } = await launch(info);
   try {
     const worker = context.serviceWorkers()[0];
@@ -137,13 +137,14 @@ test('Wi-Fi steps detect a missing helper without claiming success or changing r
     });
     await page.getByRole('button', { name: '设置与备份', exact: true }).click();
     await page.locator('[data-settings-entry="wifi-sync"]').click();
-    await expect(page.locator('[data-nearby-steps] li')).toHaveCount(3);
+    const connection = page.locator('[data-nearby-connection]');
+    await expect(connection.getByRole('status')).toHaveText('尚未检测通信组件。');
     await page.getByRole('button', { name: '检测连接并查找设备', exact: true }).click();
     await expect(page.getByRole('alert')).toContainText('本机通信组件');
-    await expect(page.locator('[data-nearby-steps]')).not.toContainText('通信组件已响应');
+    await expect(connection.getByRole('status')).toHaveText('尚未检测通信组件。');
     await page.getByRole('button', { name: '配置本机通信组件', exact: true }).click();
     await expect(page.locator('[data-nearby-setup]')).toContainText('解压组件');
-    await expect(page.getByText('附近设备自动同步需要保持本页打开并连接本机通信组件。离开页面、锁库或断开组件后暂停；再次打开后恢复检查。')).toBeVisible();
+    await expect(page.getByRole('switch', {name: '页面打开时自动同步'})).toHaveAccessibleDescription('锁定密码库或离开此页面后停止。');
     expect(await page.evaluate(() => chrome.runtime.sendMessage({ type: 'VAULT_STATUS' }))).toMatchObject({ ok: true, data: 'unlocked' });
     expect(await page.evaluate(() => chrome.runtime.sendMessage({ type: 'VAULT_LIST_ITEMS' }))).toMatchObject({ ok: true, data: [] });
   } finally { await context.close(); }
@@ -267,7 +268,9 @@ test('new guidance and editor actions fit eight languages with large text', asyn
       await page.getByRole('button', { name: t('打开导航'), exact: true }).click();
       await page.locator('#primary-navigation').getByRole('button', { name: t('设置与备份'), exact: true }).click();
       await page.locator('[data-settings-entry="wifi-sync"]').click();
-      await expect(page.locator('[data-nearby-steps] li')).toHaveCount(3);
+      const connection = page.locator('[data-nearby-connection]');
+      await expect(connection.getByRole('button', { name: t('配置本机通信组件'), exact: true })).toBeVisible();
+      expect(await connection.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
       await page.screenshot({ path: info.outputPath(`wifi-${locale}.png`), fullPage: true });
     }

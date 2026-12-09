@@ -42,6 +42,44 @@ M3eDialogElement.elementStyles = [...M3eDialogElement.elementStyles, css`
     --m3e-icon-button-default-trailing-space: 10px;
     --m3e-icon-button-icon-size: 24px;
   }
+  /* The native modal still owns the scrim, scroll lock and focus. Only the
+     primary vault editors use the workspace's right-side motion. */
+  :host(.workspace-sheet) .base[open] {
+    opacity: 1;
+    transform: translateX(0);
+  }
+  :host(.workspace-sheet) .base:not([open]) {
+    transform: translateX(var(--workspace-sheet-travel, 36px));
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    :host(.workspace-sheet) .base[open] {
+      transition: opacity 200ms ease-out,
+                  transform var(--workspace-sheet-enter, 260ms) var(--workspace-sheet-ease, cubic-bezier(.2, .7, .2, 1));
+    }
+    @starting-style {
+      :host(.workspace-sheet) .base[open] {
+        opacity: 0;
+        transform: translateX(var(--workspace-sheet-travel, 36px));
+      }
+    }
+  }
+  @media (min-width: 581px) {
+    :host(.workspace-sheet) .base {
+      inset: var(--workspace-sheet-inset, 14px) var(--workspace-sheet-inset, 14px) var(--workspace-sheet-inset, 14px) auto;
+      margin: 0;
+      inline-size: var(--workspace-sheet-width, 620px);
+      min-inline-size: 0;
+      max-inline-size: 100%;
+      block-size: auto;
+      max-block-size: none;
+      border-radius: var(--workspace-sheet-shape, 28px);
+    }
+    :host(.workspace-sheet) .base,
+    :host(.workspace-sheet) .actions { border: 0; }
+  }
+  @media (forced-colors: active) {
+    :host(.workspace-sheet) .base { border: 1px solid CanvasText; }
+  }
   @media (max-width: 600px), (max-height: 600px) {
     .header { padding: 16px 16px 12px; }
     .content { padding-inline: 16px; }

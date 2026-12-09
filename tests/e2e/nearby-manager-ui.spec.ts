@@ -30,7 +30,7 @@ test("nearby sync page pairs through the background owner and explains a missing
 
     const page = manager.locator("[data-settings-page=wifi-sync]");
     await expect(manager.locator('[data-settings-entry="nearby-sync"]')).toHaveCount(0);
-    await expect(page.getByText('先在两端完成一次配对，再同步密码库。')).toBeVisible();
+    await expect(page.getByText('先配对设备，再开始同步。', { exact: true })).toBeVisible();
 
     // Settings round-trip through the encrypted preferences store.
     await page.getByRole("textbox", { name: "设备名称", exact: true }).fill("Synthetic work browser");

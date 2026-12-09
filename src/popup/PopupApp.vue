@@ -602,8 +602,7 @@ function isSensitivePageAllowed(raw: string): boolean {
             </div>
             <p v-if="showUnlockHelp" class="popup-disclosure-well">
               <span>{{ tr('解锁以使用密码库，或先在管理页为该账号开启免解锁填写。') }}</span>
-              <span>{{ tr('设备密钥模式可留空；后台仍会重新派生密钥并拒绝无效输入。') }}</span>
-              <span>{{ tr('Windows Hello 仅在管理页验证') }}</span>
+              <span>{{ tr('设备密钥模式可留空解锁。') }}</span>
             </p>
             <m3e-form-field v-field-label variant="outlined" hide-required-marker hide-subscript="always" class="auth-password-field">
               <label slot="label">{{ tr('主密码') }}</label>

@@ -50,6 +50,7 @@ export type EditableVaultKind =
 
 const props = defineProps<{
   item?: VaultItem;
+  sideSheet?: boolean;
   initialKind: EditableVaultKind;
   initialWalletTemplate?: WalletTemplate;
   providers: ProviderAccount[];
@@ -980,7 +981,7 @@ const draftClose = useDraftClose(() => ({ fields, kind: kind.value, walletConten
 </script>
 
 <template>
-  <m3e-dialog v-material-dialog open class="material-dialog material-editor-dialog" :disableClose.prop="saving" :dismissible="!saving" :close-label="tr('关闭')" @closing.self="draftClose.closing" @closed.self="emit('cancel')">
+  <m3e-dialog v-material-dialog open class="material-dialog material-editor-dialog" :class="{ 'workspace-sheet': sideSheet }" :disableClose.prop="saving" :dismissible="!saving" :close-label="tr('关闭')" @closing.self="draftClose.closing" @closed.self="emit('cancel')">
 <div slot="header" class="editor-dialog-heading editor-dialog-heading--desktop">
   <h2 id="vault-item-editor-title">
     {{

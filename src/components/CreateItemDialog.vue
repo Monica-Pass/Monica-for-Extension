@@ -11,7 +11,7 @@ const groups = computed(createItemGroups);
 </script>
 
 <template>
-  <m3e-dialog v-material-dialog open class="material-dialog material-editor-dialog create-item-dialog" dismissible :close-label="tr('关闭')" @closed.self="emit('cancel')">
+  <m3e-dialog v-material-dialog open class="material-dialog material-editor-dialog workspace-sheet create-item-dialog" dismissible :close-label="tr('关闭')" @closed.self="emit('cancel')">
     <div slot="header" class="editor-dialog-heading">
       <EditorIconTile class="dialog-header-badge" tone="primary" size="42px" icon-size="22px" radius="13px">
         <EditorIcon name="add-blocks" />
@@ -20,7 +20,6 @@ const groups = computed(createItemGroups);
         <h2>{{ tr('新建项目') }}</h2>
       </div>
     </div>
-    <p class="editor-dialog-subtitle">{{ tr('选择要保存的内容') }}</p>
     <div class="create-type-groups">
       <section v-for="group in groups" :key="group.label" class="create-type-group">
         <div class="create-type-group-head">
