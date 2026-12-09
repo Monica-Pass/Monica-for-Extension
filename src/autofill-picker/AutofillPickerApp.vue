@@ -7,7 +7,8 @@ import { INLINE_AUTOFILL_ENABLED_KEY } from "../autofill/inline-preferences";
 import { AUTOFILL_PICKER_EXPIRED, type AutofillPickerFillResult } from "../autofill/picker-contract";
 import { locale, tr } from "../i18n";
 import { translateRuntimeError } from "../i18n/runtime";
-import { activeScheme, themeColor, themeVariant, useThemePreferences } from "../lib/theme";
+import { activeScheme, themeColor, themeVariant } from "../lib/theme";
+import { useMaterialThemePreferences } from "../lib/material-theme";
 import { websiteIconCache } from "../lib/website-icon-cache";
 import type { LoginMatchSummary } from "../runtime/messages";
 import PickerAccountRow from "./PickerAccountRow.vue";
@@ -31,7 +32,7 @@ type ErrorKind = "expired-req" | "vault-lock" | "fill-fail" | "reload-ext" | "ge
 
 const SESSION_STORAGE_KEY = "monica.secureVault.session.v1";
 
-useThemePreferences();
+useMaterialThemePreferences();
 
 const requestId = parsePickerRequestId(window.location.href);
 

@@ -145,13 +145,16 @@ const choiceLabel: ObjectDirective<HTMLLabelElement> = { beforeMount: associateC
 type ListActionSemantics = string | { label?: string; expanded?: boolean; current?: boolean };
 async function associateAction(action: M3eListActionElement, semantics: ListActionSemantics) {
   await action.updateComplete;
+  const button = action.shadowRoot?.querySelector('m3e-list-item-button');
+  if (!button || !action.isConnected) return;
   const label = typeof semantics === "string" ? semantics : semantics.label;
-  if (label) action.button?.setAttribute("aria-label", label);
+  if (label) button.setAttribute("aria-label", label);
+  else button.removeAttribute("aria-label");
   if (typeof semantics !== "string") {
-    if (semantics.expanded !== undefined) action.button?.setAttribute("aria-expanded", String(semantics.expanded));
-    else action.button?.removeAttribute("aria-expanded");
-    if (semantics.current) action.button?.setAttribute("aria-current", "true");
-    else action.button?.removeAttribute("aria-current");
+    if (semantics.expanded !== undefined) button.setAttribute("aria-expanded", String(semantics.expanded));
+    else button.removeAttribute("aria-expanded");
+    if (semantics.current) button.setAttribute("aria-current", "true");
+    else button.removeAttribute("aria-current");
   }
 }
 const listAction: ObjectDirective<M3eListActionElement, ListActionSemantics> = {

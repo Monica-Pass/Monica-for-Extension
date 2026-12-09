@@ -24,6 +24,8 @@
 - Vault creation forms and item details slide in from the right in the desktop manager. Forms remain full-screen in narrow windows.
 - Wi-Fi 同步用 Material 3 Expressive 分段列表展示设备，把显示二维码和输入配对链接放进连接按钮组。配对内容和同步选项按需展开；安装指引、接收与删除确认保留。
 - Wi-Fi Sync uses a Material 3 Expressive segmented device list and connected buttons for showing a QR code or entering a pairing link. Pairing content and settings open on demand. Setup guidance and receive and deletion confirmations remain available.
+- Material 3 Expressive 组件升级到 2.14.1，保留现有主题配色、列表读屏名称和项目详情的键盘焦点。
+- Update the Material 3 Expressive components to 2.14.1 while preserving existing palettes, accessible list labels and keyboard focus in item details.
 
 ## 中文
 

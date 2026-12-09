@@ -18,7 +18,8 @@ import { useListPagination } from "../lib/list-pagination";
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from "vue";
 import { connectLiveVault } from "../runtime/live-vault";
 import { normalizeHost } from "../core/matching";
-import { activeScheme, themeColor, themeVariant, useThemePreferences } from "../lib/theme";
+import { activeScheme, themeColor, themeVariant } from "../lib/theme";
+import { useMaterialThemePreferences } from "../lib/material-theme";
 import M3eIconBadge from "../components/M3eIconBadge.vue";
 import { vaultItemTone, type IconTone } from "../lib/m3e-icon-tones";
 import { ExtensionRuntimeError, vaultClient } from "../runtime/client";
@@ -79,7 +80,7 @@ let loginQueryRevision = 0;
 let loginQueryTimer: ReturnType<typeof setTimeout> | undefined;
 let disconnectLiveVault: (() => void) | undefined;
 
-useThemePreferences();
+useMaterialThemePreferences();
 
 watch(masterPassword, (next) => {
   if (!next) showMasterPassword.value = false;

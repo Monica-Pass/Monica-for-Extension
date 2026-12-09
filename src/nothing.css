@@ -14,8 +14,7 @@
   --app-on-primary: #111;
 }
 :root[data-palette='nothing'] m3e-theme {
-  /* Keep the existing neutral palette: @m3e/web 2.6.1 still derives chromatic
-     containers from the seed even when variant="monochrome" is selected. */
+  /* Apply Nothing's neutral surfaces and red accent over the base Material palette. */
   --md-sys-color-primary: var(--app-primary);
   --md-sys-color-on-primary: var(--app-on-primary);
   --md-sys-color-primary-container: var(--app-selected);

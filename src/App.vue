@@ -113,7 +113,8 @@ import { hotpUsageFromItem, findBoundTotpItem, parametersFromItem } from "./core
 import { otpSecondsRemaining } from "./core/totp";
 import { createCode128DataUrl } from "./core/barcode";
 import { buildWifiQrPayload, parseSshKeyMetadata, parseWifiMetadata, serializeSshKeyMetadata, serializeWifiMetadata } from "./core/special-login";
-import { activeScheme, paletteId, themeColor, themeVariant, useThemePreferences } from "./lib/theme";
+import { activeScheme, paletteId, themeColor, themeVariant } from "./lib/theme";
+import { useMaterialThemePreferences } from "./lib/material-theme";
 import M3eIconBadge from "./components/M3eIconBadge.vue";
 import { emptyStateTone, providerTone, settingsEntryTone, vaultItemTone } from "./lib/m3e-icon-tones";
 import { homeItemSummary, itemCarriesAuthenticator, itemIcon, itemKindLabel, itemMatchesManagerSection, itemSearchText, itemSection, type VaultManagerSection } from "./manager/item-metadata";
@@ -448,7 +449,7 @@ const keePassForm = reactive<KeePassFormState>({
   isDefaultSaveTarget: false
 });
 
-useThemePreferences();
+useMaterialThemePreferences();
 
 const credentials = vaultDerived(() => vaultItems.value.filter(isLoginItem));
 const allCredentialGroups = computed(() => groupedPasswords(credentials.value));
@@ -698,7 +699,7 @@ async function focusActiveDialog() {
       .find(element => element.dataset.passwordMemberId === passwordId);
     if (action) {
       await action.updateComplete;
-      if (activeDialog() === dialog && vaultDetailItem.value?.id === passwordId) { action.button?.focus(); return; }
+      if (activeDialog() === dialog && vaultDetailItem.value?.id === passwordId) { action.focus(); return; }
     }
   }
   if (dialog && !dialog.contains(document.activeElement)) {
