@@ -326,8 +326,8 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); window.removeEventList
       </m3e-list>
       <small v-if="discovered.length" class="nearby-found-pill">{{ tr('找到 {0} 台已配对设备',{0:discovered.length}) }}</small>
       <m3e-button-group variant="connected" size="medium" class="nearby-pair-actions" :aria-label="tr('配对新设备')">
-        <m3e-button variant="filled" :disabled="!editable || preferences.peers.length>=8" @click="pair(false)"><m3e-icon slot="icon" name="qr_code_2" aria-hidden="true" />{{ tr('显示本机邀请') }}</m3e-button>
-        <m3e-button variant="tonal" :disabled="busy" :aria-expanded="linkEntryOpen" aria-controls="nearby-link-entry" @click="toggleLinkEntry">{{ view.phase==='pairing' ? tr('改为输入配对链接') : tr('输入配对链接') }}</m3e-button>
+        <m3e-button variant="filled" size="medium" shape="square" :disabled="!editable || preferences.peers.length>=8" @click="pair(false)"><m3e-icon slot="icon" name="qr_code_2" aria-hidden="true" />{{ tr('显示本机邀请') }}</m3e-button>
+        <m3e-button variant="tonal" size="medium" shape="square" :disabled="busy" :aria-expanded="linkEntryOpen" aria-controls="nearby-link-entry" @click="toggleLinkEntry">{{ view.phase==='pairing' ? tr('改为输入配对链接') : tr('输入配对链接') }}</m3e-button>
       </m3e-button-group>
       <div v-if="view.pairing?.invitations.length" class="nearby-invitation-card">
         <div v-if="qr" class="nearby-qr-frame"><img :src="qr" width="148" height="148" :alt="tr('本次配对邀请二维码')" /></div>
@@ -449,7 +449,13 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); window.removeEventList
 .nearby-peer-details { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
 .nearby-peer-actions { display: flex; gap: 4px; }
 .nearby-peer-actions m3e-icon-button { --m3e-icon-button-icon-size: 20px; }
-.nearby-device-section > m3e-button-group { justify-self: start; max-width: 100%; }
+.nearby-pair-actions {
+  justify-self: start;
+  max-width: 100%;
+  --app-control-height: max(56px, 2.75rem);
+  --m3e-button-medium-shape-square: 28px;
+  --m3e-connected-button-group-medium-inner-shape: 8px;
+}
 .nearby-device-section > .nearby-found-pill { justify-self: start; }
 .nearby-join-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; min-width: 0; }
 .nearby-join-form > m3e-button { justify-self: start; }
@@ -485,6 +491,7 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); window.removeEventList
 }
 @container nearby-ui (max-width: 28rem) {
   .nearby-join-form, .nearby-device-name { grid-template-columns: minmax(0, 1fr); }
+  .nearby-pair-actions { --m3e-connected-button-group-medium-inner-shape: var(--m3e-button-medium-shape-square); }
   .nearby-connection { padding: 0 4px; }
   .nearby-device-name > m3e-button { justify-self: start; }
   .nearby-device-list > m3e-list-item { --m3e-list-item-leading-space: 10px; --m3e-list-item-trailing-space: 6px; --m3e-list-item-between-space: 7px; }

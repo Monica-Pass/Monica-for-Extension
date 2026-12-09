@@ -22,7 +22,9 @@ for (const file of await readdir(path.join(root, 'src'), { recursive: true })) {
   const runtime = file.endsWith('.ts') ? ts.transpileModule(text, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, removeComments: true } }).outputText : text;
   const source = runtime
     .replace(/\.createElement\(["'][a-z][a-z0-9-]*["']\)/g, '')
-    .replace(/\brole=["'][a-z][a-z0-9-]*["']/g, '');
+    .replace(/\brole=["'][a-z][a-z0-9-]*["']/g, '')
+    // Static button shape values are not Material Symbol names.
+    .replace(/(<m3e-button\b[^<>]*?)\s+shape=(["'])(?:rounded|square)\2/g, '$1');
   for (const [, name] of source.matchAll(/["']([a-z][a-z0-9_]*)["']/g)) if (available.has(name) && !included.has(name)) missing.add(name);
 }
 if (missing.size) throw new Error('New icons need font regeneration: ' + [...missing].join(', '));
