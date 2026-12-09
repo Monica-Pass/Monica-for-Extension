@@ -54,24 +54,35 @@ test("Bitwarden Send text and file operations are encrypted, manager-only, and r
     const manager = await context.newPage();
     await manager.goto(`chrome-extension://${extensionId}/index.html`);
     expect(await sendRuntime(manager, { type: "VAULT_SETUP", masterPassword: VAULT_PASSWORD })).toMatchObject({ ok: true });
-    const login = await sendRuntime<{ status: string; providerId?: string }>(manager, {
-      type: "BITWARDEN_LOGIN",
-      name: "Bitwarden Sends",
-      vaultUrl: VAULT_HOST,
-      email: EMAIL,
-      masterPassword: MASTER_PASSWORD,
-      isDefaultSaveTarget: true
-    });
-    expect(login, login.error).toMatchObject({ ok: true, data: { status: "authenticated" } });
-    const providerId = login.data?.providerId;
-    expect(providerId).toEqual(expect.any(String));
-
     await manager.reload();
     await manager.waitForLoadState("load");
     await manager.getByRole("button", { name: "打开导航" }).click();
     await manager.getByRole("button", { name: "安全发送" }).click();
     await expect(manager.getByRole("heading", { name: "安全发送", exact: true }).first()).toBeVisible();
+    const connect = manager.getByRole("button", { name: "连接 Bitwarden", exact: true });
+    const connection = manager.getByRole("dialog", { name: "连接 Bitwarden", exact: true });
+    await expect(connect).toBeVisible();
+    await expect(manager.getByRole("button", { name: "发送文本", exact: true })).toHaveCount(0);
+    await manager.screenshot({ path: testInfo.outputPath("send-disconnected.png") });
+    await connect.click();
+    await expect(connection).toBeVisible();
+    await connection.getByRole("button", { name: "取消", exact: true }).click();
+    await expect(connection).toHaveCount(0);
+    await expect(connect).toBeFocused();
+    await manager.keyboard.press("Enter");
+    await connection.getByLabel("显示名称", { exact: true }).fill("Bitwarden Sends");
+    await connection.getByLabel("服务器地址 *", { exact: true }).fill(VAULT_HOST);
+    await connection.locator('input[type="email"]').fill(EMAIL);
+    await connection.locator('input[autocomplete="current-password"]').fill(MASTER_PASSWORD);
+    await connection.getByRole("button", { name: "登录并连接", exact: true }).click();
     await expect(manager.getByRole("option", { name: /Initial secure text/ })).toBeVisible();
+    await expect(connection).toHaveCount(0);
+    await expect(connect).toHaveCount(0);
+    await expect(manager.getByRole("heading", { name: "安全发送", exact: true }).first()).toBeVisible();
+    await expect(manager.locator("#main-content")).toBeFocused();
+    const providers = await sendRuntime<Array<{ id: string; name: string }>>(manager, { type: "PROVIDER_LIST" });
+    const providerId = providers.data?.find(provider => provider.name === "Bitwarden Sends")?.id;
+    expect(providerId).toEqual(expect.any(String));
     await expect(manager.getByText("Initial text content", { exact: true })).toBeVisible();
     await expect(manager.locator(".send-workspace")).toHaveCSS("border-radius", "24px");
     await expectNoGradients(manager.locator(".send-panel"));
@@ -136,6 +147,7 @@ test("Bitwarden Send text and file operations are encrypted, manager-only, and r
     manager.once("dialog", (dialog) => void dialog.accept());
     await manager.getByRole("button", { name: "删除", exact: true }).click();
     await expect(manager.getByRole("option", { name: /Created secure file/ })).toHaveCount(0);
+    await expect(manager.locator(".send-workspace")).toHaveAttribute("aria-busy", "false");
 
     await manager.getByRole("option", { name: /Email verified send/ }).click();
     await expect(manager.getByText("邮箱验证 Send 暂时只支持查看、复制链接和删除。", { exact: true })).toBeVisible();

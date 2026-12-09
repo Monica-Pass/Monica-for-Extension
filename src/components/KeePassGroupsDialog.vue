@@ -270,13 +270,11 @@ function errorMessage(cause: unknown): string {
           </M3eIconBadge>
           <div class="kp-dialog-title-copy">
             <h2 id="keepass-groups-title">{{ tr('KeePass 分组 · {0}', { 0: provider.name }) }}</h2>
-            <p>{{ tr('分组层级保存在当前 KDBX 会话中；完成后需要导出文件。UUID、条目、历史、附件和未知元数据保持在原生分组树中。') }}</p>
+            <p>{{ tr('更改分组后，请导出 KDBX 保存更改。') }}</p>
           </div>
         </div>
         <m3e-icon-button data-dialog-close :aria-label="tr('关闭 KeePass 分组管理')" :disabled="interactionLocked" @click="closeDialog"><m3e-icon name="close"></m3e-icon></m3e-icon-button>
       </header>
-
-      <div class="keepass-groups-boundary"><m3e-icon name="encrypted"></m3e-icon><span>{{ tr('分组接口仅允许管理页调用；Popup 与网页内容脚本无法读取 KDBX 分组名称或结构。') }}</span></div>
 
       <m3e-tabs variant="primary" stretch class="keepass-tabs" :aria-label="tr('KeePass 分组范围')">
         <m3e-tab :selected.prop="tab === 'active'" @input="tab = 'active'; clearSelection()"><m3e-icon slot="icon" name="folder"></m3e-icon><span>{{ tr('分组') }}</span><small>{{ activeGroups.length }}</small></m3e-tab>
@@ -350,8 +348,6 @@ function errorMessage(cause: unknown): string {
 .kp-dialog-title-copy { min-width: 0; }
 .kp-dialog-title-copy h2 { margin: 0; font-size: 1.25rem; line-height: 1.3; letter-spacing: -0.01em; overflow-wrap: anywhere; }
 .kp-dialog-title-copy p { margin: 4px 0 0; font-size: 0.84375rem; line-height: 1.45; color: var(--md-sys-color-on-surface-variant, var(--app-muted)); overflow-wrap: anywhere; }
-.keepass-groups-boundary { display: flex; align-items: center; gap: 8px; padding: 8px 12px; margin-bottom: 12px; border-radius: 14px; background: var(--md-sys-color-surface-container-low, var(--app-surface-2)); font-size: .8rem; line-height: 1.45; color: var(--md-sys-color-on-surface-variant, var(--app-muted)); }
-.keepass-groups-boundary > m3e-icon { --m3e-icon-size: 18px; flex: 0 0 auto; }
 .keepass-groups-warning, .keepass-groups-error { min-height: 44px; border-radius: 16px; display: grid; grid-template-columns: 24px minmax(0, 1fr); align-items: center; gap: 10px; padding: 10px 14px; margin-bottom: 12px; line-height: 1.5; color: var(--md-sys-color-on-error-container, var(--app-text)); background: var(--md-sys-color-error-container, var(--app-surface-high)); }
 .keepass-groups-toolbar { min-width: 0; display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
 .keepass-groups-toolbar m3e-form-field { flex: 1 1 auto; min-width: 0; }

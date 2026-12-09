@@ -1712,7 +1712,7 @@ function conflictErrorMessage(cause: unknown): string {
         <template v-if="!isExisting && form.mode === 'create'">
           <m3e-form-field v-field-label variant="filled" hide-required-marker class="field"><label slot="label">{{ tr('数据库密码') }}</label><input v-model="form.vaultPassword" type="password" autocomplete="new-password" required /></m3e-form-field>
           <m3e-form-field v-field-label variant="filled" hide-required-marker class="field"><label slot="label">{{ tr('确认数据库密码') }}</label><input v-model="form.confirmVaultPassword" type="password" autocomplete="new-password" required /></m3e-form-field>
-          <p class="supporting field-wide">{{ tr('使用 Sky 密码保护。请记住此密码，锁定后需要它才能重新打开数据库。') }}</p>
+          <p class="supporting field-wide">{{ tr('请妥善保管此密码，重新打开数据库时需要它。') }}</p>
         </template>
 
         <div v-if="inspection" class="mdbx2-inspection field-wide" role="status">

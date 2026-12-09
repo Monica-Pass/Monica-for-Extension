@@ -12,6 +12,7 @@ const props = defineProps<{
   providers: ProviderAccount[];
   query?: string;
 }>();
+const emit = defineEmits<{ connect: [] }>();
 
 type EditorMode = "create-text" | "create-file" | "edit";
 
@@ -467,8 +468,8 @@ function messageOf(cause: unknown): string {
 </script>
 
 <template>
-  <section class="send-panel" aria-labelledby="bitwarden-send-heading">
-    <div class="send-toolbar">
+  <section class="send-panel" :aria-label="tr('安全发送')">
+    <div v-if="bitwardenProviders.length" class="send-toolbar">
       <m3e-form-field v-field-label variant="filled" hide-required-marker class="provider-select">
         <label slot="label">{{ tr('Bitwarden 密码源') }}</label>
         <component :is="materialSelectTag" @input="selectedProviderId = ($event.target as HTMLElement &amp; { value: string }).value"  :disabled="!bitwardenProviders.length || loading || mutationBusy">
@@ -489,8 +490,9 @@ function messageOf(cause: unknown): string {
       <M3eIconBadge tone="primary" size="64px" icon-size="30px" :animate-on-hover="false" aria-hidden="true">
         <m3e-icon name="send"></m3e-icon>
       </M3eIconBadge>
-      <h2 id="bitwarden-send-heading">{{ tr('尚未连接 Bitwarden') }}</h2>
-      <p>{{ tr('安全发送使用 Bitwarden 或 Vaultwarden 的 Send API。请先在“密码源”中完成连接。') }}</p>
+      <h2>{{ tr('尚未连接 Bitwarden') }}</h2>
+      <p>{{ tr('连接 Bitwarden 或 Vaultwarden 后即可发送文本和文件。') }}</p>
+      <m3e-button variant="filled" type="button" @click="emit('connect')"><m3e-icon slot="icon" name="add" aria-hidden="true" />{{ tr('连接 Bitwarden') }}</m3e-button>
     </div>
 
     <div v-else class="send-workspace" :aria-busy="loading">

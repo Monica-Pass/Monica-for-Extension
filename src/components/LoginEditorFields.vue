@@ -548,8 +548,7 @@ function containKey(event: KeyboardEvent) {
         </template>
 
         <m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field editor-connected-item">
-          <m3e-icon slot="prefix" name="vpn_key" aria-hidden="true" />
-          <label slot="label">{{ tr('验证码密钥（可选）') }}</label>
+          <label slot="label">{{ tr('OTP 密钥') }}</label>
           <input v-model="form.totpSecret" :type="revealOtp ? 'text' : 'password'" autocomplete="new-password" :placeholder="tr('Base32 或 otpauth URI')" />
           <span slot="suffix" class="editor-field-suffix">
             <m3e-icon-button type="button" toggle :selected.prop="revealOtp" :aria-label="revealOtp ? tr('隐藏') : tr('显示')" @beforeinput.prevent @click="revealOtp = !revealOtp">

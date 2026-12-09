@@ -14,7 +14,7 @@ import type { AndroidBackupEncryptionFormat } from '../providers/webdav/android-
 const props = defineProps<{ items: VaultItem[]; mode: 'master-password' | 'device-key' | 'unknown'; helloAvailable: boolean }>();
 const emit = defineEmits<{ imported: []; busy: [value: boolean]; backup: []; mdbx: [] }>();
 const file = shallowRef<File>(), keyFile = shallowRef<File>();
-const sourceFormat = ref<TransferFormat>('auto'), destinationFormat = ref<ExportFormat>('zip');
+const sourceFormat = ref<TransferFormat>('auto'), destinationFormat = ref<ExportFormat | ''>('');
 const password = ref(''), exportPassword = ref(''), exportConfirmation = ref('');
 const backupEncryptionFormat = ref<AndroidBackupEncryptionFormat>('v1');
 const preview = shallowRef<FileImportPreview>();
@@ -30,12 +30,20 @@ const formats: { value: ExportFormat; label: string; hint: string }[] = [
   { value: 'otp', label: 'OTP URI', hint: '验证器 URI 列表，包含密钥与 OTP 参数。' },
   { value: 'steam', label: 'Steam maFile', hint: '仅 Steam 账户；多个账户打包为 ZIP。' }
 ];
-const selectedFormat = computed(() => formats.find(format => format.value === destinationFormat.value)!);
+const selectedFormat = computed(() => formats.find(format => format.value === destinationFormat.value));
 const exportPreview = computed(() => {
-  try { return { count: exportableItems(props.items, destinationFormat.value).length, error: '' }; }
-  catch { return { count: 0, error: tr('部分项目无法转换为此格式，请选择 Monica JSON。') }; }
+  const format = destinationFormat.value;
+  if (!format) return { count: 0, error: '' };
+  try { return { count: exportableItems(props.items, format).length, error: '' }; }
+  catch { return { count: 0, error: tr('当前库中有此格式不支持的项目。') }; }
 });
 const count = computed(() => exportPreview.value.count);
+const canExport = computed(() => Boolean(destinationFormat.value && count.value));
+const canOfferJson = computed(() => {
+  if (!exportPreview.value.error || destinationFormat.value === 'json') return false;
+  try { return exportableItems(props.items, 'json').length > 0; }
+  catch { return false; }
+});
 const total = computed(() => props.items.filter(item => !item.deletedAt && !item.archivedAt).length);
 const protectedFile = computed(() => ['zip', 'kdbx'].includes(destinationFormat.value));
 const plaintextExport = computed(() => !protectedFile.value || destinationFormat.value === 'zip' && backupEncryptionFormat.value === 'v1' && !exportPassword.value);
@@ -78,7 +86,7 @@ async function commit() {
 }
 function startExport() {
   error.value = status.value = '';
-  if (busy.value || authenticating.value || !count.value) return;
+  if (busy.value || authenticating.value || !canExport.value) return;
   if (protectedFile.value && exportPassword.value !== exportConfirmation.value) { error.value = tr('两次输入的文件密码不一致。'); return; }
   if (destinationFormat.value === 'kdbx' && !exportPassword.value) { error.value = tr('请设置 KDBX 文件密码。'); return; }
   if (destinationFormat.value === 'zip' && backupEncryptionFormat.value === 'v2' && !exportPassword.value) { error.value = tr('增强 V2 ZIP 导出必须设置文件密码。'); return; }
@@ -89,9 +97,10 @@ function closeAuthentication() {
   exportPassword.value = exportConfirmation.value = '';
 }
 async function finishExport(result: VaultExportResult) {
-  if (!active || result.format !== 'plaintext' || busy.value) return;
+  const format = destinationFormat.value;
+  if (!active || result.format !== 'plaintext' || busy.value || !format) return;
   busy.value = true;
-  const format = destinationFormat.value, secret = exportPassword.value, encryptionFormat = backupEncryptionFormat.value;
+  const secret = exportPassword.value, encryptionFormat = backupEncryptionFormat.value;
   exportPassword.value = exportConfirmation.value = '';
   try {
     const output = await createTransferExport(result.items, format, secret, encryptionFormat);
@@ -154,14 +163,18 @@ async function finishExport(result: VaultExportResult) {
         <label class="transfer-select">
           <span>{{ tr('导出格式') }}</span>
           <span class="transfer-select-shell">
-            <select v-model="destinationFormat" data-transfer-export-format><option v-for="format in formats" :key="format.value" :value="format.value">{{ tr(format.label) }}</option></select>
+            <select v-model="destinationFormat" data-transfer-export-format><option value="" disabled>{{ tr('请选择导出格式') }}</option><option v-for="format in formats" :key="format.value" :value="format.value">{{ tr(format.label) }}</option></select>
             <EditorIcon class="transfer-select-chevron" name="ui-chevron-down" />
           </span>
         </label>
-        <p class="supporting">{{ tr(selectedFormat.hint) }}</p>
-        <p v-if="exportPreview.error" class="form-error transfer-error-banner" data-transfer-export-error role="alert"><m3e-icon name="warning" aria-hidden="true" /><span>{{ exportPreview.error }}</span></p>
-        <p v-else class="transfer-scope">{{ tr('此格式将导出 {0} / {1} 个项目。', { 0: count, 1: total }) }} {{ tr('不含回收站、附件文件与连接配置。') }}</p>
-        <template v-if="destinationFormat === 'zip'">
+        <p v-if="selectedFormat" class="supporting">{{ tr(selectedFormat.hint) }}</p>
+        <div v-if="exportPreview.error" class="transfer-incompatibility">
+          <p class="form-error transfer-error-banner" data-transfer-export-error role="alert"><m3e-icon name="warning" aria-hidden="true" /><span>{{ exportPreview.error }}</span></p>
+          <m3e-button v-if="canOfferJson" variant="tonal" :disabled="busy || authenticating" @click="destinationFormat = 'json'">{{ tr('切换到 Monica JSON') }}</m3e-button>
+        </div>
+        <p v-else-if="selectedFormat" class="transfer-scope">{{ tr('此格式将导出 {0} / {1} 个项目。', { 0: count, 1: total }) }} {{ tr('不含回收站、附件文件与连接配置。') }}</p>
+        <p v-else-if="!selectedFormat" class="transfer-scope">{{ tr('条目导出不含回收站、附件文件与连接配置。请使用加密备份恢复扩展数据。') }}</p>
+        <template v-if="canExport && destinationFormat === 'zip'">
           <label class="transfer-select">
             <span>{{ tr('ZIP 加密格式') }}</span>
             <span class="transfer-select-shell">
@@ -172,9 +185,9 @@ async function finishExport(result: VaultExportResult) {
           <p class="supporting" data-transfer-encryption-summary>{{ tr(backupEncryptionFormat === 'v2' ? '增强 V2（600,000 次）' : '兼容 V1（100,000 次）') }}</p>
           <p v-if="backupEncryptionFormat === 'v2'" class="supporting">{{ tr('增强 V2 需要支持此格式的接收端；旧备份保持不变。') }}</p>
         </template>
-        <template v-if="protectedFile"><SettingsPasswordField v-model="exportPassword" :label="tr(exportPasswordLabel)" autocomplete="new-password" /><SettingsPasswordField v-if="exportPassword" v-model="exportConfirmation" :label="tr('确认文件密码')" autocomplete="new-password" /></template>
-        <p v-if="plaintextExport" class="settings-safety-note transfer-advisory"><m3e-icon name="info" aria-hidden="true" /><span>{{ tr('明文文件包含密码等敏感信息，请保存到可信位置。') }}<template v-if="destinationFormat === 'csv'"> {{ tr('CSV 保留原始字段值，请勿在电子表格中执行公式。') }}</template></span></p>
-        <m3e-button variant="filled" :disabled="busy || !count" @click="startExport"><m3e-icon slot="icon" name="fingerprint" />{{ busy ? tr('正在处理…') : tr('验证身份并导出') }}</m3e-button>
+        <template v-if="canExport && protectedFile"><SettingsPasswordField v-model="exportPassword" :label="tr(exportPasswordLabel)" autocomplete="new-password" /><SettingsPasswordField v-if="exportPassword" v-model="exportConfirmation" :label="tr('确认文件密码')" autocomplete="new-password" /></template>
+        <p v-if="canExport && plaintextExport" class="settings-safety-note transfer-advisory"><m3e-icon name="info" aria-hidden="true" /><span>{{ tr('明文文件包含密码等敏感信息，请保存到可信位置。') }}<template v-if="destinationFormat === 'csv'"> {{ tr('CSV 保留原始字段值，请勿在电子表格中执行公式。') }}</template></span></p>
+        <m3e-button variant="filled" :disabled="busy || authenticating || !canExport" @click="startExport"><m3e-icon slot="icon" name="fingerprint" />{{ busy ? tr('正在处理…') : tr('验证身份并导出') }}</m3e-button>
       </fieldset>
     </section>
     <p v-if="error" class="form-error transfer-error-banner" role="alert"><m3e-icon name="error" aria-hidden="true" /><span>{{ error }}</span></p>
@@ -183,7 +196,7 @@ async function finishExport(result: VaultExportResult) {
       <button type="button" class="transfer-backup" @click="emit('mdbx')"><M3eIconBadge tone="primary" size="38px" icon-size="20px" aria-hidden="true"><m3e-icon name="database" aria-hidden="true" /></M3eIconBadge><span class="transfer-backup-copy"><strong>{{ tr('打开 MDBX 密码库') }}</strong><small>{{ tr('导入独立 MDBX 或完整备份 ZIP，作为新的密码源。原始文件不会被修改。') }}</small></span><m3e-icon class="transfer-chevron" name="chevron_right" aria-hidden="true" /></button>
       <button type="button" class="transfer-backup" @click="emit('backup')"><M3eIconBadge tone="tertiary" size="38px" icon-size="20px" aria-hidden="true"><m3e-icon name="encrypted" aria-hidden="true" /></M3eIconBadge><span class="transfer-backup-copy"><strong>{{ tr('加密备份与恢复') }}</strong><small>{{ tr('恢复插件状态（条目与密码源配置）。独立 MDBX 数据库需要单独的 MDBX 备份。') }}</small></span><m3e-icon class="transfer-chevron" name="chevron_right" aria-hidden="true" /></button>
     </div>
-    <AuthenticatedExportDialog v-if="authenticating" format="plaintext" :mode="mode" :hello-available="helloAvailable" :count="count" :title="tr('验证身份并导出')" :description="tr('此格式将导出 {0} / {1} 个项目。', { 0: count, 1: total }) + ' ' + tr(selectedFormat.hint)" @close="closeAuthentication" @exported="finishExport" />
+    <AuthenticatedExportDialog v-if="authenticating && selectedFormat" format="plaintext" :mode="mode" :hello-available="helloAvailable" :count="count" :title="tr('验证身份并导出')" :description="tr('此格式将导出 {0} / {1} 个项目。', { 0: count, 1: total }) + ' ' + tr(selectedFormat.hint)" @close="closeAuthentication" @exported="finishExport" />
   </div>
 </template>
 
@@ -206,6 +219,8 @@ async function finishExport(result: VaultExportResult) {
   background: var(--md-sys-color-surface-container-low, var(--app-surface-low));
 }
 .transfer-fields > m3e-button { justify-self: start; }
+.transfer-incompatibility { display: grid; gap: 8px; min-width: 0; }
+.transfer-incompatibility > m3e-button { justify-self: start; max-width: 100%; }
 .transfer-file-picker {
   justify-self: start;
   justify-content: flex-start;

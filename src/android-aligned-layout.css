@@ -53,8 +53,11 @@
 }
 #root .portrait-navigation { display: none; }
 @media (max-width: 580px) {
-  html:has(#root .portrait-navigation) { scroll-padding-bottom: calc(4.5rem + 20px + env(safe-area-inset-bottom)); }
-  #root #main-content { padding-inline: 12px; padding-bottom: calc(4.5rem + 20px + env(safe-area-inset-bottom)); }
+  html:has(#root .portrait-navigation) {
+    --portrait-navigation-clearance: calc(max(72px, 44px + 2rem) + 12px + env(safe-area-inset-bottom));
+    scroll-padding-bottom: var(--portrait-navigation-clearance);
+  }
+  #root #main-content { padding-inline: 12px; padding-bottom: var(--portrait-navigation-clearance); }
   #root .portrait-navigation {
     display: block;
     position: fixed;
@@ -67,10 +70,12 @@
     --m3e-nav-bar-height: 72px;
     --m3e-nav-bar-vertical-item-width: 0px;
     --m3e-nav-item-icon-size: 24px;
+    --m3e-nav-item-label-text-tracking: 0;
+    --m3e-nav-item-label-text-line-height: 1.2;
     --m3e-vertical-nav-item-active-indicator-width: 56px;
   }
   #root .portrait-navigation m3e-nav-item { flex: 1 1 0; min-width: 0; }
-  #root .portrait-navigation-label { display: block; width: calc(25vw - 8px); overflow-wrap: anywhere; }
+  #root .portrait-navigation-label { display: block; max-width: calc(25vw - 2px); overflow-wrap: anywhere; }
   #root .page-view:has(> .vault-browse-bar) > .page-heading { padding-block: 6px 8px; }
   #root .page-view:has(> .vault-browse-bar):not(:has(.lifecycle-page)) > .page-heading p { display: none; }
   #root .material-editor-form .editor-meta-grid { grid-template-columns: minmax(0, 1fr); }

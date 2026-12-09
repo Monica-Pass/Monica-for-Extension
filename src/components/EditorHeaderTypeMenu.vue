@@ -92,7 +92,6 @@ onBeforeUnmount(() => {
         @click.capture="sizeMenu"
         @keydown="openWithKeyboard"
       >
-        <EditorIcon v-if="current.icon" slot="icon" :name="resolveEditorIcon(current.icon)" />
         <span class="editor-type-text">{{ current.label }}</span>
         <EditorIcon slot="trailing-icon" class="editor-type-chevron" name="ui-chevron-down" />
         <m3e-menu-trigger :for="menuId" />
@@ -142,14 +141,13 @@ onBeforeUnmount(() => {
 }
 
 .editor-type-pill {
+  min-width: 0;
   max-width: 100%;
   min-height: 36px;
   --m3e-button-container-height: 36px;
   --m3e-button-small-container-height: 36px;
   --m3e-button-leading-space: 11px;
   --m3e-button-trailing-space: 9px;
-  --m3e-button-small-leading-space: 11px;
-  --m3e-button-small-trailing-space: 9px;
   --m3e-button-icon-size: 18px;
   --m3e-button-small-icon-size: 18px;
 }
@@ -185,10 +183,8 @@ onBeforeUnmount(() => {
 .editor-type-text {
   display: block;
   min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 11rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .editor-type-native {
@@ -204,6 +200,12 @@ onBeforeUnmount(() => {
   font: inherit;
   cursor: pointer;
   max-width: 11rem;
+}
+
+:global(#root m3e-button.editor-type-pill) {
+  --m3e-button-small-leading-space: 10px;
+  --m3e-button-small-trailing-space: 10px;
+  --m3e-button-small-icon-label-space: 4px;
 }
 
 @media (prefers-reduced-motion: reduce) {

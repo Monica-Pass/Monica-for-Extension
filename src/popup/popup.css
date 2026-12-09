@@ -318,13 +318,6 @@ body.popup-body {
   color: var(--md-sys-color-on-surface, var(--app-text));
 }
 
-.popup-unlock-copy small {
-  color: var(--md-sys-color-on-surface-variant, var(--app-muted));
-  font-size: 0.75rem;
-  line-height: 1.4;
-  white-space: normal;
-}
-
 .popup-help-toggle,
 .section-help-btn {
   color: var(--md-sys-color-on-surface-variant, var(--app-muted));

@@ -229,13 +229,11 @@ function errorMessage(cause: unknown): string {
           </M3eIconBadge>
           <div class="kp-dialog-title-copy">
             <h2 id="keepass-history-title">{{ tr('KeePass 历史 · {0}', { 0: item.title }) }}</h2>
-            <p>{{ tr('历史值按字段逐项读取；恢复前会先保存当前版本，完成后需要导出 KDBX。') }}</p>
+            <p>{{ tr('恢复前会保留当前版本。恢复后，请导出 KDBX 保存更改。') }}</p>
           </div>
         </div>
         <m3e-icon-button data-dialog-close :aria-label="tr('关闭 KeePass 历史')" :disabled="restoreBusy" @click="closeDialog"><m3e-icon name="close"></m3e-icon></m3e-icon-button>
       </header>
-
-      <div class="keepass-history-boundary"><m3e-icon name="encrypted"></m3e-icon><span>{{ tr('仅 Monica 管理页能够读取历史。Popup 和网页内容脚本无法访问历史字段、附件信息或恢复操作。') }}</span></div>
 
       <m3e-form-field v-field-label variant="filled" hide-required-marker v-if="providers.length > 1" class="keepass-history-provider"><label slot="label">{{ tr('历史来源') }}</label><component :is="materialSelectTag" @input="selectedProviderId = ($event.target as HTMLElement &amp; { value: string }).value"  :disabled="Boolean(busy)" @change="changeProvider"><component :is="materialOptionTag" :selected.prop="String(selectedProviderId ?? '') === String(provider.id)" v-for="provider in providers" :key="provider.id" :value="provider.id">{{ provider.name }}</component></component></m3e-form-field>
 
@@ -318,8 +316,6 @@ function errorMessage(cause: unknown): string {
 .kp-dialog-title-copy { min-width: 0; }
 .kp-dialog-title-copy h2 { margin: 0; font-size: 1.25rem; line-height: 1.3; letter-spacing: -0.01em; overflow-wrap: anywhere; }
 .kp-dialog-title-copy p { margin: 4px 0 0; font-size: 0.84375rem; line-height: 1.45; color: var(--md-sys-color-on-surface-variant, var(--app-muted)); overflow-wrap: anywhere; }
-.keepass-history-boundary { display: flex; align-items: center; gap: 8px; padding: 8px 12px; margin-bottom: 12px; border-radius: 14px; background: var(--md-sys-color-surface-container-low, var(--app-surface-2)); font-size: .8rem; line-height: 1.45; color: var(--md-sys-color-on-surface-variant, var(--app-muted)); }
-.keepass-history-boundary > m3e-icon { --m3e-icon-size: 18px; flex: 0 0 auto; }
 .keepass-history-error { min-height: 44px; border-radius: 16px; display: grid; grid-template-columns: 24px minmax(0, 1fr); align-items: center; gap: 10px; padding: 10px 14px; margin-bottom: 12px; line-height: 1.5; border: 0; color: var(--md-sys-color-on-error-container, var(--app-text)); background: var(--md-sys-color-error-container, var(--app-surface-high)); }
 .keepass-history-provider { width: 100%; min-width: 0; margin-bottom: 12px; }
 .keepass-history-status { min-height: 24px; margin: 0 0 8px; color: var(--md-sys-color-on-surface-variant, var(--app-muted)); line-height: 1.5; }

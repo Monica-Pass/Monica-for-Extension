@@ -61,7 +61,7 @@ test("Bitwarden folders are encrypted, manager-only, conflict-aware, and route C
     await expect(dialog).toBeVisible();
     await expect(dialog).toHaveCSS("border-radius", "16px");
     await expect(dialog.locator(".bitwarden-folders-list-shell")).toHaveCSS("border-radius", "20px");
-    await expect(dialog.getByText("名称按 Bitwarden 用户密钥加密", { exact: false })).toBeVisible();
+    await expect(dialog.getByText("个人文件夹不包含组织项目。", { exact: true })).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Work 1 个项目" })).toBeVisible();
     await expectNoGradients(dialog);
     await manager.screenshot({ path: testInfo.outputPath("bitwarden-folders-dark-375.png") });

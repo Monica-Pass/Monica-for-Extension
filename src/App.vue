@@ -16,7 +16,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowR
 import KeePassSourceStatus from './components/KeePassSourceStatus.vue';
 import NativeRecoveryActions from './components/NativeRecoveryActions.vue';
 const UnifiedBackupDialog = defineAsyncComponent(() => import('./components/UnifiedBackupDialog.vue'));
-const unifiedBackupDialogOpen = ref(false);
+const unifiedBackupIntent = ref<'create' | 'restore'>();
 const ImportExportSettings = defineAsyncComponent(() => import('./components/ImportExportSettings.vue'));
 import KeePassProjectConflicts from './components/KeePassProjectConflicts.vue';
 import OneDriveKeePassDialog from './components/OneDriveKeePassDialog.vue';
@@ -663,7 +663,7 @@ function handleNavigationKeydown(event: KeyboardEvent) {
   if (navigation) containTab(event, navigation);
 }
 
-const hasOpenDialog = computed(() => passkeyGuideOpen.value || unifiedBackupDialogOpen.value || Boolean(pendingSelectionTrash.value) || Boolean(restoringProject.value) || createDialogOpen.value || apiTokenEditorOpen.value || filterDialogOpen.value || editorOpen.value || vaultEditorOpen.value || Boolean(vaultDetailItem.value) || Boolean(nativeReviewDraftItem.value) || Boolean(selectedSteamItem.value) || mdbx2DialogOpen.value || mdbx2BatchTransferDialogOpen.value || webDavDialogOpen.value || bitwardenDialogOpen.value || keePassDialogOpen.value || oneDriveDialogOpen.value || Boolean(bitwardenFoldersProvider.value) || Boolean(bitwardenCollectionsProvider.value) || Boolean(keePassGroupsProvider.value) || Boolean(keePassHistoryItem.value) || exportBackupDialogOpen.value || attachmentDialogOpen.value || Boolean(confirmationDialog.value));
+const hasOpenDialog = computed(() => passkeyGuideOpen.value || Boolean(unifiedBackupIntent.value) || Boolean(pendingSelectionTrash.value) || Boolean(restoringProject.value) || createDialogOpen.value || apiTokenEditorOpen.value || filterDialogOpen.value || editorOpen.value || vaultEditorOpen.value || Boolean(vaultDetailItem.value) || Boolean(nativeReviewDraftItem.value) || Boolean(selectedSteamItem.value) || mdbx2DialogOpen.value || mdbx2BatchTransferDialogOpen.value || webDavDialogOpen.value || bitwardenDialogOpen.value || keePassDialogOpen.value || oneDriveDialogOpen.value || Boolean(bitwardenFoldersProvider.value) || Boolean(bitwardenCollectionsProvider.value) || Boolean(keePassGroupsProvider.value) || Boolean(keePassHistoryItem.value) || exportBackupDialogOpen.value || attachmentDialogOpen.value || Boolean(confirmationDialog.value));
 let dialogTrigger: HTMLElement | null = null;
 let pendingPasswordDetailFocusId: string | undefined;
 
@@ -726,7 +726,7 @@ function handleDialogKeydown(event: KeyboardEvent) {
       event.stopImmediatePropagation();
       dialog.querySelector<HTMLElement>("[data-dialog-close]")?.click(); return;
     }
-    if (unifiedBackupDialogOpen.value) unifiedBackupDialogOpen.value = false;
+    if (unifiedBackupIntent.value) unifiedBackupIntent.value = undefined;
     else if (restoringProject.value) dialog.querySelector<HTMLElement>('[data-dialog-close]')?.click();
     else if (filterDialogOpen.value) filterDialogOpen.value = false;
     else if (confirmationDialog.value) dialog.querySelector<HTMLElement>("[data-dialog-close]")?.click();
@@ -898,7 +898,7 @@ function clearVaultView() {
   mdbxExportAbort?.abort();
   editingCredentialFormSnapshot = "";
   vaultViewRevision++;
-  unifiedBackupDialogOpen.value = false;
+  unifiedBackupIntent.value = undefined;
   vaultItems.value = [];
   archivedItems.value = [];
   deletedItems.value = [];
@@ -3049,7 +3049,13 @@ async function connectBitwarden() {
     }
     await refreshProviders();
     closeBitwardenDialog();
-    showNotice(tr('Bitwarden 已连接；点击立即同步导入密码库。'));
+    if (activeSection.value === 'sends') {
+      await nextTick();
+      document.getElementById('main-content')?.focus({ preventScroll: true });
+      showNotice(tr('Bitwarden 已连接。'));
+    } else {
+      showNotice(tr('Bitwarden 已连接；点击立即同步导入密码库。'));
+    }
   } catch (error) {
     bitwardenError.value = errorMessage(error);
   } finally {
@@ -3172,10 +3178,13 @@ async function changeMasterPassword() {
   securityError.value = "";
   if (passwordChange.newPassword && passwordChange.newPassword.length < MIN_MASTER_PASSWORD_LENGTH) return void (securityError.value = tr('新主密码至少需要 {0} 个字符，或留空改为设备密钥。', { 0: MIN_MASTER_PASSWORD_LENGTH }));
   if (passwordChange.newPassword !== passwordChange.confirmation) return void (securityError.value = tr('两次输入的新主密码不一致。'));
+  const requestedMode = passwordChange.newPassword ? "master-password" : "device-key";
   securityBusy.value = "password";
   try {
     await vaultClient.changeMasterPassword(passwordChange.currentPassword, passwordChange.newPassword);
-    rememberProtectionMode(passwordChange.newPassword ? "master-password" : "device-key");
+    rememberProtectionMode(requestedMode);
+    if (windowsHelloStatus.value) windowsHelloStatus.value = { ...windowsHelloStatus.value, protectionMode: requestedMode };
+    void refreshWindowsHelloStatus();
     passwordChange.currentPassword = "";
     passwordChange.newPassword = "";
     passwordChange.confirmation = "";
@@ -3274,7 +3283,7 @@ function errorCode(error: unknown): string | undefined {
           <m3e-button v-if="lifecycle !== 'uninitialized' || authAction === 'create' || authAction === 'wifi'" variant="filled" type="submit" :disabled="authBusy">{{ authBusy ? tr('处理中…') : lifecycle === 'uninitialized' ? authAction === 'wifi' ? tr('继续到 Wi-Fi 接收') : tr('创建并解锁') : tr('解锁') }}</m3e-button>
           <FirstRunMdbxImport v-if="lifecycle === 'uninitialized' && authAction === 'mdbx'" @completed="finishFirstRunMdbx" @busy-change="firstRunImportBusy = $event" />
           <div v-if="lifecycle === 'uninitialized' && authAction === 'restore' || lifecycle === 'locked' && (windowsHelloStatus?.vaultEnrolled || authError)" class="recovery-panel stack">
-            <m3e-button v-if="lifecycle === 'uninitialized'" variant="filled" type="button" @click="unifiedBackupDialogOpen = true"><m3e-icon slot="icon" name="restore" aria-hidden="true" />{{ tr('选择备份并恢复') }}</m3e-button>
+            <m3e-button v-if="lifecycle === 'uninitialized'" variant="filled" type="button" @click="unifiedBackupIntent = 'restore'"><m3e-icon slot="icon" name="restore" aria-hidden="true" />{{ tr('选择备份并恢复') }}</m3e-button>
             <details class="legacy-backup-options legacy-backup-card"><summary class="legacy-backup-summary"><m3e-icon name="restore_page" aria-hidden="true" /><span>{{ tr('旧版整库备份恢复') }}</span></summary><div class="legacy-backup-inner"><p class="supporting">{{ tr('用于恢复旧版 JSON 备份。请保留原文件，确认后才会写入。') }}</p>
             <label class="file-action"><m3e-icon name="upload" aria-hidden="true"></m3e-icon><span>{{ tr('选择加密整库备份') }}</span><input type="file" :aria-label="tr('选择加密整库备份')" accept="application/json,.json" @change="selectEncryptedBackup" /></label>
             <template v-if="selectedEncryptedBackup">
@@ -3378,7 +3387,7 @@ function errorCode(error: unknown): string | undefined {
         </section>
         <GeneratorPanel v-else-if="activeSection === 'generator'" :providers="webDavProviders" />
 
-        <BitwardenSendsPanel v-else-if="activeSection === 'sends'" :providers="providers" :query="query" />
+        <BitwardenSendsPanel v-else-if="activeSection === 'sends'" :providers="providers" :query="query" @connect="openBitwarden()" />
 
         <section v-else-if="activeSection === 'archive' || activeSection === 'trash'" class="content-grid lifecycle-page">
           <PasswordProjectPendingRestores v-if="activeSection === 'trash'" :providers="providers" :runtime-statuses="mdbx2RuntimeStatuses" :revision="removalRevision" @unlock="openMdbx2Dialog" @completed="handleMdbx2BatchTransferCompleted" />
@@ -3601,6 +3610,7 @@ function errorCode(error: unknown): string | undefined {
               :saving="securityBusy === 'password'"
               :error="securityError"
               @submit="changeMasterPassword"
+              @dismiss="securityError = ''"
             />
             <AutoLockSettings @busy="settingsChildBusy = $event" />
             <ClipboardSettings />
@@ -3617,10 +3627,13 @@ function errorCode(error: unknown): string | undefined {
             <section class="settings-content backup-settings-card" aria-labelledby="unified-backup-heading">
               <div class="backup-primary-row">
                 <div class="backup-card-copy">
-                  <h2 id="unified-backup-heading">{{ tr('统一加密备份与恢复') }}</h2>
-                  <p>{{ tr('备份全部数据，并核对各密码库的包含范围。') }}</p>
+                  <h2 id="unified-backup-heading">{{ tr('统一加密备份') }}</h2>
+                  <p>{{ tr('备份扩展数据，并查看各密码源包含了哪些内容。') }}</p>
                 </div>
-                <m3e-button variant="filled" type="button" @click="unifiedBackupDialogOpen = true"><m3e-icon slot="icon" name="backup" aria-hidden="true" />{{ tr('备份全部数据与恢复') }}</m3e-button>
+                <div class="backup-entry-actions">
+                  <m3e-button variant="filled" type="button" @click="unifiedBackupIntent = 'create'"><m3e-icon slot="icon" name="backup" aria-hidden="true" />{{ tr('创建加密备份') }}</m3e-button>
+                  <m3e-button variant="tonal" type="button" @click="unifiedBackupIntent = 'restore'"><m3e-icon slot="icon" name="restore" aria-hidden="true" />{{ tr('从备份恢复') }}</m3e-button>
+                </div>
               </div>
               <details class="legacy-backup-options backup-legacy-disclosure">
                 <summary><m3e-icon class="backup-disclosure-icon" name="restore_page" aria-hidden="true" /><span>{{ tr('其他备份格式与本机恢复') }}</span><m3e-icon class="backup-disclosure-chevron" name="expand_more" aria-hidden="true" /></summary>
@@ -3647,8 +3660,8 @@ function errorCode(error: unknown): string | undefined {
         <ItemSelectionToolbar v-if="selectionAvailable && selectingItems" :count="selectedItemIds.size" :busy="selectionBusy" :all-on-page="allSelectionPageItems" :inert="mobileNavOpen || hasOpenDialog" @page="selectCurrentPage" @exit="exitItemSelection" @favorite="mutateSelection('favorite')" @unfavorite="mutateSelection('unfavorite')" @transfer="transferSelection" @trash="requestSelectionTrash" />
       </main>
       <m3e-nav-bar v-show="!selectingItems" class="portrait-navigation" mode="compact" :aria-label="tr('主导航')" :inert="mobileNavOpen || hasOpenDialog" :aria-hidden="mobileNavOpen || hasOpenDialog ? true : undefined" @beforeinput.prevent>
-        <m3e-nav-item :selected.prop="activeSection === 'passwords'" @click="navigate('passwords')"><m3e-icon slot="icon" name="password" /><span class="portrait-navigation-label">{{ tr('登录项') }}</span></m3e-nav-item>
-        <m3e-nav-item :selected.prop="activeSection === 'totp'" :aria-label="tr('动态验证码')" @click="navigate('totp')"><m3e-icon slot="icon" name="timer" /><span class="portrait-navigation-label">{{ tr('验证码') }}</span></m3e-nav-item>
+        <m3e-nav-item :selected.prop="activeSection === 'passwords'" :aria-label="tr('登录项')" @click="navigate('passwords')"><m3e-icon slot="icon" name="password" /><span class="portrait-navigation-label">{{ tr('登录项') }}</span></m3e-nav-item>
+        <m3e-nav-item :selected.prop="activeSection === 'totp'" :aria-label="tr('动态验证码')" @click="navigate('totp')"><m3e-icon slot="icon" name="timer" /><span class="portrait-navigation-label">{{ tr('动态码') }}</span></m3e-nav-item>
         <m3e-nav-item :selected.prop="activeSection === 'wallet'" :aria-label="tr('钱包与身份')" @click="navigate('wallet')"><m3e-icon slot="icon" name="wallet" /><span class="portrait-navigation-label">{{ tr('钱包') }}</span></m3e-nav-item>
         <m3e-nav-item class="portrait-navigation-more" :selected.prop="!['passwords', 'totp', 'wallet'].includes(activeSection)" :aria-label="tr('更多')" aria-controls="primary-navigation" :aria-expanded="mobileNavOpen" @click="openNavigation"><m3e-icon slot="icon" name="menu" /><span class="portrait-navigation-label">{{ tr('更多') }}</span></m3e-nav-item>
       </m3e-nav-bar>
@@ -3939,7 +3952,7 @@ function errorCode(error: unknown): string | undefined {
       @confirm="submitConfirmationAction"
     />
 
-    <UnifiedBackupDialog v-if="unifiedBackupDialogOpen" :mode="protectionMode" :hello-available="Boolean(windowsHelloStatus?.unlockAvailable)" :initialized="lifecycle === 'unlocked'" @close="unifiedBackupDialogOpen = false" @enter-vault="unifiedBackupDialogOpen = false; navigate('vault')" @restored="finishFirstRunMdbx([], protectionMode === 'device-key' ? 'device-key' : 'master-password')" />
+    <UnifiedBackupDialog v-if="unifiedBackupIntent" :intent="unifiedBackupIntent" :mode="protectionMode" :hello-available="Boolean(windowsHelloStatus?.unlockAvailable)" :initialized="lifecycle === 'unlocked'" @close="unifiedBackupIntent = undefined" @enter-vault="unifiedBackupIntent = undefined; navigate('vault')" @restored="finishFirstRunMdbx([], protectionMode === 'device-key' ? 'device-key' : 'master-password')" />
     <AuthenticatedExportDialog v-if="exportBackupDialogOpen && lifecycle === 'unlocked'" :format="exportFormat" :mode="protectionMode" :hello-available="Boolean(windowsHelloStatus?.unlockAvailable)" :count="vaultItems.length" :recovery-id="exportRecoveryId" @close="closeExportBackupDialog" @exported="finishAuthenticatedExport" />
     <VaultItemContextMenu
       :open="Boolean(contextMenu)"

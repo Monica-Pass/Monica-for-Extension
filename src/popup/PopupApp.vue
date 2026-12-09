@@ -588,23 +588,19 @@ function isSensitivePageAllowed(raw: string): boolean {
               </M3eIconBadge>
               <div class="popup-unlock-copy">
                 <strong>{{ tr('密码库已锁定') }}</strong>
-                <small>{{ matches.length ? tr('解锁可使用验证码、Passkey 和其他项目。') : tr('仅解锁当前浏览器会话。') }}</small>
               </div>
               <m3e-icon-button
                 class="popup-help-toggle"
                 type="button"
                 :aria-label="tr('解锁说明')"
                 :aria-expanded="showUnlockHelp"
+                aria-controls="popup-unlock-help"
                 :title="tr('解锁说明')"
                 @click="showUnlockHelp = !showUnlockHelp"
               >
                 <m3e-icon name="info" aria-hidden="true" />
               </m3e-icon-button>
             </div>
-            <p v-if="showUnlockHelp" class="popup-disclosure-well">
-              <span>{{ tr('解锁以使用密码库，或先在管理页为该账号开启免解锁填写。') }}</span>
-              <span>{{ tr('设备密钥模式可留空解锁。') }}</span>
-            </p>
             <m3e-form-field v-field-label variant="outlined" hide-required-marker hide-subscript="always" class="auth-password-field">
               <label slot="label">{{ tr('主密码') }}</label>
               <input
@@ -631,6 +627,11 @@ function isSensitivePageAllowed(raw: string): boolean {
               <m3e-icon v-if="!unlocking" slot="icon" name="lock_open" aria-hidden="true" />
               {{ unlocking ? tr('解锁中…') : tr('解锁') }}
             </m3e-button>
+            <p v-show="showUnlockHelp" id="popup-unlock-help" class="popup-disclosure-well">
+              <span>{{ matches.length ? tr('解锁可使用验证码、Passkey 和其他项目。') : tr('仅解锁当前浏览器会话。') }}</span>
+              <span>{{ tr('解锁以使用密码库，或先在管理页为该账号开启免解锁填写。') }}</span>
+              <span>{{ tr('设备密钥模式可留空解锁。') }}</span>
+            </p>
           </form>
 
           <div class="popup-manager-handoff popup-stage-card">

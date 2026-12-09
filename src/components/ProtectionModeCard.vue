@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref, useId } from 'vue';
 import { tr } from '../i18n';
 import M3eIconBadge from './M3eIconBadge.vue';
 import SettingsPasswordField from './SettingsPasswordField.vue';
@@ -12,27 +12,31 @@ const props = defineProps<{
   error: string;
 }>();
 
-const emit = defineEmits<{ submit: [] }>();
+const emit = defineEmits<{ submit: []; dismiss: [] }>();
 
 const currentPassword = defineModel<string>('currentPassword', { required: true });
 const newPassword = defineModel<string>('newPassword', { required: true });
 const confirmation = defineModel<string>('confirmation', { required: true });
+const expanded = ref(false);
+const formId = useId();
+const deviceKey = computed(() => props.mode === 'device-key');
 
 function submit() {
-  if (!props.busy) emit('submit');
+  if (!props.busy && (!deviceKey.value || newPassword.value)) emit('submit');
+}
+
+function toggleChange() {
+  if (props.busy) return;
+  expanded.value = !expanded.value;
+  if (expanded.value) return;
+  currentPassword.value = newPassword.value = confirmation.value = '';
+  emit('dismiss');
 }
 
 const badgeTone = computed(() => props.mode === 'device-key' ? 'secondary' : 'primary');
 const badgeIcon = computed(() => props.mode === 'device-key' ? 'devices' : 'shield_lock');
 const modeLabel = computed(() =>
   props.mode === 'device-key' ? tr('设备密钥') : props.mode === 'master-password' ? tr('主密码') : tr('未知')
-);
-const subtitle = computed(() =>
-  props.mode === 'device-key'
-    ? tr('当前为设备密钥保护')
-    : props.mode === 'master-password'
-      ? tr('当前为主密码保护')
-      : tr('管理密码库保护方式')
 );
 </script>
 
@@ -43,26 +47,28 @@ const subtitle = computed(() =>
         <m3e-icon :name="badgeIcon" />
       </M3eIconBadge>
       <div class="protection-card-copy">
-        <h2 id="settings-protection-heading">{{ tr('更改保护方式') }}</h2>
-        <p>{{ subtitle }}</p>
+        <h2 id="settings-protection-heading">{{ tr('保护方式') }}</h2>
+        <p>{{ modeLabel }}</p>
       </div>
-      <span class="protection-mode-pill" :class="{ 'is-device-key': mode === 'device-key' }">
-        <m3e-icon :name="badgeIcon" aria-hidden="true" />
-        <span>{{ modeLabel }}</span>
-      </span>
+      <m3e-button class="protection-change-button" type="button" variant="tonal" :disabled="busy" :aria-controls="formId" :aria-expanded="expanded" @click="toggleChange">
+        {{ expanded ? tr('取消') : tr('更改保护方式') }}
+      </m3e-button>
     </header>
 
-    <form class="protection-form-well" @submit.prevent="submit">
+    <div :id="formId" :hidden="!expanded">
+    <form v-if="expanded" class="protection-form-well" @submit.prevent="submit">
       <SettingsPasswordField
+        v-if="!deviceKey"
         v-model="currentPassword"
-        :label="tr('当前主密码（设备密钥模式留空）')"
+        :label="tr('当前主密码')"
+        :hint="mode === 'unknown' ? tr('设备密钥模式可留空解锁。') : undefined"
         autocomplete="current-password"
       />
       <div class="protection-password-pair">
         <SettingsPasswordField
           v-model="newPassword"
-          :label="tr('新主密码（可选）')"
-          :hint="tr('留空新主密码并保存可切换为设备密钥模式。')"
+          :label="tr(deviceKey ? '新主密码' : '新主密码（可选）')"
+          :hint="deviceKey ? undefined : tr('留空新主密码并保存可切换为设备密钥模式。')"
           :minlength="newPassword ? minLength : undefined"
           autocomplete="new-password"
         />
@@ -74,13 +80,14 @@ const subtitle = computed(() =>
         />
       </div>
       <div class="protection-form-actions">
-        <m3e-button type="submit" variant="filled" :disabled="busy" @click.prevent="submit">
+        <m3e-button type="submit" variant="filled" :disabled="busy || deviceKey && !newPassword" @click.prevent="submit">
           <m3e-icon slot="icon" name="key_vertical" aria-hidden="true" />
-          {{ saving ? tr('正在重新加密…') : tr('更改主密码') }}
+          {{ saving ? tr('正在重新加密…') : tr('保存保护方式') }}
         </m3e-button>
       </div>
       <p v-if="error" class="form-error protection-error-banner" role="alert">{{ error }}</p>
     </form>
+    </div>
 
     <m3e-expansion-panel class="protection-disclosure">
       <span slot="header" class="protection-disclosure-header">
@@ -127,26 +134,10 @@ h2, p {
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
-.protection-mode-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 12px;
-  border-radius: 999px;
-  background: var(--md-sys-color-primary-container);
-  color: var(--md-sys-color-on-primary-container);
-  font-size: .78rem;
-  font-weight: 600;
+.protection-change-button {
+  justify-self: start;
+  min-width: 0;
   max-width: 100%;
-  overflow-wrap: anywhere;
-}
-.protection-mode-pill m3e-icon {
-  --m3e-icon-size: 15px;
-  flex: 0 0 auto;
-}
-.protection-mode-pill.is-device-key {
-  background: var(--md-sys-color-secondary-container);
-  color: var(--md-sys-color-on-secondary-container);
 }
 .protection-form-well {
   display: grid;
@@ -226,9 +217,8 @@ h2, p {
   .protection-card-head {
     grid-template-columns: 38px minmax(0, 1fr);
   }
-  .protection-mode-pill {
+  .protection-change-button {
     grid-column: 1 / -1;
-    justify-self: start;
   }
   .protection-form-well {
     padding: 12px;

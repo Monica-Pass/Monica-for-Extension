@@ -11,7 +11,7 @@ import EditorIcon from './EditorIcon.vue';
 import M3eIconBadge from './M3eIconBadge.vue';
 import SettingsPasswordField from './SettingsPasswordField.vue';
 
-defineProps<{ mode: 'master-password' | 'device-key' | 'unknown'; helloAvailable: boolean; initialized: boolean }>();
+defineProps<{ intent: 'create' | 'restore'; mode: 'master-password' | 'device-key' | 'unknown'; helloAvailable: boolean; initialized: boolean }>();
 const emit = defineEmits<{ close: []; restored: []; enterVault: [] }>();
 const masterPassword = ref(''), backupPassword = ref(''), confirmation = ref('');
 const vaultPassword = ref(''), keyFile = shallowRef<File>(), unlockMethod = ref<'password' | 'security-key' | 'password-security-key'>('password');
@@ -33,7 +33,6 @@ function clearFiles() {
   selectedSource.value = ''; confirmationAction.value = ''; sourceResults.value = {}; extensionRestored.value = false;
 }
 function cancel() { epoch++; controller.abort(); clearSecrets(); clearFiles(); error.value = status.value = ''; }
-function close() { cancel(); emit('close'); }
 function hidden() { if (document.hidden) { cancel(); status.value = tr('页面已隐藏，备份内容已清除。'); } }
 document.addEventListener('visibilitychange', hidden);
 onBeforeUnmount(() => { alive = false; cancel(); document.removeEventListener('visibilitychange', hidden); });
@@ -111,19 +110,14 @@ function restoreSource() {
 </script>
 
 <template>
-  <div class="modal-backdrop" @mousedown.self="close">
-    <section class="editor-dialog unified-backup-dialog" role="dialog" aria-modal="true" aria-labelledby="unified-backup-title" data-unified-backup>
-      <header class="backup-dialog-header">
-        <div class="backup-dialog-heading">
-          <M3eIconBadge class="backup-dialog-badge" tone="tertiary" size="36px" icon-size="19px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="backup" /></M3eIconBadge>
-          <h2 id="unified-backup-title">{{ tr('备份全部数据与恢复') }}</h2>
-        </div>
-        <m3e-icon-button :aria-label="tr('关闭')" @click="close"><m3e-icon name="close" /></m3e-icon-button>
-      </header>
+  <m3e-dialog v-material-dialog open dismissible class="unified-backup-dialog" :close-label="tr('关闭')" data-unified-backup @closing.self="cancel" @closed.self="emit('close')">
+      <div slot="header" class="backup-dialog-heading">
+        <M3eIconBadge class="backup-dialog-badge" tone="tertiary" size="36px" icon-size="19px" :animate-on-hover="false" aria-hidden="true"><m3e-icon :name="intent === 'create' ? 'backup' : 'restore'" /></M3eIconBadge>
+        <h2>{{ tr(intent === 'create' ? '创建加密备份' : '从备份恢复') }}</h2>
+      </div>
       <div class="backup-content">
         <fieldset :disabled="busy" class="backup-fieldset">
-          <div v-if="initialized && !chosen && !opened && !output" class="backup-create-section">
-            <h3>{{ tr('生成统一备份') }}</h3>
+          <div v-if="intent === 'create' && initialized && !output" class="backup-create-section">
             <SettingsPasswordField v-if="mode === 'master-password'" v-model="masterPassword" :label="tr('当前主密码')" autocomplete="current-password" />
             <p v-else-if="mode === 'device-key' && helloAvailable" class="supporting">{{ tr('继续后，Windows Hello 将验证你的身份。') }}</p>
             <p v-else class="form-error backup-error-banner" role="alert"><m3e-icon name="error" aria-hidden="true" /><span>{{ tr('请先在解锁与保护中设置主密码或注册 Windows Hello，再验证导出。') }}</span></p>
@@ -133,11 +127,11 @@ function restoreSource() {
             </div>
             <m3e-button class="backup-primary-btn" variant="filled" type="button" :disabled="busy || !backupPassword || !confirmation || mode === 'unknown' || mode === 'master-password' && !masterPassword || mode === 'device-key' && !helloAvailable" @click="generate">{{ tr('验证并生成备份') }}</m3e-button>
           </div>
-          <div class="backup-restore-bar">
+          <div v-if="intent === 'restore'" class="backup-restore-bar">
             <label class="file-action backup-file-picker"><m3e-icon name="upload" aria-hidden="true" /><span>{{ chosen?.name || tr('选择统一备份') }}</span><input data-unified-file type="file" accept=".monica-backup" @change="select" /></label>
             <m3e-button v-if="chosen" variant="text" type="button" :disabled="busy" @click="cancel">{{ tr('取消') }}</m3e-button>
           </div>
-          <div v-if="chosen && !opened" class="backup-create-section">
+          <div v-if="intent === 'restore' && chosen && !opened" class="backup-create-section">
             <SettingsPasswordField v-model="backupPassword" :label="tr('备份密码')" autocomplete="current-password" />
             <m3e-button class="backup-primary-btn" variant="tonal" type="button" :disabled="!backupPassword" @click="preview">{{ tr('解密并核对备份') }}</m3e-button>
           </div>
@@ -215,30 +209,14 @@ function restoreSource() {
         <p v-if="error" role="alert" class="form-error backup-error-banner"><m3e-icon name="error" aria-hidden="true" /><span>{{ error }}</span></p>
         <p v-if="status" class="backup-status-banner" role="status"><m3e-icon name="check_circle" aria-hidden="true" /><span>{{ status }}</span></p>
       </div>
-    </section>
-  </div>
+  </m3e-dialog>
 </template>
 
 <style scoped>
 .unified-backup-dialog {
-  width: min(40rem, calc(100vw - 16px));
-  max-height: calc(100dvh - 16px);
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  border-radius: 26px;
-  background: var(--md-sys-color-surface-container-lowest, var(--app-surface));
-}
-.backup-dialog-header {
-  flex: 0 0 auto;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 10px;
-  margin: 0;
-  padding: 14px 16px 12px 20px;
-  border-bottom: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 48%, transparent);
+  --m3e-dialog-min-width: min(540px, calc(100vw - 24px));
+  --m3e-dialog-max-width: min(640px, calc(100vw - 24px));
+  --m3e-dialog-container-color: var(--md-sys-color-surface-container-lowest, var(--app-surface));
 }
 .backup-dialog-heading {
   display: flex;
@@ -255,14 +233,9 @@ function restoreSource() {
   overflow-wrap: anywhere;
 }
 .backup-content {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
   display: grid;
-  align-content: start;
   gap: 12px;
-  padding: 14px 20px 18px;
+  padding-bottom: 18px;
   overflow-wrap: anywhere;
 }
 .backup-fieldset {
@@ -281,7 +254,6 @@ function restoreSource() {
   border-radius: 18px;
   background: var(--md-sys-color-surface-container-low, var(--app-surface-low));
 }
-.backup-create-section h3,
 .backup-inventory-summary h3 {
   margin: 0;
   font-size: .88rem;
@@ -456,9 +428,7 @@ function restoreSource() {
   .backup-password-pair { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 480px) {
-  .unified-backup-dialog { border-radius: 22px; }
-  .backup-dialog-header { padding: 10px 12px 8px 14px; }
-  .backup-content { padding: 10px 14px 14px; gap: 10px; }
+  .backup-content { padding-bottom: 14px; gap: 10px; }
   .backup-create-section { padding: 10px 12px; gap: 8px; }
   .backup-primary-btn, .backup-file-picker { width: 100%; justify-self: stretch; }
   .backup-action-row m3e-button { flex: 1 1 auto; }

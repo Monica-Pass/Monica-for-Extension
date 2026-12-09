@@ -29,7 +29,7 @@ test('supplemental content uses one entry style and isolated editors that retain
     await expect(entries).toHaveCount(0);
     await expect(form.locator('[data-editor-add-content]')).toBeVisible();
     await expect(form.getByLabel('用户名', {exact:true})).toBeVisible();
-    await expect(form.getByLabel('验证码密钥（可选）', {exact:true})).toBeVisible();
+    await expect(form.getByLabel('OTP 密钥', {exact:true})).toBeVisible();
     await expect(form.getByLabel('备注', {exact:true})).toBeVisible();
     const sheet = page.locator('.editor-content-dialog');
     const open = async (name: string, dialogTitle = name) => { await openContentSection(page,name,dialogTitle); await expect(sheet).toBeVisible(); };

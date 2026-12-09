@@ -1,5 +1,6 @@
 import { dialogContent, editContentSection } from "./fixtures/material";
-import { chromium, expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
+import { launchTestContext } from "./fixtures/edge";
+import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
 import path from "node:path";
 
 const extension = path.resolve("dist");
@@ -11,7 +12,7 @@ const sizes = [
 ] as const;
 
 async function launch(testInfo: TestInfo, width: number, height: number, scale: number, locale = "en-US") {
-  const context = await chromium.launchPersistentContext(testInfo.outputPath("profile"), {
+  const context = await launchTestContext(testInfo.outputPath("profile"), {
     channel: "chromium", headless: true, locale, reducedMotion: "reduce",
     colorScheme: scale === 200 ? "dark" : "light", viewport: { width, height },
     args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`]
@@ -140,6 +141,40 @@ test("narrow navigation closes, traps focus, and survives a desktop resize", asy
     await expect(page.locator(".page-heading h1")).toBeVisible();
     await expect(sidebar).toBeHidden();
     await expect(page.locator("#main-content")).not.toHaveAttribute("inert", "");
+  } finally { await context.close(); }
+});
+
+test("compact navigation and editor labels remain readable at 320px and 200% text", async ({}, testInfo) => {
+  const { context, page } = await launch(testInfo, 320, 568, 200, "zh-CN");
+  try {
+    const nav = page.locator(".portrait-navigation");
+    const labels = nav.locator(".portrait-navigation-label");
+    await expect(nav).toBeVisible();
+    await expect(nav.locator('[aria-label="动态验证码"]')).toBeVisible();
+    expect(await labels.evaluateAll(elements => elements.map(element => {
+      const text = document.createRange();
+      text.selectNodeContents(element);
+      return text.getClientRects().length;
+    }))).toEqual([1, 1, 1, 1]);
+    expect((await nav.boundingBox())!.height).toBeLessThan(100);
+    await page.screenshot({ path: testInfo.outputPath("navigation-320-200.png") });
+    await nav.locator('[aria-label="登录项"]').click();
+    await page.getByRole("button", { name: "新建", exact: true }).click();
+    const editor = dialogContent(page, { name: "添加密码", exact: true });
+    const type = editor.locator("[data-editor-type-trigger] .editor-type-text");
+    await expect(type).toHaveText("密码登录");
+    expect(await type.evaluate(label => {
+      const text = document.createRange();
+      text.selectNodeContents(label);
+      return label.scrollWidth <= label.clientWidth + 1 && text.getClientRects().length === 1;
+    })).toBe(true);
+    await expect(editor.getByRole("button", { name: "加密保存", exact: true })).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: testInfo.outputPath("editor-320-200.png") });
+    const otp = editor.getByLabel("OTP 密钥", { exact: true });
+    await otp.scrollIntoViewIfNeeded();
+    await expect(editor.locator('label[slot="label"]').filter({hasText: /^OTP 密钥$/})).toBeVisible();
+    expect(await editor.locator('label[slot="label"]').filter({hasText: /^OTP 密钥$/}).evaluate(label => label.scrollWidth <= label.clientWidth + 1)).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath("otp-320-200.png") });
   } finally { await context.close(); }
 });
 

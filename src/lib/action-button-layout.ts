@@ -13,7 +13,9 @@ const controlGeometry = css`
   .base { display: flex; }
   .touch { inset: 0; width: 100%; height: 100%; aspect-ratio: auto; }
 `;
-IconButton.elementStyles = [...IconButton.elementStyles, controlGeometry];
+IconButton.elementStyles = [...IconButton.elementStyles, controlGeometry, css`
+  :host { display: inline-flex; align-items: center; justify-content: center; }
+`];
 ActionButton.elementStyles = [...ActionButton.elementStyles, controlGeometry, css`
   :host { min-inline-size: 44px; max-inline-size: 100%; white-space: normal; }
   :host([size]) .base {

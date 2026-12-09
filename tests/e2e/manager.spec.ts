@@ -172,10 +172,11 @@ test("manager rotates the master password and atomically restores an encrypted f
 
     await manager.locator('[data-settings-back]').click();
     await manager.locator('[data-settings-entry="protection"]').click();
-    await manager.getByLabel("当前主密码（设备密钥模式留空）", { exact: true }).fill(originalPassword);
+    await manager.getByRole("button", { name: "更改保护方式", exact: true }).click();
+    await manager.getByLabel("当前主密码", { exact: true }).fill(originalPassword);
     await manager.getByLabel("新主密码（可选）", { exact: true }).fill(rotatedPassword);
     await manager.getByLabel("确认新主密码", { exact: true }).fill(rotatedPassword);
-    await manager.getByRole("button", { name: "更改主密码" }).click();
+    await manager.getByRole("button", { name: "保存保护方式", exact: true }).click();
     await expect(manager.getByText(/主密码已更改/)).toBeVisible();
     await manager.getByRole("button", { name: "立即锁定" }).click();
 
@@ -325,8 +326,9 @@ test("device-key vault restores an encrypted backup while leaving the current pa
 
     await manager.locator('[data-settings-back]').click();
     await manager.locator('[data-settings-entry="protection"]').click();
-    await manager.getByLabel("当前主密码（设备密钥模式留空）", { exact: true }).fill(exportPassword);
-    await manager.getByRole("button", { name: "更改主密码", exact: true }).click();
+    await manager.getByRole("button", { name: "更改保护方式", exact: true }).click();
+    await manager.getByLabel("当前主密码", { exact: true }).fill(exportPassword);
+    await manager.getByRole("button", { name: "保存保护方式", exact: true }).click();
     await expect(manager.getByText(/主密码已更改/)).toBeVisible();
     await manager.locator('[data-settings-entry="backup"]').click();
     await manager.locator('.legacy-backup-options > summary').click();

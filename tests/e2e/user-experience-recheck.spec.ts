@@ -28,11 +28,11 @@ async function launch(info: TestInfo, deviceKey = false) {
 async function backup(page: Page) {
   await page.getByRole('button', { name: '设置与备份', exact: true }).click();
   await page.locator('[data-settings-entry="backup"]').click();
-  await page.getByRole('button', { name: '备份全部数据与恢复', exact: true }).click();
+  await page.getByRole('button', { name: '创建加密备份', exact: true }).click();
   return page.locator('[data-unified-backup]');
 }
 
-test('choosing a restore file separates backup generation and cancel returns to a clean form', async ({}, info) => {
+test('separate backup dialogs clear entered passwords when regenerating or cancelling restore', async ({}, info) => {
   const { context, page } = await launch(info);
   try {
     const dialog = await backup(page);
@@ -47,29 +47,35 @@ test('choosing a restore file separates backup generation and cancel returns to 
     const archive = info.outputPath('synthetic.monica-backup');
     await (await pending).saveAs(archive);
     await dialog.getByRole('button', { name: '重新生成', exact: true }).click();
-    await dialog.locator('[data-unified-file]').setInputFiles(archive);
-    await expect(dialog.getByRole('button', { name: '验证并生成备份', exact: true })).toHaveCount(0);
-    await expect(dialog.getByLabel('当前主密码', { exact: true })).toHaveCount(0);
-    await dialog.getByLabel('备份密码', { exact: true }).fill(secret);
-    await dialog.getByRole('button', { name: '解密并核对备份', exact: true }).click();
-    await expect(dialog.locator('[data-unified-inventory]')).toContainText('Monica 本地库');
-    await dialog.getByRole('button', { name: '取消', exact: true }).click();
-    await expect(dialog.locator('[data-unified-inventory]')).toHaveCount(0);
     await expect(dialog.getByLabel('当前主密码', { exact: true })).toHaveValue('');
     await expect(dialog.getByLabel('备份密码 *', { exact: true })).toHaveValue('');
     await expect(dialog.getByRole('button', { name: '验证并生成备份', exact: true })).toBeDisabled();
-    // The same dialog can select a file again; cancelling before decrypt clears its password too.
-    await dialog.locator('[data-unified-file]').setInputFiles(archive);
-    await dialog.getByLabel('备份密码', { exact: true }).fill(secret);
-    await dialog.getByRole('button', { name: '取消', exact: true }).click();
-    await expect(dialog.getByLabel('备份密码 *', { exact: true })).toHaveValue('');
-    await dialog.locator('[data-unified-file]').setInputFiles(archive);
-    await dialog.getByLabel('备份密码', { exact: true }).fill('Wrong synthetic password');
-    await dialog.getByRole('button', { name: '解密并核对备份', exact: true }).click();
+    await expect(dialog.locator('[data-unified-file]')).toHaveCount(0);
+    await dialog.getByRole('button', { name: '关闭', exact: true }).click();
+    await page.getByRole('button', { name: '从备份恢复', exact: true }).click();
+    const file = dialog.locator('[data-unified-file]');
+    const password = dialog.getByLabel('备份密码', { exact: true });
+    const preview = dialog.getByRole('button', { name: '解密并核对备份', exact: true });
+    const cancel = dialog.getByRole('button', { name: '取消', exact: true });
+    await expect(dialog.getByRole('button', { name: '验证并生成备份', exact: true })).toHaveCount(0);
+    await file.setInputFiles(archive);
+    await password.fill(secret);
+    await preview.click();
+    await expect(dialog.locator('[data-unified-inventory]')).toContainText('Monica 本地库');
+    await cancel.click();
+    await expect(dialog.locator('[data-unified-inventory]')).toHaveCount(0);
+    await expect(password).toHaveCount(0);
+    await file.setInputFiles(archive);
+    await expect(password).toHaveValue('');
+    await password.fill(secret);
+    await cancel.click();
+    await file.setInputFiles(archive);
+    await expect(password).toHaveValue('');
+    await password.fill('Wrong synthetic password');
+    await preview.click();
     await expect(dialog.getByRole('alert')).toBeVisible();
-    await dialog.getByRole('button', { name: '取消', exact: true }).click();
+    await cancel.click();
     await expect(dialog.getByRole('alert')).toHaveCount(0);
-    await expect(dialog.getByLabel('当前主密码', { exact: true })).toHaveValue('');
   } finally { await context.close(); }
 });
 

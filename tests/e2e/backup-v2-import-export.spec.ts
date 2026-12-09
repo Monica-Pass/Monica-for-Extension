@@ -57,6 +57,7 @@ test('Edge previews V2 safely and exports V1 and V2 only after fresh authenticat
     await expect(page.locator('.transfer-status')).toContainText('已加密导入 1 个密码库项目');
     expect((await send({ type: 'VAULT_LIST_ITEMS' })).data).toMatchObject([{ title: item.title, providerRefs: [] }]);
 
+    await page.locator('[data-transfer-export-format]').selectOption('zip');
     const format = page.locator('[data-transfer-encryption-format]');
     await expect(format).toHaveValue('v1');
     await format.selectOption('v2');

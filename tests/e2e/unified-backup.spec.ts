@@ -24,10 +24,10 @@ test('unified production backup restores encrypted native history and attachment
     await page.goto(`chrome-extension://${new URL(worker.url()).host}/index.html`);
     return page;
   }
-  const openSettings = async (page: Page) => {
+  const openSettings = async (page: Page, intent: 'create' | 'restore' = 'create') => {
     await page.getByRole('button', { name: '设置与备份', exact: true }).click();
     await page.locator('[data-settings-entry="backup"]').click();
-    await page.getByRole('button', { name: '备份全部数据与恢复', exact: true }).click();
+    await page.getByRole('button', { name: intent === 'create' ? '创建加密备份' : '从备份恢复', exact: true }).click();
     return page.locator('[data-unified-backup]');
   };
   try {
@@ -75,7 +75,7 @@ test('unified production backup restores encrypted native history and attachment
         document.documentElement.style.colorScheme = ['en', 'ko', 'es', 'vi'].includes(value) ? 'dark' : 'light';
       }, locale);
       const dictionary = locale === 'zh-CN' ? {} : JSON.parse(await readFile(locale === 'en' ? 'src/i18n/ui-en.json' : `public/locales/ui-${locale}.json`, 'utf8'));
-      await expect(dialog.getByRole('heading', { name: dictionary['备份全部数据与恢复'] || '备份全部数据与恢复', exact: true })).toBeVisible();
+      await expect(dialog.getByRole('heading', { name: dictionary['创建加密备份'] || '创建加密备份', exact: true })).toBeVisible();
       expect(await source.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
       await source.screenshot({ path: info.outputPath(`backup-${locale}.png`) });
     }
@@ -141,7 +141,7 @@ test('unified production backup restores encrypted native history and attachment
     expect(Buffer.concat(chunks)).toEqual(attachment);
     await restore.getByRole('button', { name: '关闭', exact: true }).click();
     await target.reload();
-    const reopened = await openSettings(target);
+    const reopened = await openSettings(target, 'restore');
     await reopened.locator('[data-unified-file]').setInputFiles(archivePath);
     await reopened.getByLabel('备份密码', { exact: true }).fill(backupPassword);
     await reopened.getByRole('button', { name: '解密并核对备份', exact: true }).click();
