@@ -144,6 +144,7 @@ test('Wi-Fi settings detect a missing helper without claiming success or changin
     await expect(connection.getByRole('status')).toHaveText('尚未检测通信组件。');
     await page.getByRole('button', { name: '配置本机通信组件', exact: true }).click();
     await expect(page.locator('[data-nearby-setup]')).toContainText('解压组件');
+    await page.locator('[data-nearby-preferences] [slot="header"]').click();
     await expect(page.getByRole('switch', {name: '页面打开时自动同步'})).toHaveAccessibleDescription('锁定密码库或离开此页面后停止。');
     expect(await page.evaluate(() => chrome.runtime.sendMessage({ type: 'VAULT_STATUS' }))).toMatchObject({ ok: true, data: 'unlocked' });
     expect(await page.evaluate(() => chrome.runtime.sendMessage({ type: 'VAULT_LIST_ITEMS' }))).toMatchObject({ ok: true, data: [] });

@@ -3529,7 +3529,7 @@
   "同步未完成": "Đồng bộ chưa hoàn tất",
   "同步已取消": "Đã hủy đồng bộ",
   "请更新 Monica 本机通信组件后重试。": "Hãy cập nhật thành phần kết nối cục bộ của Monica rồi thử lại.",
-  "Wi-Fi 同步需要 Monica 本机通信组件。MDBX 数据库本身已内置于插件。": "Đồng bộ Wi-Fi cần thành phần kết nối cục bộ của Monica. Bản thân cơ sở dữ liệu MDBX đã được tích hợp sẵn trong tiện ích.",
+  "请安装 Monica 本机通信组件，再使用 Wi-Fi 同步。": "Cài đặt thành phần kết nối Monica để sử dụng tính năng đồng bộ qua Wi-Fi.",
   "浏览器阻止了 Monica 本机通信组件，请检查安装配置。": "Trình duyệt đã chặn thành phần kết nối cục bộ của Monica. Hãy kiểm tra cấu hình cài đặt.",
   "同步期间密码库发生了修改，请重新同步。": "Kho đã thay đổi trong khi đồng bộ. Hãy đồng bộ lại.",
   "设置已更新，请重新连接同步页面。": "Cài đặt đã thay đổi. Hãy kết nối lại trang đồng bộ.",

@@ -3529,7 +3529,7 @@
   "同步未完成": "Sincronización incompleta",
   "同步已取消": "Sincronización cancelada",
   "请更新 Monica 本机通信组件后重试。": "Actualiza el componente de comunicación local de Monica e inténtalo de nuevo.",
-  "Wi-Fi 同步需要 Monica 本机通信组件。MDBX 数据库本身已内置于插件。": "La sincronización Wi-Fi requiere el componente de comunicación local de Monica. La base de datos MDBX ya está integrada en la extensión.",
+  "请安装 Monica 本机通信组件，再使用 Wi-Fi 同步。": "Instala el componente de conexión de Monica para sincronizar por Wi-Fi.",
   "浏览器阻止了 Monica 本机通信组件，请检查安装配置。": "El navegador bloqueó el componente de comunicación local de Monica. Revisa su instalación.",
   "同步期间密码库发生了修改，请重新同步。": "La bóveda cambió durante la sincronización. Vuelve a sincronizar.",
   "设置已更新，请重新连接同步页面。": "La configuración ha cambiado. Vuelve a conectar la página de sincronización.",

@@ -43,7 +43,11 @@ async function initialize(page: Page) {
   await page.getByLabel('确认主密码', { exact: true }).fill(password);
   await page.getByRole('button', { name: '继续到 Wi-Fi 接收', exact: true }).click();
   await expect(page.locator('[data-first-run-wifi]')).toBeVisible();
+  const syncSettings = page.locator('[data-nearby-preferences] [slot="header"]');
+  await syncSettings.click();
   await expect(page.getByRole('combobox', { name: '同步方向', exact: true })).toBeDisabled();
+  await expect(page.getByRole('combobox', { name: '同步方向', exact: true })).toHaveJSProperty('value', 'receive_only');
+  await syncSettings.click();
 }
 
 test('first Wi-Fi import preserves protection and drafts when the helper is absent or cancelled', async ({}, info) => {
@@ -176,6 +180,7 @@ for (const interruption of ['none', 'cancel-reload', 'cancel-send', 'cancel-cold
         await receiver.locator('[data-first-run-wifi]').getByRole('button', { name: '稍后处理', exact: true }).click();
         await receiver.getByRole('button', { name: '设置与备份', exact: true }).first().click();
         await receiver.locator('[data-settings-entry="wifi-sync"]').click();
+        await receiver.locator('[data-nearby-preferences] [slot="header"]').click();
         const { chooseOption } = await import('./fixtures/material');
         await chooseOption(receiver.locator('m3e-select[aria-label="同步方向"]'), 'send_only');
       }

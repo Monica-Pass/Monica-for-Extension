@@ -126,6 +126,13 @@ test('common settings act directly while grouped configuration pages retain focu
         await expect(details.locator('input,m3e-button,m3e-switch,m3e-filter-chip')).toHaveCount(0);
         await expect(secondary.getByLabel('新主密码（可选）', {exact: true})).toBeVisible();
         await expect(secondary.getByText('留空新主密码并保存可切换为设备密钥模式。')).toBeVisible();
+      } else if (id === 'wifi-sync') {
+        const preferences = secondary.locator('[data-nearby-preferences]');
+        await expect(preferences).not.toHaveAttribute('open');
+        await expect(secondary.getByRole('button', {name: '显示本机邀请', exact: true})).toBeEnabled();
+        await expect(secondary.getByRole('textbox', {name: '设备名称', exact: true})).not.toBeVisible();
+        await preferences.locator('[slot="header"]').click();
+        await expect(secondary.getByRole('textbox', {name: '设备名称', exact: true})).toBeVisible();
       } else if (['diagnostics', 'updates', 'transfer', 'backup'].includes(id)) {
         if (id === 'backup') await secondary.locator('.legacy-backup-options > summary').click();
         const guides = secondary.locator(id === 'updates' ? '.update-unpacked m3e-expansion-panel' : 'm3e-expansion-panel');

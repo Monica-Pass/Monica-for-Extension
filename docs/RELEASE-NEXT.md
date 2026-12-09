@@ -20,8 +20,10 @@
 - Refine navigation, search and vault lists in the manager. Bring headings and result actions closer together, use tonal surfaces and shape for grouped rows and selection, and keep search and actions usable in narrow windows.
 - 移除列表和设置里重复的简介及更新页的空闲提示；构建标识和扩展 ID 可在「版本详情」展开查看，检查结果和确认提示继续显示。
 - Remove repeated introductions from list and settings pages and the idle update message. Build and extension IDs are available under Version details; update results and confirmations remain visible.
-- 桌面管理页的新建表单和条目详情从右侧平滑展开；窄窗保留全屏表单。Wi‑Fi 同步只显示一个通信组件状态区，保留配对和接收确认。
-- Vault creation forms and item details slide in from the right in the desktop manager. Forms remain full-screen in narrow windows. Wi-Fi Sync shows one connection status and keeps pairing and receive confirmations.
+- 桌面管理页的新建表单和条目详情从右侧平滑展开；窄窗保留全屏表单。
+- Vault creation forms and item details slide in from the right in the desktop manager. Forms remain full-screen in narrow windows.
+- Wi-Fi 同步把配对入口和已配对设备放在最前面，二维码跟随配对区域显示，同步设置默认收起。缺少通信组件时显示安装指引；保留接收和删除确认。
+- Wi-Fi Sync puts pairing and paired devices first, displays the QR code within the pairing area, and folds sync settings by default. It explains how to install the connection component when needed and keeps the receive and deletion confirmations.
 
 ## 中文
 

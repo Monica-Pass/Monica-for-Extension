@@ -677,7 +677,7 @@ m3e-theme > * {
   color: var(--md-sys-color-primary);
 }
 
-#root .settings-detail > * {
+#root .settings-detail > :where(:not(.nearby-settings)) {
   background: var(--md-sys-color-surface-container-lowest);
   border-radius: 24px;
 }

@@ -3540,7 +3540,7 @@
   "同步未完成": "Sync incomplete",
   "同步已取消": "Sync cancelled",
   "请更新 Monica 本机通信组件后重试。": "Update the Monica native communication component and retry.",
-  "Wi-Fi 同步需要 Monica 本机通信组件。MDBX 数据库本身已内置于插件。": "Wi-Fi sync requires the Monica native communication component. The MDBX database engine is bundled with the extension.",
+  "请安装 Monica 本机通信组件，再使用 Wi-Fi 同步。": "Install the Monica connection helper to use Wi-Fi sync.",
   "浏览器阻止了 Monica 本机通信组件，请检查安装配置。": "The browser blocked the Monica native communication component. Check its installation.",
   "同步期间密码库发生了修改，请重新同步。": "The vault changed during sync. Start a new sync.",
   "设置已更新，请重新连接同步页面。": "Settings changed. Reconnect the sync page.",

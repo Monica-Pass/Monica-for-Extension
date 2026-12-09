@@ -67,6 +67,7 @@ watch(() => props.modelValue, async (page, previous) => {
 .settings-group h2 { margin: 0 14px 6px; font-size: .82rem; font-weight: 600; letter-spacing: .01em; color: var(--md-sys-color-primary, var(--md-sys-color-on-surface-variant)); }
 .settings-detail { display: grid; gap: 12px; min-width: 0; }
 .settings-detail > :deep(*) { padding: 18px 20px; background: var(--md-sys-color-surface-container-low); border-radius: 24px; }
+.settings-detail > :deep(.nearby-settings) { padding: 0; background: transparent; }
 .settings-detail :deep(.settings-content) { display: grid; gap: 12px; min-width: 0; }
 .settings-detail :deep(h2) { font-size: 1rem; margin: 0; font-weight: 600; }
 .settings-detail :deep(.settings-safety-note) { margin: 0; line-height: 1.55; color: var(--md-sys-color-on-surface-variant); font-size: .84rem; }
