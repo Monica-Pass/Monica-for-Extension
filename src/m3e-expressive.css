@@ -1242,6 +1242,13 @@ m3e-theme > * {
   overflow: visible;
   padding: 0;
 }
+/* Filter chips already draw a focus ring inside the Material component.
+   Use that ring for filters and settings so it follows both chip shapes. */
+#root m3e-filter-chip {
+  --m3e-focus-ring-color: var(--md-sys-color-primary);
+  --m3e-focus-ring-thickness: 2px;
+  --m3e-focus-ring-outward-offset: 2px;
+}
 #root .filter-chip-row m3e-filter-chip {
   flex: 0 1 auto;
   min-width: 0;
@@ -1258,7 +1265,8 @@ m3e-theme > * {
 #root .filter-dialog > footer { padding: 14px 24px 18px; }
 @media (forced-colors: active) {
   #root .filter-dialog { outline: 2px solid CanvasText; outline-offset: -2px; }
-  #root .filter-chip-row m3e-filter-chip[aria-pressed="true"] {
+  #root m3e-filter-chip { --m3e-focus-ring-color: Highlight; }
+  #root .filter-chip-row m3e-filter-chip[aria-pressed="true"]:not(:focus-visible) {
     outline: 1px solid Highlight;
     outline-offset: -2px;
     border-radius: 12px;

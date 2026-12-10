@@ -6,6 +6,9 @@
 
 ## 待发布 / Unreleased
 
+- 筛选和设置的选项移除重复的直角焦点框，键盘焦点沿着当前圆角，选中仍以底色和勾号标示。
+- Filter and settings chips use a rounded keyboard focus ring instead of a duplicate square outline. Selected chips retain their fill and check mark.
+
 - 管理器的筛选、表单、密码源和管理弹窗用填充式控件与色面分组，减少层层描边和重复说明。新建与详情仍从右侧展开；保留键盘焦点和关键操作确认。
 - Use filled controls and tonal groups for filters, forms, password sources and management dialogs. Remove repeated outlines and explanatory copy, while keeping the right-side sheets, visible keyboard focus and confirmations for consequential actions.
 

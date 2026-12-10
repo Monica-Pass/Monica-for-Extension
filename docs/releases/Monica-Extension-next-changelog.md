@@ -4,6 +4,7 @@
 
 ## 中文
 
+- 未发布：筛选和设置的选项移除重复的直角焦点框，键盘焦点沿着当前圆角，选中仍以底色和勾号标示。
 - 未发布：管理器的筛选、表单、密码源和管理弹窗用填充式控件与色面分组，减少层层描边和重复说明。新建与详情仍从右侧展开；保留键盘焦点和关键操作确认。
 - 未发布：整理工具栏弹窗的色面和操作层级，移除站点信息、解锁区与底部入口的装饰描边，保留键盘焦点提示。
 - 未发布：文件导出先选格式，不兼容时可直接切换到 Monica JSON；安全发送可原地连接 Bitwarden 或 Vaultwarden。保护设置按需展开修改，加密备份分为创建和恢复。改善窄窗大字号的底栏、编辑器及工具栏解锁页，精简 KeePass、Bitwarden 与 MDBX 弹窗说明。
@@ -115,6 +116,7 @@
 
 ## English
 
+- Unreleased: Filter and settings chips use a rounded keyboard focus ring instead of a duplicate square outline. Selected chips retain their fill and check mark.
 - Unreleased: Use filled controls and tonal groups for filters, forms, password sources and management dialogs. Remove repeated outlines and explanatory copy, while keeping the right-side sheets, visible keyboard focus and confirmations for consequential actions.
 - Unreleased: Refine toolbar popup surfaces and action hierarchy. Remove decorative outlines from site context, the unlock area, and footer actions while keeping keyboard focus visible.
 - Unreleased: File export prompts for a format and offers Monica JSON when needed. Secure Send can connect Bitwarden or Vaultwarden in place. Protection changes open on demand, and encrypted backup has separate create and restore actions. Improve large text in narrow navigation, editors and toolbar unlock, and shorten KeePass, Bitwarden and MDBX dialog copy.

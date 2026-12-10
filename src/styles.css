@@ -112,7 +112,7 @@ input:focus-visible,
 select:focus-visible,
 textarea:focus-visible,
 a:focus-visible,
-[tabindex]:focus-visible {
+[tabindex]:focus-visible:not(:where(m3e-filter-chip:defined)) {
   outline: 3px solid var(--app-primary);
   outline-offset: 3px;
 }
