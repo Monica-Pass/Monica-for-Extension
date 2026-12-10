@@ -4,6 +4,7 @@
 
 ## 中文
 
+- 未发布：整理工具栏弹窗的色面和操作层级，移除站点信息、解锁区与底部入口的装饰描边，保留键盘焦点提示。
 - 未发布：文件导出先选格式，不兼容时可直接切换到 Monica JSON；安全发送可原地连接 Bitwarden 或 Vaultwarden。保护设置按需展开修改，加密备份分为创建和恢复。改善窄窗大字号的底栏、编辑器及工具栏解锁页，精简 KeePass、Bitwarden 与 MDBX 弹窗说明。
 - 未发布：调整管理页的导航、搜索与操作栏、标题和结果分组。项目列表以 Material 3 色面区分行和选中状态。清理列表、设置和工具栏的重复说明，更新页的构建标识和扩展 ID 收到「版本详情」。
 - 未发布：桌面管理页的新建表单与条目详情从右侧展开，窄窗使用全屏表单并遵循系统的减少动态效果设置。
@@ -113,6 +114,7 @@
 
 ## English
 
+- Unreleased: Refine toolbar popup surfaces and action hierarchy. Remove decorative outlines from site context, the unlock area, and footer actions while keeping keyboard focus visible.
 - Unreleased: File export prompts for a format and offers Monica JSON when needed. Secure Send can connect Bitwarden or Vaultwarden in place. Protection changes open on demand, and encrypted backup has separate create and restore actions. Improve large text in narrow navigation, editors and toolbar unlock, and shorten KeePass, Bitwarden and MDBX dialog copy.
 - Unreleased: Refine manager navigation, search and actions, headings, and result groups. Vault lists use Material tonal surfaces to distinguish rows and selection. Trim repeated explanations in lists, settings, and the toolbar, and move update identifiers to Version details.
 - Unreleased: Vault creation forms and item details slide in from the right on desktop. Narrow windows keep full-screen forms, and motion follows the system preference.

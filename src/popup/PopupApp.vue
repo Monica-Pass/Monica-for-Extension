@@ -478,7 +478,7 @@ function isSensitivePageAllowed(raw: string): boolean {
     <main class="popup-shell">
       <header class="popup-header">
         <div class="popup-brand">
-          <img class="brand-logo" src="/icons/logo-256.png" width="30" height="30" alt="" />
+          <img class="brand-logo" src="/icons/logo-256.png" width="28" height="28" alt="" />
           <strong class="popup-wordmark">Monica</strong>
           <span v-if="vaultPill" class="popup-vault-pill" :class="{ 'popup-vault-pill-unlocked': vaultPill.unlocked }">
             <m3e-icon :name="vaultPill.icon" aria-hidden="true" />
@@ -491,7 +491,7 @@ function isSensitivePageAllowed(raw: string): boolean {
       </header>
 
       <section v-if="showSiteContext" class="site-summary" :aria-label="tr('当前网站')">
-        <M3eIconBadge class="popup-site-badge" :tone="siteBadgeTone" size="36px" icon-size="19px" :animate-on-hover="false">
+        <M3eIconBadge class="popup-site-badge" :tone="siteBadgeTone" size="36px" icon-size="18px" :animate-on-hover="false">
           <WebsiteIcon class="site-icon" :url="scan?.url || tabUrl" :fallback="siteFallbackIcon" />
         </M3eIconBadge>
         <div class="site-summary-copy">
@@ -580,10 +580,10 @@ function isSensitivePageAllowed(raw: string): boolean {
           <ListPagination :page="matchPagination.page.value" :total="matches.length" :page-size="20" target="popup-locked-matches" @change="matchPagination.change" />
         </section>
 
-        <div class="popup-unlock-stack">
-          <form class="popup-unlock popup-stage-card" :class="{ 'popup-unlock-compact': matches.length > 0 }" @submit.prevent="unlock">
+        <div class="popup-unlock-stack popup-stage-card" :class="{ 'popup-unlock-stack-compact': matches.length > 0 }">
+          <form class="popup-unlock" :class="{ 'popup-unlock-compact': matches.length > 0 }" @submit.prevent="unlock">
             <div class="popup-unlock-head">
-              <M3eIconBadge class="unlock-icon" tone="primary" :size="matches.length ? '34px' : '36px'" :icon-size="matches.length ? '18px' : '19px'" :animate-on-hover="false" aria-hidden="true">
+              <M3eIconBadge class="unlock-icon" tone="primary" :size="matches.length ? '34px' : '38px'" :icon-size="matches.length ? '18px' : '20px'" :animate-on-hover="false" aria-hidden="true">
                 <m3e-icon name="lock" />
               </M3eIconBadge>
               <div class="popup-unlock-copy">
@@ -601,7 +601,7 @@ function isSensitivePageAllowed(raw: string): boolean {
                 <m3e-icon name="info" aria-hidden="true" />
               </m3e-icon-button>
             </div>
-            <m3e-form-field v-field-label variant="outlined" hide-required-marker hide-subscript="always" class="auth-password-field">
+            <m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="auth-password-field">
               <label slot="label">{{ tr('主密码') }}</label>
               <input
                 v-model="masterPassword"
@@ -631,20 +631,22 @@ function isSensitivePageAllowed(raw: string): boolean {
               <span>{{ matches.length ? tr('解锁可使用验证码、Passkey 和其他项目。') : tr('仅解锁当前浏览器会话。') }}</span>
               <span>{{ tr('解锁以使用密码库，或先在管理页为该账号开启免解锁填写。') }}</span>
               <span>{{ tr('设备密钥模式可留空解锁。') }}</span>
+              <span>{{ tr('Windows Hello 仅在管理页验证') }}</span>
             </p>
           </form>
 
-          <div class="popup-manager-handoff popup-stage-card">
+          <div class="popup-manager-handoff">
             <m3e-button
               variant="tonal"
+              size="small"
               type="button"
               class="popup-hello-button"
               :disabled="unlocking"
-              :title="tr('Windows Hello 仅在管理页验证')"
+              :aria-label="tr('在管理页使用 Windows Hello')"
               @click="openManager"
             >
               <m3e-icon slot="icon" name="fingerprint" aria-hidden="true" />
-              {{ tr('在管理页使用 Windows Hello') }}
+              Windows Hello
               <m3e-icon slot="trailing-icon" name="open_in_new" aria-hidden="true" />
             </m3e-button>
           </div>

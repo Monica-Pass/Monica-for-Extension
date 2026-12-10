@@ -6,6 +6,9 @@
 
 ## 待发布 / Unreleased
 
+- 工具栏弹窗用 Material 3 色面、形状和留白组织网页状态、解锁与底部动作，减少装饰描边并保留键盘焦点提示。
+- Use Material 3 surfaces, shape, and spacing to group site context, unlock, and footer actions in the toolbar popup. Remove decorative outlines while retaining visible keyboard focus.
+
 - 文件导出在选择格式后才显示兼容性和加密选项；不兼容时可直接切换到 Monica JSON。安全发送可在当前页连接 Bitwarden 或 Vaultwarden。
 - File export shows compatibility and encryption options after a format is selected, and offers Monica JSON when the chosen format is incompatible. Secure Send can connect Bitwarden or Vaultwarden from the same page.
 - 解锁与保护默认显示当前方式，按需展开修改表单。加密备份分为创建和恢复两个入口。改善窄窗大字号下的底栏、编辑器和工具栏解锁页，精简 KeePass、Bitwarden 和 MDBX 弹窗的说明。

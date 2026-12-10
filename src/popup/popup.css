@@ -16,6 +16,11 @@ body.popup-body {
   --popup-action-color: var(--md-sys-color-primary, var(--app-primary));
   --popup-spring: var(--m3e-spring-spatial, 240ms cubic-bezier(0.32, 0.72, 0, 1));
   --popup-ease: var(--m3e-ease-effects, 150ms cubic-bezier(0.2, 0.7, 0.2, 1));
+  --popup-card-surface: var(--md-sys-color-surface-container, var(--app-surface));
+  --popup-row-surface-hover: var(--md-sys-color-surface-container-high, var(--app-surface-high));
+  --popup-field-surface: var(--md-sys-color-surface-container-lowest, var(--app-surface));
+  --popup-field-surface-hover: var(--md-sys-color-surface-container-low, var(--app-surface));
+  --popup-well-surface: var(--md-sys-color-surface-container-high, var(--app-surface-high));
   width: 100%;
   max-width: 390px;
   min-width: 0;
@@ -24,13 +29,41 @@ body.popup-body {
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
-  padding: 10px 12px 12px;
+  padding: 12px 14px 14px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
   font-family: var(--font-ui);
   color: var(--md-sys-color-on-surface, var(--app-text));
   background: var(--md-sys-color-surface, var(--app-bg));
+}
+
+/* Override responsive.css spacing with clean specificity while preserving its
+   viewport height/width rules. */
+#popup-root .popup-shell {
+  padding: 12px 14px 14px;
+  gap: 10px;
+}
+
+:root[data-theme="dark"] #popup-root .popup-shell {
+  --popup-field-surface: var(--md-sys-color-surface-container-high, var(--app-surface-high));
+  --popup-field-surface-hover: var(--md-sys-color-surface-container-highest, var(--app-surface-high));
+}
+
+/* In Nothing light, surface (#f4f4f1) matches surface-container (~#f4f4f1), so
+   elevate tonal sheets onto pure white (surface-container-lowest) and recess
+   filled fields onto surface-container-high without decorative outlines. */
+:root[data-palette="nothing"]:not([data-theme="dark"]) #popup-root .popup-shell {
+  --popup-card-surface: var(--md-sys-color-surface-container-lowest, var(--app-surface));
+  --popup-row-surface-hover: var(--md-sys-color-surface-container-high, var(--app-surface-high));
+  --popup-field-surface: var(--md-sys-color-surface-container-high, var(--app-surface-high));
+  --popup-field-surface-hover: var(--md-sys-color-surface-container-highest, var(--app-surface-high));
+  --popup-well-surface: var(--md-sys-color-surface-container-high, var(--app-surface-high));
+}
+
+:root[data-palette="nothing"][data-theme="dark"] #popup-root .popup-shell {
+  --popup-field-surface: var(--md-sys-color-surface-container-highest, var(--app-surface-high));
+  --popup-field-surface-hover: var(--md-sys-color-surface-container-highest, var(--app-surface-high));
 }
 
 .popup-shell > * {
@@ -59,7 +92,7 @@ body.popup-body {
 }
 
 /* ---------------------------------------------------------------------------
-   Top Header (Compact brand mark + live vault status pill + settings button)
+   Top Header (Open, borderless brand row + live vault status pill + settings)
    --------------------------------------------------------------------------- */
 .popup-header {
   display: flex;
@@ -80,14 +113,14 @@ body.popup-body {
 }
 
 .popup-brand .brand-logo {
-  width: 30px;
-  height: 30px;
-  flex: 0 0 30px;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
   object-fit: contain;
 }
 
 .popup-wordmark {
-  font: 700 1.125rem/1.15 var(--font-ui);
+  font: 700 1.0625rem/1.15 var(--font-ui);
   letter-spacing: -0.025em;
   color: var(--md-sys-color-on-surface, var(--app-text));
 }
@@ -97,7 +130,7 @@ body.popup-body {
   align-items: center;
   gap: 4px;
   max-width: 100%;
-  padding: 3px 9px;
+  padding: 3px 10px 3px 8px;
   border-radius: 999px;
   background: var(--md-sys-color-surface-container-high, var(--app-surface-high));
   color: var(--md-sys-color-on-surface-variant, var(--app-muted));
@@ -121,19 +154,27 @@ body.popup-body {
   flex: 0 0 14px;
 }
 
+.popup-settings-btn {
+  --m3e-icon-button-icon-color: var(--md-sys-color-on-surface-variant, var(--app-muted));
+}
+
 /* ---------------------------------------------------------------------------
-   Smart Site Context Strip (Deduplicated host/title + circular site badge)
+   Site Context Strip (Unboxed contextual anchor directly on the base surface)
    --------------------------------------------------------------------------- */
 .site-summary {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 6px 10px;
-  min-height: 48px;
-  padding: 6px 10px;
-  border-radius: 16px;
-  background: var(--md-sys-color-surface-container-low, var(--app-surface-low, var(--app-surface)));
-  border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 42%, transparent);
+  min-height: 44px;
+  padding: 2px 2px 4px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.popup-header + .site-summary {
+  margin-top: -2px;
 }
 
 .site-summary-copy {
@@ -152,9 +193,9 @@ body.popup-body {
 }
 
 .site-summary-copy strong {
-  font-size: 0.875rem;
+  font-size: 0.9rem;
   font-weight: 600;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.012em;
   line-height: 1.35;
   color: var(--md-sys-color-on-surface, var(--app-text));
 }
@@ -178,7 +219,7 @@ body.popup-body {
   gap: 4px;
   max-width: 100%;
   border-radius: 999px;
-  padding: 4px 9px;
+  padding: 4px 10px 4px 8px;
   background: var(--md-sys-color-tertiary-container, var(--app-selected));
   color: var(--md-sys-color-on-tertiary-container, var(--app-text));
   font-size: 0.72rem;
@@ -196,12 +237,14 @@ body.popup-body {
 }
 
 /* ---------------------------------------------------------------------------
-   Frame Picker (Connected control below site strip when multiple frames exist)
+   Frame Picker (Tonal filled control when multiple fillable frames exist)
    --------------------------------------------------------------------------- */
-.frame-picker {
+#popup-root .frame-picker {
   width: 100%;
   min-width: 0;
   --m3e-form-field-container-shape: 16px;
+  --m3e-form-field-container-color: var(--popup-card-surface);
+  --m3e-form-field-hover-container-color: var(--popup-row-surface-hover);
 }
 
 .frame-picker select {
@@ -212,7 +255,7 @@ body.popup-body {
   outline: 0;
   padding: 0 10px;
   color: var(--md-sys-color-on-surface, var(--app-text));
-  background: var(--md-sys-color-surface-container-high, var(--app-surface-high));
+  background: var(--popup-card-surface);
   font: inherit;
 }
 
@@ -221,25 +264,25 @@ body.popup-body {
 }
 
 /* ---------------------------------------------------------------------------
-   Hero State Cards (Loading, Uninitialized, Empty, Error / Runtime Reload)
+   Hero State Surfaces (Loading, Uninitialized, Empty, Error / Runtime Reload)
    --------------------------------------------------------------------------- */
 .popup-state {
   flex: 0 0 auto;
-  min-height: 204px;
+  min-height: 210px;
   display: grid;
   place-items: center;
   align-content: center;
   gap: 10px;
-  padding: 20px 16px;
-  border-radius: 22px;
-  background: var(--md-sys-color-surface-container-low, var(--app-surface-low, var(--app-surface)));
-  border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 38%, transparent);
+  padding: 24px 18px;
+  border: 0;
+  border-radius: 24px;
+  background: var(--popup-card-surface);
   text-align: center;
 }
 
 .popup-state.empty-popup {
   min-height: 184px;
-  padding: 18px 16px;
+  padding: 20px 16px;
 }
 
 .popup-state strong {
@@ -270,27 +313,35 @@ body.popup-body {
 }
 
 /* ---------------------------------------------------------------------------
-   Unlock Card & Manager Handoff (Connected M3E stack sized for 514px viewports)
+   Unified Unlock Surface (One tonal M3E sheet holding form + Windows Hello)
    --------------------------------------------------------------------------- */
 .popup-unlock-stack {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 3px;
+  gap: 8px;
   min-width: 0;
+  padding: 16px;
+  border: 0;
+  border-radius: 24px;
+  background: var(--popup-card-surface);
+}
+
+.popup-unlock-stack-compact {
+  padding: 12px 14px;
+  border-radius: 22px;
 }
 
 .popup-unlock {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 9px;
-  padding: 12px 14px;
-  border-radius: 22px 22px 10px 10px;
-  background: var(--md-sys-color-surface-container-low, var(--app-surface-low, var(--app-surface)));
-  border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 42%, transparent);
+  gap: 10px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
 }
 
 .popup-unlock-compact {
-  padding: 11px 12px;
   gap: 8px;
 }
 
@@ -311,7 +362,7 @@ body.popup-body {
 }
 
 .popup-unlock-copy strong {
-  font-size: 0.9375rem;
+  font-size: 0.95rem;
   font-weight: 600;
   letter-spacing: -0.015em;
   line-height: 1.3;
@@ -320,11 +371,13 @@ body.popup-body {
 
 .popup-help-toggle,
 .section-help-btn {
+  --m3e-icon-button-icon-color: var(--md-sys-color-on-surface-variant, var(--app-muted));
   color: var(--md-sys-color-on-surface-variant, var(--app-muted));
 }
 
 .popup-help-toggle[aria-expanded="true"],
 .section-help-btn[aria-expanded="true"] {
+  --m3e-icon-button-icon-color: var(--popup-action-color);
   color: var(--popup-action-color);
 }
 
@@ -332,18 +385,22 @@ body.popup-body {
   margin: 0;
   display: grid;
   gap: 4px;
-  padding: 9px 11px;
+  padding: 10px 12px;
+  border: 0;
   border-radius: 14px;
-  background: var(--md-sys-color-surface-container, var(--app-surface-high));
+  background: var(--popup-well-surface);
   color: var(--md-sys-color-on-surface-variant, var(--app-muted));
   font-size: 0.74rem;
   line-height: 1.45;
   animation: popup-settle var(--popup-spring);
 }
 
-.popup-unlock m3e-form-field {
+#popup-root .popup-unlock .auth-password-field {
   width: 100%;
   min-width: 0;
+  --m3e-form-field-container-shape: 16px;
+  --m3e-form-field-container-color: var(--popup-field-surface);
+  --m3e-form-field-hover-container-color: var(--popup-field-surface-hover);
 }
 
 .popup-unlock m3e-button {
@@ -358,10 +415,10 @@ body.popup-body {
 .popup-manager-handoff {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  padding: 6px 8px;
-  border-radius: 10px 10px 22px 22px;
-  background: var(--md-sys-color-surface-container, var(--app-surface-mid, var(--app-surface-high)));
-  border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 42%, transparent);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
 }
 
 .popup-hello-button {
@@ -378,16 +435,17 @@ body.popup-body {
 }
 
 /* ---------------------------------------------------------------------------
-   Banners & Field Policy Strip
+   Banners & Field Policy Strip (Tonal containment without hairline borders)
    --------------------------------------------------------------------------- */
 .inline-warning {
   display: flex;
   align-items: center;
   gap: 10px;
   min-height: 44px;
-  border-radius: 16px;
-  padding: 8px 12px;
-  background: var(--md-sys-color-surface-container, var(--app-surface-high));
+  border: 0;
+  border-radius: 18px;
+  padding: 10px 12px;
+  background: var(--popup-card-surface);
   color: var(--md-sys-color-on-surface-variant, var(--app-muted));
   font-size: 0.76rem;
 }
@@ -411,10 +469,10 @@ body.popup-body {
   flex-wrap: wrap;
   gap: 8px;
   min-height: 48px;
-  border-radius: 16px;
-  padding: 4px 6px 4px 10px;
-  background: var(--md-sys-color-surface-container-low, var(--app-surface));
-  border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 38%, transparent);
+  border: 0;
+  border-radius: 18px;
+  padding: 6px 8px 6px 12px;
+  background: var(--popup-card-surface);
 }
 
 .field-policy-lead {
@@ -466,7 +524,7 @@ body.popup-body {
    Search Bar & Connected Sections
    --------------------------------------------------------------------------- */
 .popup-search-bar {
-  --m3e-search-bar-container-color: var(--md-sys-color-surface-container-high, var(--app-surface-high));
+  --m3e-search-bar-container-color: var(--popup-well-surface);
   --m3e-search-bar-container-height: 48px;
 }
 
@@ -480,7 +538,7 @@ body.popup-body {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 0 2px 0 4px;
+  padding: 2px 2px 0 4px;
 }
 
 .section-title-group {
@@ -554,8 +612,9 @@ body.popup-body {
 }
 
 .match-list > :is(.credential-card, .passkey-card, .wallet-row) {
+  border: 0;
   border-radius: 6px;
-  background: var(--md-sys-color-surface-container-low, var(--app-surface-low, var(--app-surface)));
+  background: var(--popup-card-surface);
   overflow: hidden;
   transition:
     border-radius var(--popup-spring),
@@ -577,7 +636,7 @@ body.popup-body {
 }
 
 .match-list > :is(.credential-card, .passkey-card, .wallet-row):is(:hover, :focus-within) {
-  background: var(--md-sys-color-surface-container-high, var(--app-surface-high));
+  background: var(--popup-row-surface-hover);
   border-radius: 14px;
 }
 
@@ -762,16 +821,17 @@ body.popup-body {
 }
 
 /* ---------------------------------------------------------------------------
-   Progressive Loading, Status Toast & Bottom Dock
+   Progressive Loading, Status Toast & Open Utility Footer
    --------------------------------------------------------------------------- */
 .popup-supplement-loading {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  padding: 10px 12px;
-  border-radius: 14px;
-  background: var(--md-sys-color-surface-container-low, var(--app-surface));
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--popup-card-surface);
   color: var(--md-sys-color-on-surface-variant, var(--app-muted));
   font-size: 0.78rem;
 }
@@ -791,8 +851,9 @@ body.popup-body {
 }
 
 .popup-status:not(:empty) {
-  padding: 9px 12px;
-  border-radius: 14px;
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 16px;
   background: var(--md-sys-color-secondary-container, var(--app-surface-high));
   animation: popup-settle var(--popup-spring);
 }
@@ -802,15 +863,15 @@ body.popup-body {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 4px;
-  padding: 4px;
-  border-radius: 18px;
-  background: var(--md-sys-color-surface-container-low, var(--app-surface-low, var(--app-surface)));
-  border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 42%, transparent);
+  gap: 6px;
+  padding: 2px 0 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
 }
 
 .popup-dock-btn {
-  flex: 1 1 8.5rem;
+  flex: 1 1 8rem;
   min-width: 0;
   --m3e-button-leading-space: 10px;
   --m3e-button-trailing-space: 10px;
@@ -820,7 +881,7 @@ body.popup-body {
 
 .popup-footer-single {
   justify-content: space-between;
-  padding-inline-end: 12px;
+  padding-inline: 0 4px;
 }
 
 .popup-footer-single .popup-dock-btn {
@@ -879,18 +940,24 @@ body.popup-body {
 }
 
 @media (forced-colors: active) {
-  .site-summary,
-  .popup-unlock,
-  .popup-manager-handoff,
+  .popup-unlock-stack,
   .popup-state,
-  .popup-footer,
+  .inline-warning,
+  .field-policy-row,
+  .field-policy-bar,
+  .popup-disclosure-well,
+  .popup-status:not(:empty),
+  .popup-vault-pill,
+  .ready-badge,
+  .passkey-state,
   .match-list > :is(.credential-card, .passkey-card, .wallet-row) {
     border: 1px solid CanvasText;
   }
 }
 
 @media (max-width: 360px) {
-  .popup-shell {
+  #popup-root .popup-shell {
     padding: 10px;
+    gap: 8px;
   }
 }
