@@ -4,6 +4,8 @@
 
 ## 中文
 
+- 未发布：新建或编辑密码时，可在具体凭据组配置内嵌验证器，支持手动配置、粘贴链接及识别二维码图片，随所属密码一起保存。
+
 - 未发布：筛选和设置的选项移除重复的直角焦点框，键盘焦点沿着当前圆角，选中仍以底色和勾号标示。
 - 未发布：管理器的筛选、表单、密码源和管理弹窗用填充式控件与色面分组，减少层层描边和重复说明。新建与详情仍从右侧展开；保留键盘焦点和关键操作确认。
 - 未发布：整理工具栏弹窗的色面和操作层级，移除站点信息、解锁区与底部入口的装饰描边，保留键盘焦点提示。
@@ -115,6 +117,8 @@
 - 减少无变化时的重复写盘：解锁时若锁定自动填充缓存的内容与密码库摘要都未变，跳过重写；缓存损坏或内容变化仍自动重建，摘要绑定与最小化字段投影不变。自动同步重复失败不再改写密码源记录、不追加完全相同的诊断；队列中有待写修改时的重试计数、恢复回执与成功诊断同事务提交的语义保持不变。重新加载扩展并解锁后，无改动的本地库不再产生额外写入，重复同步失败不再刷穿诊断环形缓冲。
 
 ## English
+
+- Unreleased: Configure an inline authenticator when creating or editing a password, or within an individual credential group. Set it up manually, paste a link, or import a QR image and save it with the password.
 
 - Unreleased: Filter and settings chips use a rounded keyboard focus ring instead of a duplicate square outline. Selected chips retain their fill and check mark.
 - Unreleased: Use filled controls and tonal groups for filters, forms, password sources and management dialogs. Remove repeated outlines and explanatory copy, while keeping the right-side sheets, visible keyboard focus and confirmations for consequential actions.

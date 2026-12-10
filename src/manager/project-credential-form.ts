@@ -1,8 +1,9 @@
 import { parseLosslessJson } from '../core/lossless-json';
 import type { LoginForm } from './login-form';
 import { PROJECT_CREDENTIAL_FIELD, readProjectCredential } from '../core/project-credentials';
-import type { SecureCustomField } from '../core/model';
+import type { SecureCustomField, VaultItem } from '../core/model';
 import { contentOrder, orderedContentTokens, withContentOrder } from '../core/password-content';
+import { findBoundTotpItem } from '../core/login-otp';
 
 export function projectCredentialFormGroups(form: LoginForm) {
   const rows = [{ index: -1, username: form.username, password: form.password, otp: form.totpSecret,
@@ -86,11 +87,25 @@ export function moveProjectCredentialPassword(form: LoginForm, groupId: string, 
     else form.groupMembers[update.index].customFields = update.fields;
   }
 }
-export function setProjectCredentialFormValue(form: LoginForm, indexes: number[], field: 'username' | 'password' | 'totpSecret', value: string) {
+export function setProjectCredentialFormValue(form: LoginForm, indexes: number[], field: 'username' | 'password' | 'totpSecret' | 'boundTotpItemId', value: string) {
   for (const index of indexes) {
     if (index === -1) form[field] = value;
     else form.groupMembers[index][field] = value;
   }
+}
+
+export function projectCredentialRowHasBinding(form: LoginForm, index: number, items: readonly VaultItem[]) {
+  if (index === -1) return Boolean(form.boundTotpItemId);
+  const member = form.groupMembers[index];
+  const originalBinding = member.original && (member.original.boundTotpItemId ?? findBoundTotpItem(member.original, items)?.id);
+  return Boolean(member.boundTotpItemId ?? originalBinding);
+}
+
+/** Apply a deliberate switch to inline OTP to these draft rows only. */
+export function setProjectCredentialAuthenticator(form: LoginForm, indexes: number[], value: string, items: readonly VaultItem[]) {
+  const linked = indexes.filter(index => projectCredentialRowHasBinding(form, index, items));
+  setProjectCredentialFormValue(form, indexes, 'totpSecret', value);
+  setProjectCredentialFormValue(form, linked, 'boundTotpItemId', '');
 }
 
 /** Add a new password identity; existing metadata and source snapshots remain untouched. */

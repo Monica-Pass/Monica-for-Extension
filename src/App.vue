@@ -2034,7 +2034,14 @@ async function submitCredential() {
     if (form.ssoRefEdited) item = applySsoAccountChoice(item, form.ssoRefLogicalId || "", vaultItems.value);
     if (form.groupMembers.length || item.passwordGroupId && (!form.providerId || providers.value.some(provider => provider.id === form.providerId && ['local', 'mdbx2', 'monica-webdav', 'bitwarden', 'keepass'].includes(provider.kind)))) {
       const passwordGroupId = item.passwordGroupId || crypto.randomUUID();
-      const members = [ { ...item, passwordGroupId }, ...form.groupMembers.map(member => ({ ...(member.original || (member.customFields ? createProjectPassword({ ...item, passwordGroupId }, member) : createLoginItem({ title: item.title, providerRefs: item.providerRefs.map(ref => ({ providerId: ref.providerId })) }))), id: member.id, username: member.username, password: member.password, ...(member.customFields ? { customFields: member.customFields } : {}), ...(member.totpSecret !== undefined ? { totpSecret: member.totpSecret } : {}), passwordGroupId })) ];
+      const members = [{ ...item, passwordGroupId }, ...form.groupMembers.map(member => ({
+        ...(member.original || (member.customFields ? createProjectPassword({ ...item, passwordGroupId }, member)
+          : createLoginItem({ title: item.title, providerRefs: item.providerRefs.map(ref => ({ providerId: ref.providerId })) }))),
+        id: member.id, username: member.username, password: member.password, passwordGroupId,
+        ...(member.customFields ? { customFields: member.customFields } : {}),
+        ...(member.totpSecret !== undefined ? { totpSecret: member.totpSecret } : {}),
+        ...(member.boundTotpItemId !== undefined ? { boundTotpItemId: member.boundTotpItemId } : {}),
+      }))];
       const expected = Object.fromEntries([...(existing ? [[existing.id,existing.updatedAt]] : []), ...form.groupMembers.flatMap(member => member.original ? [[member.id,member.original.updatedAt]] : [])]);
       const allowLockedAutofill = form.allowLockedAutofill && form.loginType === "PASSWORD" && !form.archived;
       const removedItemIds = removedProjectItemIds(form, members);

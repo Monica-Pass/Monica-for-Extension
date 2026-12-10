@@ -35,7 +35,7 @@ export interface LoginForm {
   passwordGroupId: string;
   /** Draft-only stable password identities; never remove source snapshots here. */
   removedPasswordIds?: string[];
-  groupMembers: Array<{ id: string; username: string; password: string; totpSecret?: string; customFields?: SecureCustomField[]; original?: LoginItem }>;
+  groupMembers: Array<{ id: string; username: string; password: string; totpSecret?: string; boundTotpItemId?: string; customFields?: SecureCustomField[]; original?: LoginItem }>;
   passkeyBindings: string;
   apiKeyUrl: string;
   gpgPublicKey: string;

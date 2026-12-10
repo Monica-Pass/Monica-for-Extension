@@ -2,12 +2,14 @@
 import InlinePasswordGenerator from "./InlinePasswordGenerator.vue";
 import { computed, nextTick, reactive, ref } from 'vue';
 import type { LoginForm } from '../manager/login-form';
-import { addProjectCredentialGroup, setProjectCredentialGroupLabel, setProjectCredentialGroupNote, addProjectCredentialPassword, projectCredentialFormGroups, setProjectCredentialFormValue, moveProjectCredentialPassword } from '../manager/project-credential-form';
+import { addProjectCredentialGroup, setProjectCredentialGroupLabel, setProjectCredentialGroupNote, addProjectCredentialPassword, projectCredentialFormGroups, setProjectCredentialFormValue, moveProjectCredentialPassword, projectCredentialRowHasBinding, setProjectCredentialAuthenticator } from '../manager/project-credential-form';
 import ContentOrderList from './ContentOrderList.vue';
+import LoginAuthenticatorSetup from './LoginAuthenticatorSetup.vue';
+import type { VaultItem } from '../core/model';
 import { projectRemovalRows, selectProjectPasswordRemoval } from '../manager/project-removal-form';
 import { tr } from '../i18n';
 
-const props = defineProps<{ form: LoginForm; canAdd: boolean; canRemoveOriginal: boolean; editing: boolean; hideAddGroup?: boolean; groupLabels: Record<string, string>; groups: NonNullable<ReturnType<typeof projectCredentialFormGroups>> }>();
+const props = defineProps<{ form: LoginForm; items: VaultItem[]; canAdd: boolean; canRemoveOriginal: boolean; editing: boolean; hideAddGroup?: boolean; groupLabels: Record<string, string>; groups: NonNullable<ReturnType<typeof projectCredentialFormGroups>> }>();
 const selected = computed(() => new Set(props.form.removedPasswordIds ?? []));
 const removalRows = computed(() => projectRemovalRows(props.form));
 const activeCount = computed(() => removalRows.value.filter(row => !row.removed).length);
@@ -36,6 +38,10 @@ const otpRevealed = ref(new Set<string>());
 const generatorOpen = reactive<Record<string, boolean>>({});
 function toggle(index: number) { const next = new Set(revealed.value); if (!next.delete(index)) next.add(index); revealed.value = next; }
 function toggleOtp(groupId: string) { const next = new Set(otpRevealed.value); if (!next.delete(groupId)) next.add(groupId); otpRevealed.value = next; }
+function applyAuthenticator(groupId: string, otp: string) {
+  const group = projectCredentialFormGroups(props.form)?.find(group => group.id === groupId);
+  if (group && !allRemoved(group)) setProjectCredentialAuthenticator(props.form, group.rows.map(row => row.index), otp, props.items);
+}
 const value = (event: Event) => (event.target as HTMLInputElement).value;
 </script>
 <template>
@@ -97,6 +103,9 @@ const value = (event: Event) => (event.target as HTMLInputElement).value;
               <m3e-icon :name="otpRevealed.has(group.id) ? 'visibility_off' : 'visibility'" />
             </m3e-icon-button>
           </m3e-form-field>
+          <LoginAuthenticatorSetup :model-value="group.rows[0].otp" :issuer="form.name" :account-name="group.rows[0].username"
+            :bound="group.rows.some(row => projectCredentialRowHasBinding(form, row.index, items))"
+            @apply="applyAuthenticator(group.id, $event)" />
           <m3e-form-field v-field-label variant="filled" hide-subscript="always" class="credential-last">
             <m3e-icon slot="prefix" name="notes" aria-hidden="true" />
             <label slot="label">{{ tr('凭据备注') }}</label>

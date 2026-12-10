@@ -6,6 +6,9 @@
 
 ## 待发布 / Unreleased
 
+- 新建或编辑密码时，可直接为凭据添加内嵌验证器，配置 TOTP、HOTP、Steam Guard、Yandex 或 mOTP，也可粘贴链接或导入二维码图片。验证器随密码一起保存。
+- Add an inline TOTP, HOTP, Steam Guard, Yandex or mOTP authenticator when creating or editing a password. Enter the parameters, paste a link, or import a QR image. The authenticator is saved with the credential.
+
 - 筛选和设置的选项移除重复的直角焦点框，键盘焦点沿着当前圆角，选中仍以底色和勾号标示。
 - Filter and settings chips use a rounded keyboard focus ring instead of a duplicate square outline. Selected chips retain their fill and check mark.
 

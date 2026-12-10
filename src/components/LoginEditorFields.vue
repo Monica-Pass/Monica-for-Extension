@@ -12,8 +12,9 @@ import { translateRuntimeError } from "../i18n/runtime";
 import type { LoginUriMatchType, ProviderAccount, SecureNoteItem, TotpItem, VaultItem } from "../core/model";
 import type { LoginForm } from "../manager/login-form";
 import ProjectCredentialEditor from "./ProjectCredentialEditor.vue";
+import LoginAuthenticatorSetup from "./LoginAuthenticatorSetup.vue";
 import { supportsProjectMemberRemoval } from "../manager/project-removal-form";
-import { projectCredentialFormGroups, startProjectCredentialGroups, projectCredentialContentTokens, updateProjectContentFields } from "../manager/project-credential-form";
+import { projectCredentialFormGroups, startProjectCredentialGroups, projectCredentialContentTokens, updateProjectContentFields, projectCredentialRowHasBinding, setProjectCredentialAuthenticator } from "../manager/project-credential-form";
 import PasswordContentEditor from "./PasswordContentEditor.vue";
 import EditorContentSection from "./EditorContentSection.vue";
 import PasskeyBindings from "./PasskeyBindings.vue";
@@ -505,6 +506,7 @@ function containKey(event: KeyboardEvent) {
       <ProjectCredentialEditor
         v-if="projectGroups"
         :form="form"
+        :items="items || []"
         :groups="projectGroups.filter((group) => group.primary)"
         :group-labels="credentialLabels"
         :can-add="canEditProject"
@@ -560,6 +562,9 @@ function containKey(event: KeyboardEvent) {
           </span>
         </m3e-form-field>
 
+        <LoginAuthenticatorSetup :model-value="form.totpSecret" :issuer="form.name" :account-name="form.username"
+          :bound="Boolean(form.boundTotpItemId)" @apply="setProjectCredentialAuthenticator(form, [-1], $event, items || [])" />
+
         <m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field editor-connected-item is-last">
           <m3e-icon slot="prefix" name="notes" aria-hidden="true" />
           <label slot="label">{{ tr('备注') }}</label>
@@ -593,6 +598,9 @@ function containKey(event: KeyboardEvent) {
             </span>
           </m3e-form-field>
           <InlinePasswordGenerator v-model:open="memberGenOpen[member.id]" hide-trigger @use="member.password = $event" />
+          <LoginAuthenticatorSetup v-if="form.loginType === 'PASSWORD'" :model-value="member.totpSecret ?? member.original?.totpSecret ?? ''"
+            :issuer="form.name" :account-name="member.username" :bound="projectCredentialRowHasBinding(form, index, items || [])"
+            @apply="setProjectCredentialAuthenticator(form, [index], $event, items || [])" />
         </div>
 
         <div v-if="canEditProject" class="editor-centered-action">
@@ -813,7 +821,7 @@ function containKey(event: KeyboardEvent) {
           tone="primary"
           :summary="group.rows[0]?.username || tr('账号信息')"
         >
-          <ProjectCredentialEditor :form="form" :groups="[group]" :group-labels="credentialLabels" :can-add="canEditProject" :can-remove-original="canRemoveOriginal" :editing="editing" hide-add-group />
+          <ProjectCredentialEditor :form="form" :items="items || []" :groups="[group]" :group-labels="credentialLabels" :can-add="canEditProject" :can-remove-original="canRemoveOriginal" :editing="editing" hide-add-group />
         </EditorContentSection>
 
         <template v-for="section in supplemental" :key="section.token">
@@ -856,7 +864,7 @@ function containKey(event: KeyboardEvent) {
               <label slot="label">{{ tr('内嵌验证码密钥') }}</label>
               <input v-model="form.totpSecret" type="password" autocomplete="new-password" :placeholder="tr('Base32 或 otpauth URI')" />
             </m3e-form-field>
-            <p class="editor-hint field-wide">{{ tr('独立验证器优先；内嵌密钥仍完整保留。Passkey 和恢复备注可与验证码共存。') }}</p>
+            <p v-if="form.boundTotpItemId && form.totpSecret" class="editor-hint field-wide">{{ tr('优先使用已绑定的验证器。') }}</p>
             <div class="field-wide">
               <h3>{{ tr('Passkey 绑定') }}</h3>
               <PasskeyBindings :raw="form.passkeyBindings" editable @update="form.passkeyBindings = $event" />
