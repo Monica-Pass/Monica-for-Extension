@@ -249,6 +249,7 @@ const editingId = ref<string | null>(null);
 const editingCredentialSnapshot = shallowRef<LoginItem>();
 let editingCredentialFormSnapshot = "";
 const specialQrDataUrl = ref("");
+let specialQrRevision = 0;
 const specialQrError = ref("");
 const barcodeRenderMode = ref<"qr" | "code128">("qr");
 const formError = ref("");
@@ -2097,14 +2098,15 @@ function applySpecialRaw(): void {
 }
 
 async function refreshSpecialQr(): Promise<void> {
-  specialQrDataUrl.value = "";
-  specialQrError.value = "";
+  clearSpecialQr();
+  const request = specialQrRevision;
   try {
-    specialQrDataUrl.value = form.loginType === "BARCODE" && barcodeRenderMode.value === "code128"
+    const image = form.loginType === "BARCODE" && barcodeRenderMode.value === "code128"
       ? await createCode128DataUrl(specialPayloadValue())
       : await createQrDataUrl(specialPayloadValue());
+    if (request === specialQrRevision) specialQrDataUrl.value = image;
   } catch (cause) {
-    specialQrError.value = cause instanceof Error ? cause.message : tr('无法生成条码。');
+    if (request === specialQrRevision) specialQrError.value = cause instanceof Error ? cause.message : tr('无法生成条码。');
   }
 }
 
@@ -2116,6 +2118,7 @@ async function copySpecialPayload(): Promise<void> {
 }
 
 function clearSpecialQr(): void {
+  specialQrRevision++;
   specialQrDataUrl.value = "";
   specialQrError.value = "";
 }
@@ -3727,7 +3730,7 @@ function errorCode(error: unknown): string | undefined {
                 <m3e-button variant="tonal" type="button" :disabled="credentialSaving" @click="showPendingRemovals">{{ tr('查看待处理操作') }}</m3e-button>
               </div>
             </div>
-            <div v-show="!removalReview && !removalRequest" :inert="credentialSaving || removalReview || Boolean(removalRequest)" class="editor-fields login-item-form structured-editor"><LoginEditorFields :form="form" :editing="Boolean(editingId)" :owner="editingCredentialSnapshot" :providers="providers" :totp-items="totpItems" :items="vaultItems" :ssh-format-hint="sshBitwardenFormatHint" :native-bitwarden-ssh="nativeBitwardenSshEdit" :qr-data-url="specialQrDataUrl" :qr-error="specialQrError" v-model:barcode-mode="barcodeRenderMode" @apply-raw="applySpecialRaw" @copy-payload="copySpecialPayload" @generate-qr="refreshSpecialQr" @clear-qr="clearSpecialQr" /></div>
+            <div v-show="!removalReview && !removalRequest" :inert="credentialSaving || removalReview || Boolean(removalRequest)" class="editor-fields login-item-form structured-editor"><LoginEditorFields :form="form" :editing="Boolean(editingId)" :saving="credentialSaving" :owner="editingCredentialSnapshot" :providers="providers" :totp-items="totpItems" :items="vaultItems" :ssh-format-hint="sshBitwardenFormatHint" :native-bitwarden-ssh="nativeBitwardenSshEdit" :qr-data-url="specialQrDataUrl" :qr-error="specialQrError" v-model:barcode-mode="barcodeRenderMode" @apply-raw="applySpecialRaw" @copy-payload="copySpecialPayload" @generate-qr="refreshSpecialQr" @clear-qr="clearSpecialQr" /></div>
 
           </form>
 <footer slot="actions" end><p v-if="formError" class="form-error editor-footer-status" role="alert">{{ formError }}</p><m3e-button v-if="removalReview && !removalRequest" variant="text" type="button" :disabled="credentialSaving" @click="setRemovalReview(false)">{{ tr('返回编辑') }}</m3e-button><m3e-button v-else variant="text" type="button" :disabled="credentialSaving" @click="requestLoginClose()">{{ removalRequest ? tr('关闭') : tr('取消') }}</m3e-button><m3e-button data-credential-save form="login-item-form" variant="filled" type="submit" :disabled="credentialSaving">{{ credentialSaving ? tr('正在保存…') : removalRequest ? tr('重试这次保存') : removalReview ? tr('确认移除并保存') : removalSelection.length ? tr('查看移除并保存') : tr('加密保存') }}</m3e-button></footer>

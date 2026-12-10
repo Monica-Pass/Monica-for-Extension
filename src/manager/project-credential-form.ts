@@ -94,11 +94,15 @@ export function setProjectCredentialFormValue(form: LoginForm, indexes: number[]
   }
 }
 
-export function projectCredentialRowHasBinding(form: LoginForm, index: number, items: readonly VaultItem[]) {
-  if (index === -1) return Boolean(form.boundTotpItemId);
+export function projectCredentialRowBindingId(form: LoginForm, index: number, items: readonly VaultItem[]) {
+  if (index === -1) return form.boundTotpItemId;
   const member = form.groupMembers[index];
   const originalBinding = member.original && (member.original.boundTotpItemId ?? findBoundTotpItem(member.original, items)?.id);
-  return Boolean(member.boundTotpItemId ?? originalBinding);
+  return member.boundTotpItemId ?? originalBinding;
+}
+
+export function projectCredentialRowHasBinding(form: LoginForm, index: number, items: readonly VaultItem[]) {
+  return Boolean(projectCredentialRowBindingId(form, index, items));
 }
 
 /** Apply a deliberate switch to inline OTP to these draft rows only. */

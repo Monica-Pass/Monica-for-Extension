@@ -71,6 +71,7 @@
     "@microsoft/signalr": "10.0.0",
     "@microsoft/signalr-protocol-msgpack": "10.0.0",
     "@xmldom/xmldom": "0.8.15",
+    "@zxing/library": "0.21.3",
     "bwip-js": "4.11.4",
     "fflate": "^0.8.3",
     "hash-wasm": "^4.12.0",

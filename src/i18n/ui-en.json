@@ -4550,5 +4550,14 @@
   "二维码图片太大，请裁剪后重试。": "The QR image is too large. Crop it and try again.",
   "图片中没有识别到 OTP 二维码。": "No OTP QR code was found in the image.",
   "无法读取二维码图片。": "Could not read the QR image.",
-  "优先使用已绑定的验证器。": "The linked authenticator is used first."
+  "优先使用已绑定的验证器。": "The linked authenticator is used first.",
+  "识别 Wi-Fi 二维码": "Read Wi-Fi QR code",
+  "识别条码图片": "Read barcode image",
+  "验证码预览": "Verification code preview",
+  "图片中没有识别到二维码。": "No QR code found in the image.",
+  "这不是 Wi-Fi 二维码。": "This isn't a Wi-Fi QR code.",
+  "图片中没有识别到条码。": "No barcode found in the image.",
+  "表单已更改，请重新选择图片。": "The form changed. Choose the image again.",
+  "已填入表单。": "Form filled.",
+  "无法识别这张图片。": "Could not read this image."
 }

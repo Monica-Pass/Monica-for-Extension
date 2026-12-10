@@ -54,6 +54,40 @@ export function buildWifiQrPayload(value: WifiMetadata, password: string, identi
   return `WIFI:${fields.join(";")};;`;
 }
 
+export function parseWifiQrPayload(raw: string): (Pick<WifiMetadata, "ssid" | "security" | "hiddenNetwork"> & { password: string; identity?: string }) | undefined {
+  const text = raw.trim();
+  if (text.slice(0, 5).toUpperCase() !== "WIFI:") return;
+  const fields = new Map<string, string>();
+  let token = "";
+  const addField = () => {
+    const separator = token.indexOf(":");
+    if (separator < 0) return true;
+    const key = token.slice(0, separator).toUpperCase();
+    if (!["S", "T", "P", "H", "I"].includes(key)) return true;
+    if (fields.has(key)) return false;
+    fields.set(key, token.slice(separator + 1));
+    return true;
+  };
+  for (let i = 5; i < text.length; i++) {
+    if (text[i] === "\\") {
+      if (++i >= text.length) return;
+      token += text[i];
+    } else if (text[i] === ";") {
+      if (!addField()) return;
+      token = "";
+    } else token += text[i];
+  }
+  if (!addField()) return;
+  const ssid = fields.get("S");
+  if (!ssid?.trim()) return;
+  const type = (fields.get("T") ?? "WPA").toUpperCase();
+  const security = type === "NOPASS" || type === "" ? "NONE" : type === "WEP" ? "WEP"
+    : type === "WPA3" || type === "SAE" ? "WPA3"
+    : type === "WPA-EAP" || type === "WPA2-EAP" ? "WPA2_ENTERPRISE"
+    : type === "WPA3-EAP" ? "WPA3_ENTERPRISE" : "WPA2_WPA3";
+  return { ssid, security, password: fields.get("P") ?? "", hiddenNetwork: fields.get("H")?.toLowerCase() === "true", identity: fields.get("I") };
+}
+
 export function parseSshKeyMetadata(raw: string | undefined): SshKeyMetadata {
   const source = parseObject(raw);
   return {

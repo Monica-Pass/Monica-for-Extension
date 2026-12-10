@@ -1,5 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { buildWifiQrPayload, parseSshKeyMetadata, parseWifiMetadata, serializeSshKeyMetadata, serializeWifiMetadata } from "./special-login";
+import { buildWifiQrPayload, parseSshKeyMetadata, parseWifiMetadata, parseWifiQrPayload, serializeSshKeyMetadata, serializeWifiMetadata } from "./special-login";
+
+describe("Wi-Fi image import", () => {
+  it("matches the export escaping without losing literal slashes or the enterprise identity", () => {
+    const ssid = 'Office;East: "A"';
+    const password = "synthetic\\;secret:10,";
+    const payload = buildWifiQrPayload({ ssid, security: "WPA2_ENTERPRISE", hiddenNetwork: true, bssid: "" }, password, "a:b;account");
+    expect(parseWifiQrPayload(payload)).toEqual({ ssid, security: "WPA2_ENTERPRISE", hiddenNetwork: true, password, identity: "a:b;account" });
+  });
+
+  it("reads Android WPA3 and open networks", () => {
+    expect(parseWifiQrPayload("wifi:S:guest;T:nopass;;")).toMatchObject({ ssid: "guest", security: "NONE", password: "", hiddenNetwork: false });
+    expect(parseWifiQrPayload("WIFI:T:SAE;S:guest;P:synthetic;H:TRUE;;")).toMatchObject({ security: "WPA3", password: "synthetic", hiddenNetwork: true });
+  });
+
+  it("rejects other QR payloads and conflicting or incomplete Wi-Fi fields", () => {
+    for (const payload of ["https://example.test", "WIFI:P:only-a-password;;", "WIFI:S:Office;S:Guest;;", "WIFI:S:Office;P:\\"]) {
+      expect(parseWifiQrPayload(payload)).toBeUndefined();
+    }
+  });
+});
 
 describe("Android special login records", () => {
   it("preserves future Wi-Fi fields while editing browser fields", () => {

@@ -2,15 +2,25 @@
 import InlinePasswordGenerator from "./InlinePasswordGenerator.vue";
 import { computed, nextTick, reactive, ref } from 'vue';
 import type { LoginForm } from '../manager/login-form';
-import { addProjectCredentialGroup, setProjectCredentialGroupLabel, setProjectCredentialGroupNote, addProjectCredentialPassword, projectCredentialFormGroups, setProjectCredentialFormValue, moveProjectCredentialPassword, projectCredentialRowHasBinding, setProjectCredentialAuthenticator } from '../manager/project-credential-form';
+import { addProjectCredentialGroup, setProjectCredentialGroupLabel, setProjectCredentialGroupNote, addProjectCredentialPassword, projectCredentialFormGroups, setProjectCredentialFormValue, moveProjectCredentialPassword, projectCredentialRowBindingId, projectCredentialRowHasBinding, setProjectCredentialAuthenticator } from '../manager/project-credential-form';
 import ContentOrderList from './ContentOrderList.vue';
 import LoginAuthenticatorSetup from './LoginAuthenticatorSetup.vue';
-import type { VaultItem } from '../core/model';
+import type { TotpItem, VaultItem } from '../core/model';
 import { projectRemovalRows, selectProjectPasswordRemoval } from '../manager/project-removal-form';
 import { tr } from '../i18n';
 
 const props = defineProps<{ form: LoginForm; items: VaultItem[]; canAdd: boolean; canRemoveOriginal: boolean; editing: boolean; hideAddGroup?: boolean; groupLabels: Record<string, string>; groups: NonNullable<ReturnType<typeof projectCredentialFormGroups>> }>();
 const selected = computed(() => new Set(props.form.removedPasswordIds ?? []));
+const otpUri = computed(() => props.form.uriRules.find(rule => rule.uri.trim())?.uri);
+const groupPreviews = computed(() => {
+  const linked = new Map(props.items.filter((item): item is TotpItem => item.kind === 'totp' && !item.deletedAt && !item.archivedAt)
+    .map(item => [item.id, item]));
+  return new Map(props.groups.map(group => {
+    const choices = new Set(group.rows.filter(row => !selected.value.has(row.metadata!.passwordId)).map(row =>
+      linked.get(projectCredentialRowBindingId(props.form, row.index, props.items) ?? '')));
+    return [group.id, { ambiguous: choices.size > 1, item: choices.values().next().value }] as const;
+  }));
+});
 const removalRows = computed(() => projectRemovalRows(props.form));
 const activeCount = computed(() => removalRows.value.filter(row => !row.removed).length);
 type Group = NonNullable<ReturnType<typeof projectCredentialFormGroups>>[number];
@@ -103,8 +113,9 @@ const value = (event: Event) => (event.target as HTMLInputElement).value;
               <m3e-icon :name="otpRevealed.has(group.id) ? 'visibility_off' : 'visibility'" />
             </m3e-icon-button>
           </m3e-form-field>
-          <LoginAuthenticatorSetup :model-value="group.rows[0].otp" :issuer="form.name" :account-name="group.rows[0].username"
+          <LoginAuthenticatorSetup :model-value="group.rows[0].otp" :issuer="form.name" :account-name="group.rows[0].username" :uri="otpUri"
             :bound="group.rows.some(row => projectCredentialRowHasBinding(form, row.index, items))"
+            :bound-item="groupPreviews.get(group.id)?.item" :ambiguous-preview="groupPreviews.get(group.id)?.ambiguous"
             @apply="applyAuthenticator(group.id, $event)" />
           <m3e-form-field v-field-label variant="filled" hide-subscript="always" class="credential-last">
             <m3e-icon slot="prefix" name="notes" aria-hidden="true" />

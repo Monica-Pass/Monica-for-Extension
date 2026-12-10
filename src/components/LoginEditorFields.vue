@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, reactive, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue";
 import InlinePasswordGenerator from "./InlinePasswordGenerator.vue";
 import EditorStorageBar from "./EditorStorageBar.vue";
 import EditorIcon from "./EditorIcon.vue";
@@ -13,8 +13,9 @@ import type { LoginUriMatchType, ProviderAccount, SecureNoteItem, TotpItem, Vaul
 import type { LoginForm } from "../manager/login-form";
 import ProjectCredentialEditor from "./ProjectCredentialEditor.vue";
 import LoginAuthenticatorSetup from "./LoginAuthenticatorSetup.vue";
+import EditorCodeImageAction from "./EditorCodeImageAction.vue";
 import { supportsProjectMemberRemoval } from "../manager/project-removal-form";
-import { projectCredentialFormGroups, startProjectCredentialGroups, projectCredentialContentTokens, updateProjectContentFields, projectCredentialRowHasBinding, setProjectCredentialAuthenticator } from "../manager/project-credential-form";
+import { projectCredentialFormGroups, startProjectCredentialGroups, projectCredentialContentTokens, updateProjectContentFields, projectCredentialRowBindingId, setProjectCredentialAuthenticator } from "../manager/project-credential-form";
 import PasswordContentEditor from "./PasswordContentEditor.vue";
 import EditorContentSection from "./EditorContentSection.vue";
 import PasskeyBindings from "./PasskeyBindings.vue";
@@ -25,12 +26,16 @@ import { boundNoteCandidates, boundNoteLogicalId } from "../core/bound-notes";
 import { contentRank, isContentMetadata, type ContentBlockKind, type WalletKind } from "../core/password-content";
 import { isCredentialMetadata } from "../core/credential-fields";
 import { hasAndroidUrlRules, readAndroidUrlRules } from "../core/url-rules";
+import { decodeBarcodeImage } from "../core/barcode-image";
+import { scanQrImage } from "../core/code-image";
+import { parseWifiQrPayload } from "../core/special-login";
 
 type OptionalSectionKey = "PAYMENT" | "CONTACT" | "ADDRESS" | "AUTHENTICATOR" | "BOUND_NOTE" | "CUSTOM_FIELDS" | "MORE_OPTIONS";
 
 const props = defineProps<{
   form: LoginForm;
   editing: boolean;
+  saving: boolean;
   owner?: VaultItem;
   providers: ProviderAccount[];
   totpItems: TotpItem[];
@@ -44,6 +49,63 @@ const emit = defineEmits<{ applyRaw: []; copyPayload: []; generateQr: []; clearQ
 const barcodeMode = defineModel<"qr" | "code128">("barcodeMode", { required: true });
 
 const form = props.form;
+const linkedAuthenticator = (id?: string) => props.totpItems.find(item => item.id === id && !item.deletedAt && !item.archivedAt);
+const otpUri = computed(() => form.uriRules.find(rule => rule.uri.trim())?.uri);
+const imageScan = reactive({ busy: false, error: "", status: "" });
+let imageScanRevision = 0;
+function resetImageScan() {
+  imageScanRevision++;
+  imageScan.busy = false;
+  imageScan.error = imageScan.status = "";
+}
+watch(() => [form.loginType, form.providerId, props.saving], resetImageScan, { flush: "sync" });
+onBeforeUnmount(resetImageScan);
+
+async function readWifiImage(file: File) {
+  const code = await scanQrImage(file);
+  if (!code) throw new Error("图片中没有识别到二维码。");
+  const network = parseWifiQrPayload(code);
+  if (!network) throw new Error("这不是 Wi-Fi 二维码。");
+  return network;
+}
+
+async function importCodeImage(file: File) {
+  const kind = form.loginType;
+  if (props.saving || imageScan.busy || (kind !== "WIFI" && kind !== "BARCODE")) return;
+  const fields = () => kind === "WIFI" ? [form.name, form.wifi.ssid, form.wifi.security, form.wifiPassword, form.username, form.wifi.hiddenNetwork]
+    : [form.name, form.barcodeContent];
+  const original = fields();
+  const request = ++imageScanRevision;
+  imageScan.busy = true;
+  imageScan.error = imageScan.status = "";
+  try {
+    const parsed = kind === "WIFI" ? await readWifiImage(file) : await decodeBarcodeImage(file);
+    if (request !== imageScanRevision) return;
+    if (fields().some((value, index) => value !== original[index])) {
+      imageScan.error = "表单已更改，请重新选择图片。";
+      return;
+    }
+    if ("ssid" in parsed) {
+      if (!form.name.trim() || form.name === form.wifi.ssid) form.name = parsed.ssid;
+      form.wifi.ssid = parsed.ssid;
+      form.wifi.security = parsed.security;
+      form.wifi.hiddenNetwork = parsed.hiddenNetwork;
+      form.wifiPassword = parsed.password;
+      if (parsed.identity !== undefined) form.username = parsed.identity;
+    } else {
+      form.barcodeContent = parsed.text;
+      if (!form.name.trim()) form.name = tr("条码");
+      barcodeMode.value = parsed.mode;
+    }
+    emit("clearQr");
+    imageScan.status = "已填入表单。";
+  } catch (error) {
+    if (request === imageScanRevision) imageScan.error = error instanceof Error && /^[\u3400-\u9fff]/.test(error.message)
+      ? error.message : "无法识别这张图片。";
+  } finally {
+    if (request === imageScanRevision) imageScan.busy = false;
+  }
+}
 const reveal = ref(false);
 const revealOtp = ref(false);
 const revealSsh = ref(false);
@@ -562,8 +624,9 @@ function containKey(event: KeyboardEvent) {
           </span>
         </m3e-form-field>
 
-        <LoginAuthenticatorSetup :model-value="form.totpSecret" :issuer="form.name" :account-name="form.username"
-          :bound="Boolean(form.boundTotpItemId)" @apply="setProjectCredentialAuthenticator(form, [-1], $event, items || [])" />
+        <LoginAuthenticatorSetup :model-value="form.totpSecret" :issuer="form.name" :account-name="form.username" :uri="otpUri"
+          :bound="Boolean(form.boundTotpItemId)" :bound-item="linkedAuthenticator(form.boundTotpItemId)"
+          @apply="setProjectCredentialAuthenticator(form, [-1], $event, items || [])" />
 
         <m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field editor-connected-item is-last">
           <m3e-icon slot="prefix" name="notes" aria-hidden="true" />
@@ -599,7 +662,9 @@ function containKey(event: KeyboardEvent) {
           </m3e-form-field>
           <InlinePasswordGenerator v-model:open="memberGenOpen[member.id]" hide-trigger @use="member.password = $event" />
           <LoginAuthenticatorSetup v-if="form.loginType === 'PASSWORD'" :model-value="member.totpSecret ?? member.original?.totpSecret ?? ''"
-            :issuer="form.name" :account-name="member.username" :bound="projectCredentialRowHasBinding(form, index, items || [])"
+            :issuer="form.name" :account-name="member.username" :uri="otpUri"
+            :bound="Boolean(projectCredentialRowBindingId(form, index, items || []))"
+            :bound-item="linkedAuthenticator(projectCredentialRowBindingId(form, index, items || []))"
             @apply="setProjectCredentialAuthenticator(form, [index], $event, items || [])" />
         </div>
 
@@ -623,6 +688,8 @@ function containKey(event: KeyboardEvent) {
 
     <!-- Special Type: WI-FI -->
     <template v-else-if="form.loginType === 'WIFI'">
+      <EditorCodeImageAction kind="WIFI" :busy="imageScan.busy" :error="imageScan.error && tr(imageScan.error)"
+        :status="imageScan.status && tr(imageScan.status)" @select="importCodeImage" />
       <div class="editor-connected-fields">
         <m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field editor-connected-item is-first">
           <m3e-icon slot="prefix" name="wifi" aria-hidden="true" />
@@ -751,6 +818,8 @@ function containKey(event: KeyboardEvent) {
 
     <!-- Special Type: BARCODE -->
     <template v-else-if="form.loginType === 'BARCODE'">
+      <EditorCodeImageAction kind="BARCODE" :busy="imageScan.busy" :error="imageScan.error && tr(imageScan.error)"
+        :status="imageScan.status && tr(imageScan.status)" @select="importCodeImage" />
       <div class="editor-connected-fields">
         <m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field editor-connected-item is-first">
           <m3e-icon slot="prefix" name="qr_code_2" aria-hidden="true" />

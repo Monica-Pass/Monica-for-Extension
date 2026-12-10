@@ -4550,5 +4550,14 @@
   "二维码图片太大，请裁剪后重试。": "Ảnh QR quá lớn. Hãy cắt ảnh rồi thử lại.",
   "图片中没有识别到 OTP 二维码。": "Không tìm thấy mã QR OTP trong ảnh.",
   "无法读取二维码图片。": "Không thể đọc ảnh QR.",
-  "优先使用已绑定的验证器。": "Ưu tiên dùng trình xác thực đã liên kết."
+  "优先使用已绑定的验证器。": "Ưu tiên dùng trình xác thực đã liên kết.",
+  "识别 Wi-Fi 二维码": "Đọc mã QR Wi-Fi",
+  "识别条码图片": "Đọc ảnh mã vạch",
+  "验证码预览": "Xem trước mã xác minh",
+  "图片中没有识别到二维码。": "Không tìm thấy mã QR trong ảnh.",
+  "这不是 Wi-Fi 二维码。": "Đây không phải là mã QR Wi-Fi.",
+  "图片中没有识别到条码。": "Không tìm thấy mã vạch trong ảnh.",
+  "表单已更改，请重新选择图片。": "Biểu mẫu đã thay đổi. Hãy chọn lại ảnh.",
+  "已填入表单。": "Đã điền vào biểu mẫu.",
+  "无法识别这张图片。": "Không thể đọc ảnh này."
 }

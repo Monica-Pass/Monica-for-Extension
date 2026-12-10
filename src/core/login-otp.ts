@@ -113,7 +113,7 @@ export function parametersFromItem(item: LoginItem | TotpItem) {
  * title) is the fallback issuer, the username (or title) the fallback account name, and the Steam
  * context rule upgrades a plain TOTP. Without this a Steam login's key renders the wrong code.
  */
-function loginOtpParameters(login: LoginItem) {
+export function loginOtpParameters(login: Pick<LoginItem, "totpSecret" | "uris" | "title" | "username">) {
   const parameters = parseTotpParameters(login.totpSecret || "");
   const issuer = parameters.issuer?.trim() || login.uris[0]?.trim() || login.title.trim() || undefined;
   const accountName = parameters.accountName?.trim() || login.username.trim() || login.title.trim() || undefined;

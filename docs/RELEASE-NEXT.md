@@ -6,6 +6,9 @@
 
 ## 待发布 / Unreleased
 
+- 新建或编辑 Wi-Fi 和条码时可从图片识别并填入表单。保存密码前即可预览验证码；预览 HOTP 不会推进计数器。
+- Fill Wi-Fi and barcode forms by reading a local image. Preview verification codes before saving passwords without advancing the HOTP counter.
+
 - 新建或编辑密码时，可直接为凭据添加内嵌验证器，配置 TOTP、HOTP、Steam Guard、Yandex 或 mOTP，也可粘贴链接或导入二维码图片。验证器随密码一起保存。
 - Add an inline TOTP, HOTP, Steam Guard, Yandex or mOTP authenticator when creating or editing a password. Enter the parameters, paste a link, or import a QR image. The authenticator is saved with the credential.
 

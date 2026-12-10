@@ -4550,5 +4550,14 @@
   "二维码图片太大，请裁剪后重试。": "La imagen QR es demasiado grande. Recórtala e inténtalo de nuevo.",
   "图片中没有识别到 OTP 二维码。": "No se encontró un código QR de OTP en la imagen.",
   "无法读取二维码图片。": "No se pudo leer la imagen QR.",
-  "优先使用已绑定的验证器。": "Se usa primero el autenticador vinculado."
+  "优先使用已绑定的验证器。": "Se usa primero el autenticador vinculado.",
+  "识别 Wi-Fi 二维码": "Leer código QR de Wi-Fi",
+  "识别条码图片": "Leer imagen de código de barras",
+  "验证码预览": "Vista previa del código de verificación",
+  "图片中没有识别到二维码。": "No se encontró ningún código QR en la imagen.",
+  "这不是 Wi-Fi 二维码。": "Este no es un código QR de Wi-Fi.",
+  "图片中没有识别到条码。": "No se encontró ningún código de barras en la imagen.",
+  "表单已更改，请重新选择图片。": "El formulario cambió. Selecciona de nuevo la imagen.",
+  "已填入表单。": "Formulario rellenado.",
+  "无法识别这张图片。": "No se pudo leer esta imagen."
 }

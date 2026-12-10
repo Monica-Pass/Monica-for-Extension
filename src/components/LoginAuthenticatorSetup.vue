@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { decodeOtpQrImage } from "../core/otp-qr";
+import type { TotpItem } from "../core/model";
 import type { OtpType } from "../core/totp";
 import { tr } from "../i18n";
 import {
@@ -8,8 +9,9 @@ import {
   type LoginAuthenticatorDraft, type OriginalLoginAuthenticator,
 } from "../manager/login-authenticator-draft";
 import LoginAuthenticatorDialog from "./LoginAuthenticatorDialog.vue";
+import LoginAuthenticatorDraftPreview from "./LoginAuthenticatorDraftPreview.vue";
 
-const props = defineProps<{ modelValue: string; issuer: string; accountName: string; bound?: boolean }>();
+const props = defineProps<{ modelValue: string; issuer: string; accountName: string; uri?: string; bound?: boolean; boundItem?: TotpItem; ambiguousPreview?: boolean }>();
 const emit = defineEmits<{ apply: [value: string] }>();
 const opener = ref<HTMLElement>();
 const session = ref<{
@@ -111,6 +113,8 @@ function apply() {
       <m3e-icon slot="icon" :name="modelValue.trim() ? 'edit' : 'add'" aria-hidden="true" />
       {{ modelValue.trim() ? tr('编辑验证器') : tr('添加验证器') }}
     </m3e-button>
+    <LoginAuthenticatorDraftPreview v-if="!session && !ambiguousPreview && (boundItem || modelValue.trim())"
+      :value="modelValue" :title="issuer" :username="accountName" :uri="uri" :bound-item="boundItem" />
     <LoginAuthenticatorDialog
       v-if="session"
       v-model:draft="session.draft"
