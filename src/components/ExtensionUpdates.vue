@@ -89,7 +89,7 @@ function reload() {
         <h3 id="unpacked-update-title">{{ tr('更新已解压的扩展') }}</h3>
         <div class="update-actions">
           <m3e-button variant="tonal" @click="openExtensions">{{ tr('打开扩展管理页') }}</m3e-button>
-          <m3e-button variant="outlined" @click="reload">{{ tr('已覆盖，重新加载扩展') }}</m3e-button>
+          <m3e-button variant="text" @click="reload">{{ tr('已覆盖，重新加载扩展') }}</m3e-button>
         </div>
       </div>
       <p v-if="actionError" role="alert" class="form-error update-error-banner">{{ actionError }}</p>
@@ -153,20 +153,18 @@ function reload() {
   box-sizing: border-box;
   max-width: 100%;
   border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--md-sys-color-outline, var(--app-outline-strong)) 65%, transparent);
   background: transparent;
   color: var(--md-sys-color-primary);
   font-size: .875rem;
   font-weight: 500;
   text-decoration: none;
   overflow-wrap: anywhere;
-  transition: background-color 160ms cubic-bezier(0.2, 0.7, 0.2, 1), border-color 160ms cubic-bezier(0.2, 0.7, 0.2, 1);
+  transition: background-color 160ms cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 .update-link:hover {
   background: var(--md-sys-color-surface-container-high);
 }
 .update-link--tonal {
-  border-color: transparent;
   background: var(--md-sys-color-secondary-container);
   color: var(--md-sys-color-on-secondary-container);
 }
@@ -178,10 +176,8 @@ function reload() {
 .update-unpacked {
   display: grid;
   gap: 10px;
-  padding: 14px 16px;
-  border-radius: 18px;
-  background: var(--md-sys-color-surface-container-low, var(--app-surface-low));
   min-width: 0;
+  padding-block-start: 12px;
 }
 .update-unpacked-head { display: grid; gap: 10px; }
 .update-unpacked h3 { margin: 0; font-size: .9rem; font-weight: 600; color: var(--md-sys-color-on-surface); }
@@ -195,7 +191,6 @@ function reload() {
   font-weight: 500;
 }
 .update-disclosure {
-  border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 45%, transparent);
   background: transparent;
   --m3e-expansion-panel-container-color: transparent;
   --m3e-expansion-panel-shape: 12px;
@@ -222,7 +217,6 @@ function reload() {
 .update-guide li { padding-inline-start: 4px; overflow-wrap: anywhere; }
 @media (max-width: 480px) {
   .update-actions { align-items: stretch; flex-direction: column; }
-  .update-unpacked { padding: 12px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .update-link { transition: none; }

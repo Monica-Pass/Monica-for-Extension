@@ -313,7 +313,7 @@ async function connectMdbx2(revision: number): Promise<void> {
 .onedrive-pending-hint { margin: 0; padding: 10px 14px; border-radius: 14px; background: var(--md-sys-color-tertiary-container, var(--app-surface-2)); color: var(--md-sys-color-on-tertiary-container, var(--app-text)); font-size: 0.84375rem; }
 .onedrive-help code { display: block; overflow-wrap: anywhere; margin-block: 10px; padding: 8px 10px; border-radius: 10px; background: var(--md-sys-color-surface-container, var(--app-surface)); font-size: 0.78125rem; }
 .onedrive-help summary { cursor: pointer; min-height: 40px; display: flex; align-items: center; font-weight: 600; color: var(--md-sys-color-on-surface, var(--app-text)); }
-.onedrive-form footer { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 10px; position: sticky; bottom: 0; z-index: 1; padding: 12px 0 0; background: var(--md-sys-color-surface-container-high, var(--app-surface)); border-top: 1px solid var(--md-sys-color-outline-variant, var(--app-outline)); }
+.onedrive-form footer { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 10px; position: sticky; bottom: 0; z-index: 1; padding: 12px 0 0; background: var(--md-sys-color-surface-container-high, var(--app-surface)); }
 .onedrive-form m3e-form-field { min-width: 0; width: 100%; }
 @media (max-width: 580px) {
   .onedrive-dialog { padding: 18px 14px; }

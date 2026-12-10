@@ -81,7 +81,6 @@ async function restore() {
   gap: 10px;
   margin: 0;
   padding: 14px 16px 12px 20px;
-  border-bottom: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 48%, transparent);
 }
 .restore-dialog-heading { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .restore-dialog-heading h2 { margin: 0; font-size: clamp(1rem, 0.92rem + 0.35vw, 1.18rem); font-weight: 600; line-height: 1.25; letter-spacing: -0.015em; overflow-wrap: anywhere; }
@@ -161,7 +160,6 @@ small { font-size: .8rem; color: var(--md-sys-color-on-surface-variant); }
   flex-wrap: wrap;
   gap: 8px;
   padding: 10px 20px 14px;
-  border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 48%, transparent);
 }
 @media (max-width: 480px) {
   .project-restore-dialog { border-radius: 22px; }

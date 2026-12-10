@@ -112,14 +112,14 @@ function restoreSource() {
 <template>
   <m3e-dialog v-material-dialog open dismissible class="unified-backup-dialog" :close-label="tr('关闭')" data-unified-backup @closing.self="cancel" @closed.self="emit('close')">
       <div slot="header" class="backup-dialog-heading">
-        <M3eIconBadge class="backup-dialog-badge" tone="tertiary" size="36px" icon-size="19px" :animate-on-hover="false" aria-hidden="true"><m3e-icon :name="intent === 'create' ? 'backup' : 'restore'" /></M3eIconBadge>
+        <M3eIconBadge class="backup-dialog-badge" :tone="intent === 'create' ? 'primary' : 'tertiary'" size="38px" icon-size="20px" :animate-on-hover="false" aria-hidden="true"><m3e-icon :name="intent === 'create' ? 'backup' : 'restore'" /></M3eIconBadge>
         <h2>{{ tr(intent === 'create' ? '创建加密备份' : '从备份恢复') }}</h2>
       </div>
       <div class="backup-content">
         <fieldset :disabled="busy" class="backup-fieldset">
           <div v-if="intent === 'create' && initialized && !output" class="backup-create-section">
             <SettingsPasswordField v-if="mode === 'master-password'" v-model="masterPassword" :label="tr('当前主密码')" autocomplete="current-password" />
-            <p v-else-if="mode === 'device-key' && helloAvailable" class="supporting">{{ tr('继续后，Windows Hello 将验证你的身份。') }}</p>
+            <p v-else-if="mode === 'device-key' && helloAvailable" class="backup-hello-note"><m3e-icon name="fingerprint" aria-hidden="true" /><span>{{ tr('继续后，Windows Hello 将验证你的身份。') }}</span></p>
             <p v-else class="form-error backup-error-banner" role="alert"><m3e-icon name="error" aria-hidden="true" /><span>{{ tr('请先在解锁与保护中设置主密码或注册 Windows Hello，再验证导出。') }}</span></p>
             <div class="backup-password-pair">
               <SettingsPasswordField v-model="backupPassword" :label="tr('备份密码 *')" autocomplete="new-password" />
@@ -128,7 +128,7 @@ function restoreSource() {
             <m3e-button class="backup-primary-btn" variant="filled" type="button" :disabled="busy || !backupPassword || !confirmation || mode === 'unknown' || mode === 'master-password' && !masterPassword || mode === 'device-key' && !helloAvailable" @click="generate">{{ tr('验证并生成备份') }}</m3e-button>
           </div>
           <div v-if="intent === 'restore'" class="backup-restore-bar">
-            <label class="file-action backup-file-picker"><m3e-icon name="upload" aria-hidden="true" /><span>{{ chosen?.name || tr('选择统一备份') }}</span><input data-unified-file type="file" accept=".monica-backup" @change="select" /></label>
+            <label class="file-action backup-file-picker" :class="{ 'is-selected': Boolean(chosen) }"><m3e-icon name="upload" aria-hidden="true" /><span>{{ chosen?.name || tr('选择统一备份') }}</span><input data-unified-file type="file" accept=".monica-backup" @change="select" /></label>
             <m3e-button v-if="chosen" variant="text" type="button" :disabled="busy" @click="cancel">{{ tr('取消') }}</m3e-button>
           </div>
           <div v-if="intent === 'restore' && chosen && !opened" class="backup-create-section">
@@ -187,7 +187,7 @@ function restoreSource() {
                 </span>
               </label>
               <SettingsPasswordField v-if="unlockMethod !== 'security-key'" v-model="vaultPassword" :label="tr('原 MDBX 密码')" autocomplete="current-password" />
-              <label v-if="unlockMethod !== 'password'" class="file-action backup-file-picker"><m3e-icon name="key" aria-hidden="true" /><span>{{ keyFile?.name || tr('选择安全密钥文件') }}</span><input type="file" :disabled="busy" @change="keyFile = ($event.target as HTMLInputElement).files?.[0]" /></label>
+              <label v-if="unlockMethod !== 'password'" class="file-action backup-file-picker" :class="{ 'is-selected': Boolean(keyFile) }"><m3e-icon name="key" aria-hidden="true" /><span>{{ keyFile?.name || tr('选择安全密钥文件') }}</span><input type="file" :disabled="busy" @change="keyFile = ($event.target as HTMLInputElement).files?.[0]" /></label>
               <m3e-button class="backup-primary-btn" type="button" variant="tonal" :disabled="busy" @click="confirmationAction = 'source'">{{ tr('接入所选独立副本') }}</m3e-button>
             </div>
             <p v-if="!initialized && manifest.recoveryRecords" class="supporting">{{ tr('可以先创建空的扩展库，再从此备份接入原生库副本。操作记录仍保留在原备份中。') }}</p>
@@ -205,7 +205,7 @@ function restoreSource() {
           </div>
         </section>
         <m3e-button v-if="extensionRestored" class="backup-primary-btn" variant="filled" :disabled="busy" @click="emit('enterVault')">{{ tr('进入密码库') }}</m3e-button>
-        <p v-if="busy" class="backup-status-banner" role="status">{{ tr('正在处理…') }}</p>
+        <p v-if="busy" class="backup-status-banner" role="status"><m3e-loading-indicator class="inline-loading-indicator" aria-hidden="true" /><span>{{ tr('正在处理…') }}</span></p>
         <p v-if="error" role="alert" class="form-error backup-error-banner"><m3e-icon name="error" aria-hidden="true" /><span>{{ error }}</span></p>
         <p v-if="status" class="backup-status-banner" role="status"><m3e-icon name="check_circle" aria-hidden="true" /><span>{{ status }}</span></p>
       </div>
@@ -221,12 +221,12 @@ function restoreSource() {
 .backup-dialog-heading {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   min-width: 0;
 }
 .backup-dialog-heading h2 {
   margin: 0;
-  font-size: clamp(1rem, 0.92rem + 0.35vw, 1.18rem);
+  font-size: clamp(1.05rem, 0.96rem + 0.35vw, 1.22rem);
   font-weight: 600;
   line-height: 1.25;
   letter-spacing: -0.015em;
@@ -234,7 +234,7 @@ function restoreSource() {
 }
 .backup-content {
   display: grid;
-  gap: 12px;
+  gap: 14px;
   padding-bottom: 18px;
   overflow-wrap: anywhere;
 }
@@ -244,69 +244,121 @@ function restoreSource() {
   margin: 0;
   min-width: 0;
   display: grid;
-  gap: 10px;
+  gap: 12px;
+}
+.backup-fieldset:not(:has(*)) {
+  display: none;
 }
 .backup-create-section {
   display: grid;
-  gap: 9px;
+  gap: 12px;
   min-width: 0;
-  padding: 12px 14px;
-  border-radius: 18px;
-  background: var(--md-sys-color-surface-container-low, var(--app-surface-low));
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.backup-hello-note {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: var(--md-sys-color-surface-container, var(--app-surface-low));
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: .84rem;
+  line-height: 1.45;
+}
+.backup-hello-note m3e-icon {
+  --m3e-icon-size: 18px;
+  color: var(--md-sys-color-primary);
+  flex: 0 0 auto;
 }
 .backup-inventory-summary h3 {
   margin: 0;
-  font-size: .88rem;
+  font-size: .92rem;
   font-weight: 600;
-  color: var(--md-sys-color-primary, var(--app-primary));
+  color: inherit;
 }
 .backup-password-pair {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px 10px;
+  gap: 10px 12px;
   min-width: 0;
 }
-.backup-primary-btn { justify-self: start; }
+.backup-primary-btn { justify-self: start; max-width: 100%; }
 .backup-restore-bar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  padding: 10px 12px;
-  border-radius: 16px;
-  background: var(--md-sys-color-surface-container-low, var(--app-surface-low));
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
 }
 .backup-file-picker {
   min-height: 44px;
-  padding: 8px 14px;
-  border-radius: 14px;
+  padding: 8px 16px;
+  border-radius: 16px;
   justify-content: flex-start;
-  font-size: .86rem;
+  font-size: .875rem;
   max-width: 100%;
+  transition:
+    background-color 160ms cubic-bezier(0.2, 0.7, 0.2, 1),
+    color 160ms cubic-bezier(0.2, 0.7, 0.2, 1),
+    border-radius 220ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+.backup-file-picker m3e-icon {
+  --m3e-icon-size: 20px;
+  flex: 0 0 auto;
+}
+.backup-file-picker.is-selected {
+  background: var(--md-sys-color-primary-container, var(--app-selected));
+  color: var(--md-sys-color-on-primary-container, var(--app-text));
+  border-radius: 14px;
+}
+.backup-file-picker:hover:not(:has(input:disabled)) {
+  background: color-mix(in srgb, var(--md-sys-color-on-secondary-container, currentColor) 8%, var(--md-sys-color-secondary-container, var(--app-selected)));
+  color: var(--md-sys-color-on-secondary-container, var(--app-text));
+}
+.backup-file-picker.is-selected:hover:not(:has(input:disabled)) {
+  background: color-mix(in srgb, var(--md-sys-color-on-primary-container, currentColor) 8%, var(--md-sys-color-primary-container, var(--app-selected)));
+  color: var(--md-sys-color-on-primary-container, var(--app-text));
+}
+.backup-file-picker:focus-within {
+  outline: 2px solid var(--md-sys-color-primary);
+  outline-offset: 2px;
+}
+.backup-file-picker:has(input:disabled) {
+  opacity: .56;
+  cursor: not-allowed;
 }
 .backup-file-picker > span { min-width: 0; overflow-wrap: anywhere; }
 .backup-scope-disclosure {
+  border: 0;
   background: transparent;
   --m3e-expansion-panel-container-color: transparent;
-  --m3e-expansion-panel-shape: 12px;
-  --m3e-expansion-panel-open-shape: 12px;
+  --m3e-expansion-panel-shape: 16px;
+  --m3e-expansion-panel-open-shape: 18px;
   --m3e-expansion-header-collapsed-height: auto;
   --m3e-expansion-header-expanded-height: auto;
-  --m3e-expansion-header-padding-left: 4px;
-  --m3e-expansion-header-padding-right: 10px;
-  --m3e-expansion-panel-content-padding: 4px 4px 6px;
-  border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 45%, transparent);
+  --m3e-expansion-header-padding-left: 8px;
+  --m3e-expansion-header-padding-right: 12px;
+  --m3e-expansion-panel-content-padding: 0 12px 12px;
+}
+.backup-scope-disclosure[open] {
+  --m3e-expansion-panel-container-color: var(--md-sys-color-surface-container, var(--app-surface-low));
 }
 .backup-scope-header { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; white-space: normal; overflow-wrap: anywhere; font-size: .82rem; font-weight: 500; color: var(--md-sys-color-on-surface-variant, var(--app-muted)); }
 .backup-scope-header m3e-icon { --m3e-icon-size: 18px; flex: 0 0 auto; }
-.backup-scope-body { display: grid; gap: 6px; font-size: .8rem; line-height: 1.45; }
+.backup-scope-body { display: grid; gap: 6px; font-size: .8rem; line-height: 1.5; }
 .backup-scope-body p, .backup-inventory p { margin: 0; }
-.backup-inventory { display: grid; gap: 10px; min-width: 0; }
+.backup-inventory { display: grid; gap: 12px; min-width: 0; }
 .backup-inventory-summary {
   display: grid;
-  gap: 4px;
-  padding: 12px 14px;
-  border-radius: 16px;
+  gap: 5px;
+  padding: 14px 16px;
+  border-radius: 20px;
   background: var(--md-sys-color-secondary-container);
   color: var(--md-sys-color-on-secondary-container);
   font-size: .82rem;
@@ -316,21 +368,21 @@ function restoreSource() {
   background: var(--md-sys-color-tertiary-container);
   color: var(--md-sys-color-on-tertiary-container);
 }
-.backup-inventory-summary h3 { color: inherit; }
+.backup-inventory-summary .settings-safety-note { color: inherit; opacity: .9; }
 .backup-inventory-count { font-weight: 600; font-variant-numeric: tabular-nums; }
 .backup-sources-list { display: grid; gap: 3px; min-width: 0; }
 .backup-source {
   display: grid;
-  gap: 4px;
-  padding: 10px 14px;
+  gap: 5px;
+  padding: 12px 16px;
   border-radius: 6px;
-  background: var(--md-sys-color-surface-container-low, var(--app-surface-low));
+  background: var(--md-sys-color-surface-container, var(--app-surface-low));
   font-size: .82rem;
   line-height: 1.45;
 }
-.backup-source:first-child { border-start-start-radius: 18px; border-start-end-radius: 18px; }
-.backup-source:last-child { border-end-start-radius: 18px; border-end-end-radius: 18px; }
-.backup-source:only-child { border-radius: 18px; }
+.backup-source:first-child { border-start-start-radius: 20px; border-start-end-radius: 20px; }
+.backup-source:last-child { border-end-start-radius: 20px; border-end-end-radius: 20px; }
+.backup-source:only-child { border-radius: 20px; }
 .backup-source.is-missing {
   background: var(--md-sys-color-error-container, #ffdad6);
   color: var(--md-sys-color-on-error-container, #410002);
@@ -340,39 +392,59 @@ function restoreSource() {
 .backup-source-kind {
   display: inline-flex;
   align-items: center;
-  padding: 2px 9px;
+  padding: 2px 10px;
   border-radius: 999px;
   background: var(--md-sys-color-surface-container-highest, var(--app-surface-high));
   color: var(--md-sys-color-on-surface-variant, var(--app-muted));
   font-size: .74rem;
   font-weight: 600;
 }
+.backup-source.is-missing .backup-source-kind {
+  background: color-mix(in srgb, var(--md-sys-color-on-error-container, currentColor) 14%, transparent);
+  color: inherit;
+}
 .backup-source-status { font-weight: 600; color: var(--md-sys-color-primary); }
-.backup-source > m3e-button { justify-self: start; }
-.backup-opened-section { display: grid; gap: 10px; min-width: 0; }
+.backup-source > m3e-button { justify-self: start; max-width: 100%; }
+.backup-opened-section { display: grid; gap: 12px; min-width: 0; padding-top: 2px; }
 .backup-select-label {
   display: grid;
-  gap: 4px;
+  gap: 5px;
   font-size: .8125rem;
   font-weight: 500;
   color: var(--md-sys-color-on-surface-variant);
   min-width: 0;
 }
 .backup-select-label > span:first-child { padding-inline: 2px; }
+.backup-select-label:has(select:disabled) > span:first-child { opacity: .62; }
 .backup-select-shell { position: relative; display: block; min-width: 0; }
 .backup-content select {
   appearance: none;
   -webkit-appearance: none;
   width: 100%;
-  min-height: 44px;
+  min-height: 46px;
   padding: 9px 40px 9px 14px;
   font: inherit;
   font-size: .9rem;
   font-weight: 400;
   color: var(--md-sys-color-on-surface);
-  background: var(--md-sys-color-surface-container-lowest, var(--app-surface));
-  border: 1px solid color-mix(in srgb, var(--md-sys-color-outline, var(--app-outline-strong)) 65%, transparent);
-  border-radius: 14px;
+  background: var(--md-sys-color-surface-container-highest, var(--app-surface-high));
+  border: 2px solid transparent;
+  border-radius: 16px;
+  cursor: pointer;
+  transition:
+    background-color 160ms cubic-bezier(0.2, 0.7, 0.2, 1),
+    border-color 160ms ease;
+}
+.backup-content select:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--md-sys-color-on-surface) 7%, var(--md-sys-color-surface-container-highest, var(--app-surface-high)));
+}
+.backup-content select:focus-visible {
+  border-color: var(--md-sys-color-primary);
+  outline: none;
+}
+.backup-content select:disabled {
+  opacity: .56;
+  cursor: not-allowed;
 }
 .backup-select-chevron {
   position: absolute;
@@ -386,8 +458,8 @@ function restoreSource() {
 .backup-confirm {
   display: grid;
   gap: 10px;
-  padding: 12px 14px;
-  border-radius: 18px;
+  padding: 14px 16px;
+  border-radius: 20px;
   background: var(--md-sys-color-tertiary-container);
   color: var(--md-sys-color-on-tertiary-container);
   font-size: .84rem;
@@ -395,45 +467,77 @@ function restoreSource() {
 }
 .backup-confirm p { margin: 0; }
 .backup-action-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.backup-action-row m3e-button { max-width: 100%; }
 .backup-status-banner {
-  display: inline-flex;
-  align-items: center;
+  display: flex;
+  align-items: flex-start;
   gap: 8px;
+  max-width: 100%;
   margin: 0;
-  padding: 10px 12px;
-  border-radius: 14px;
+  padding: 11px 14px;
+  border-radius: 16px;
   background: var(--md-sys-color-secondary-container);
   color: var(--md-sys-color-on-secondary-container);
   font-size: .82rem;
+  line-height: 1.45;
   font-weight: 500;
 }
 .backup-status-banner m3e-icon,
-.backup-error-banner m3e-icon { --m3e-icon-size: 18px; flex: 0 0 auto; }
+.backup-error-banner m3e-icon { --m3e-icon-size: 18px; margin-top: 1px; flex: 0 0 auto; }
 .backup-error-banner {
   display: grid;
   grid-template-columns: 18px minmax(0, 1fr);
   align-items: start;
   gap: 8px;
   margin: 0;
-  padding: 10px 12px;
-  border-radius: 14px;
+  padding: 11px 14px;
+  border-radius: 16px;
   background: var(--md-sys-color-error-container, #ffdad6);
   color: var(--md-sys-color-on-error-container, #410002);
   font-size: .82rem;
-  line-height: 1.4;
+  line-height: 1.45;
   font-weight: 500;
 }
+.backup-error-banner m3e-icon { margin-top: 1px; }
 .supporting { margin: 0; font-size: .8rem; line-height: 1.45; color: var(--md-sys-color-on-surface-variant); }
 @media (max-width: 560px) {
   .backup-password-pair { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 480px) {
-  .backup-content { padding-bottom: 14px; gap: 10px; }
-  .backup-create-section { padding: 10px 12px; gap: 8px; }
+  .backup-content { padding-bottom: 14px; gap: 12px; }
+  .backup-create-section { gap: 10px; }
   .backup-primary-btn, .backup-file-picker { width: 100%; justify-self: stretch; }
   .backup-action-row m3e-button { flex: 1 1 auto; }
 }
 @media (max-width: 380px) {
   .backup-dialog-badge { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .backup-file-picker, .backup-content select { transition: none; }
+}
+@media (forced-colors: active) {
+  .backup-hello-note,
+  .backup-file-picker,
+  .backup-scope-disclosure[open],
+  .backup-inventory-summary,
+  .backup-source,
+  .backup-confirm,
+  .backup-status-banner,
+  .backup-error-banner {
+    border: 1px solid CanvasText;
+  }
+  .backup-content select {
+    border-color: CanvasText;
+  }
+  .backup-content select:focus-visible {
+    border-color: Highlight;
+  }
+  .backup-content select:disabled,
+  .backup-file-picker:has(input:disabled) {
+    border-color: GrayText;
+  }
+  .backup-file-picker:focus-within {
+    outline-color: Highlight;
+  }
 }
 </style>

@@ -6,6 +6,9 @@
 
 ## 待发布 / Unreleased
 
+- 管理器的筛选、表单、密码源和管理弹窗用填充式控件与色面分组，减少层层描边和重复说明。新建与详情仍从右侧展开；保留键盘焦点和关键操作确认。
+- Use filled controls and tonal groups for filters, forms, password sources and management dialogs. Remove repeated outlines and explanatory copy, while keeping the right-side sheets, visible keyboard focus and confirmations for consequential actions.
+
 - 工具栏弹窗用 Material 3 色面、形状和留白组织网页状态、解锁与底部动作，减少装饰描边并保留键盘焦点提示。
 - Use Material 3 surfaces, shape, and spacing to group site context, unlock, and footer actions in the toolbar popup. Remove decorative outlines while retaining visible keyboard focus.
 

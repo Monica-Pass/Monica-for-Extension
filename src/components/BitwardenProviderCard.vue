@@ -238,8 +238,9 @@ function toggleConflicts() {
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px 16px;
   padding-block: 10px;
-  border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 55%, transparent);
-  border-bottom: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 55%, transparent);
+  padding-inline: 12px;
+  border-radius: 16px;
+  background: var(--md-sys-color-surface-container);
 }
 .bitwarden-status-grid > div { min-width: 0; display: grid; gap: 3px; }
 .bitwarden-status-grid span { font-size: .75rem; color: var(--md-sys-color-on-surface-variant, var(--app-muted)); }

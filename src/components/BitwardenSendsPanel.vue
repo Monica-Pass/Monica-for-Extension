@@ -63,9 +63,6 @@ const filteredSends = computed(() => {
 });
 const editingExisting = computed(() => editorMode.value === "edit" ? selectedSend.value : undefined);
 const editorTitle = computed(() => editorMode.value === "edit" ? tr('编辑安全发送') : editorMode.value === "create-file" ? tr('新建文件发送') : tr('新建文本发送'));
-const editorDescription = computed(() => editorMode.value === "edit"
-  ? tr('只更新可表达的字段；未知远端字段和文件内容保持原样。')
-  : tr('内容在后台使用独立 Send 密钥加密后上传，页面不会接触 Bitwarden Vault key。'));
 const uploadPercent = computed(() => selectedFile.value?.size ? Math.min(100, Math.round(uploadProgress.value / selectedFile.value.size * 100)) : uploadProgress.value ? 100 : 0);
 const minimumDate = computed(() => toLocalDateTime(new Date(Date.now() + 2 * 60_000)));
 const maximumDeletionDate = computed(() => toLocalDateTime(new Date(Date.now() + 31 * 24 * 60 * 60_000)));
@@ -545,13 +542,13 @@ function messageOf(cause: unknown): string {
         </section>
 
         <section v-if="selectedSend.type === 'text'" class="detail-section" aria-labelledby="send-content-title">
-          <div class="section-heading"><div><h3 id="send-content-title">{{ tr('文本内容') }}</h3><p>{{ tr('仅在选择此项目后由后台解密。') }}</p></div></div>
+          <div class="section-heading"><div><h3 id="send-content-title">{{ tr('文本内容') }}</h3></div></div>
           <pre class="send-text-content">{{ selectedSend.textContent || tr('（空内容）') }}</pre>
         </section>
 
         <section v-else-if="selectedSend.type === 'file'" class="detail-section file-summary" aria-labelledby="send-file-title">
           <span class="file-icon"><m3e-icon name="draft"></m3e-icon></span>
-          <div><h3 id="send-file-title">{{ selectedSend.fileName || tr('未命名文件') }}</h3><p>{{ formatBytes(selectedSend.fileSizeBytes) }}</p><small>{{ tr('当前版本支持所有者上传与策略管理；文件内容下载仍由 Bitwarden 分享页完成。') }}</small></div>
+          <div><h3 id="send-file-title">{{ selectedSend.fileName || tr('未命名文件') }}</h3><p>{{ formatBytes(selectedSend.fileSizeBytes) }}</p><small>{{ tr('请从 Bitwarden 分享页下载文件。') }}</small></div>
         </section>
 
         <section v-if="selectedSend.notes" class="detail-section" aria-labelledby="send-notes-title"><h3 id="send-notes-title">{{ tr('备注') }}</h3><p class="send-notes">{{ selectedSend.notes }}</p></section>
@@ -586,7 +583,7 @@ function messageOf(cause: unknown): string {
             <M3eIconBadge tone="primary" size="42px" icon-size="22px" :animate-on-hover="false" aria-hidden="true">
               <m3e-icon :name="editorMode === 'create-file' ? 'upload_file' : 'send'" />
             </M3eIconBadge>
-            <div><h2 id="send-editor-title">{{ editorTitle }}</h2><p>{{ editorDescription }}</p></div>
+            <div><h2 id="send-editor-title">{{ editorTitle }}</h2></div>
           </div>
           <m3e-icon-button data-dialog-close :aria-label="tr('关闭安全发送编辑器')" :disabled="mutationBusy" @click="closeEditor"><m3e-icon name="close"></m3e-icon></m3e-icon-button>
         </header>
@@ -608,7 +605,7 @@ function messageOf(cause: unknown): string {
                 <m3e-form-field v-field-label variant="filled" hide-required-marker class="send-field"><label slot="label">{{ tr('自动删除 *') }}</label><input v-model="form.deletionDate" type="datetime-local" :min="editorMode === 'edit' ? undefined : minimumDate" :max="maximumDeletionDate" /></m3e-form-field>
                 <m3e-form-field v-field-label variant="filled" hide-required-marker class="send-field"><label slot="label">{{ tr('提前到期') }}</label><input v-model="form.expirationDate" type="datetime-local" :min="editorMode === 'edit' ? undefined : minimumDate" :max="form.deletionDate || maximumDeletionDate" /></m3e-form-field>
                 <m3e-form-field v-field-label variant="filled" hide-required-marker class="send-field"><label slot="label">{{ tr('访问次数上限') }}</label><input v-model="form.maxAccessCount" type="number" min="1" step="1" inputmode="numeric" :placeholder="tr('不限制')" /></m3e-form-field>
-                <m3e-form-field v-field-label variant="filled" hide-required-marker class="send-field"><label slot="label">{{ editingExisting?.hasPassword ? tr('访问密码') : tr('访问密码（可选）') }}</label><span class="password-input"><input v-model="form.password" :type="revealPassword ? 'text' : 'password'" autocomplete="new-password" :disabled="Boolean(editingExisting?.hasPassword)" :placeholder="editingExisting?.hasPassword ? tr('已设置；请先在详情页移除') : ''" /><m3e-button variant="text" type="button" :disabled="Boolean(editingExisting?.hasPassword)" @click="revealPassword = !revealPassword">{{ revealPassword ? tr('隐藏') : tr('显示') }}</m3e-button></span></m3e-form-field>
+                <m3e-form-field v-field-label variant="filled" hide-required-marker class="send-field"><label slot="label">{{ editingExisting?.hasPassword ? tr('访问密码') : tr('访问密码（可选）') }}</label><input v-model="form.password" :type="revealPassword ? 'text' : 'password'" autocomplete="new-password" :disabled="Boolean(editingExisting?.hasPassword)" :placeholder="editingExisting?.hasPassword ? tr('已设置；请先在详情页移除') : ''" /><m3e-icon-button slot="suffix" type="button" :aria-label="revealPassword ? tr('隐藏密码') : tr('显示密码')" :disabled="Boolean(editingExisting?.hasPassword)" @click="revealPassword = !revealPassword"><m3e-icon :name="revealPassword ? 'visibility_off' : 'visibility'" aria-hidden="true" /></m3e-icon-button></m3e-form-field>
               </fieldset>
 
               <fieldset class="send-options field-wide"><legend>{{ tr('显示与可用性') }}</legend>
@@ -773,7 +770,7 @@ button:focus-visible,
   min-width: 0;
   display: flex;
   flex-direction: column;
-  border-right: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 55%, transparent);
+  background: var(--md-sys-color-surface-container-low);
 }
 
 .send-list-pane > header {
@@ -782,7 +779,6 @@ button:focus-visible,
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  border-bottom: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 55%, transparent);
   padding: 12px 16px;
 }
 
@@ -816,10 +812,6 @@ button:focus-visible,
 .file-summary small,
 .send-list-copy small,
 .send-empty p,
-.send-editor header p {
-  color: var(--md-sys-color-on-surface-variant, var(--app-muted));
-  line-height: 1.5;
-}
 
 .send-list-pane header p,
 .provider-origin {
@@ -972,7 +964,6 @@ button:focus-visible,
   min-width: 0;
   display: grid;
   gap: 10px;
-  border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 55%, transparent);
   padding-top: 16px;
 }
 
@@ -1024,7 +1015,6 @@ button:focus-visible,
   gap: 10px 16px;
   margin: 0;
   padding-block: 14px 0;
-  border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 55%, transparent);
 }
 
 .send-policy-grid > div {
@@ -1052,7 +1042,6 @@ button:focus-visible,
   min-width: 0;
   gap: 8px;
   flex-wrap: wrap;
-  border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 55%, transparent);
   padding-top: 14px;
 }
 
@@ -1110,6 +1099,7 @@ button:focus-visible,
   border-radius: 28px;
   color: var(--md-sys-color-on-surface, var(--app-text));
   background: var(--md-sys-color-surface-container-high, var(--app-surface));
+  box-shadow: var(--app-elevation-dialog);
 }
 
 .send-editor > header {
@@ -1117,7 +1107,6 @@ button:focus-visible,
   align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
-  border-bottom: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 55%, transparent);
   padding: 18px 24px;
 }
 
@@ -1140,20 +1129,11 @@ button:focus-visible,
   letter-spacing: -0.01em;
 }
 
-.send-editor-heading p {
-  margin: 4px 0 0;
-  font-size: 0.84375rem;
-  color: var(--md-sys-color-on-surface-variant, var(--app-muted));
-}
 
 .send-editor > header > div {
   min-width: 0;
 }
 
-.send-editor header p {
-  margin-top: 4px;
-  font-size: .84rem;
-}
 
 .send-editor form {
   display: grid;
@@ -1167,7 +1147,6 @@ button:focus-visible,
 }
 
 .send-policy-disclosure {
-  border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 55%, transparent);
   background: transparent;
   --m3e-expansion-panel-container-color: transparent;
   --m3e-expansion-panel-shape: 12px;
@@ -1200,10 +1179,8 @@ button:focus-visible,
   min-width: 0;
   margin: 0;
   border: 0;
-  border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 45%, transparent);
   border-radius: 0;
   padding: 12px 0 0;
-  padding: 16px;
 }
 
 .send-fieldset {
@@ -1238,33 +1215,9 @@ button:focus-visible,
   accent-color: var(--md-sys-color-primary, var(--app-primary));
 }
 
-.password-input {
-  min-width: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-}
 
-.password-input input {
-  border-radius: 8px 0 0 8px;
-}
 
-.password-input button {
-  min-width: 64px;
-  min-height: 44px;
-  border: 1px solid var(--md-sys-color-outline, var(--app-outline));
-  border-left: 0;
-  border-radius: 0 8px 8px 0;
-  color: var(--md-sys-color-on-secondary-container, var(--app-text));
-  background: var(--md-sys-color-secondary-container, var(--app-selected));
-  cursor: pointer;
-  font: inherit;
-  font-weight: 650;
-}
 
-.password-input button:disabled {
-  cursor: not-allowed;
-  opacity: 0.45;
-}
 
 .send-file-picker {
   min-width: 0;
@@ -1272,7 +1225,7 @@ button:focus-visible,
   display: flex;
   align-items: center;
   gap: 10px;
-  border-radius: 8px;
+  border-radius: 18px;
   padding: 0 14px;
   color: var(--md-sys-color-on-secondary-container, var(--app-text));
   background: var(--md-sys-color-secondary-container, var(--app-selected));
@@ -1326,7 +1279,6 @@ button:focus-visible,
   display: flex;
   justify-content: flex-end;
   gap: 8px;
-  border-top: 1px solid var(--md-sys-color-outline-variant, var(--app-outline));
   padding-top: 16px;
 }
 
@@ -1338,8 +1290,6 @@ button:focus-visible,
   .send-list-pane {
     max-height: 360px;
     overflow: auto;
-    border-right: 0;
-    border-bottom: 1px solid var(--md-sys-color-outline-variant, var(--app-outline));
   }
 }
 
@@ -1390,7 +1340,6 @@ button:focus-visible,
   }
 
   .send-policy-grid > div + div {
-    border-top: 1px solid var(--md-sys-color-outline-variant, var(--app-outline));
   }
 
   .danger-action {

@@ -48,9 +48,9 @@ const modeLabel = computed(() =>
       </M3eIconBadge>
       <div class="protection-card-copy">
         <h2 id="settings-protection-heading">{{ tr('保护方式') }}</h2>
-        <p>{{ modeLabel }}</p>
+        <p class="protection-mode-pill" :class="`is-${mode}`">{{ modeLabel }}</p>
       </div>
-      <m3e-button class="protection-change-button" type="button" variant="tonal" :disabled="busy" :aria-controls="formId" :aria-expanded="expanded" @click="toggleChange">
+      <m3e-button class="protection-change-button" type="button" :variant="expanded ? 'text' : 'tonal'" :disabled="busy" :aria-controls="formId" :aria-expanded="expanded" @click="toggleChange">
         {{ expanded ? tr('取消') : tr('更改保护方式') }}
       </m3e-button>
     </header>
@@ -85,7 +85,7 @@ const modeLabel = computed(() =>
           {{ saving ? tr('正在重新加密…') : tr('保存保护方式') }}
         </m3e-button>
       </div>
-      <p v-if="error" class="form-error protection-error-banner" role="alert">{{ error }}</p>
+      <p v-if="error" class="form-error protection-error-banner" role="alert"><m3e-icon name="error" aria-hidden="true" /><span>{{ error }}</span></p>
     </form>
     </div>
 
@@ -104,7 +104,7 @@ const modeLabel = computed(() =>
 <style scoped>
 .protection-mode-card {
   display: grid;
-  gap: 12px;
+  gap: 14px;
   min-width: 0;
 }
 h2, p {
@@ -120,7 +120,8 @@ h2, p {
 .protection-card-copy {
   min-width: 0;
   display: grid;
-  gap: 2px;
+  justify-items: start;
+  gap: 4px;
 }
 .protection-card-copy h2 {
   font-size: 1rem;
@@ -128,11 +129,27 @@ h2, p {
   letter-spacing: -0.015em;
   overflow-wrap: anywhere;
 }
-.protection-card-copy p {
-  font-size: .82rem;
-  color: var(--md-sys-color-on-surface-variant);
+.protection-mode-pill {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  max-width: 100%;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: .76rem;
+  font-weight: 600;
   line-height: 1.4;
   overflow-wrap: anywhere;
+  background: var(--md-sys-color-surface-container-high, var(--app-surface-high));
+  color: var(--md-sys-color-on-surface-variant, var(--app-muted));
+}
+.protection-mode-pill.is-master-password {
+  background: var(--md-sys-color-primary-container, var(--app-selected));
+  color: var(--md-sys-color-on-primary-container, var(--app-text));
+}
+.protection-mode-pill.is-device-key {
+  background: var(--md-sys-color-secondary-container, var(--app-selected));
+  color: var(--md-sys-color-on-secondary-container, var(--app-text));
 }
 .protection-change-button {
   justify-self: start;
@@ -141,17 +158,17 @@ h2, p {
 }
 .protection-form-well {
   display: grid;
-  gap: 10px;
+  gap: 12px;
   min-width: 0;
-  padding: 14px 16px;
-  border-radius: 18px;
-  background: var(--md-sys-color-surface-container-low, var(--app-surface-low));
+  padding: 4px 0 0;
+  border-radius: 0;
+  background: transparent;
 }
 .protection-password-pair {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: start;
-  gap: 10px 12px;
+  gap: 12px;
   min-width: 0;
 }
 .protection-form-actions {
@@ -165,26 +182,38 @@ h2, p {
   max-width: 100%;
 }
 .protection-error-banner {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
   padding: 10px 14px;
-  border-radius: 14px;
+  border-radius: 16px;
   background: var(--md-sys-color-error-container, #ffdad6);
   color: var(--md-sys-color-on-error-container, #410002);
   font-size: .84rem;
   line-height: 1.45;
   font-weight: 500;
 }
+.protection-error-banner m3e-icon {
+  --m3e-icon-size: 18px;
+  margin-top: 1px;
+  flex: 0 0 auto;
+}
 .protection-disclosure {
-  border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 50%, transparent);
-  border-radius: 0;
+  border: 0;
+  border-radius: 18px;
   background: transparent;
   --m3e-expansion-panel-container-color: transparent;
-  --m3e-expansion-panel-shape: 12px;
-  --m3e-expansion-panel-open-shape: 12px;
+  --m3e-expansion-panel-shape: 18px;
+  --m3e-expansion-panel-open-shape: 20px;
   --m3e-expansion-header-collapsed-height: auto;
   --m3e-expansion-header-expanded-height: auto;
-  --m3e-expansion-header-padding-left: 4px;
-  --m3e-expansion-header-padding-right: 10px;
-  --m3e-expansion-panel-content-padding: 0 4px 6px;
+  --m3e-expansion-header-padding-left: 8px;
+  --m3e-expansion-header-padding-right: 12px;
+  --m3e-expansion-panel-content-padding: 0 12px 12px;
+}
+.protection-disclosure[open] {
+  --m3e-expansion-panel-container-color: var(--md-sys-color-surface-container, var(--app-surface-low));
 }
 .protection-disclosure-header {
   display: flex;
@@ -220,11 +249,15 @@ h2, p {
   .protection-change-button {
     grid-column: 1 / -1;
   }
-  .protection-form-well {
-    padding: 12px;
-  }
   .protection-form-actions m3e-button {
     width: 100%;
+  }
+}
+@media (forced-colors: active) {
+  .protection-mode-pill,
+  .protection-error-banner,
+  .protection-disclosure[open] {
+    border: 1px solid CanvasText;
   }
 }
 </style>

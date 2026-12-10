@@ -283,8 +283,8 @@ onMounted(async () => {
           <m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field field-wide"><label slot="label">{{ tr('公钥（OpenSSH）') }}</label><textarea class="generator-ssh-text" readonly rows="3" :value="sshResult.publicKeyOpenSsh" :aria-label="tr('公钥内容')"></textarea></m3e-form-field>
           <div class="generator-ssh-actions">
             <m3e-button variant="tonal" type="button" @click="copyText(sshResult.publicKeyOpenSsh)"><m3e-icon slot="icon" name="content_copy" aria-hidden="true"></m3e-icon>{{ tr('复制公钥') }}</m3e-button>
-            <m3e-button variant="outlined" type="button" @click="revealedPrivateKey = !revealedPrivateKey"><m3e-icon slot="icon" :name="revealedPrivateKey ? 'visibility_off' : 'visibility'" aria-hidden="true"></m3e-icon>{{ revealedPrivateKey ? tr('隐藏私钥') : tr('显示私钥') }}</m3e-button>
-            <m3e-button v-if="revealedPrivateKey" variant="outlined" type="button" @click="copyText(sshResult.privateKeyOpenSsh)"><m3e-icon slot="icon" name="content_copy" aria-hidden="true"></m3e-icon>{{ tr('复制私钥') }}</m3e-button>
+            <m3e-button variant="tonal" type="button" @click="revealedPrivateKey = !revealedPrivateKey"><m3e-icon slot="icon" :name="revealedPrivateKey ? 'visibility_off' : 'visibility'" aria-hidden="true"></m3e-icon>{{ revealedPrivateKey ? tr('隐藏私钥') : tr('显示私钥') }}</m3e-button>
+            <m3e-button v-if="revealedPrivateKey" variant="text" type="button" @click="copyText(sshResult.privateKeyOpenSsh)"><m3e-icon slot="icon" name="content_copy" aria-hidden="true"></m3e-icon>{{ tr('复制私钥') }}</m3e-button>
           </div>
           <m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" v-if="revealedPrivateKey" class="field field-wide"><label slot="label">{{ tr('私钥（OpenSSH，请妥善保管）') }}</label><textarea class="generator-ssh-text" readonly rows="8" :value="sshResult.privateKeyOpenSsh" :aria-label="tr('私钥内容')"></textarea></m3e-form-field>
           <p class="generator-ssh-note"><m3e-icon name="shield_lock" aria-hidden="true"></m3e-icon><span>{{ tr('私钥仅保存在本页面内存中，不会写入密码库或同步数据。') }}</span></p>

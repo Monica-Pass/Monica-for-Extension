@@ -70,7 +70,7 @@
 #root .vault-list-card .item-card-meta { min-width: 0; display: grid; justify-content: start; gap: 2px; font-size: .75rem; line-height: 1.35; }
 #root .vault-list-card .item-card-meta time { font: 400 .6875rem/1.4 var(--font-data); }
 #root .vault-list-card .item-card-actions { min-width: 0; display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-end; gap: 0; border: 0; padding: 0; margin: 0; }
-#root .vault-list-card .empty-state { min-height: 240px; margin: 0; padding: 32px 24px; border: 1px solid var(--app-outline); border-radius: 12px; }
+#root .vault-list-card .empty-state { min-height: 240px; margin: 0; padding: 32px 24px; border-radius: 24px; background: var(--md-sys-color-surface-container-low); }
 
 #root .lifecycle-toolbar { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; margin: 0 0 8px; }
 #root .lifecycle-toolbar .danger-action {
@@ -129,7 +129,7 @@
    list and pagination, including when actions wrap or text size changes. */
 #root #main-content.item-selection-page { padding-bottom: env(safe-area-inset-bottom, 0px); }
 #root .item-selection-clearance { flex: 0 0 auto; pointer-events: none; }
-#root .item-selection-toolbar { position: fixed; bottom: max(12px, env(safe-area-inset-bottom, 0px)); z-index: 10; transform: translateX(-50%); box-sizing: border-box; max-width: 64rem; max-height: calc(100dvh - 112px); min-width: 0; padding: clamp(8px, 2vw, 16px); margin: 0; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--app-outline); border-radius: 24px; box-shadow: 0 4px 24px rgb(0 0 0 / 18%); background: var(--md-sys-color-secondary-container, var(--app-surface-high)); color: var(--md-sys-color-on-secondary-container, var(--app-text)); }
+#root .item-selection-toolbar { position: fixed; bottom: max(12px, env(safe-area-inset-bottom, 0px)); z-index: 10; transform: translateX(-50%); box-sizing: border-box; max-width: 64rem; max-height: calc(100dvh - 112px); min-width: 0; padding: clamp(8px, 2vw, 16px); margin: 0; overflow-y: auto; overscroll-behavior: contain; border-radius: 24px; box-shadow: 0 4px 24px rgb(0 0 0 / 18%); background: var(--md-sys-color-secondary-container, var(--app-surface-high)); color: var(--md-sys-color-on-secondary-container, var(--app-text)); }
 #root .item-selection-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 #root .item-selection-heading strong { flex: 1 1 12rem; overflow-wrap: anywhere; }
 #root .item-selection-heading > m3e-button { flex: 0 0 auto; margin-inline-start: auto; }
@@ -141,7 +141,7 @@
 #root .vault-list-card .item-card.item-selection-active { grid-template-columns: minmax(0, 1fr) minmax(0, .7fr) minmax(7rem, .5fr) 44px; }
 #root .vault-list-card .item-card.item-selected { background: var(--md-sys-color-secondary-container, var(--app-surface-high)); }
 #root .vault-tile.item-selection-active { position: relative; }
-#root .vault-tile.item-selected { outline: 2px solid var(--app-primary); outline-offset: -2px; --m3e-filled-card-container-color: var(--md-sys-color-secondary-container); }
+#root .vault-tile.item-selected { --m3e-filled-card-container-color: var(--md-sys-color-secondary-container); }
 #root .item-selection-active { -webkit-user-select: none; user-select: none; }
 @container manager-content (max-width: 58rem) {
   #root .vault-list-card .item-card.item-selection-active { grid-template-columns: minmax(0, 1fr) minmax(7rem, .45fr) 44px; }
@@ -151,4 +151,9 @@
   #root .vault-list-card .item-card.item-selection-active { grid-template-columns: minmax(0, 1fr) 44px; grid-template-areas: 'main actions'; }
   #root .vault-list-card .item-card.item-selection-active:has(.passkey-status-badge) { grid-template-areas: 'main actions' 'meta actions'; }
   #root .vault-list-card .item-card.item-selection-active.item-card--has-otp { grid-template-areas: 'main actions' 'summary actions'; }
+}
+
+@media (forced-colors: active) {
+  #root .item-selection-toolbar { border: 1px solid CanvasText; }
+  #root :is(.vault-list-card .item-card, .vault-tile).item-selected { outline: 2px solid Highlight; outline-offset: -2px; }
 }

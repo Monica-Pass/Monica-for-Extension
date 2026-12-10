@@ -15,7 +15,7 @@ watch(value, (next) => {
 <template>
   <div class="settings-password-field">
     <label :for="id">{{ label }}</label>
-    <m3e-form-field class="settings-password-input" variant="outlined" hide-required-marker hide-subscript="always">
+    <m3e-form-field class="settings-password-input" variant="filled" hide-required-marker hide-subscript="always">
       <input
         :id="id"
         v-model="value"
@@ -42,15 +42,14 @@ watch(value, (next) => {
 <style scoped>
 .settings-password-field {
   display: grid;
-  gap: 4px;
+  gap: 5px;
   min-width: 0;
 }
 .settings-password-input {
   width: 100%;
   min-width: 0;
-  --m3e-outlined-form-field-container-shape: 14px;
-  --m3e-form-field-container-shape: 14px;
-  --m3e-form-field-outline-color: color-mix(in srgb, var(--md-sys-color-outline, var(--app-outline-strong)) 68%, transparent);
+  --m3e-form-field-container-shape: 16px;
+  --m3e-form-field-container-color: var(--settings-field-surface, var(--md-sys-color-surface-container-highest, var(--app-surface-high)));
   --m3e-form-field-font-size: .9375rem;
   --m3e-form-field-line-height: 1.35;
   --md-sys-density-scale: -2;
@@ -74,13 +73,16 @@ label {
   font-weight: 500;
   line-height: 1.35;
 }
+.settings-password-field:has(input:disabled) label {
+  opacity: .62;
+}
 small {
   font-size: .78rem;
   line-height: 1.4;
 }
 @media (max-width: 480px) {
   .settings-password-field {
-    gap: 3px;
+    gap: 4px;
   }
   label {
     font-size: .78rem;

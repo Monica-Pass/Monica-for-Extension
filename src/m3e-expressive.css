@@ -30,7 +30,7 @@ m3e-theme > * {
 
 /* Shared inline / contained loading indicators */
 .inline-loading-indicator {
-  --m3e-loading-indicator-size: 1.25rem;
+  --m3e-loading-indicator-active-indicator-size: 1.25rem;
   --m3e-loading-indicator-container-size: 1.5rem;
   flex: 0 0 auto;
 }
@@ -483,7 +483,6 @@ m3e-theme > * {
    --------------------------------------------------------------------------- */
 #root .detail-dialog {
   background: var(--md-sys-color-surface);
-  border-color: color-mix(in srgb, var(--md-sys-color-outline-variant) 70%, transparent);
   box-shadow: var(--app-elevation-dialog);
 }
 
@@ -692,11 +691,6 @@ m3e-theme > * {
   color: var(--md-sys-color-primary);
 }
 
-#root .settings-detail > :where(:not(.nearby-settings)) {
-  background: var(--md-sys-color-surface-container-lowest);
-  border-radius: 24px;
-}
-
 #root .source-card,
 #root .bitwarden-provider-card {
   background: var(--md-sys-color-surface-container-lowest);
@@ -716,7 +710,6 @@ m3e-theme > * {
   --m3e-card-container-shape: 24px;
   --m3e-filled-card-container-color: var(--md-sys-color-surface-container-lowest);
   border-radius: 24px;
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--md-sys-color-outline-variant) 34%, transparent);
 }
 
 #root .generator-result-content {
@@ -1212,7 +1205,6 @@ m3e-theme > * {
 }
 
 #root .filter-dialog {
-  border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 65%, transparent);
   overflow: hidden;
   background: var(--md-sys-color-surface-container-low);
 }
@@ -1238,7 +1230,6 @@ m3e-theme > * {
 }
 #root .filter-section + .filter-section {
   padding-top: 14px;
-  border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 50%, transparent);
 }
 #root .filter-section h3 { color: var(--md-sys-color-primary); font-size: .8125rem; }
 #root .filter-scope-fields > .field { margin: 0; --m3e-form-field-container-shape: 18px; }
@@ -1259,8 +1250,20 @@ m3e-theme > * {
   --m3e-chip-container-shape: 999px;
   --m3e-chip-selected-container-shape: 12px;
   --m3e-chip-icon-size: 18px;
+  --m3e-elevated-chip-container-color: var(--md-sys-color-surface-container-high);
+  --m3e-elevated-chip-elevation: 0;
+  --m3e-elevated-chip-hover-elevation: 0;
+  --m3e-chip-selected-hover-elevation: 0;
 }
 #root .filter-dialog > footer { padding: 14px 24px 18px; }
+@media (forced-colors: active) {
+  #root .filter-dialog { outline: 2px solid CanvasText; outline-offset: -2px; }
+  #root .filter-chip-row m3e-filter-chip[aria-pressed="true"] {
+    outline: 1px solid Highlight;
+    outline-offset: -2px;
+    border-radius: 12px;
+  }
+}
 #root .filter-result-count {
   flex: 0 1 auto;
   padding: 4px 12px;
@@ -1325,19 +1328,6 @@ m3e-theme > * {
   align-self: flex-start;
   padding: 4px 12px;
   border-radius: 999px;
-}
-#root .mdbx2-card-facts {
-  border: 0;
-  border-radius: 0;
-  border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent);
-  border-bottom: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent);
-}
-#root .mdbx2-card-facts > span {
-  padding: 10px 10px 10px 0;
-}
-#root .mdbx2-card-facts > span + span {
-  padding-inline-start: 12px;
-  border-left: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 45%, transparent);
 }
 #root .source-session-details > summary {
   min-height: 40px;
@@ -1445,13 +1435,6 @@ m3e-theme > * {
   letter-spacing: -0.015em;
   overflow-wrap: anywhere;
 }
-#root .backup-card-copy p {
-  margin: 0;
-  font-size: .84rem;
-  line-height: 1.45;
-  color: var(--md-sys-color-on-surface-variant);
-  overflow-wrap: anywhere;
-}
 #root .backup-entry-actions {
   display: flex;
   flex-wrap: wrap;
@@ -1463,10 +1446,8 @@ m3e-theme > * {
 #root .backup-entry-actions > m3e-button { max-width: 100%; }
 #root .backup-legacy-disclosure {
   margin: 0;
-  border-radius: 0;
-  border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent);
+  padding-block-start: 8px;
   background: transparent;
-  overflow: hidden;
 }
 #root .backup-legacy-disclosure > summary {
   list-style: none;
@@ -1508,8 +1489,7 @@ m3e-theme > * {
   padding: 6px 0 8px;
 }
 #root .backup-legacy-body > .settings-content + .settings-content {
-  padding-top: 16px;
-  border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent);
+  padding-top: 12px;
 }
 @media (max-width: 520px) {
   #root .backup-entry-actions { width: 100%; }

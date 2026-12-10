@@ -106,10 +106,8 @@ m3e-form-field {
   --m3e-outlined-form-field-container-shape: var(--app-shape-field);
 }
 m3e-form-field.field { display: inline-flex; gap: 0; }
-/* m3e-canvas textField uses a 16px outline shape. The M3E component owns its
-   56px default height, floating label, validation and focus treatment. */
-m3e-form-field.auth-password-field {
-  --m3e-outlined-form-field-container-shape: 16px;
+#root m3e-form-field.auth-password-field {
+  --m3e-form-field-container-color: var(--md-sys-color-surface-container-highest);
 }
 #root m3e-form-field :is(input, textarea, select),
 #popup-root m3e-form-field :is(input, textarea, select) {

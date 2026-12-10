@@ -832,7 +832,6 @@ function transferErrorMessage(cause: unknown): string {
   justify-content: space-between;
   gap: 12px;
   padding: 12px 16px;
-  border-bottom: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 55%, transparent);
 }
 
 .keepass-managed-photos > header > div,
@@ -1000,7 +999,6 @@ function transferErrorMessage(cause: unknown): string {
 }
 
 .attachment-error {
-  border: 1px solid var(--md-sys-color-error, #ba1a1a);
   color: var(--md-sys-color-on-error-container, var(--app-text));
   background: var(--md-sys-color-error-container, var(--app-surface-high));
 }
@@ -1032,7 +1030,6 @@ function transferErrorMessage(cause: unknown): string {
   list-style: none;
   margin: 0;
   padding: 0;
-  border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 55%, transparent);
 }
 
 .provider-attachment-row + .provider-attachment-row {
@@ -1083,7 +1080,6 @@ function transferErrorMessage(cause: unknown): string {
 }
 
 .attachment-transfer-panel {
-  border-top: 1px solid var(--md-sys-color-primary, var(--app-primary));
   display: grid;
   grid-template-columns: 32px minmax(0, 1fr) auto;
   align-items: start;
@@ -1167,7 +1163,6 @@ function transferErrorMessage(cause: unknown): string {
 }
 
 .attachment-delete-confirmation {
-  border-top: 1px solid var(--md-sys-color-error, #ba1a1a);
   display: grid;
   grid-template-columns: 32px minmax(0, 1fr) auto;
   align-items: center;
@@ -1193,7 +1188,6 @@ function transferErrorMessage(cause: unknown): string {
 
 .attachment-empty {
   min-height: 104px;
-  border-top: 1px solid var(--md-sys-color-outline-variant, var(--app-outline));
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1208,7 +1202,6 @@ function transferErrorMessage(cause: unknown): string {
 }
 
 .attachment-more {
-  border-top: 1px solid var(--md-sys-color-outline-variant, var(--app-outline));
   display: flex;
   justify-content: center;
   padding: 4px 12px;

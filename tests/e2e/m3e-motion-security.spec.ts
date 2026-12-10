@@ -46,7 +46,8 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
         expect(motion).toMatchObject({ active: 'none', wrapper: 'none', transition: '0s' });
         expect(await action.evaluate(el => getComputedStyle(el).transitionDuration)).toBe('0s');
       } else {
-        expect(motion).toMatchObject({ active: 'rotate-inner', wrapper: 'rotate-outer' });
+        expect(motion.active.split(',').map(name => name.trim())).toEqual(expect.arrayContaining(['morph', 'rotate-inner']));
+        expect(motion.wrapper).toBe('rotate-outer');
         expect(await action.evaluate(el => getComputedStyle(el).transitionDuration)).not.toBe('0s');
       }
     } finally {

@@ -300,7 +300,7 @@ function errorMessage(cause: unknown): string {
         </section>
       </div>
 
-      <footer><span>{{ tr('字段值仅在本对话框中按需解密。') }}</span><m3e-button variant="text" type="button" :disabled="restoreBusy" @click="closeDialog">{{ tr('关闭') }}</m3e-button></footer>
+      <footer><m3e-button variant="text" type="button" :disabled="restoreBusy" @click="closeDialog">{{ tr('关闭') }}</m3e-button></footer>
     </section>
   </div>
 </template>
@@ -324,8 +324,7 @@ function errorMessage(cause: unknown): string {
 .keepass-history-section-heading { min-height: 56px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px 10px 16px; }
 .keepass-history-section-heading > div { min-width: 0; display: grid; gap: 2px; }
 .keepass-history-section-heading small, .keepass-history-copy small, .keepass-history-field-head small, .keepass-history-attachments small, .keepass-history-restore-confirmation small { color: var(--md-sys-color-on-surface-variant, var(--app-muted)); overflow-wrap: anywhere; }
-.keepass-history-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 55%, transparent); }
-.keepass-history-list > li + li { border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 55%, transparent); }
+.keepass-history-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; padding-inline: 8px; }
 .keepass-history-row { min-width: 0; width: 100%; --m3e-list-item-two-line-height: 72px; }
 .keepass-history-row > strong { font-weight: 500; overflow-wrap: anywhere; }
 .keepass-history-row.selected {  --m3e-list-item-container-color: var(--md-sys-color-secondary-container, var(--app-selected));  }
@@ -333,16 +332,15 @@ function errorMessage(cause: unknown): string {
 .keepass-history-icon { width: 40px; height: 40px; border-radius: 999px; display: grid; place-items: center; color: var(--md-sys-color-on-secondary-container, var(--app-primary)); background: var(--md-sys-color-secondary-container, var(--app-surface-high)); }
 .keepass-history-copy { min-width: 0; display: grid; gap: 2px; }
 .keepass-history-copy strong { overflow-wrap: anywhere; }
-.keepass-history-more { border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 55%, transparent); display: flex; justify-content: center; padding: 4px 12px; }
-.keepass-history-empty { min-height: 120px; border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 55%, transparent); display: flex; align-items: center; justify-content: center; gap: 8px; padding: 16px; color: var(--md-sys-color-on-surface-variant, var(--app-muted)); text-align: center; line-height: 1.5; }
+.keepass-history-more { display: flex; justify-content: center; padding: 4px 12px; }
+.keepass-history-empty { min-height: 120px; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 16px; color: var(--md-sys-color-on-surface-variant, var(--app-muted)); text-align: center; line-height: 1.5; }
 .keepass-history-empty > m3e-icon { box-sizing: content-box; padding: 2px; flex: none; }
 .keepass-history-detail { border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 55%, transparent); }
 .keepass-history-facts { margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.keepass-history-facts > div { min-width: 0; display: grid; gap: 2px; padding: 10px 12px; border-bottom: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 55%, transparent); }
-.keepass-history-facts > div:nth-child(odd) { border-right: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 55%, transparent); }
+.keepass-history-facts > div { min-width: 0; display: grid; gap: 2px; padding: 10px 12px; }
 .keepass-history-facts dt { color: var(--md-sys-color-on-surface-variant, var(--app-muted)); font-size: .875em; }
 .keepass-history-facts dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
-.keepass-history-fields, .keepass-history-attachments { padding: 12px; border-bottom: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 55%, transparent); }
+.keepass-history-fields, .keepass-history-attachments { padding: 12px; }
 .keepass-history-fields h3, .keepass-history-attachments h3 { margin: 0 0 8px; font-size: 1rem; }
 .keepass-history-fields ul, .keepass-history-attachments ul { list-style: none; margin: 0; padding: 0; }
 .keepass-history-fields li + li, .keepass-history-attachments li + li { border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 55%, transparent); }
@@ -368,7 +366,6 @@ function errorMessage(cause: unknown): string {
   .keepass-history-dialog { padding: 12px; }
   .keepass-history-section-heading, .keepass-history-row { padding-inline: 12px; }
   .keepass-history-facts { grid-template-columns: minmax(0, 1fr); }
-  .keepass-history-facts > div:nth-child(odd) { border-right: 0; }
   .keepass-history-field-head { align-items: stretch; flex-direction: column; padding-block: 8px; }
   .keepass-history-field-head > m3e-button { width: 100%; }
   .keepass-history-restore-confirmation > div, .keepass-history-dialog > footer { align-items: stretch; flex-direction: column; }

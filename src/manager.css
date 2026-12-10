@@ -32,7 +32,6 @@
 .hello-unlock-action {
   display: grid;
   gap: 6px;
-  border-top: 1px solid var(--md-sys-color-outline-variant, var(--app-outline));
   padding-top: 14px;
 }
 
@@ -66,9 +65,9 @@
 .hello-status-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  border: 1px solid var(--md-sys-color-outline-variant, var(--app-outline));
   border-radius: var(--app-shape-card);
   overflow: hidden;
+  background: var(--md-sys-color-surface-container-low, var(--app-surface));
 }
 
 .hello-status-grid > span {
@@ -78,9 +77,6 @@
   padding: 10px 12px;
 }
 
-.hello-status-grid > span + span {
-  border-left: 1px solid var(--md-sys-color-outline-variant, var(--app-outline));
-}
 
 .hello-status-grid strong,
 .hello-status-grid small {
@@ -454,9 +450,9 @@
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
   gap: 4px;
-  border: 1px solid var(--md-sys-color-outline-variant, var(--app-outline));
   border-radius: var(--app-shape-card);
   padding: 4px;
+  background: var(--md-sys-color-surface-container-low);
 }
 
 .login-type-segments label {
@@ -502,9 +498,10 @@
   min-width: 0;
   display: grid;
   gap: 12px;
-  border: 1px solid var(--md-sys-color-outline-variant, var(--app-outline));
   border-radius: var(--app-shape-card);
-  padding: 12px;
+  border: 0;
+  margin: 0;
+  padding: 12px 0 0;
 }
 
 .editor-fieldset legend {
@@ -558,9 +555,9 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(92px, 1fr));
   gap: 4px;
-  border: 1px solid var(--m3e-color-outline-variant, var(--app-outline));
   border-radius: 8px;
   padding: 4px;
+  background: var(--md-sys-color-surface-container-high);
 }
 
 .barcode-render-modes label {
@@ -752,15 +749,15 @@
 .provider-conflict {
   display: grid;
   gap: 6px;
-  border: 1px solid color-mix(in srgb, #b26a00 38%, transparent);
   border-radius: var(--app-shape-card);
   padding: 12px;
-  background: color-mix(in srgb, #ffe1a6 58%, transparent);
+  color: var(--md-sys-color-on-tertiary-container, var(--app-text));
+  background: var(--md-sys-color-tertiary-container, var(--app-surface-high));
 }
 
 .provider-conflict p,
 .provider-conflict small {
-  color: var(--app-muted);
+  color: inherit;
 }
 
 .conflict-actions {
@@ -798,7 +795,6 @@
   position: sticky;
   bottom: 0;
   z-index: 1;
-  border-top: 1px solid var(--md-sys-color-outline-variant, var(--app-outline));
   padding: 12px 0 0;
   background: var(--md-sys-color-surface-container-high, var(--app-surface));
 }
@@ -822,9 +818,9 @@
 .keepass-remote-facts {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  border: 1px solid var(--md-sys-color-outline-variant, var(--app-outline));
   border-radius: var(--app-shape-card);
   overflow: hidden;
+  background: var(--md-sys-color-surface-container-low, var(--app-surface));
 }
 
 .keepass-remote-facts > span {
@@ -834,9 +830,6 @@
   padding: 10px 12px;
 }
 
-.keepass-remote-facts > span + span {
-  border-left: 1px solid var(--md-sys-color-outline-variant, var(--app-outline));
-}
 
 .keepass-remote-facts strong,
 .keepass-remote-facts small {
@@ -852,7 +845,6 @@
   grid-template-columns: 24px minmax(0, 1fr) auto;
   align-items: start;
   gap: 12px;
-  border: 1px solid var(--md-sys-color-error, #ba1a1a);
   border-radius: var(--app-shape-card);
   padding: 12px;
   color: var(--md-sys-color-on-error-container, #410002);
@@ -893,9 +885,9 @@
 .mdbx2-card-facts {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  border: 1px solid var(--md-sys-color-outline-variant, var(--app-outline));
   border-radius: var(--app-shape-card);
   overflow: hidden;
+  background: var(--md-sys-color-surface-container-low, var(--app-surface));
 }
 
 .mdbx2-card-facts > span {
@@ -905,9 +897,6 @@
   padding: 10px 12px;
 }
 
-.mdbx2-card-facts > span + span {
-  border-left: 1px solid var(--md-sys-color-outline-variant, var(--app-outline));
-}
 
 .mdbx2-card-facts strong,
 .mdbx2-card-facts small {
@@ -950,10 +939,10 @@
 
 .provider-session-summary.locked p,
 .provider-capability-note {
-  border: 1px solid var(--md-sys-color-outline-variant, var(--app-outline));
   border-radius: var(--app-shape-card);
   padding: 10px 12px;
   color: var(--app-muted);
+  background: var(--md-sys-color-surface-container-low, var(--app-surface));
 }
 
 .provider-session-summary m3e-icon,
@@ -1090,10 +1079,6 @@
     grid-template-columns: 1fr;
   }
 
-  .hello-status-grid > span + span {
-    border-top: 1px solid var(--md-sys-color-outline-variant, var(--app-outline));
-    border-left: 0;
-  }
 
   .keepass-remote-facts {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1103,9 +1088,6 @@
     border-left: 0;
   }
 
-  .keepass-remote-facts > span:nth-child(n + 3) {
-    border-top: 1px solid var(--md-sys-color-outline-variant, var(--app-outline));
-  }
 
   .keepass-remote-error {
     grid-template-columns: 24px minmax(0, 1fr);
@@ -1124,9 +1106,6 @@
     border-left: 0;
   }
 
-  .mdbx2-card-facts > span:nth-child(n + 3) {
-    border-top: 1px solid var(--md-sys-color-outline-variant, var(--app-outline));
-  }
 
   .vault-item-form {
     grid-template-columns: 1fr;
@@ -1589,9 +1568,9 @@
   min-width: 0;
   min-height: 44px;
   padding: 8px 12px;
-  border: 1px solid var(--m3e-color-outline);
+  border: 0;
   border-radius: 8px;
-  background: var(--m3e-color-surface-container-lowest);
+  background: var(--m3e-color-surface-container-high);
   color: var(--m3e-color-on-surface);
   font: inherit;
 }
@@ -1660,7 +1639,6 @@
   display: grid;
   gap: 16px;
   padding: 16px;
-  border: 1px solid var(--m3e-color-error);
   border-radius: 8px;
   background: var(--m3e-color-error-container);
   color: var(--m3e-color-on-error-container);
@@ -1765,3 +1743,9 @@
 .legacy-backup-options { margin-top: 20px; min-width: 0; }
 .legacy-backup-options > summary { cursor: pointer; padding: 12px 4px; overflow-wrap: anywhere; }
 .legacy-backup-options > summary:focus-visible { outline: 2px solid var(--app-primary); outline-offset: 2px; }
+
+@media (forced-colors: active) {
+  .login-type-segments input:checked + span,
+  .barcode-render-modes label:has(input:checked) { outline: 1px solid Highlight; color: Highlight; }
+  .steam-field :is(select, input) { border: 1px solid ButtonText; }
+}

@@ -62,12 +62,11 @@ watch(() => props.modelValue, async (page, previous) => {
 .settings-page-header > div { min-width: 0; display: grid; gap: 2px; }
 .settings-page-header h1 { margin: 0; font-size: clamp(1.2rem, 1.05rem + 0.65vw, 1.5rem); font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; outline: none; }
 .settings-page-header m3e-icon-button { flex: 0 0 auto; }
-.settings-home { display: grid; gap: 18px; }
+.settings-home { display: grid; gap: 20px; }
 .settings-group { min-width: 0; }
 .settings-group h2 { margin: 0 14px 6px; font-size: .82rem; font-weight: 600; letter-spacing: .01em; color: var(--md-sys-color-primary, var(--md-sys-color-on-surface-variant)); }
-.settings-detail { display: grid; gap: 12px; min-width: 0; }
-.settings-detail > :deep(*) { padding: 18px 20px; background: var(--md-sys-color-surface-container-low); border-radius: 24px; }
-.settings-detail > :deep(.nearby-settings) { padding: 0; background: transparent; }
+.settings-detail { display: grid; gap: 14px; min-width: 0; }
+.settings-detail > :deep(:not(.nearby-settings, .transfer-settings)) { padding: 20px 22px; background: var(--md-sys-color-surface-container-lowest, var(--md-sys-color-surface-container-low)); border-radius: 24px; }
 .settings-detail :deep(.settings-content) { display: grid; gap: 12px; min-width: 0; }
 .settings-detail :deep(h2) { font-size: 1rem; margin: 0; font-weight: 600; }
 .settings-detail :deep(.settings-safety-note) { margin: 0; line-height: 1.55; color: var(--md-sys-color-on-surface-variant); font-size: .84rem; }
@@ -77,8 +76,13 @@ watch(() => props.modelValue, async (page, previous) => {
 @media (max-width: 480px) {
   .settings-page-header { padding: 2px 0 8px; gap: 8px; }
   .settings-page-header h1 { font-size: 1.18rem; line-height: 1.25; }
-  .settings-detail { gap: 10px; }
-  .settings-detail > :deep(*) { padding: 14px; }
+  .settings-detail { gap: 12px; }
+  .settings-detail > :deep(:not(.nearby-settings, .transfer-settings)) { padding: 14px 16px; }
   .settings-detail :deep(.settings-content > m3e-button) { width: 100%; justify-self: stretch; }
+}
+@media (forced-colors: active) {
+  .settings-detail > :deep(:not(.nearby-settings, .transfer-settings)) {
+    border: 1px solid CanvasText;
+  }
 }
 </style>

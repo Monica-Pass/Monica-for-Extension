@@ -71,7 +71,7 @@ onMounted(() => { void load(); });
           v-for="preset in PRESET_MINUTES"
           :key="preset"
           role="button"
-          variant="outlined"
+          variant="elevated"
           :disabled="!loaded || busy"
           :selected.prop="selectedPreset === preset"
           @beforeinput.prevent
@@ -83,7 +83,7 @@ onMounted(() => { void load(); });
       <div class="auto-lock-custom">
         <label class="auto-lock-label" :for="id">{{ tr('自动锁定时间（分钟）') }}</label>
         <div class="auto-lock-controls">
-          <m3e-form-field class="auto-lock-field" variant="outlined" hide-required-marker hide-subscript="always">
+          <m3e-form-field class="auto-lock-field" variant="filled" hide-required-marker hide-subscript="always">
             <input
               :id="id"
               v-model="minutes"
@@ -207,12 +207,15 @@ h2, p {
   --m3e-chip-container-height: 38px;
   --m3e-chip-container-shape: 999px;
   --m3e-chip-selected-container-shape: 12px;
+  --m3e-elevated-chip-container-color: var(--md-sys-color-surface-container-high);
+  --m3e-elevated-chip-elevation: 0;
+  --m3e-elevated-chip-hover-elevation: 0;
+  --m3e-chip-selected-hover-elevation: 0;
 }
 .auto-lock-custom {
   display: grid;
   gap: 4px;
   padding-top: 10px;
-  border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 45%, transparent);
   min-width: 0;
 }
 .auto-lock-label {

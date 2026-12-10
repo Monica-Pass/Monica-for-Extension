@@ -197,7 +197,6 @@ onBeforeUnmount(() => {
   border-radius: 18px;
   background: var(--md-sys-color-surface-container-high, var(--app-surface-high));
   color: var(--md-sys-color-on-surface, var(--app-text));
-  border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 68%, transparent);
   box-shadow: 0 12px 32px rgb(0 0 0 / 24%), 0 2px 6px rgb(0 0 0 / 12%);
   display: flex;
   flex-direction: column;

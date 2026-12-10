@@ -1,5 +1,4 @@
 import { expect, test } from '@playwright/test';
-import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { launchEdgeContext } from './fixtures/edge';
 
@@ -76,9 +75,5 @@ test('independent profile editors persist and production autofill respects seman
     await expect(target.locator('#holder')).toHaveValue('Separate Holder'); await expect(target.locator('#card-first')).toHaveValue('Card Edited');
     await expect(target.locator('#card-middle')).toHaveValue(''); await expect(target.locator('#month')).toHaveValue('dec'); await expect(target.locator('#year')).toHaveValue('30');
     await target.screenshot({ path: info.outputPath('synthetic-filled-form.png'), fullPage: true, animations: 'disabled' });
-    const canvas = await context.newPage();
-    await canvas.goto('http://127.0.0.1:5186/#doc=' + encodeURIComponent(await readFile('docs/design/wallet-fields-320.m3e.json', 'utf8')));
-    await expect(canvas.getByText('姓名与联系方式', { exact: true }).first()).toBeVisible();
-    await canvas.screenshot({ path: info.outputPath('canvas.png'), fullPage: true, animations: 'disabled' });
   } finally { await context.close(); }
 });

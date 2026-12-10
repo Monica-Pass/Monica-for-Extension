@@ -95,7 +95,11 @@ test("WebDAV conflicts resolve explicitly, sync cancels promptly, and exported d
 
     await launched.manager.getByRole("button", { name: "密码源" }).click();
     await expect(launched.manager.getByText("1 个冲突", { exact: true })).toBeVisible();
-    await expect(launched.manager.getByText("敏感字段不在此处显示", { exact: false })).toBeVisible();
+    const conflictCard = launched.manager.locator(".provider-conflict").filter({ hasText: "Conflict Account" });
+    await expect(conflictCard).toBeVisible();
+    for (const secret of ["local-conflict-secret", "remote-conflict-secret", "joy@example.com", "private-user", "private-webdav-password", "private-backup-password"]) {
+      await expect(conflictCard).not.toContainText(secret);
+    }
     await launched.manager.getByRole("button", { name: "采用 Android 版本" }).click();
     const confirmation = dialogContent(launched.manager, { name: "采用 Android 版本？" });
     await expect(confirmation).toBeVisible();

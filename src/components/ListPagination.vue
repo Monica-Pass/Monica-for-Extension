@@ -48,8 +48,11 @@ function jump(event: Event) {
 .pagination-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
 .pagination-controls .page-jump { width: 10rem; min-width: 0; max-width: 100%; }
 .page-jump input { width: 100%; min-width: 44px; min-height: 44px; }
-.pagination-controls :is(button, select) { min-width: 44px; min-height: var(--app-control-height, 44px); max-width: 100%; border: 1px solid var(--app-outline); border-radius: 999px; background: var(--app-surface); color: var(--app-text); font: inherit; line-height: 1.4; padding: 8px 14px; }
+.pagination-controls :is(button, select) { min-width: 44px; min-height: var(--app-control-height, 44px); max-width: 100%; border: 0; border-radius: 999px; background: var(--md-sys-color-surface-container-high); color: var(--app-text); font: inherit; line-height: 1.4; padding: 8px 14px; }
 .pagination-controls button { white-space: normal; overflow-wrap: anywhere; cursor: pointer; }
 .pagination-controls button:disabled { opacity: .45; cursor: default; }
 .pagination-controls :is(button, select):focus-visible { outline: 2px solid var(--app-text); outline-offset: 3px; }
+@media (forced-colors: active) {
+  .pagination-controls select { border: 1px solid ButtonText; }
+}
 </style>

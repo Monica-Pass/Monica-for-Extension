@@ -93,7 +93,7 @@ async function updateDelay(value: number) {
           v-for="delay in CLIPBOARD_DELAYS"
           :key="delay"
           role="button"
-          variant="outlined"
+          variant="filled"
           :disabled="busy"
           :selected.prop="seconds === delay"
           @beforeinput.prevent

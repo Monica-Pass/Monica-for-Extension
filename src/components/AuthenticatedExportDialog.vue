@@ -93,7 +93,6 @@ async function submit() {
   gap: 10px;
   margin: 0;
   padding: 14px 16px 12px 20px;
-  border-bottom: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 48%, transparent);
 }
 .export-dialog-heading {
   display: flex;
@@ -170,9 +169,6 @@ async function submit() {
   display: grid;
   gap: 8px;
   min-width: 0;
-  padding: 12px 14px;
-  border-radius: 16px;
-  background: var(--md-sys-color-surface-container-low, var(--app-surface-low));
 }
 .export-hello-note {
   display: flex;
@@ -207,13 +203,11 @@ async function submit() {
   flex-wrap: wrap;
   gap: 8px;
   padding: 10px 20px 14px;
-  border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 48%, transparent);
 }
 @media (max-width: 480px) {
   .backup-password-dialog { border-radius: 22px; }
   .export-dialog-header { padding: 10px 12px 8px 14px; }
   .export-dialog-body { padding: 10px 14px; gap: 8px; }
-  .export-fields-well { padding: 10px 12px; }
   .export-dialog-footer { padding: 8px 14px 12px; }
   .export-dialog-footer m3e-button { flex: 1 1 auto; }
 }
