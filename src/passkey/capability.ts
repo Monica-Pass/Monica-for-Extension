@@ -1,5 +1,6 @@
 import type { PasskeyItem, ProviderAccount } from '../core/model';
 import { importPasskeySigningKey } from './signing-key';
+import { passkeyExtensionCapabilities } from './extension-material';
 import { supportsPasskeySigningAlgorithm, normalizeRpId } from './webauthn-core';
 import { assertPasskeyCounterNotRegressed, resolvePasskeyOwnership } from './ownership-policy';
 import { createSHA256 } from 'hash-wasm';
@@ -13,6 +14,7 @@ export interface PasskeyCapability {
   transfer: 'portable' | 'restricted' | 'original-device' | 'unknown';
   reasons: CapabilityReason[];
   localStorageOnly: boolean;
+  extensions: { bundled: boolean; prf: boolean };
 }
 
 export async function inspectPasskeyKey(material: string | undefined, algorithm: number): Promise<KeyCapability> {
@@ -95,7 +97,7 @@ export function passkeyCapability(item: PasskeyItem, key: KeyCapability, provide
   if (item.algorithm !== -7 && supportsPasskeySigningAlgorithm(item.algorithm)) reasons.push('algorithm-restricted');
   const transfer = key === 'device-reference' ? 'original-device' : key !== 'usable' || browser !== 'available' ? 'unknown'
     : reasons.length ? 'restricted' : 'portable';
-  return {browser,transfer,reasons,localStorageOnly};
+  return { browser, transfer, reasons, localStorageOnly, extensions: passkeyExtensionCapabilities(item.privateKeyPkcs8) };
 }
 
 export function capabilityLabel(status: PasskeyCapability): string {

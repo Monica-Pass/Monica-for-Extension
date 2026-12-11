@@ -17,10 +17,12 @@ import { installKdbxCryptoEngine } from '../providers/keepass/keepass-crypto';
 import { decodeKeePassPathSegments, encodeKeePassPathSegment } from '../providers/keepass/keepass-path-codec';
 import { safeUnzipSync } from '../providers/webdav/zip-safety';
 import { sniffMdbxImportFile } from '../providers/mdbx2/mdbx-import-detect';
+import { passkeyExtensionCapabilities } from '../passkey/extension-material';
 
 export type TransferFormat = 'auto' | 'json' | 'csv' | 'zip' | 'kdbx' | 'aegis' | 'stratum' | 'otp' | 'steam';
 export type ExportFormat = Exclude<TransferFormat, 'auto'>;
 export const MAX_IMPORT_BYTES = 64 * 1024 * 1024;
+export const PRF_EXPORT_REQUIRES_ENCRYPTION = '含 PRF 的 Passkey 只能导出为加密 ZIP 或 KeePass KDBX。';
 export interface FileImportPreview { format: TransferFormat; items: VaultItem[]; skipped: number; warnings: string[] }
 export interface TransferInput { name: string; bytes: Uint8Array; format?: TransferFormat; password?: string; keyFile?: Uint8Array }
 const decode = (bytes: Uint8Array) => new TextDecoder('utf-8', { fatal: true }).decode(bytes).replace(/^\uFEFF/, '');
@@ -136,7 +138,12 @@ export function exportableItems(items: VaultItem[], format: ExportFormat): Vault
   return active.filter(item => item.kind !== 'opaque');
 }
 
+export function hasExportablePrfPasskey(items: readonly VaultItem[]): boolean {
+  return items.some(item => item.kind === 'passkey' && !item.deletedAt && !item.archivedAt && passkeyExtensionCapabilities(item.privateKeyPkcs8).prf);
+}
+
 export async function createTransferExport(items: VaultItem[], format: ExportFormat, password = '', backupEncryptionFormat: AndroidBackupEncryptionFormat = 'v1'): Promise<{ bytes: Uint8Array; extension: string; count: number }> {
+  if ((format === 'json' || (format === 'zip' && !password)) && hasExportablePrfPasskey(items)) throw new Error(PRF_EXPORT_REQUIRES_ENCRYPTION);
   if (format === 'zip' && backupEncryptionFormat === 'v2' && !password) throw new Error('增强 V2 ZIP 导出必须设置文件密码。');
   const selected = structuredClone(exportableItems(items, format));
   if (!selected.length) throw new Error('当前没有可按此格式导出的项目。');

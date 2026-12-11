@@ -25,8 +25,8 @@ async function setup(page: Page, masterPassword = '') {
 }
 
 async function expectCenteredSwitches(page: Page) {
-  const rows = page.locator('.automatic-sync-row, .inline-autofill-setting-row');
-  await expect(rows).toHaveCount(2);
+  const rows = page.locator('.automatic-sync-row, .inline-autofill-setting-row, .passkey-prf-row');
+  await expect(rows).toHaveCount(3);
   for (const row of await rows.all()) {
     const geometry = await row.evaluate(node => {
       const bounds = node.getBoundingClientRect();
@@ -51,7 +51,7 @@ test('common settings act directly while grouped configuration pages retain focu
     const ids = ['appearance', 'exclusions', 'protection', 'transfer', 'backup', 'wifi-sync', 'diagnostics', 'updates'];
     await expect(home.locator('[data-settings-entry]')).toHaveCount(ids.length);
     await expect(home.getByRole('combobox')).toHaveCount(2);
-    await expect(home.getByRole('switch')).toHaveCount(2);
+    await expect(home.getByRole('switch')).toHaveCount(3);
     await expect(home.locator('.settings-group')).toHaveCount(3);
     await expect(home.locator('[data-settings-back]')).toHaveCount(0);
     // Direct preferences have no navigation wrapper; the only arrows lead to multi-control pages.

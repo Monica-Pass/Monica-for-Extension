@@ -30,7 +30,7 @@ export interface PasskeyGetInterceptionInput {
 export function shouldInterceptPasskeyCreate(input: PasskeyCreateInterceptionInput): boolean {
   return input.topLevel
     && input.authenticatorAttachment !== "cross-platform"
-    && input.extensionNames.every((name) => name === "credProps")
+    && input.extensionNames.every((name) => ["credProps", "prf", "hmac-secret"].includes(name))
     && selectPasskeyRegistrationAlgorithm(input.algorithms) !== undefined;
 }
 

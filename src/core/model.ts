@@ -570,6 +570,7 @@ export interface VaultState {
   sourceRecords: ProviderSourceRecord[];
   settings: {
     autoLockMinutes: number;
+    passkeyPrfCreationEnabled?: boolean;
     defaultProviderId: string;
     protectionMode: "master-password" | "device-key";
     autofillBlockedHosts: string[];

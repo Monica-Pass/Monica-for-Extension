@@ -16,8 +16,8 @@ function aad(receipt: Omit<PasskeyCompletionReceipt, 'result'>) {
   return new TextEncoder().encode(JSON.stringify(['monica.passkey.extensions.v1', receipt.id, receipt.vaultSessionId, receipt.tabId, receipt.frameId, receipt.documentId, receipt.origin, receipt.itemId, receipt.operation, receipt.requestExpiresAt, receipt.status, receipt.expiresAt]));
 }
 export async function protectPasskeyReceipt(receipt: PasskeyCompletionReceipt): Promise<StoredPasskeyReceipt> {
-  if (receipt.result.operation !== 'get' || !Object.keys(receipt.result.clientExtensionResults || {}).length) return receipt;
   const { result, ...metadata } = receipt;
+  if (result.operation === 'create' ? !result.clientExtensionResults.prf?.results : !Object.keys(result.clientExtensionResults || {}).length) return receipt;
   const key = await sessionKey(receipt); const iv = crypto.getRandomValues(new Uint8Array(12));
   const plaintext = new TextEncoder().encode(JSON.stringify(result));
   try {

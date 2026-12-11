@@ -2,9 +2,11 @@
 
 2026-12-05：支持 Android 333 从 Google 凭据交换导入后的 PRF、credBlob 和 largeBlob 材料。Android 备份与 KeePass 的 `monica-passkey-blobs-v1:` 完整封装、MDBX 的 `fido2_extensions` 保留在原加密记录中。KeePass 同时保留受保护的 Monica 完整数据与 KPEX 签名私钥；仅支持 KPEX 的第三方客户端不会因此自动获得 PRF/blob 能力。
 
-认证支持 `prf.eval` / `evalByCredential`、`getCredBlob` 和 `largeBlob.read`；PRF 使用原 `credWithUV`，经当前网站/RP、所选凭据与用户验证检查后按 WebAuthn 域分隔计算。credBlob 写入带 ED 标志的签名 authenticatorData，浏览器客户端结果使用 ArrayBuffer，JSON 序列化使用 Base64URL。largeBlob 写入返回 `written:false`，不声称保存。注册新增 PRF/blob、条件式 UI、跨 frame 及未知扩展仍留给浏览器原生认证器。
+认证支持 `prf.eval` / `evalByCredential`、`getCredBlob` 和 `largeBlob.read`；PRF 使用原 `credWithUV`，经当前网站/RP、所选凭据与用户验证检查后按 WebAuthn 域分隔计算。credBlob 写入带 ED 标志的签名 authenticatorData，浏览器客户端结果使用 ArrayBuffer，JSON 序列化使用 Base64URL。largeBlob 写入返回 `written:false`，不声称保存。注册支持标准 `extensions.prf`；注册 blob、条件式 UI、跨 frame 及其他不支持的扩展仍留给浏览器原生认证器。
 
-PRF/blob 响应回执使用当前解锁会话密钥加密，认证元数据绑定来源文档、tab/frame、请求和项目；锁定或换解锁会话拒绝恢复。原有完成回执的取消竞态保护保留。限制未知字段、密钥长度、PRF 输入和映射大小，largeBlob 限 64 KiB，校验 DEFLATE 精确边界并流式限制解压输出。Bitwarden 和 Android 333 邻近传输协议不能无损承载这些材料，明确拒绝，不剥离后迁移。
+与 Android 1.0.335 对齐：「为新 Passkey 启用 PRF」默认关闭，只在创建时读取，现有 Passkey 的材料和使用能力不变。仅当网站请求标准 `extensions.prf`、设置开启、用户通过验证且所选的本地库、KeePass 或 MDBX 能保存完整封装时，注册才创建两份独立的 32 字节种子。使用 `credWithUV` 计算 `HMAC-SHA-256(seed, SHA-256(UTF-8("WebAuthn PRF") || 0x00 || input))`；`prf.eval` 有输入时，网站收到派生结果。关闭或保存到 Bitwarden 时，标准请求得到 `prf.enabled: false`；不请求 PRF 或只传原始 `hmac-secret` 时没有 PRF 输出。注册时拒绝 `evalByCredential`，已有凭据认证可继续使用它。含 PRF 的凭据可整库加密备份或导出为加密 ZIP、KDBX；不能导出为明文 Monica JSON 或未加密 ZIP。[Android 335 与浏览器双向验证](verification/passkey-registration-prf-335.md)。
+
+含派生结果的注册回执及 PRF/blob 认证回执使用当前解锁会话密钥加密，认证元数据绑定来源文档、tab/frame、请求和项目；锁定或换解锁会话拒绝恢复。原有完成回执的取消竞态保护保留。限制未知字段、密钥长度、PRF 输入和映射大小，largeBlob 限 64 KiB，校验 DEFLATE 精确边界并流式限制解压输出。Bitwarden 和 Android 333 邻近传输协议不能无损承载这些材料，明确拒绝，不剥离后迁移。
 
 2026-11-29：浏览器 JSON 参数解析器可能为登录请求补入 `credProps:false` 与 `enforceCredentialProtectionPolicy:false`。接管策略忽略这两个已知关闭值；`credProps:true` 登录及其他不支持扩展仍交回原生，不能将未知参数一律忽略。注册、RP/origin、用户验证、计数和私钥格式政策不变。原用户具体站点与环境未提供，本次修复不等同于复现该用户的所有故障。
 

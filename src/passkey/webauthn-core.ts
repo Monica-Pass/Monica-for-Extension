@@ -1,5 +1,6 @@
 import { evaluateAssertionExtensions, validateAssertionExtensions, type PasskeyAssertionExtensions, type PasskeyExtensionResults } from './assertion-extensions';
-import { unpackPasskeyMaterial } from './extension-material';
+import { packPasskeyMaterial, unpackPasskeyMaterial } from './extension-material';
+import { prepareRegistrationPrf, type PasskeyRegistrationPrf, type PasskeyRegistrationPrfResult } from './registration-prf';
 import { normalizeCredentialId } from './source-policy';
 import { parse as parseDomain } from "tldts";
 import { assertPasskeyCounter } from "./ownership-policy";
@@ -27,6 +28,9 @@ export interface PasskeyCreateInput {
   algorithms: number[];
   excludeCredentialIds: string[];
   userVerified?: boolean;
+  prf?: PasskeyRegistrationPrf;
+  /** A trusted caller checked the local preference and the selected writer. */
+  allowPrf?: boolean;
   /** Internal storage choice. UUID credentials retain the same 16 bytes in WebAuthn responses. */
   credentialIdFormat?: "uuid";
 }
@@ -37,6 +41,7 @@ export interface PasskeyCreateOutput {
   rpId: string;
   publicKeySpki: string;
   privateKeyPkcs8: string;
+  prf?: PasskeyRegistrationPrfResult;
   response: {
     clientDataJSON: string;
     attestationObject: string;
@@ -87,6 +92,7 @@ export async function createPasskey(input: PasskeyCreateInput): Promise<PasskeyC
     : crypto.getRandomValues(new Uint8Array(32));
   const credentialId = toBase64Url(credentialBytes);
   if (input.excludeCredentialIds.includes(credentialId)) throw new Error("此凭据已被网站排除。");
+  const prf = await prepareRegistrationPrf(input.prf, input.allowPrf === true, input.userVerified === true);
   const pair = algorithm === -7
     ? await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"])
     : await crypto.subtle.generateKey({ name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: Uint8Array.of(1, 0, 1), hash: "SHA-256" }, true, ["sign", "verify"]);
@@ -104,12 +110,19 @@ export async function createPasskey(input: PasskeyCreateInput): Promise<PasskeyC
   const authenticatorData = concat(rpHash, Uint8Array.of(flags), uint32(0), MONICA_AAGUID, uint16(credentialBytes.length), credentialBytes, coseKey);
   const attestationObject = encodeCbor(new Map<unknown, unknown>([["fmt", "none"], ["attStmt", new Map()], ["authData", authenticatorData]]));
   const clientDataJSON = clientData("webauthn.create", input.challenge, input.origin);
+  const keyBytes = new Uint8Array(pkcs8);
+  let privateKeyPkcs8: string;
+  try {
+    const key = toBase64(keyBytes);
+    privateKeyPkcs8 = prf?.material ? packPasskeyMaterial(key, prf.material) : key;
+  } finally { keyBytes.fill(0); }
   return {
     credentialId,
     ...(credentialIdUuid ? { credentialIdUuid } : {}),
     rpId,
     publicKeySpki: toBase64(new Uint8Array(spki)),
-    privateKeyPkcs8: toBase64(new Uint8Array(pkcs8)),
+    privateKeyPkcs8,
+    ...(prf ? { prf: prf.client } : {}),
     response: {
       clientDataJSON: toBase64Url(clientDataJSON),
       attestationObject: toBase64Url(attestationObject),

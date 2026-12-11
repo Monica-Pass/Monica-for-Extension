@@ -36,6 +36,7 @@ import GroupedSettingsList from "./components/GroupedSettingsList.vue";
 import NearbySyncSettings from "./components/NearbySyncSettings.vue";
 import InlineAutofillSettings from "./components/InlineAutofillSettings.vue";
 import AutomaticSyncSettings from "./components/AutomaticSyncSettings.vue";
+import PasskeyPrfSettings from "./components/PasskeyPrfSettings.vue";
 import AuthenticatedExportDialog from './components/AuthenticatedExportDialog.vue';
 import ClipboardSettings from './components/ClipboardSettings.vue';
 import AutoLockSettings from './components/AutoLockSettings.vue';
@@ -3593,6 +3594,7 @@ function errorCode(error: unknown): string | undefined {
           <template #home-filling>
             <div class="settings-control"><M3eIconBadge class="settings-control-icon" :tone="settingsEntryTone('auto-sync')" size="42px" icon-size="22px" aria-hidden="true"><m3e-icon name="sync" /></M3eIconBadge><AutomaticSyncSettings /></div>
             <div class="settings-control"><M3eIconBadge class="settings-control-icon" :tone="settingsEntryTone('inline-autofill')" size="42px" icon-size="22px" aria-hidden="true"><m3e-icon name="edit" /></M3eIconBadge><InlineAutofillSettings /></div>
+            <div class="settings-control"><M3eIconBadge class="settings-control-icon" :tone="settingsEntryTone('passkey-prf')" size="42px" icon-size="22px" aria-hidden="true"><m3e-icon name="passkey" /></M3eIconBadge><PasskeyPrfSettings /></div>
           </template>
           <template #appearance><AppearancePanel /></template>
           <template #diagnostics><RuntimeDiagnostics /></template>

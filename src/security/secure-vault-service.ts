@@ -91,6 +91,7 @@ import { assertBitwardenKeePassMoveBinding, assertBitwardenKeePassReceipt, sameK
 import { bitwardenBatchKeptBoth } from '../core/bitwarden-batch-transfer';
 import { readKeePassSourceRemoval, type KeePassSourceRemovalRequest, type KeePassSourceRemovalResult } from '../providers/keepass/keepass-source-removal';
 import type { Mdbx2ObjectBatchResult } from '../providers/mdbx2/native-contract';
+import { passkeyRegistrationTargetSupportsPrf } from "../passkey/registration-policy";
 import { assertPasskeyCounterNotRegressed, nextBitwardenPasskeyCounter, nextPasskeyCounter, passkeyCounterHighWaterMark, preserveLocalPasskeyUsage, preservePasskeyCounterHistory, resolvePasskeyOwnership, samePasskeySigningIdentity } from "../passkey/ownership-policy";
 
 export type VaultLifecycleStatus = "uninitialized" | "locked" | "unlocked";
@@ -1002,6 +1003,21 @@ export class SecureVaultService {
     return this.readProjection(state => ({ blockedHosts: state.settings.autofillBlockedHosts, saveBlockedHosts: state.settings.saveBlockedHosts }));
   }
 
+  async getPasskeyPrfCreationEnabled(): Promise<boolean> {
+    return this.readProjection(state => state.settings.passkeyPrfCreationEnabled === true);
+  }
+
+  async setPasskeyPrfCreationEnabled(enabled: boolean): Promise<boolean> {
+    if (typeof enabled !== "boolean") throw new TypeError("Passkey PRF setting must be a boolean");
+    return this.runExclusive(async () => {
+      const { state, envelope, key } = await this.mutableContext();
+      state.settings.passkeyPrfCreationEnabled = enabled;
+      state.updatedAt = new Date(this.now()).toISOString();
+      await this.persist(state, key, envelope.kdf);
+      return enabled;
+    });
+  }
+
   async getAutoLockMinutes(): Promise<number> {
     return this.readProjection(state => state.settings.autoLockMinutes);
   }
@@ -1864,10 +1880,19 @@ export class SecureVaultService {
     });
   }
 
-  async upsertItem(item: VaultItem, allowLockedAutofill?: boolean, expectedUpdatedAt?: string, beforeCommit?: () => Promise<void>): Promise<VaultItem> {
+  async upsertItem(item: VaultItem, allowLockedAutofill?: boolean, expectedUpdatedAt?: string, beforeCommit?: () => Promise<void>,
+    registration?: { target: ProviderAccount; sessionId: string; prfEnabled: boolean }): Promise<VaultItem> {
     item = structuredClone(item);
     return this.runExclusive(async () => {
     const { state, envelope, key } = await this.mutableUserContext(true, [item.id], item.providerRefs?.map(ref => ref.providerId));
+    if (registration) {
+      await this.assertLocalTransferSession(registration.sessionId);
+      const target = state.providers.find(provider => provider.enabled && sameProviderBinding(provider, registration.target));
+      if (!target) throw new Error("所选 Passkey 保存位置已变化，请重新发起注册。");
+      if (registration.prfEnabled && (state.settings.passkeyPrfCreationEnabled !== true || !passkeyRegistrationTargetSupportsPrf(target.kind))) {
+        throw new DOMException("Passkey PRF setting or destination changed", "NotAllowedError");
+      }
+    }
     assertApiTokenDestination(item, state.providers);
     const existing = state.items.find((candidate) => candidate.id === item.id);
     if (item.kind === "opaque" || existing?.kind === "opaque") throw new Error("此原生类型或版本仅可读取，不能改写或转换为密码。");

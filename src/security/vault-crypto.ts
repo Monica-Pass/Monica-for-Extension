@@ -172,6 +172,7 @@ export function validateVaultPayload(payload: unknown): VaultState {
     (state.settings.windowsHello !== undefined && !validWindowsHelloBinding(state.settings.windowsHello)) ||
     !validSitePolicySettings(state.settings) ||
     !validAutoLockMinutes(state.settings.autoLockMinutes) ||
+    (state.settings.passkeyPrfCreationEnabled !== undefined && typeof state.settings.passkeyPrfCreationEnabled !== "boolean") ||
     !state.providers.some((provider) => provider.id === state.settings.defaultProviderId)
   ) {
     throw new Error("Vault payload is invalid or unsupported");

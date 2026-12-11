@@ -1,4 +1,5 @@
 import type { PasskeyAssertionExtensions, PasskeyExtensionResults } from '../passkey/assertion-extensions';
+import type { PasskeyRegistrationPrf, PasskeyRegistrationPrfResult } from '../passkey/registration-prf';
 import type { LoginSummaryQuery } from '../autofill/login-summaries';
 import type { LoginItem, ProviderAccount, ProviderConflict, ProviderConflictResolution, ProviderDiagnosticExport, VaultItem } from "../core/model";
 export type { Mdbx2PendingMove } from "../providers/mdbx2/mdbx2-batch-transfer-coordinator";
@@ -106,7 +107,7 @@ export interface SteamPendingLogin {
 }
 
 export type PasskeyRequest =
-  | { operation: "create"; challenge: string; rpId?: string; rpName: string; userId: string; userName: string; userDisplayName: string; algorithms: number[]; excludeCredentialIds: string[]; discoverable?: boolean; userVerificationRequired?: boolean; credProps?: boolean; timeoutMs?: number }
+  | { operation: "create"; challenge: string; rpId?: string; rpName: string; userId: string; userName: string; userDisplayName: string; algorithms: number[]; excludeCredentialIds: string[]; discoverable?: boolean; userVerificationRequired?: boolean; credProps?: boolean; prf?: PasskeyRegistrationPrf; timeoutMs?: number }
   | { operation: "get"; challenge: string; rpId?: string; allowCredentialIds: string[]; extensions?: PasskeyAssertionExtensions; userVerification?: "required" | "preferred" | "discouraged"; timeoutMs?: number };
 
 export interface PasskeyPromptContext {
@@ -121,7 +122,7 @@ export interface PasskeyPromptContext {
   userVerificationMethod?: "master-password" | "windows-hello";
   unlockRequired?: boolean;
   userVerified?: boolean;
-  saveTargets: Array<{ providerId: string; name: string; sourceMode: "browser-local" | "bitwarden" }>;
+  saveTargets: Array<{ providerId: string; name: string; sourceMode: "browser-local" | "bitwarden"; prfRequiresVerification?: boolean }>;
   defaultSaveTargetId?: string;
   credentials: Array<{ itemId: string; title: string; userName: string; userDisplayName: string; sourceMode: "browser-local" | "bitwarden"; providerName: string; isLocalSource?: boolean; credentialConflict: boolean; userVerificationRequired?: boolean; useCount: number; lastUsedAt?: string }>;
   expiresAt: number;
@@ -139,7 +140,7 @@ export interface PasskeyVerificationContext {
 }
 
 export type PasskeyResult =
-  | { operation: "create"; id: string; rawId: string; response: { clientDataJSON: string; attestationObject: string; authenticatorData: string; publicKey: string; publicKeyAlgorithm: -7 | -257 }; clientExtensionResults: { credProps?: { rk: boolean } } }
+  | { operation: "create"; id: string; rawId: string; response: { clientDataJSON: string; attestationObject: string; authenticatorData: string; publicKey: string; publicKeyAlgorithm: -7 | -257 }; clientExtensionResults: { credProps?: { rk: boolean }; prf?: PasskeyRegistrationPrfResult } }
   | { operation: "get"; id: string; rawId: string; clientExtensionResults?: PasskeyExtensionResults; response: { clientDataJSON: string; authenticatorData: string; signature: string; userHandle: string } };
 
 export type BitwardenConnectResult =
@@ -294,6 +295,8 @@ export type ExtensionRequest =
   | { type: "RUNTIME_INFO" }
   | { type: "CLIPBOARD_ARM"; digest: string }
   | { type: "VAULT_STATUS" }
+  | { type: "VAULT_PASSKEY_PRF_CREATION_GET" }
+  | { type: "VAULT_PASSKEY_PRF_CREATION_SET"; enabled: boolean }
   | { type: "VAULT_AUTO_LOCK_GET" }
   | { type: "VAULT_AUTO_LOCK_SET"; minutes: number }
   | { type: "VAULT_SETUP"; masterPassword: string }

@@ -587,6 +587,7 @@ export function androidRecordToItem(path: string, raw: Record<string, unknown>, 
   if (kindFolder === "passkeys") {
     if (raw.signCount != null && optionalNumber(raw.signCount) === undefined) return opaqueAndroidRecord(path, raw, providerId, "Passkey 签名计数超出当前客户端范围，仅可读取原始数据。");
     const portableKey = options.allowPortablePasskeys ? parsePortablePasskeyMaterial(raw.privateKeyAlias) : undefined;
+    const algorithm = normalizePasskeyAlgorithm(raw.publicKeyAlgorithm);
     return {
       ...base,
       kind: "passkey",
@@ -596,7 +597,7 @@ export function androidRecordToItem(path: string, raw: Record<string, unknown>, 
       userHandle: stringValue(raw.userId),
       userName: stringValue(raw.userName),
       userDisplayName: stringValue(raw.userDisplayName),
-      algorithm: normalizePasskeyAlgorithm(raw.publicKeyAlgorithm),
+      algorithm,
       publicKey: stringValue(raw.publicKey),
       signCount: numberValue(raw.signCount, 0),
       backupEligible: typeof raw.backupEligible === "boolean" ? raw.backupEligible : undefined,
@@ -610,7 +611,7 @@ export function androidRecordToItem(path: string, raw: Record<string, unknown>, 
       iconUrl: optionalString(raw.iconUrl),
       boundPasswordId: optionalNumber(raw.boundPasswordId),
       passkeyMode: normalizePasskeyMode(raw.passkeyMode),
-      ...(portablePasskeyKeyMatchesAlgorithm(portableKey, numberValue(raw.publicKeyAlgorithm, -7))
+      ...(portablePasskeyKeyMatchesAlgorithm(portableKey, algorithm)
         ? { privateKeyPkcs8: portableKey.material, sourceMode: "browser-local" as const }
         : { sourceMode: "android-metadata-only" as const, keyMaterialHint: passkeyKeyMaterialHint(raw.privateKeyAlias) })
     } satisfies PasskeyItem;
@@ -1554,6 +1555,8 @@ function normalizeLoginType(value: unknown): NonNullable<LoginItem["loginType"]>
 }
 
 function normalizePasskeyAlgorithm(value: unknown): PasskeyItem["algorithm"] {
-  const algorithm = numberValue(value, -7);
-  return Number.isSafeInteger(algorithm) ? algorithm : -7;
+  // Android's serializer omits its default ES256 value. An explicit invalid value is not that default.
+  if (value === undefined) return -7;
+  if (typeof value !== "number" && !(typeof value === "string" && /^-?\d+$/.test(value))) return 0;
+  return numberValue(value, 0);
 }

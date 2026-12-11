@@ -4559,5 +4559,14 @@
   "图片中没有识别到条码。": "No se encontró ningún código de barras en la imagen.",
   "表单已更改，请重新选择图片。": "El formulario cambió. Selecciona de nuevo la imagen.",
   "已填入表单。": "Formulario rellenado.",
-  "无法识别这张图片。": "No se pudo leer esta imagen."
+  "无法识别这张图片。": "No se pudo leer esta imagen.",
+  "为新 Passkey 启用 PRF": "Activar PRF para claves de acceso nuevas",
+  "仅适用于支持 PRF 的网站和密码库。现有 Passkey 不受影响。": "Se aplica a sitios y bóvedas compatibles con PRF. Las claves existentes no cambian.",
+  "未能读取 PRF 设置。": "No se pudo cargar el ajuste de PRF.",
+  "未能保存 PRF 设置，请重试。": "No se pudo guardar el ajuste de PRF. Inténtalo de nuevo.",
+  "支持 PRF；不可转移到 Bitwarden。": "Compatible con PRF. No se puede transferir a Bitwarden.",
+  "可用 Monica 加密备份、KeePass 或 MDBX 保存。Bitwarden 不支持此凭据的扩展数据。": "Guárdala con una copia cifrada de Monica, KeePass o MDBX. Bitwarden no conserva los datos de extensión de esta credencial.",
+  "Bitwarden 不支持此凭据的扩展数据。": "Bitwarden no conserva los datos de extensión de esta credencial.",
+  "含 PRF 的 Passkey 只能导出为加密 ZIP 或 KeePass KDBX。": "Exporta las claves con PRF como ZIP cifrado o KeePass KDBX.",
+  "ZIP 文件密码（必填）": "Contraseña del ZIP (obligatoria)"
 }

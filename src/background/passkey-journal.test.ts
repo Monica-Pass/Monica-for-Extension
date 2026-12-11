@@ -27,11 +27,12 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe('Passkey journal across worker suspension and interrupted commits', () => {
-  it('protects PRF/blob responses, recovers in the same session and rejects lock, tampering or a new session', async () => {
+  it.each(['create', 'get'] as const)('protects PRF/blob %s responses and rejects lock, tampering or a new session', async operation => {
     stored['monica.secureVault.session.v1'] = { id: 'session-one', rawKey: Buffer.alloc(32, 9).toString('base64'), expiresAt: Date.now() + 60000 };
-    const row = { ...receipt('get'), vaultSessionId: 'session-one', expiresAt: Date.now() + 10000 };
-    if (row.result.operation !== 'get') throw new Error('Unexpected operation');
-    row.result.clientExtensionResults = { prf: { results: { first: 'synthetic-derived-secret' } }, largeBlob: { blob: 'synthetic-blob-secret' } };
+    const row = { ...receipt(operation), vaultSessionId: 'session-one', expiresAt: Date.now() + 10000 };
+    const prf = { enabled: true, results: { first: 'synthetic-derived-secret' } };
+    if (row.result.operation === 'create') row.result.clientExtensionResults = { prf };
+    else row.result.clientExtensionResults = { prf, largeBlob: { blob: 'synthetic-blob-secret' } };
     const runtime = journal(); await runtime.persistPasskeyCompletionReceipt(row); await runtime.promotePasskeyCompletionReceipt(row);
     expect(JSON.stringify(stored)).not.toContain('synthetic-derived-secret');
     expect(JSON.stringify(stored)).not.toContain('synthetic-blob-secret');

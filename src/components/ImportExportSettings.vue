@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import { tr } from '../i18n';
 import type { VaultItem } from '../core/model';
 import { vaultClient } from '../runtime/client';
-import { createTransferExport, exportableItems, MAX_IMPORT_BYTES, previewImport, type ExportFormat, type FileImportPreview, type TransferFormat } from '../manager/file-transfer';
+import { createTransferExport, exportableItems, hasExportablePrfPasskey, MAX_IMPORT_BYTES, PRF_EXPORT_REQUIRES_ENCRYPTION, previewImport, type ExportFormat, type FileImportPreview, type TransferFormat } from '../manager/file-transfer';
 import type { VaultExportResult } from '../security/authenticated-export';
 import AuthenticatedExportDialog from './AuthenticatedExportDialog.vue';
 import EditorIcon from './EditorIcon.vue';
@@ -31,16 +31,18 @@ const formats: { value: ExportFormat; label: string; hint: string }[] = [
   { value: 'steam', label: 'Steam maFile', hint: '仅 Steam 账户；多个账户打包为 ZIP。' }
 ];
 const selectedFormat = computed(() => formats.find(format => format.value === destinationFormat.value));
+const containsPrf = computed(() => hasExportablePrfPasskey(props.items));
 const exportPreview = computed(() => {
   const format = destinationFormat.value;
   if (!format) return { count: 0, error: '' };
+  if (format === 'json' && containsPrf.value) return { count: 0, error: tr(PRF_EXPORT_REQUIRES_ENCRYPTION) };
   try { return { count: exportableItems(props.items, format).length, error: '' }; }
   catch { return { count: 0, error: tr('当前库中有此格式不支持的项目。') }; }
 });
 const count = computed(() => exportPreview.value.count);
 const canExport = computed(() => Boolean(destinationFormat.value && count.value));
 const canOfferJson = computed(() => {
-  if (!exportPreview.value.error || destinationFormat.value === 'json') return false;
+  if (!exportPreview.value.error || destinationFormat.value === 'json' || containsPrf.value) return false;
   try { return exportableItems(props.items, 'json').length > 0; }
   catch { return false; }
 });
@@ -48,7 +50,7 @@ const total = computed(() => props.items.filter(item => !item.deletedAt && !item
 const protectedFile = computed(() => ['zip', 'kdbx'].includes(destinationFormat.value));
 const plaintextExport = computed(() => !protectedFile.value || destinationFormat.value === 'zip' && backupEncryptionFormat.value === 'v1' && !exportPassword.value);
 const exportPasswordLabel = computed(() => destinationFormat.value === 'kdbx' ? 'KDBX 文件密码'
-  : backupEncryptionFormat.value === 'v2' ? 'ZIP 文件密码（增强 V2 必填）' : '文件密码（留空导出明文 ZIP）');
+  : backupEncryptionFormat.value === 'v2' ? 'ZIP 文件密码（增强 V2 必填）' : containsPrf.value ? 'ZIP 文件密码（必填）' : '文件密码（留空导出明文 ZIP）');
 watch([busy, authenticating], ([processing, verifying]) => emit('busy', processing || verifying));
 watch([sourceFormat, password, keyFile], () => { preview.value = undefined; status.value = ''; }, { flush: 'sync' });
 watch(destinationFormat, () => { exportPassword.value = exportConfirmation.value = ''; backupEncryptionFormat.value = 'v1'; error.value = ''; });
@@ -89,6 +91,7 @@ function startExport() {
   if (busy.value || authenticating.value || !canExport.value) return;
   if (protectedFile.value && exportPassword.value !== exportConfirmation.value) { error.value = tr('两次输入的文件密码不一致。'); return; }
   if (destinationFormat.value === 'kdbx' && !exportPassword.value) { error.value = tr('请设置 KDBX 文件密码。'); return; }
+  if (destinationFormat.value === 'zip' && containsPrf.value && !exportPassword.value) { error.value = tr(PRF_EXPORT_REQUIRES_ENCRYPTION); return; }
   if (destinationFormat.value === 'zip' && backupEncryptionFormat.value === 'v2' && !exportPassword.value) { error.value = tr('增强 V2 ZIP 导出必须设置文件密码。'); return; }
   authenticating.value = true;
 }

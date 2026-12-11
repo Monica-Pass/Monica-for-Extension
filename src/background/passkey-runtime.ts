@@ -5,7 +5,8 @@ import { isFirefoxExtension } from '../runtime/browser-platform';
 import type { PasskeyPromptContext, PasskeyRequest, PasskeyResult } from "../runtime/messages";
 import { createAssertion, createPasskey, validateRpId } from "../passkey/webauthn-core";
 import { validatePasskeyRequest } from "../passkey/request-policy";
-import { selectPasskeyRegistrationAlgorithm } from "../passkey/registration-policy";
+import { sameProviderBinding } from "../core/provider";
+import { passkeyRegistrationTargetSupportsPrf, selectPasskeyRegistrationAlgorithm } from "../passkey/registration-policy";
 import { duplicatePasskeyCredentialIds, hasExcludedUsablePasskey, normalizeCredentialId, passkeyAvailability, passkeyRpIdsEqual, selectPasskeyCandidates } from "../passkey/source-policy";
 import { assertPasskeyCounterNotRegressed, resolvePasskeyOwnership, samePasskeySigningIdentity } from "../passkey/ownership-policy";
 import { prepareBitwardenAssertion } from "../passkey/bitwarden-assertion";
@@ -225,7 +226,10 @@ export function createPasskeyRuntime(deps: Dependencies) {
             userVerificationRequired: deps.verification.passkeyRequiresUserVerification(request) || matches.some(item => item.userVerificationRequired),
             userVerificationMethod: await deps.service.protectionModeForRuntime() === "master-password" ? "master-password" : "windows-hello",
             userVerified: Boolean(pending.unlockSessionId && pending.unlockSessionId === await deps.service.passkeySessionId()),
-            saveTargets: request.operation === "create" ? saveTargets.map((target) => ({ providerId: target.providerId, name: target.name, sourceMode: target.kind === "bitwarden" ? "bitwarden" : "browser-local" })) : [],
+            saveTargets: request.operation === "create" ? saveTargets.map(target => ({
+                providerId: target.providerId, name: target.name, sourceMode: target.kind === "bitwarden" ? "bitwarden" : "browser-local",
+                prfRequiresVerification: request.prf !== undefined && state.settings.passkeyPrfCreationEnabled === true && passkeyRegistrationTargetSupportsPrf(target.kind)
+            })) : [],
             defaultSaveTargetId: request.operation === "create" ? defaultSaveTarget?.providerId : undefined,
             credentials: matches.map((item) => {
                 const provider = item.providerRefs[0]
@@ -364,21 +368,26 @@ export function createPasskeyRuntime(deps: Dependencies) {
                 const algorithm = selectPasskeyRegistrationAlgorithm(activePending.request.algorithms, target.kind);
                 if (algorithm === undefined)
                     throw new Error("不支持此 Passkey 签名算法。");
-                const userVerified = await deps.verification.verifyPasskeyUserIfRequired(activePending);
-                await assertPasskeyDocumentCurrent(activePending);
                 const registrationSessionId = await deps.service.passkeySessionId();
                 if (!registrationSessionId) throw new VaultLockedError();
+                const initialState = await deps.service.readPasskeyContext();
+                const selectedTarget = initialState.providers.find(candidate => candidate.id === target.providerId && candidate.enabled && candidate.kind === target.kind);
+                if (!selectedTarget) throw new Error("所选 Passkey 保存位置已变化，请重新发起注册。");
+                const prfEligible = activePending.request.prf !== undefined && initialState.settings.passkeyPrfCreationEnabled === true
+                    && passkeyRegistrationTargetSupportsPrf(selectedTarget.kind);
+                const userVerified = await deps.verification.verifyPasskeyUserIfRequired(activePending, prfEligible);
+                await assertPasskeyDocumentCurrent(activePending);
+                const liveState = await deps.service.readPasskeyContext();
+                if (await deps.service.passkeySessionId() !== registrationSessionId) throw new VaultLockedError();
+                const liveTarget = liveState.providers.find(candidate => candidate.enabled && sameProviderBinding(candidate, selectedTarget));
+                if (!liveTarget) throw new Error("所选 Passkey 保存位置已变化，请重新发起注册。");
+                const allowPrf = prfEligible && liveState.settings.passkeyPrfCreationEnabled === true;
                 // Android and Bitwarden both understand UUID credential IDs. The WebAuthn response
                 // still contains their original bytes; existing credential IDs are never rewritten.
-                const created = await createPasskey({ ...activePending.request, algorithms: [algorithm], origin: activePending.origin, rpId: activePending.rpId, userVerified,
+                const created = await createPasskey({ ...activePending.request, algorithms: [algorithm], origin: activePending.origin, rpId: activePending.rpId, userVerified, allowPrf,
                     credentialIdFormat: target.kind === "bitwarden" ? "uuid" : undefined });
-                if (cancelledPasskeyRequests.has(candidateId))
-                    throw new PasskeyCancelledError("Passkey 请求已取消。");
-                const liveState = await deps.service.readPasskeyContext();
-                const liveTarget = liveState.providers.find((candidate) => candidate.id === target.providerId && candidate.enabled && candidate.kind === target.kind);
-                if (!liveTarget)
-                    throw new Error("所选 Passkey 保存位置已变化，请重新发起注册。");
-                const currentPasskeys = liveState.items.filter((item): item is PasskeyItem => item.kind === "passkey" && !item.deletedAt && passkeyRpIdsEqual(item.rpId, activePending.rpId));
+                await assertPasskeyDocumentCurrent(activePending);
+                const currentPasskeys = (await deps.service.readPasskeyContext()).items.filter(item => !item.deletedAt && passkeyRpIdsEqual(item.rpId, activePending.rpId));
                 if (hasExcludedUsablePasskey(currentPasskeys, activePending.rpId, activePending.request.excludeCredentialIds)) {
                     await deps.journal.deletePendingPasskeyRequest(candidateId);
                     throw new PasskeyExcludedError("网站已排除此账户现有的 Passkey。");
@@ -386,7 +395,10 @@ export function createPasskeyRuntime(deps: Dependencies) {
                 const now = new Date().toISOString();
                 const bitwarden = target.kind === "bitwarden";
                 const item: PasskeyItem = { id: candidateId, kind: "passkey", title: activePending.request.rpName || activePending.rpId, favorite: false, notes: "", createdAt: now, updatedAt: now, providerRefs: target.kind === "local" ? [] : [{ providerId: target.providerId }], credentialId: created.credentialId, rpId: created.rpId, rpName: activePending.request.rpName, userHandle: activePending.request.userId, userName: activePending.request.userName, userDisplayName: activePending.request.userDisplayName, algorithm: created.response.publicKeyAlgorithm, keyAlgorithm: created.response.publicKeyAlgorithm === -7 ? "ECDSA" : "RSA", publicKey: created.publicKeySpki, privateKeyPkcs8: created.privateKeyPkcs8, signCount: 0, discoverable: activePending.request.discoverable === true, userVerificationRequired: activePending.request.userVerificationRequired === true, transports: ["internal"], aaguid: "", lastUsedAt: now, useCount: 0, passkeyMode: target.kind === "keepass" ? "KEEPASS_COMPAT" : "BW_COMPAT", sourceMode: bitwarden ? "bitwarden" : "browser-local" };
-                const result: PasskeyResult = { operation: "create", id: created.credentialId, rawId: created.credentialId, response: created.response, clientExtensionResults: activePending.request.credProps ? { credProps: { rk: item.discoverable } } : {} };
+                const result: PasskeyResult = { operation: "create", id: created.credentialId, rawId: created.credentialId, response: created.response, clientExtensionResults: {
+                    ...(activePending.request.credProps ? { credProps: { rk: item.discoverable } } : {}),
+                    ...(created.prf ? { prf: created.prf } : {})
+                } };
                 preparedReceipt = {
                     vaultSessionId: registrationSessionId,
                     requestExpiresAt: activePending.expiresAt,
@@ -405,7 +417,8 @@ export function createPasskeyRuntime(deps: Dependencies) {
                 if (cancelledPasskeyRequests.has(candidateId))
                     throw new PasskeyCancelledError("Passkey 请求已取消。");
                 committingPasskeyRequests.add(candidateId);
-                await deps.service.upsertItem(item, undefined, undefined, () => assertPasskeyDocumentCurrent(activePending));
+                await deps.service.upsertItem(item, undefined, undefined, () => assertPasskeyDocumentCurrent(activePending),
+                    { target: liveTarget, sessionId: registrationSessionId, prfEnabled: created.prf?.enabled === true });
                 commitSucceeded = true;
                 await assertPasskeyDocumentCurrent(activePending);
                 if (await deps.service.passkeySessionId() !== registrationSessionId)

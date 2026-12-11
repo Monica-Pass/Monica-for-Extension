@@ -66,6 +66,13 @@ export function packPasskeyMaterial(key: string, fields: unknown): string {
   if (result.length > 120000) throw invalid();
   return result;
 }
+/** UI and export policy can describe the bundle without returning any of its contents. */
+export function passkeyExtensionCapabilities(material: string | undefined): { bundled: boolean; prf: boolean } {
+  if (!material?.startsWith(PASSKEY_BLOB_PREFIX)) return { bundled: false, prf: false };
+  try { return { bundled: true, prf: Boolean(unpackPasskeyMaterial(material).fields?.hmacCredentials) }; }
+  catch { return { bundled: true, prf: false }; }
+}
+
 /** Only extension-aware codecs use this. Key-only exporters must still reject bundles. */
 export function parsePortablePasskeyMaterial(value: unknown) {
   if (typeof value !== 'string') return undefined;

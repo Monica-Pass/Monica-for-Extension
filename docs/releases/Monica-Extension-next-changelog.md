@@ -30,6 +30,8 @@
 
 - 修复窄屏大字号下较长项目类型撑高编辑器标题、挤出保存按钮的问题；类型保留完整名称提示，列表主操作维持至少 44px 点击区域。浏览器回归更新为改版后的更多菜单、备注编辑和数据库信息展开流程。
 
+- 与 Android 335 对齐，为新建 Passkey 提供默认关闭的 PRF 开关；旧凭据保留原 PRF。含 PRF 的文件导出要求加密；Android 备份省略默认 ES256 算法时仍能用原凭据登录。
+
 - 支持 Android 333 导入 Passkey 的 PRF、credBlob、largeBlob：保留完整密钥材料，支持经用户验证的 PRF、签名 credBlob 与 largeBlob 读取，响应回执加密绑定当前会话。Bitwarden 和不支持这些字段的邻近传输明确拒绝，避免材料丢失。
 
 - 收紧 Passkey 绑定与结构化详情字段：先展示网站和账号摘要，展开后逐项查看，收起即重新隐藏秘密内容；复制与显隐使用有明确标签的正式图标。恢复副本改为紧凑列表和统一密码输入，保留受保护副本、取消与删除确认。
@@ -145,6 +147,8 @@
 - Include the Firefox XPI and checksum in future releases. Preview verifies the Firefox artifact against the same build before publishing; missing or mismatched packages block the update. Current XPIs are explicitly unsigned for temporary loading; normal permanent installation still requires Mozilla signing.
 
 - Keep editor save actions visible with long translated item types at narrow widths and enlarged text. Type controls retain full-name tooltips, and list actions provide at least a 44px target. Browser regressions follow the current more-actions, notes editing and database-details flows.
+
+- Add opt-in PRF for new passkeys, preserve PRF on existing credentials, and require encryption for files containing PRF. Android backups that omit the default ES256 algorithm retain usable passkeys.
 
 - Support Android 333 imported Passkey PRF, credBlob and largeBlob material: preserve complete keys, evaluate PRF after user verification, sign credBlob and read largeBlob. Protect response receipts with the current unlock session. Reject unsupported Bitwarden/nearby transfers instead of dropping material.
 

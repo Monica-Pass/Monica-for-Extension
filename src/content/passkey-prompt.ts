@@ -87,6 +87,8 @@ export function renderPasskeyPrompt(
   card.append(siteIdentity);
 
   let selectedProviderId = context.defaultSaveTargetId;
+  const requiresVerification = () => context.userVerificationRequired
+    || context.saveTargets.some(target => target.providerId === selectedProviderId && target.prfRequiresVerification);
   let targetSelect: HTMLSelectElement | undefined;
   if (context.operation === "create" && !context.unlockRequired) {
     const summary = rootDocument.createElement("div");
@@ -177,18 +179,22 @@ export function renderPasskeyPrompt(
   notice.id = "monica-passkey-description";
   notice.className = "notice";
   notice.innerHTML = `${promptIcon("info")}<span></span>`;
-  i18n.text((notice.querySelector("span") as HTMLElement), () => context.unlockRequired
+  const noticeText = notice.querySelector("span")!;
+  const describeOperation = () => context.unlockRequired
     ? tr('请在 Monica 安全窗口中解锁，随后返回本次 Passkey 请求。')
     : context.userVerified ? tr('已验证身份，确认后完成本次 Passkey 操作。')
     : requiresExplicitSelection
     ? tr('凭据 ID 重复，请确认密码源。只有明确选择后才会使用对应私钥。')
-    : context.userVerificationRequired
+    : requiresVerification()
     ? context.userVerificationMethod === "master-password"
       ? tr('确认后将在 Monica 安全窗口中验证主密码，再完成本次 Passkey 操作。')
       : tr('确认后将通过 Windows Hello 验证身份，再完成本次 Passkey 操作。')
     : context.operation === "create"
       ? tr('私钥会加密保存；Monica 不会把私钥发送给当前网站。')
-      : tr('只有确认后才会使用所选私钥完成本次签名。'));
+      : tr('只有确认后才会使用所选私钥完成本次签名。');
+  const refreshNotice = () => i18n.text(noticeText, describeOperation);
+  refreshNotice();
+  targetSelect?.addEventListener('change', refreshNotice);
   const status = rootDocument.createElement("p"); status.className = "status"; status.setAttribute("aria-live", "polite");
   const actions = rootDocument.createElement("footer"); actions.className = "actions";
   const cancel = rootDocument.createElement("button"); cancel.type = "button"; cancel.className = "secondary"; i18n.text(cancel, () => tr('取消'));
@@ -246,7 +252,7 @@ export function renderPasskeyPrompt(
     if (targetSelect) targetSelect.disabled = true;
     status.className = "status";
     status.removeAttribute("role");
-    i18n.text(status, () => useNativeAuthenticator ? tr('正在打开系统 Passkey 选择器…') : context.unlockRequired ? tr('请在 Monica 安全窗口中确认…') : context.userVerificationRequired && !context.userVerified ? context.userVerificationMethod === "master-password" ? tr('请在 Monica 安全窗口中确认…') : tr('正在等待 Windows Hello…') : context.operation === "create" ? tr('正在创建并加密保存…') : tr('正在完成安全签名…'));
+    i18n.text(status, () => useNativeAuthenticator ? tr('正在打开系统 Passkey 选择器…') : context.unlockRequired ? tr('请在 Monica 安全窗口中确认…') : requiresVerification() && !context.userVerified ? context.userVerificationMethod === "master-password" ? tr('请在 Monica 安全窗口中确认…') : tr('正在等待 Windows Hello…') : context.operation === "create" ? tr('正在创建并加密保存…') : tr('正在完成安全签名…'));
     const request = useNativeAuthenticator ? accept(undefined, undefined, true) : accept(selected, selectedProviderId);
     void request.then(next => {
       cleanup();

@@ -705,6 +705,21 @@ describe("Android backup ZIP codec", () => {
     expect(raw).not.toHaveProperty("privateKeyPkcs8");
   });
 
+  it("uses Android's omitted ES256 default without inferring a signing algorithm for invalid or mismatched records", () => {
+    const path = "folders/_root/passkeys/passkey_portable.json";
+    const record = { credentialId: "portable", rpId: "example.test", privateKeyAlias: P256_PKCS8 };
+    const options = { allowPortablePasskeys: true };
+    const imported = androidRecordToItem(path, record, "encrypted", options) as PasskeyItem;
+    expect(imported.algorithm).toBe(-7);
+    expect(imported.sourceMode).toBe("browser-local");
+    expect(imported.privateKeyPkcs8 === P256_PKCS8).toBe(true);
+    for (const invalid of [null, "", "invalid", [-7], 0, -257]) {
+      const item = androidRecordToItem(path, { ...record, publicKeyAlgorithm: invalid }, "encrypted", options) as PasskeyItem;
+      expect(item.sourceMode).toBe("android-metadata-only");
+      expect(item.privateKeyPkcs8).toBeUndefined();
+    }
+  });
+
   it("imports signs and writes portable ES256 keys only inside an encrypted backup boundary", async () => {
     const path = "folders/_root/passkeys/passkey_portable.json";
     const raw = {

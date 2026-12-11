@@ -53,6 +53,9 @@
 - 修复管理页、工具栏弹窗和自动填充选择器中的小图标偏离圆底中心的问题。
 - Center smaller Material Symbols on their backgrounds in the manager, toolbar popup, and autofill picker.
 
+- 新建 Passkey 支持 WebAuthn PRF，默认关闭。只在网站请求且目标库支持时生效；现有凭据继续使用原 PRF，含 PRF 的文件导出要求加密。修复 Android 备份省略默认 ES256 算法时无法使用原密钥登录的问题。
+- Support WebAuthn PRF for new passkeys as an opt-in. The website and destination must support PRF. Existing credentials keep working; file exports containing PRF require encryption. Passkeys from Android backups can sign in when the default ES256 algorithm is omitted.
+
 ## 中文
 
 - [1.0.107 发行说明](releases/Monica-Extension-1.0.107.md)
