@@ -1,3 +1,4 @@
+import { sameBitwardenRevision } from './bitwarden-revision';
 import { decryptBitwardenString, type BitwardenSymmetricKey } from "./bitwarden-crypto";
 import { BitwardenClient, type BitwardenSessionConfig } from "./bitwarden-client";
 import { mergeBitwardenCipherProjection } from "./bitwarden-cipher-codec";
@@ -123,7 +124,7 @@ export class BitwardenCollectionService {
       }
       const currentRevision = stringValue(raw, "RevisionDate", "revisionDate");
       if (!currentRevision || !Number.isFinite(Date.parse(currentRevision))) throw new BitwardenCollectionError("cipher-revision-invalid", "Bitwarden 项目缺少可验证修订时间。");
-      if (expectedCipherRevision && expectedCipherRevision !== currentRevision) throw new BitwardenCollectionError("cipher-conflict", "项目已在其他设备修改，请刷新后再移动 Collection。");
+      if (expectedCipherRevision && !sameBitwardenRevision(expectedCipherRevision, currentRevision)) throw new BitwardenCollectionError("cipher-conflict", "项目已在其他设备修改，请刷新后再移动 Collection。");
 
       const allCollections = (await Promise.all(recordArray(synced.payload, "Collections", "collections").map((candidate) => decodeCollection(candidate, organizationRows, resolvedOrganizations.keys))))
         .filter((item): item is BitwardenCollectionSummary => Boolean(item));

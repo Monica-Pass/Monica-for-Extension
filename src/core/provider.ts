@@ -63,6 +63,8 @@ export interface ProviderSyncResult {
 }
 
 export interface ProviderSyncGuard {
+  /** A metadata-only readback is never allowed to settle a queued edit or an existing conflict. */
+  bitwardenMetadataProbe?: import('../providers/bitwarden/bitwarden-durable-sync').BitwardenSyncProbe;
   expectedAccount?: ProviderAccount;
   confirmedRemovedItemIds?: string[];
   /** Internal sync telemetry committed with adoption, never a remote mutation receipt. */

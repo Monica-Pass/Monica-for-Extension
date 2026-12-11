@@ -357,6 +357,11 @@ export class RecordedBitwardenContractServer {
     }
     if (url.pathname === "/api/ciphers" && method === "POST") return this.createCipher(init.body);
 
+    const detailMatch = /^\/api\/ciphers\/([^/]+)\/details$/.exec(url.pathname);
+    if (detailMatch && method === "GET") {
+      const cipher = this.ciphers.get(decodeURIComponent(detailMatch[1]));
+      return cipher ? json(this.projectCipher(cipher)) : json({}, 404);
+    }
     const collectionMatch = /^\/api\/ciphers\/([^/]+)\/collections_v2$/.exec(url.pathname);
     if (collectionMatch && method === "PUT") return this.moveCipherCollections(decodeURIComponent(collectionMatch[1]), init.body);
 

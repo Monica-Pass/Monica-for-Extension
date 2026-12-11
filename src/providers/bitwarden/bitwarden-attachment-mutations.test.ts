@@ -42,6 +42,8 @@ describe("Bitwarden durable attachment mutations", () => {
     expect(server.attachments()).toHaveLength(1);
     expect(server.bodies.size).toBe(1);
     expect(server.maximumAttachmentCount).toBe(1);
+    expect(server.fullSyncReads).toBe(0);
+    expect(server.cipherReads).toBeGreaterThan(0);
     expect(server.signedAuthorizationHeaders).toEqual(mode === 0 ? [null] : [null, null]);
 
     const request = server.prepareRequests[0];
@@ -290,6 +292,8 @@ class FakeBitwardenAttachmentServer {
   readonly vaultKey = symmetricKey(7);
   readonly bodies = new Map<string, Uint8Array>();
   readonly events: string[] = [];
+  fullSyncReads = 0;
+  cipherReads = 0;
   readonly prepareRequests: Array<Record<string, unknown>> = [];
   readonly signedAuthorizationHeaders: Array<string | null> = [];
   readonly fetcher: typeof fetch;
@@ -349,7 +353,8 @@ class FakeBitwardenAttachmentServer {
   private async handle(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
     const url = String(input);
     const method = String(init?.method || "GET").toUpperCase();
-    if (url === `${API_URL}/sync?excludeDomains=true`) return json({ Ciphers: [this.cloneCipher()] });
+    if (url.endsWith("/sync?excludeDomains=true")) { this.fullSyncReads++; return json({ Ciphers: [this.cloneCipher()] }); }
+    if (new URL(url).pathname === "/api/ciphers/" + this.cipher.Id + "/details" && method === "GET") { this.cipherReads++; return json(this.cloneCipher()); }
     if (url === `${API_URL}/ciphers/cipher-1/attachment/v2` && method === "POST") return this.prepare(init);
     if (url.startsWith(`${API_URL}/ciphers/cipher-1/attachment/`)) return this.attachmentApi(url, method, init);
     if (url.startsWith("https://objects.example.test/upload/")) return this.azureUpload(url, init);

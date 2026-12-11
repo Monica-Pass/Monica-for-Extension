@@ -1038,6 +1038,59 @@ describe("Bitwarden provider", () => {
     expect(result.items.map((item) => item.id)).toEqual(imported.items.map((item) => item.id));
   });
 
+  it.each([
+    ["2026-07-15T08:00:00.1234567", false],
+    ["2026-07-15T08:00:00.1234568Z", true],
+    ["2026-07-15T08:00:00.123Z", true]
+  ] as const)("compares the complete remote revision %s before uploading edits", async (remoteRevision, conflict) => {
+    const raw = await loginCipher("before", remoteRevision);
+    const writes: Record<string, unknown>[] = [];
+    const fetcher: typeof fetch = async (input, init) => {
+      if (String(input).includes("/sync")) return json({ Profile: { Id: "user" }, Ciphers: [raw] });
+      if (init?.method !== "PUT") throw new Error("unexpected request");
+      const body = JSON.parse(String(init.body));
+      writes.push(body);
+      return json({ ...body, id: raw.Id, revisionDate: "2026-07-15T09:00:00.3217654Z" });
+    };
+    const provider = new BitwardenProvider(fetcher);
+    const initial = await provider.sync(account(), { now: OLD_REVISION, localItems: [] });
+    const item = initial.items[0];
+    const baseline = "2026-07-15T10:00:00.1234567+02:00";
+    const edit = { ...item, notes: "edited", updatedAt: "2026-07-15T09:00:00.000Z",
+      providerRefs: [{ ...item.providerRefs[0], revision: baseline }] };
+    const saved = await provider.sync(account(), { now: edit.updatedAt, localItems: [edit] });
+    expect(saved.conflicts).toHaveLength(conflict ? 1 : 0);
+    expect(writes).toHaveLength(conflict ? 0 : 1);
+    if (!conflict) {
+      expect(writes[0].lastKnownRevisionDate).toBe(remoteRevision);
+      expect(saved.items[0]).toMatchObject({ notes: "edited", updatedAt: "2026-07-15T09:00:00.3217654Z" });
+    }
+  });
+
+  it.each(["active", "still-trashed", "changed"] as const)("reads back an empty restore response: %s", async state => {
+    const initial = { ...await loginCipher("before", OLD_REVISION), DeletedDate: OLD_REVISION };
+    const restoredRevision = "2026-07-15T08:01:00.1234567Z";
+    const changed = await encryptBitwardenString("edited by another device", KEY);
+    const restored = { ...initial, DeletedDate: state === "still-trashed" ? OLD_REVISION : null,
+      RevisionDate: restoredRevision, Name: state === "changed" ? changed : initial.Name };
+    let restoreRequested = false;
+    const reads: string[] = [], writes: string[] = [];
+    const provider = new BitwardenProvider(async (input, init) => {
+      if (String(input).includes("/sync")) return json({ Profile: { Id: "user" }, Ciphers: [initial] });
+      if (String(input).endsWith("/restore")) { restoreRequested = true; return new Response(null, { status: 200 }); }
+      if (String(input).endsWith("/details")) { reads.push(restoreRequested ? "after" : "before"); return json(restoreRequested ? restored : initial); }
+      if (init?.method !== "PUT") throw new Error("unexpected request");
+      const body = JSON.parse(String(init.body)); writes.push(body.lastKnownRevisionDate);
+      return json({ ...body, id: initial.Id, revisionDate: "2026-07-15T08:02:00.000Z" });
+    });
+    const imported = await provider.sync(account(), { now: OLD_REVISION, localItems: [] });
+    const edit = { ...imported.items[0], deletedAt: undefined, notes: "revived", updatedAt: "2026-07-15T08:01:11.000Z" };
+    const saved = await provider.sync(account(), { now: edit.updatedAt, localItems: [edit] });
+    expect(reads).toEqual(["before", "after"]);
+    expect(writes).toEqual(state === "active" ? [restoredRevision] : []);
+    expect(saved.conflicts).toHaveLength(state === "active" ? 0 : 1);
+  });
+
   it("restores a remotely trashed Cipher before writing a revived local edit", async () => {
     let remote: Record<string, unknown> = { ...(await loginCipher("remote-secret", OLD_REVISION)), DeletedDate: "2026-07-15T08:00:00.000Z" };
     const calls: string[] = [];
@@ -1045,6 +1098,7 @@ describe("Bitwarden provider", () => {
       if (String(input).includes("/sync")) return json({ Profile: { Id: "user" }, Ciphers: [remote] });
       const path = new URL(String(input)).pathname;
       calls.push(`${init?.method} ${path}`);
+      if (path.endsWith("/details")) return json(remote);
       if (path.endsWith("/restore")) {
         remote = { ...remote, DeletedDate: null };
         return json(remote);
@@ -1074,7 +1128,7 @@ describe("Bitwarden provider", () => {
     const result = await provider.sync(account(), { now: "2026-07-15T08:03:00.000Z", localItems: [revived] });
 
     expect(result.conflicts).toEqual([]);
-    expect(calls).toEqual(["PUT /api/ciphers/cipher-1/restore", "PUT /api/ciphers/cipher-1"]);
+    expect(calls).toEqual(["GET /api/ciphers/cipher-1/details", "PUT /api/ciphers/cipher-1/restore", "GET /api/ciphers/cipher-1/details", "PUT /api/ciphers/cipher-1"]);
     expect(result.items.find((item): item is LoginItem => item.kind === "login")).toMatchObject({ password: "revived", deletedAt: undefined });
   });
 

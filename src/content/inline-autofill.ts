@@ -407,6 +407,14 @@ export function installInlineAutofill(handlers: Handlers, rootDocument: Document
       try { return current.target.apply(credential); }
       finally { applying = false; }
     },
+    refreshCandidates() {
+      const current = session;
+      // Expire old choices, including a held picker. Only the same focused
+      // field may query again; a closed menu or an action is never replayed.
+      const retry = current && !current.busy && valid(current) && rootDocument.hasFocus();
+      invalidate();
+      if (retry) void show(current.input);
+    },
     dismiss: invalidate,
     dispose() {
       if (disposed) return;

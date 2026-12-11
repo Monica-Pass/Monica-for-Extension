@@ -76,6 +76,25 @@ describe("inline menu lifecycle and request boundaries", () => {
     expect(query).toHaveBeenCalledTimes(2);
     expect(query.mock.calls[0][0]).not.toBe(query.mock.calls[1][0]);
   });
+  it("refreshes only the still-active field on an item change and rejects the superseded reply", async () => {
+    let release!: (value: InlineAutofillResult) => void;
+    query.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+    input().focus();
+    await vi.waitFor(() => expect(query).toHaveBeenCalledOnce());
+    const old = query.mock.calls[0][0];
+    controller.refreshCandidates();
+    await vi.waitFor(() => expect(host()).toBeTruthy());
+    release(result(old, "obsolete entry"));
+    expect(await controller.fieldContext(old)).toBeUndefined();
+    expect(controller.applyCredential(old, { password: "obsolete" }).ok).toBe(false);
+    expect(shadow!.textContent).not.toContain("obsolete entry");
+    expect(input("password").value).toBe("");
+    expect(fill).not.toHaveBeenCalled();
+    dom.window.document.getElementById("outside")!.focus();
+    controller.refreshCandidates();
+    expect(query).toHaveBeenCalledTimes(2);
+    expect(host()).toBeNull();
+  });
   it("invalidates a pending menu on lock without reopening it after the reply", async () => {
     let release!: (value: InlineAutofillResult) => void;
     query.mockImplementation(() => new Promise(resolve => { release = resolve; }));

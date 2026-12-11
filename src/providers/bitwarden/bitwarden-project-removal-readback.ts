@@ -1,3 +1,4 @@
+import { sameBitwardenRevision } from './bitwarden-revision';
 import type { ProviderAccount, ProviderSourceRecord, VaultItem } from '../../core/model';
 import type { PasswordProjectRemovalRecord } from '../../core/password-project-removal-journal';
 import { bitwardenProjectCipherId } from '../../core/bitwarden-project-removal-local';
@@ -55,7 +56,7 @@ export async function mergeBitwardenProjectRemovalReadback(record: PasswordProje
     if (!row || !['login', 'passkey', 'totp'].includes(row.kind) || row.providerRefs.length !== 1) throw fail();
     const ref = row.providerRefs[0], parentId = bitwardenProjectCipherId(ref.remoteId || ''), raw = rawById.get(parentId);
     if (!raw || ref.providerId !== provider.id || !ref.remoteId || !expectedRemoteIds.has(ref.remoteId) || remoteIds.has(ref.remoteId)
-      || ref.revision !== new Date(String(raw.revisionDate ?? raw.RevisionDate)).toISOString()
+      || !sameBitwardenRevision(ref.revision, raw.revisionDate ?? raw.RevisionDate)
       || row.deletedAt !== (raw.deletedDate || raw.DeletedDate ? new Date(String(raw.deletedDate || raw.DeletedDate)).toISOString() : undefined)
       || row.kind === 'login' && ref.remoteId !== parentId
       || row.kind === 'totp' && ref.remoteId !== `${parentId}#totp`

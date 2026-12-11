@@ -677,13 +677,11 @@ export class BitwardenAttachmentMutationService {
   }
 
   private async syncCipher(session: BitwardenSessionConfig, cipherId: string, signal?: AbortSignal): Promise<SyncedCipher> {
-    const synced = await this.client.sync(session, signal);
-    const ciphers = arrayValue(synced.payload, "Ciphers", "ciphers");
-    const rawCipher = ciphers.map(asRecord).find((candidate) => optionalString(candidate, "Id", "id") === cipherId);
+    const { session: active, payload: rawCipher } = await this.client.getCipherDetails(session, cipherId, signal);
     if (!rawCipher) throw mutationError("bitwarden-cipher-not-found", "Bitwarden Cipher 不存在或已被删除。");
     assertKnownBitwardenCipher(rawCipher);
     revisionDateOf(rawCipher);
-    return { session: synced.session, rawCipher };
+    return { session: active, rawCipher };
   }
 
   private completedUploadResult(
@@ -994,12 +992,6 @@ function toHex(bytes: Uint8Array): string {
 function asRecord(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw mutationError("bitwarden-attachment-metadata-invalid", "Bitwarden 响应结构无效。");
   return value as Record<string, unknown>;
-}
-
-function arrayValue(raw: Record<string, unknown>, ...names: string[]): unknown[] {
-  const found = value(raw, ...names);
-  if (!Array.isArray(found)) throw mutationError("bitwarden-attachment-metadata-invalid", "Bitwarden 同步响应缺少 Cipher 列表。");
-  return found;
 }
 
 function value(raw: Record<string, unknown>, ...names: string[]): unknown {

@@ -83,6 +83,25 @@ describe("device-local selective autofill", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
+  it("revalidates an explicit choice after unrelated writes, but refuses changed credentials, policy and sessions", async () => {
+    const { service, item, other } = await fixture();
+    const send = vi.fn(async () => true);
+    const selected = await service.readAutofillContext(item.id);
+    await service.upsertItem({ ...other, title: "Other edited" });
+    await expect(service.dispatchAutofill(selected, send, item.id)).resolves.toBe(true);
+    const beforePassword = await service.readAutofillContext(item.id);
+    await service.upsertItem({ ...item, password: "replacement" });
+    await expect(service.dispatchAutofill(beforePassword, send, item.id)).rejects.toThrow("填写权限");
+    const beforePolicy = await service.readAutofillContext(item.id);
+    await service.setAutofillSitePolicy({ blockedHosts: ["example.com"], saveBlockedHosts: [] });
+    await expect(service.dispatchAutofill(beforePolicy, send, item.id)).rejects.toThrow("填写权限");
+    const beforeLock = await service.readAutofillContext(item.id);
+    await service.lock();
+    await service.unlock("selective autofill master password");
+    await expect(service.dispatchAutofill(beforeLock, send, item.id)).rejects.toThrow("填写权限");
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
   it("dispatches an authorized fill without blocking lock on an unresponsive page", async () => {
     const { service, item } = await fixture();
     await service.setLockedAutofill(item.id, true);

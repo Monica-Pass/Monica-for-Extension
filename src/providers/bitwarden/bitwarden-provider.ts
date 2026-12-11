@@ -1,3 +1,5 @@
+import { bitwardenRevision, sameBitwardenRevision } from './bitwarden-revision';
+import { bitwardenRemovalSnapshotSha256 } from './bitwarden-project-removal-transaction';
 import type { LoginItem, PendingMutation, ProviderAccount, ProviderMutationReceipt, ProviderReference, ProviderSourceRecord, VaultItem } from "../../core/model";
 import type { ProviderAcknowledgedMutation, ProviderAdapter, ProviderSyncContext, ProviderSyncResult } from "../../core/provider";
 import { BitwardenClient, type BitwardenSessionConfig } from "./bitwarden-client";
@@ -129,6 +131,9 @@ export class BitwardenProvider implements ProviderAdapter {
       const cipherId = stringValue(rawCipher, "Id", "id");
       if (cipherId) rawByCipherId.set(cipherId, rawCipher);
       try {
+        if (!bitwardenRevision(stringValue(rawCipher, "RevisionDate", "revisionDate"))) {
+          throw new Error("Bitwarden 返回了无法验证的 Cipher 修订信息，未更新本地状态。");
+        }
         const ownerKey = cipherOwnerKey(rawCipher, vaultKey, organizations.keys);
         if (!ownerKey) {
           warnings.push(missingOrganizationKeyWarning(rawCipher, cipherId));
@@ -409,7 +414,7 @@ export class BitwardenProvider implements ProviderAdapter {
       for (const deferred of deferredChanges) {
         const remote = findEquivalent(deferred, remotes);
         const reference = providerReference(deferred, account.id);
-        if (remote && reference?.revision && remote.updatedAt !== reference.revision && !sameVaultPayload(deferred, remote)) {
+        if (remote && reference?.revision && !sameBitwardenRevision(remote.updatedAt, reference.revision) && !sameVaultPayload(deferred, remote)) {
           conflicts.push({ itemId: deferred.id, reason: "Bitwarden 在浏览器修改排队期间又修改了同一项目。", local: deferred, remote });
         }
       }
@@ -420,7 +425,7 @@ export class BitwardenProvider implements ProviderAdapter {
       const concurrent = changes.flatMap((local) => {
         const remote = findEquivalent(local, remotes);
         const reference = providerReference(local, account.id);
-        return remote && remote.updatedAt !== reference?.revision && !sameVaultPayload(local, remote) ? [{ local, remote }] : [];
+        return remote && !sameBitwardenRevision(remote.updatedAt, reference?.revision) && !sameVaultPayload(local, remote) ? [{ local, remote }] : [];
       });
       if (concurrent.length) {
         for (const entry of concurrent) conflicts.push({ itemId: entry.local.id, reason: "浏览器和 Bitwarden 在上次同步后都修改了此项目。", local: entry.local, remote: entry.remote });
@@ -645,11 +650,21 @@ export class BitwardenProvider implements ProviderAdapter {
     raw: Record<string, unknown>,
     signal?: AbortSignal
   ): Promise<{ session: BitwardenSessionConfig; raw: Record<string, unknown> }> {
-    const restored = await this.client.restoreCipher(session, cipherId, signal);
-    // A 200 with an empty body is a valid restore acknowledgement on some server builds, so fall
-    // back to the synced Cipher with its trash markers cleared rather than failing the write.
-    const payload = stringValue(restored.payload, "Id", "id") ? restored.payload : { ...raw, DeletedDate: null, deletedDate: null };
-    return { session: restored.session, raw: payload };
+    // Compare two reads of the same detail representation. The restore response may
+    // be empty or omit fields, and restore itself has no revision precondition.
+    const before = await this.client.getCipherDetails(session, cipherId, signal);
+    if (!before.payload || !stringValue(before.payload, "DeletedDate", "deletedDate")
+      || !sameBitwardenRevision(stringValue(before.payload, "RevisionDate", "revisionDate"), stringValue(raw, "RevisionDate", "revisionDate"))) {
+      throw new Error("Bitwarden 还原前项目已变化，已保留待同步操作，请重新同步检查。");
+    }
+    const fingerprint = await bitwardenRemovalSnapshotSha256(before.payload);
+    const restored = await this.client.restoreCipher(before.session, cipherId, signal);
+    const confirmed = await this.client.getCipherDetails(restored.session, cipherId, signal);
+    if (!confirmed.payload || stringValue(confirmed.payload, "DeletedDate", "deletedDate")
+      || fingerprint !== await bitwardenRemovalSnapshotSha256(confirmed.payload)) {
+      throw new Error("Bitwarden 还原后未确认项目内容，已保留待同步操作，请重新同步检查。");
+    }
+    return { session: confirmed.session, raw: confirmed.payload };
   }
 
   private async createWithSession(session: BitwardenSessionConfig, providerId: string, item: VaultItem, signal?: AbortSignal, userId?: string, accountConfig?: Record<string, unknown>): Promise<{ session: BitwardenSessionConfig; item: VaultItem; items: VaultItem[]; raw: Record<string, unknown> }> {
@@ -813,7 +828,7 @@ function prepareBitwardenCustomFieldMigration(
   const forcedItemIds = new Set<string>();
   const requestedMutations: NonNullable<ProviderSyncResult["requestedMutations"]> = [];
   if (!local || !remote || local.bitwardenCustomFieldsVersion === 1) return { locals, forcedItemIds, requestedMutations };
-  if (providerReference(local, providerId)?.revision !== remote.updatedAt) return { locals, forcedItemIds, requestedMutations };
+  if (!sameBitwardenRevision(providerReference(local, providerId)?.revision, remote.updatedAt)) return { locals, forcedItemIds, requestedMutations };
 
   const migration = mergeBitwardenCustomFieldOccurrences(remote.customFields, local.customFields);
   const mustQueue = migration.needsUpload && pendingByItemId !== undefined && !pendingByItemId.has(local.id);
@@ -1098,10 +1113,10 @@ async function bitwardenFolderNames(payload: Record<string, unknown>, key: Bitwa
 
 function requireBitwardenMutationRevision(response: Record<string, unknown>, previousRevision: string | undefined, operation: string): string {
   const revision = stringValue(response, "RevisionDate", "revisionDate");
-  if (!revision || !Number.isFinite(Date.parse(revision))) {
+  if (!bitwardenRevision(revision)) {
     throw new Error(`Bitwarden ${operation}响应缺少可验证的新修订。`);
   }
-  if (previousRevision && revision === previousRevision) {
+  if (previousRevision && sameBitwardenRevision(revision, previousRevision)) {
     throw new Error(`Bitwarden ${operation}响应仍是旧修订，未确认远端写入。`);
   }
   return revision;

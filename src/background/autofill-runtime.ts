@@ -25,7 +25,7 @@ interface Dependencies {
     afterRuntimeRequest: CommandEffects["afterRuntimeRequest"];
     autofillBlocked: AutofillPolicyRuntime["autofillBlocked"];
     dismissInlineMenus: CommandEffects["dismissInlineMenus"];
-    service: Pick<import("../security/secure-vault-service").SecureVaultService, "addAutofillBlockedFieldSignature" | "consumeHotp" | "dispatchAutofill" | "getAutofillSitePolicy" | "getItem" | "isAutofillFieldSignatureBlocked" | "listAutofillBlockedFieldSignatures" | "listItems" | "listLoginSummaries" | "readAutofillContext" | "readPasskeyContext" | "removeAutofillBlockedFieldSignature" | "setAutofillSitePolicy" | "status">;
+    service: Pick<import("../security/secure-vault-service").SecureVaultService, "addAutofillBlockedFieldSignature" | "consumeHotp" | "dispatchAutofill" | "getAutofillSitePolicy" | "getItem" | "isAutofillFieldSignatureBlocked" | "listAutofillBlockedFieldSignatures" | "listItems" | "listLoginSummaries" | "readAutofillContext" | "readInlineSuggestions" | "readPasskeyContext" | "removeAutofillBlockedFieldSignature" | "setAutofillSitePolicy" | "status">;
 }
 export type AutofillRuntimeRequest = Extract<ExtensionRequest, {
     type: "AUTOFILL_INLINE_QUERY" | "AUTOFILL_INLINE_FILL" | "AUTOFILL_INLINE_OPEN" | "VAULT_MATCH_LOGINS" | "VAULT_LIST_LOGIN_SUMMARIES" | "VAULT_LOGIN_SECRET" | "VAULT_MATCH_PASSKEYS" | "VAULT_FILL_LOGIN" | "VAULT_LIST_WALLET_ITEMS" | "VAULT_FILL_WALLET" | "AUTOFILL_SITE_POLICY_GET" | "AUTOFILL_SITE_POLICY_SET" | "AUTOFILL_FIELD_POLICY_LIST" | "AUTOFILL_FIELD_POLICY_STATUS" | "AUTOFILL_FIELD_POLICY_SET_CURRENT" | "AUTOFILL_FIELD_POLICY_REMOVE";
@@ -85,21 +85,22 @@ export function createAutofillRuntime(deps: Dependencies) {
         const status = await deps.service.status();
         if (status === "uninitialized")
             return { sessionId, enabled: true, status, candidates: [], total: 0 };
-        const context = await deps.service.readAutofillContext();
-        const blocked = isAutofillBlocked(target.url, { blockedHosts: context.blockedHosts, saveBlockedHosts: [] }) || context.blockedFieldSignatures.includes(field.signature);
-        const matches = blocked ? [] : matchingLogins(context.items.filter(isLoginItem), target.url)
-            .filter(item => field.role !== "totp" || !context.locked && toMatchSummary(item).hasTotp);
-        const result: InlineAutofillResult = {
-            sessionId, enabled: !blocked, status: context.locked ? "locked" : "unlocked", total: matches.length,
-            candidates: matches.slice(0, INLINE_SUGGESTION_LIMIT).map(item => ({
-                id: item.id, title: item.title.slice(0, 160), username: item.username.slice(0, 160),
-                ...(context.credentialIdentities[item.id] ? { credentialIdentity: context.credentialIdentities[item.id] } : {}),
-                hasTotp: !context.locked && toMatchSummary(item).hasTotp, allowLockedAutofill: context.allowedIds.includes(item.id)
-            }))
-        };
-        if (!await readInlineAutofillEnabled())
-            result.enabled = false;
-        return deps.service.dispatchAutofill(context, () => Promise.resolve(result));
+        return deps.service.readInlineSuggestions(async context => {
+            const blocked = isAutofillBlocked(target.url, { blockedHosts: context.blockedHosts, saveBlockedHosts: [] }) || context.blockedFieldSignatures.includes(field.signature);
+            const matches = blocked ? [] : matchingLogins(context.items.filter(isLoginItem), target.url)
+                .filter(item => field.role !== "totp" || !context.locked && toMatchSummary(item).hasTotp);
+            const result: InlineAutofillResult = {
+                sessionId, enabled: !blocked, status: context.locked ? "locked" : "unlocked", total: matches.length,
+                candidates: matches.slice(0, INLINE_SUGGESTION_LIMIT).map(item => ({
+                    id: item.id, title: item.title.slice(0, 160), username: item.username.slice(0, 160),
+                    ...(context.credentialIdentities[item.id] ? { credentialIdentity: context.credentialIdentities[item.id] } : {}),
+                    hasTotp: !context.locked && toMatchSummary(item).hasTotp, allowLockedAutofill: context.allowedIds.includes(item.id)
+                }))
+            };
+            if (!await readInlineAutofillEnabled())
+                result.enabled = false;
+            return result;
+        });
     }
     async function fillLogin(itemId: string, tabId: number, frameId?: number, documentId?: string, expectedOrigin?: string, inlineSessionId?: string) {
         if (inlineSessionId && !await readInlineAutofillEnabled())
@@ -122,7 +123,7 @@ export function createAutofillRuntime(deps: Dependencies) {
             sessionId: inlineSessionId,
             expectedOrigin: target.origin,
             credential: inlineSessionId && field?.role === "totp" ? { totpCode: otp?.code } : { username: item.username, password: item.password, totpCode: otp?.code, customFields: websiteAutofillFields(item.customFields) }
-        }, { documentId: target.documentId }))) as {
+        }, { documentId: target.documentId }), inlineSessionId ? itemId : undefined)) as {
             ok?: boolean;
             error?: string;
             filledUsername?: boolean;

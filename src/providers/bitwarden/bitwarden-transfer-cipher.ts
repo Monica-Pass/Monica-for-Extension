@@ -36,7 +36,7 @@ const rawNumber = (value: unknown) => (JSON as typeof JSON & { isRawJSON?: (valu
 
 /** Canonicalize only known schema names; opaque keys, numeric lexemes and
  * array ordering remain data. Reject alias collisions instead of picking one. */
-function canonical(value: unknown, shape = 'root', depth = 0, budget = { nodes: 0 }): unknown {
+function canonical(value: unknown, shape = 'root', depth = 0, budget = { nodes: 0, equivalentAliases: false }): unknown {
   if (++budget.nodes > MAX_NODES || depth > 64) throw invalid();
   if (rawNumber(value)) return value;
   if (Array.isArray(value)) return value.map(row => canonical(row, shape, depth + 1, budget));
@@ -45,10 +45,13 @@ function canonical(value: unknown, shape = 'root', depth = 0, budget = { nodes: 
   for (const [name, child] of Object.entries(value)) {
     const candidate = name[0].toLowerCase() + name.slice(1);
     const key = known[shape]?.has(candidate) ? candidate : name;
-    if (Object.prototype.hasOwnProperty.call(result, key)) throw invalid();
-    result[key] = canonical(child, known[shape]?.has(key) && known[key] ? key : '', depth + 1, budget);
+    const duplicate = Object.prototype.hasOwnProperty.call(result, key);
+    if (duplicate && !budget.equivalentAliases) throw invalid();
+    const normalized = canonical(child, known[shape]?.has(key) && known[key] ? key : '', depth + 1, budget);
+    if (duplicate && JSON.stringify(result[key]) !== JSON.stringify(normalized)) throw invalid();
+    result[key] = normalized;
   }
-  return result;
+  return budget.equivalentAliases ? Object.fromEntries(Object.keys(result).sort().map(key => [key, result[key]])) : result;
 }
 
 /** Unknown encrypted fields are authenticated and re-encrypted too. Merely
@@ -104,6 +107,12 @@ export interface BitwardenTransferCipher {
  * committing a prepared payload; API casing and expiring file URLs are not edits. */
 export function bitwardenTransferSourceSha256(raw: Record<string, unknown>): Promise<string> {
   return bitwardenRemovalSnapshotSha256(object(canonical(raw)));
+}
+
+/** A saved write projection can contain both request and response casing. Only
+ * this read-only comparison coalesces aliases, and only when their values agree. */
+export function bitwardenProjectionBodySha256(raw: Record<string, unknown>): Promise<string> {
+  return bitwardenRemovalSnapshotSha256(object(canonical(raw, 'root', 0, { nodes: 0, equivalentAliases: true })));
 }
 
 /** A complete native Cipher, including all FIDO2 siblings, OTP, history and

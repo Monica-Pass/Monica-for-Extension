@@ -1,4 +1,7 @@
 {
+  "Bitwarden 还原前项目已变化，已保留待同步操作，请重新同步检查。": "El elemento de Bitwarden cambió antes de la restauración. La edición sigue pendiente. Sincroniza de nuevo para revisarla.",
+  "Bitwarden 还原后未确认项目内容，已保留待同步操作，请重新同步检查。": "No se pudo verificar el elemento restaurado de Bitwarden. La edición sigue pendiente. Sincroniza de nuevo para revisarla.",
+  "Bitwarden 文件夹响应的标识或修订无效。": "Bitwarden devolvió un identificador de carpeta o una revisión no válidos.",
   "Bitwarden 无法保留此 Passkey 的 PRF、credBlob 或 largeBlob 材料，请保留在当前密码库。": "Bitwarden no puede conservar el material PRF, credBlob o largeBlob de esta passkey. Manténgala en la bóveda actual.",
   "Passkey 扩展材料不受支持，仅可安全查看。": "El material de extensión de esta passkey no es compatible y solo se puede consultar.",
   "不能移除 Passkey 扩展材料。": "No se puede eliminar el material de extensión de la passkey.",

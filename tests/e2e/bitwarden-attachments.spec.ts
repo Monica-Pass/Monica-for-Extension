@@ -42,6 +42,7 @@ interface AttachmentServer {
   deleteFailuresRemaining: number;
   uploadedCount: number;
   initialBytes: Uint8Array;
+  editNotes(notes: string): Promise<void>;
   routeBitwarden(route: Route): Promise<void>;
   routeObjects(route: Route): Promise<void>;
 }
@@ -67,6 +68,7 @@ test("Bitwarden attachments are manager-only, encrypted end-to-end, and recover 
     const extensionId = new URL(worker.url()).host;
     const manager = await context.newPage();
     await manager.goto(`chrome-extension://${extensionId}/index.html`);
+    await manager.evaluate(() => chrome.storage.local.set({ 'monica.sync.preferences.v1': { enabled: false } }));
     const setup = await sendRuntime(manager, { type: "VAULT_SETUP", masterPassword: VAULT_PASSWORD });
     expect(setup, setup.error).toMatchObject({ ok: true });
     await manager.reload();
@@ -110,10 +112,25 @@ test("Bitwarden attachments are manager-only, encrypted end-to-end, and recover 
     await dialog.getByRole("button", { name: "下载 initial.txt" }).click();
     expect(await downloadBytes(await initialDownload)).toEqual(Buffer.from(server.initialBytes));
 
+    // A second client edits the body while this client still has the old revision.
+    // A verified attachment upload must not acknowledge the unseen body edit.
+    const readItem = async () => {
+      const res = await sendRuntime<{ notes: string; providerRefs: { revision: string }[] }>(manager, { type: "VAULT_GET_ITEM", itemId: item!.id });
+      expect(res, res.error).toMatchObject({ ok: true });
+      return res.data!;
+    };
+    const original = await readItem();
+    const remoteNotes = "Edited on a second fixture client";
+    await server.editNotes(remoteNotes);
     const addChooser = manager.waitForEvent("filechooser");
     await dialog.getByRole("button", { name: "添加附件" }).click();
     await (await addChooser).setFiles({ name: "new.txt", mimeType: "text/plain", buffer: Buffer.from("new attachment") });
     await expect(dialog.getByText("new.txt", { exact: true })).toBeVisible();
+    const afterUpload = await readItem();
+    expect(afterUpload.notes === remoteNotes || afterUpload.providerRefs[0].revision === original.providerRefs[0].revision).toBe(true);
+    const refresh = await sendRuntime(manager, { type: "PROVIDER_SYNC", providerId });
+    expect(refresh, refresh.error).toMatchObject({ ok: true, data: { conflicts: 0 } });
+    expect((await readItem()).notes).toBe(remoteNotes);
 
     const newRow = dialog.locator(".provider-attachment-row").filter({ hasText: "new.txt" });
     const newDownload = manager.waitForEvent("download");
@@ -195,6 +212,10 @@ async function createAttachmentServer(): Promise<AttachmentServer> {
     bodies: new Map([["initial-attachment", encryptedBody]]),
     deleteFailuresRemaining: 0,
     uploadedCount: 0,
+    async editNotes(notes) {
+      this.cipher.notes = await encryptBitwardenString(notes, vaultKey);
+      this.cipher.revisionDate = nextRevision(this.cipher);
+    },
     initialBytes,
     async routeBitwarden(route) {
       const request = route.request();
@@ -203,6 +224,7 @@ async function createAttachmentServer(): Promise<AttachmentServer> {
       if (url.pathname === "/identity/connect/token") {
         return jsonRoute(route, { access_token: "e2e-access-token", refresh_token: "e2e-refresh-token", expires_in: 3600, Key: protectedVaultKey });
       }
+      if (url.pathname === "/api/ciphers/cipher-attachments/details") return jsonRoute(route, structuredClone(this.cipher));
       if (url.pathname === "/api/sync") return jsonRoute(route, { Profile: { Id: "e2e-user" }, Ciphers: [structuredClone(this.cipher)] });
       if (url.pathname === "/api/ciphers/cipher-attachments/attachment/v2" && request.method() === "POST") {
         const body = request.postDataJSON() as Record<string, unknown>;

@@ -1,3 +1,4 @@
+import { bitwardenRevision } from './bitwarden-revision';
 import { base64ToBytes, bytesToBase64 } from "../../security/encoding";
 import { ProviderTransportError, providerHttpError, resilientFetch, type ProviderResponseConsumer, type ProviderTransportPolicy } from "../provider-transport";
 import { readBoundedResponseText } from "../bounded-body";
@@ -298,7 +299,7 @@ export class BitwardenClient {
       if (response.status === 404) return null;
       const payload = await this.responseJson(response, this.limits().maxVaultResponseBytes, "Bitwarden 项目响应", requestSignal);
       if (!response.ok) throw bitwardenHttpError("读取 Bitwarden 项目失败", response, payload);
-      if (stringValue(payload, "Id", "id") !== cipherId || !stringValue(payload, "RevisionDate", "revisionDate")) throw new Error("Bitwarden 项目响应的标识或修订无效。");
+      if (stringValue(payload, "Id", "id") !== cipherId || !bitwardenRevision(stringValue(payload, "RevisionDate", "revisionDate"))) throw new Error("Bitwarden 项目响应的标识或修订无效。");
       return payload;
     });
   }
@@ -393,6 +394,19 @@ export class BitwardenClient {
 
   listFolders(session: BitwardenSessionConfig, signal?: AbortSignal): Promise<{ session: BitwardenSessionConfig; payload: Record<string, unknown> }> {
     return this.authorizedJson(session, "/folders", { method: "GET", signal }, "读取 Bitwarden 文件夹失败");
+  }
+
+  getFolder(session: BitwardenSessionConfig, folderId: string, signal?: AbortSignal): Promise<{ session: BitwardenSessionConfig; payload: Record<string, unknown> | null }> {
+    assertPathId(folderId, "文件夹");
+    return this.authorizedRequest(session, '/folders/' + encodeURIComponent(folderId), { method: "GET", signal }, "读取 Bitwarden 文件夹失败", async (response, requestSignal) => {
+      if (response.status === 404) return null;
+      const payload = await this.responseJson(response, this.limits().maxVaultResponseBytes, "Bitwarden 文件夹响应", requestSignal);
+      if (!response.ok) throw bitwardenHttpError("读取 Bitwarden 文件夹失败", response, payload);
+      if (stringValue(payload, "Id", "id") !== folderId || !bitwardenRevision(stringValue(payload, "RevisionDate", "revisionDate"))) {
+        throw new Error("Bitwarden 文件夹响应的标识或修订无效。");
+      }
+      return payload;
+    });
   }
 
   createFolder(session: BitwardenSessionConfig, payload: BitwardenFolderRequest, signal?: AbortSignal): Promise<{ session: BitwardenSessionConfig; payload: Record<string, unknown> }> {

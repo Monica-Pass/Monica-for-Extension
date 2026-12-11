@@ -24,7 +24,7 @@ const inlineAutofill = installInlineAutofill({
   openPicker: sessionId => sendRuntime({ type: "AUTOFILL_PICKER_OPEN", sessionId })
 });
 
-chrome.runtime.onMessage.addListener((message: { type?: string; credential?: FillCredentialInput; context?: SavePromptContext | null; wallet?: WalletFillPayload; expectedOrigin?: string; candidateId?: string; sessionId?: string }, sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((message: { type?: string; reason?: string; credential?: FillCredentialInput; context?: SavePromptContext | null; wallet?: WalletFillPayload; expectedOrigin?: string; candidateId?: string; sessionId?: string }, sender, sendResponse) => {
   if (sender.id !== chrome.runtime.id || !sender.url?.startsWith(chrome.runtime.getURL("")) || sender.tab !== undefined) return false;
   if (message?.type === "MONICA_INLINE_HOLD" && message.sessionId) {
     sendResponse({ ok: inlineAutofill.holdForPicker(message.sessionId) });
@@ -45,7 +45,8 @@ chrome.runtime.onMessage.addListener((message: { type?: string; credential?: Fil
     return false;
   }
   if (message?.type === "MONICA_INLINE_INVALIDATE") {
-    inlineAutofill.dismiss();
+    if (message.reason === "items-changed") inlineAutofill.refreshCandidates();
+    else inlineAutofill.dismiss();
     return false;
   }
   if (message?.type === "MONICA_INLINE_GET_FIELD_CONTEXT" && message.sessionId) {

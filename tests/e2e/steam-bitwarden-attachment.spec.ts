@@ -31,6 +31,7 @@ test('Bitwarden standard maFile recovers after download failure and generates St
       const json = (value: unknown) => route.fulfill({ contentType: 'application/json', body: JSON.stringify(value) });
       if (url.pathname === '/identity/accounts/prelogin/password') return json({ Kdf: 0, KdfIterations: 10_000 });
       if (url.pathname === '/identity/connect/token') return json({ access_token: 'synthetic', refresh_token: 'synthetic', expires_in: 3600, Key: protectedKey });
+      if (url.pathname === '/api/ciphers/steam-cipher/details') return json(fixture.payload.Ciphers[0]);
       if (url.pathname === '/api/sync') return json(fixture.payload);
       if (url.pathname === '/api/accounts/revision-date') return json(Date.parse('2026-10-10T00:00:00.000Z'));
       if (url.pathname === '/api/ciphers/steam-cipher/attachment/steam-attachment') return json({ ...fixture.descriptor, Url: 'https://objects.example.test/steam' });

@@ -1,3 +1,5 @@
+import { bitwardenRevision } from '../providers/bitwarden/bitwarden-revision';
+import { canAcknowledgeBitwardenMetadata, type BitwardenMetadataField } from '../providers/bitwarden/bitwarden-metadata-projection';
 import { createAttachmentRuntime, unsupportedAttachmentProvider } from './attachment-runtime';
 import type { BitwardenAttachmentContext } from './bitwarden-attachment-context';
 import { assertManagerPage } from './request-access';
@@ -28,7 +30,7 @@ interface Dependencies {
     completeBitwardenWebAuthn: IdentityFlowRuntime["completeBitwardenWebAuthn"];
     loginBitwardenWithSso: IdentityFlowRuntime["loginBitwardenWithSso"];
     providerSync: Pick<ReturnType<typeof createProviderSyncRuntime>, "activity">;
-    service: Pick<import("../security/secure-vault-service").SecureVaultService, "applyProviderSync" | "getItem" | "getProvider" | "readState" | "upsertProvider">;
+    service: Pick<import("../security/secure-vault-service").SecureVaultService, "applyBitwardenMetadata" | "readBitwardenSyncProbe" | "getItem" | "getProvider" | "upsertProvider">;
 }
 export type BitwardenRuntimeRequest = Extract<ExtensionRequest, {
     type: "BITWARDEN_LOGIN" | "BITWARDEN_LOGOUT" | "BITWARDEN_SEND_EMAIL_CODE" | "BITWARDEN_FOLDER_LIST" | "BITWARDEN_FOLDER_CREATE" | "BITWARDEN_FOLDER_RENAME" | "BITWARDEN_FOLDER_DELETE" | "BITWARDEN_CIPHER_MOVE_FOLDER" | "BITWARDEN_COLLECTION_LIST" | "BITWARDEN_CIPHER_MOVE_COLLECTIONS";
@@ -39,7 +41,7 @@ export function createBitwardenRuntime(deps: Dependencies) {
     const bitwardenFolders = new BitwardenFolderService(bitwardenClient);
     const bitwardenCollections = new BitwardenCollectionService(bitwardenClient);
     const bitwardenAttachmentDownloads = new BitwardenAttachmentDownloadService();
-    const bitwardenTransferAttachmentSource = new BitwardenTransferAttachmentSource(bitwardenAttachmentDownloads, loadBitwardenTransferAttachmentContext, persistBitwardenSession);
+    const bitwardenTransferAttachmentSource = new BitwardenTransferAttachmentSource(bitwardenAttachmentDownloads, loadBitwardenAttachmentContext, persistBitwardenSession);
     const bitwardenAttachmentMutations = new BitwardenAttachmentMutationService();
     async function requireBitwardenAccountRecord(providerId: string): Promise<ProviderAccount> {
         const account = await deps.service.getProvider(providerId);
@@ -52,69 +54,89 @@ export function createBitwardenRuntime(deps: Dependencies) {
      * the authoritative Cipher projection to every local sibling (including Passkey children) while
      * keeping raw encrypted fields in the source envelope. No raw Cipher is returned to runtime pages.
      */
-    async function acknowledgeBitwardenCipherProjection(account: ProviderAccount, session: BitwardenSessionConfig, rawCiphers: Record<string, unknown>[], requiredItemId?: string): Promise<void> {
+    async function acknowledgeBitwardenCipherProjection(account: ProviderAccount, rawCiphers: Record<string, unknown>[], probe: BitwardenAttachmentContext["metadataProbe"], field: BitwardenMetadataField, requiredItemId?: string, clearedFolderId?: string): Promise<void> {
         if (account.kind !== "bitwarden")
             throw new BitwardenFolderError("folder-provider-not-found", "Bitwarden 密码源不存在。");
-        const state = await deps.service.readState();
-        const scoped = state.items.filter((item) => item.providerRefs.some((reference) => reference.providerId === account.id));
-        const hasBaseline = scoped.some((item) => Boolean(item.providerRefs.find((reference) => reference.providerId === account.id)?.revision));
-        if (!rawCiphers.length && hasBaseline)
-            throw new BitwardenFolderError("sync-empty-protected", "Bitwarden 返回空密码库，未更新本地文件夹路由。");
-        const rawByCipherId = new Map<string, Record<string, unknown>>();
-        for (const raw of rawCiphers) {
-            const cipherId = bitwardenStringValue(raw, "Id", "id");
-            const revision = bitwardenStringValue(raw, "RevisionDate", "revisionDate");
-            if (!cipherId || !revision || !Number.isFinite(Date.parse(revision))) {
-                throw new BitwardenFolderError("cipher-projection-invalid", "Bitwarden 返回了无法验证的 Cipher 修订信息，未更新本地状态。");
+        if (!probe) return; // A normal sync must reconcile pending work before installing a new baseline.
+        await deps.service.applyBitwardenMetadata(account, probe, async state => {
+            const scoped = state.items.filter((item) => item.providerRefs.some((reference) => reference.providerId === account.id));
+            const hasBaseline = scoped.some((item) => Boolean(item.providerRefs.find((reference) => reference.providerId === account.id)?.revision));
+            if (!rawCiphers.length && hasBaseline)
+                throw new BitwardenFolderError("sync-empty-protected", "Bitwarden 返回空密码库，未更新本地文件夹路由。");
+            const affected = clearedFolderId ? new Set(scoped.flatMap(item => item.providerRefs
+                .filter(ref => ref.providerId === account.id && ref.remoteFolderId === clearedFolderId)
+                .map(ref => bitwardenProjectCipherId(ref.remoteId || '')))) : undefined;
+            const rawByCipherId = new Map<string, Record<string, unknown>>();
+            for (const raw of rawCiphers) {
+                const cipherId = bitwardenStringValue(raw, "Id", "id");
+                const revision = bitwardenStringValue(raw, "RevisionDate", "revisionDate");
+                if (!cipherId || !revision || !bitwardenRevision(revision)) {
+                    throw new BitwardenFolderError("cipher-projection-invalid", "Bitwarden 返回了无法验证的 Cipher 修订信息，未更新本地状态。");
+                }
+                if (!affected || affected.has(cipherId)) rawByCipherId.set(cipherId, raw);
             }
-            rawByCipherId.set(cipherId, raw);
-        }
-        let requiredFound = requiredItemId === undefined;
-        const patchedItems = state.items.map((candidate) => {
-            const reference = candidate.providerRefs.find((entry) => entry.providerId === account.id);
-            if (!reference)
-                return candidate;
-            const cipherId = bitwardenProjectCipherId(reference.remoteId || '');
-            const raw = rawByCipherId.get(cipherId);
-            if (!raw)
-                return candidate;
-            if (candidate.id === requiredItemId)
-                requiredFound = true;
-            const revision = bitwardenStringValue(raw, "RevisionDate", "revisionDate");
-            const folderId = bitwardenStringValue(raw, "FolderId", "folderId");
-            const collectionIds = bitwardenStringArrayValue(raw, "CollectionIds", "collectionIds");
-            const organizationId = bitwardenStringValue(raw, "OrganizationId", "organizationId");
-            const updatedReference = {
-                ...reference,
-                revision,
-                remoteFolderId: folderId || undefined
-            };
-            if (organizationId)
-                updatedReference.remoteCollectionIds = collectionIds || [];
-            else
-                delete updatedReference.remoteCollectionIds;
-            return {
-                ...candidate,
-                updatedAt: revision,
-                providerRefs: [...candidate.providerRefs.filter((entry) => entry.providerId !== account.id), updatedReference]
-            } as VaultItem;
+            if (affected && !rawByCipherId.size) return;
+            const revisions = new Map<string, (string | undefined)[]>();
+            for (const item of scoped) {
+                for (const ref of item.providerRefs) {
+                    if (ref.providerId !== account.id) continue;
+                    const id = bitwardenProjectCipherId(ref.remoteId || '');
+                    if (!rawByCipherId.has(id)) continue;
+                    const group = revisions.get(id);
+                    if (group) group.push(ref.revision);
+                    else revisions.set(id, [ref.revision]);
+                }
+            }
+            const sources = new Map(state.sourceRecords.filter(row => row.providerId === account.id && rawByCipherId.has(row.remoteId)).map(row => [row.remoteId, row]));
+            for (const [id, raw] of rawByCipherId) {
+                if (!await canAcknowledgeBitwardenMetadata(sources.get(id), raw, revisions.get(id) || [], field)) return;
+            }
+            let requiredFound = requiredItemId === undefined;
+            const patchedItems = state.items.map((candidate) => {
+                const reference = candidate.providerRefs.find((entry) => entry.providerId === account.id);
+                if (!reference)
+                    return candidate;
+                const cipherId = bitwardenProjectCipherId(reference.remoteId || '');
+                const raw = rawByCipherId.get(cipherId);
+                if (!raw)
+                    return candidate;
+                if (candidate.id === requiredItemId)
+                    requiredFound = true;
+                const revision = bitwardenRevision(bitwardenStringValue(raw, "RevisionDate", "revisionDate"))!;
+                const folderId = bitwardenStringValue(raw, "FolderId", "folderId");
+                const collectionIds = bitwardenStringArrayValue(raw, "CollectionIds", "collectionIds");
+                const organizationId = bitwardenStringValue(raw, "OrganizationId", "organizationId");
+                const updatedReference = {
+                    ...reference,
+                    revision,
+                    remoteFolderId: folderId || undefined
+                };
+                if (organizationId)
+                    updatedReference.remoteCollectionIds = collectionIds || [];
+                else
+                    delete updatedReference.remoteCollectionIds;
+                return {
+                    ...candidate,
+                    updatedAt: revision,
+                    providerRefs: [...candidate.providerRefs.filter((entry) => entry.providerId !== account.id), updatedReference]
+                } as VaultItem;
+            });
+            if (!requiredFound)
+                throw new BitwardenFolderError("cipher-target-not-found", "移动完成后找不到本地项目，已停止更新本地状态。");
+            const newRecords = await Promise.all([...rawByCipherId.entries()].map(async ([cipherId, raw]) => createSourceRecord({
+                providerId: account.id,
+                remoteId: cipherId,
+                revision: bitwardenStringValue(raw, "RevisionDate", "revisionDate"),
+                format: "bitwarden-cipher",
+                encoding: "json",
+                payload: JSON.stringify(raw)
+            })));
+            const sourceRecords = [
+                ...state.sourceRecords.filter((record) => !(record.providerId === account.id && rawByCipherId.has(record.remoteId))),
+                ...newRecords
+            ];
+            return { items: patchedItems, sourceRecords };
         });
-        if (!requiredFound)
-            throw new BitwardenFolderError("cipher-target-not-found", "移动完成后找不到本地项目，已停止更新本地状态。");
-        const newRecords = await Promise.all([...rawByCipherId.entries()].map(async ([cipherId, raw]) => createSourceRecord({
-            providerId: account.id,
-            remoteId: cipherId,
-            revision: bitwardenStringValue(raw, "RevisionDate", "revisionDate"),
-            format: "bitwarden-cipher",
-            encoding: "json",
-            payload: JSON.stringify(raw)
-        })));
-        const sourceRecords = [
-            ...state.sourceRecords.filter((record) => !(record.providerId === account.id && rawByCipherId.has(record.remoteId))),
-            ...newRecords
-        ];
-        await deps.service.applyProviderSync(account.id, patchedItems, { config: { ...account.config, ...session }, lastSyncAt: new Date().toISOString(), lastError: undefined }, [], sourceRecords, state.items, [], [], false, [], { expectedAccount: account });
-        account.config = { ...account.config, ...session };
     }
     function publicBitwardenFolderMutationResult(result: BitwardenFolderMutationResult): BitwardenFolderMutationResult {
         const { rawCipher: _rawCipher, ...publicResult } = result;
@@ -124,47 +146,25 @@ export function createBitwardenRuntime(deps: Dependencies) {
         const { rawCipher: _rawCipher, ...publicResult } = result;
         return publicResult;
     }
-    async function loadBitwardenAttachmentContext(account: ProviderAccount, item: VaultItem): Promise<BitwardenAttachmentContext> {
+    async function loadBitwardenAttachmentContext(account: ProviderAccount, item: VaultItem, forMutation = false): Promise<BitwardenAttachmentContext> {
         if (account.kind !== "bitwarden")
             throw unsupportedAttachmentProvider(account.kind);
-        const session = readBitwardenSession(account);
-        const cipherId = bitwardenCipherIdForItem(account.id, item);
-        const synced = await bitwardenClient.sync(session);
-        const ciphers = bitwardenRecordArray(synced.payload, "Ciphers", "ciphers");
-        const rawCipher = ciphers.find((candidate) => bitwardenStringValue(candidate, "Id", "id") === cipherId);
-        if (!rawCipher)
-            throw new ProviderAttachmentError("attachment-target-not-found", "Bitwarden 项目不存在或已被删除，请先同步密码源。");
-        const vaultKey = bitwardenClient.vaultKey(synced.session);
-        try {
-            const organizations = await resolveBitwardenOrganizationKeys(synced.payload, vaultKey);
-            return {
-                providerId: account.id,
-                itemId: item.id,
-                session: synced.session,
-                rawCipher,
-                organizationKeys: organizations.keys
-            };
-        }
-        finally {
-            clearBitwardenSymmetricKey(vaultKey);
-        }
-    }
-    async function loadBitwardenTransferAttachmentContext(account: ProviderAccount, item: VaultItem): Promise<BitwardenAttachmentContext> {
         const current = await deps.service.getProvider(account.id);
         if (!current?.enabled || !sameProviderBinding(current, account))
             throw new Error('Bitwarden 传输来源连接已变化。');
         // Personal attachments need one Cipher, not a full vault download per file.
+        const metadataProbe = forMutation ? await deps.service.readBitwardenSyncProbe(current) : undefined;
         const detail = await bitwardenClient.getCipherDetails(readBitwardenSession(current), bitwardenCipherIdForItem(account.id, item));
         if (!detail.payload)
-            throw new Error('Bitwarden 来源项目不存在或已删除。');
+            throw new ProviderAttachmentError("attachment-target-not-found", "Bitwarden 项目不存在或已被删除，请先同步密码源。");
         if (!bitwardenStringValue(detail.payload, 'OrganizationId', 'organizationId')) {
-            return { providerId: account.id, itemId: item.id, session: detail.session, rawCipher: detail.payload, organizationKeys: new Map() };
+            return { metadataProbe, providerId: account.id, itemId: item.id, session: detail.session, rawCipher: detail.payload, organizationKeys: new Map() };
         }
         const synced = await bitwardenClient.sync(detail.session);
         const vaultKey = bitwardenClient.vaultKey(synced.session);
         try {
             const organizations = await resolveBitwardenOrganizationKeys(synced.payload, vaultKey);
-            return { providerId: account.id, itemId: item.id, session: synced.session, rawCipher: detail.payload, organizationKeys: organizations.keys };
+            return { metadataProbe, providerId: account.id, itemId: item.id, session: synced.session, rawCipher: detail.payload, organizationKeys: organizations.keys };
         }
         finally {
             clearBitwardenSymmetricKey(vaultKey);
@@ -186,51 +186,11 @@ export function createBitwardenRuntime(deps: Dependencies) {
         await deps.service.upsertProvider({ ...account, config, lastError: undefined }, false, account);
         account.config = config;
     }
-    async function acknowledgeBitwardenAttachmentMutation(account: ProviderAccount, item: VaultItem, session: BitwardenSessionConfig, rawCipher: Record<string, unknown>): Promise<void> {
-        if (account.kind !== "bitwarden")
-            throw unsupportedAttachmentProvider(account.kind);
-        const cipherId = bitwardenStringValue(rawCipher, "Id", "id");
-        const revision = bitwardenStringValue(rawCipher, "RevisionDate", "revisionDate");
-        if (!cipherId || !revision || !Number.isFinite(Date.parse(revision))) {
-            throw new ProviderAttachmentError("bitwarden-cipher-revision-invalid", "Bitwarden 附件操作返回了无效的 Cipher 修订时间。");
-        }
-        const state = await deps.service.readState();
-        const folderValue = bitwardenStringValue(rawCipher, "FolderId", "folderId");
-        let matchedTarget = false;
-        const patchedItems = state.items.map((candidate) => {
-            const reference = candidate.providerRefs.find((entry) => entry.providerId === account.id);
-            if (!reference || bitwardenProjectCipherId(reference.remoteId || '') !== cipherId)
-                return candidate;
-            if (candidate.id === item.id)
-                matchedTarget = true;
-            const updatedReference = {
-                ...reference,
-                revision,
-                remoteFolderId: folderValue || undefined
-            };
-            return {
-                ...candidate,
-                updatedAt: revision,
-                providerRefs: [...candidate.providerRefs.filter((entry) => entry.providerId !== account.id), updatedReference]
-            } as VaultItem;
-        });
-        if (!matchedTarget) {
+    async function acknowledgeBitwardenAttachmentMutation(account: ProviderAccount, item: VaultItem, session: BitwardenSessionConfig, rawCipher: Record<string, unknown>, probe: BitwardenAttachmentContext["metadataProbe"]): Promise<void> {
+        if (bitwardenStringValue(rawCipher, "Id", "id") !== bitwardenCipherIdForItem(account.id, item))
             throw new ProviderAttachmentError("attachment-target-not-found", "Bitwarden 附件操作完成后找不到原项目，已停止更新本地状态。");
-        }
-        const sourceRecord = await createSourceRecord({
-            providerId: account.id,
-            remoteId: cipherId,
-            revision,
-            format: "bitwarden-cipher",
-            encoding: "json",
-            payload: JSON.stringify(rawCipher)
-        });
-        const sourceRecords = [
-            ...state.sourceRecords.filter((record) => !(record.providerId === account.id && record.remoteId === cipherId)),
-            sourceRecord
-        ];
-        await deps.service.applyProviderSync(account.id, patchedItems, { config: { ...account.config, ...session }, lastSyncAt: new Date().toISOString(), lastError: undefined }, [], sourceRecords, state.items);
-        account.config = { ...account.config, ...session };
+        await acknowledgeBitwardenCipherProjection(account, [rawCipher], probe, 'attachments', item.id);
+        await persistBitwardenSession(account, session);
     }
     function clearBitwardenOrganizationKeys(keys: Map<string, BitwardenSymmetricKey>): void {
         for (const key of keys.values())
@@ -381,13 +341,14 @@ export function createBitwardenRuntime(deps: Dependencies) {
             if (request.confirmed !== true)
                 throw new BitwardenFolderError("folder-delete-confirmation-required", "删除 Bitwarden 文件夹需要明确确认。");
             const account = await requireBitwardenAccountRecord(request.providerId);
+            const probe = await deps.service.readBitwardenSyncProbe(account);
             const result = await bitwardenFolders.remove(readBitwardenSession(account), request.folderId, request.expectedRevision);
             await persistBitwardenSession(account, result.session);
             // Bitwarden clears FolderId on affected Ciphers after deleting a folder. Re-read the
             // encrypted projection before touching local references; an empty response is never
             // allowed to erase an existing local baseline.
             const synced = await bitwardenClient.sync(result.session);
-            await acknowledgeBitwardenCipherProjection(account, synced.session, bitwardenRecordArray(synced.payload, "Ciphers", "ciphers"));
+            await acknowledgeBitwardenCipherProjection(account, bitwardenRecordArray(synced.payload, "Ciphers", "ciphers"), probe, 'folderId', undefined, request.folderId);
             await persistBitwardenSession(account, synced.session);
             return result.result;
         },
@@ -399,10 +360,11 @@ export function createBitwardenRuntime(deps: Dependencies) {
                 throw new BitwardenFolderError("cipher-target-not-found", "项目不存在或不属于所选 Bitwarden 密码源。");
             }
             const cipherId = bitwardenCipherIdForItem(account.id, item);
+            const probe = await deps.service.readBitwardenSyncProbe(account);
             const result = await bitwardenFolders.moveCipher(readBitwardenSession(account), cipherId, request.targetFolderId, request.expectedCipherRevision, request.expectedTargetFolderRevision);
             if (!result.result.rawCipher)
                 throw new BitwardenFolderError("cipher-response-invalid", "Bitwarden 移动响应缺少项目状态。");
-            await acknowledgeBitwardenCipherProjection(account, result.session, [result.result.rawCipher], request.itemId);
+            await acknowledgeBitwardenCipherProjection(account, [result.result.rawCipher], probe, 'folderId', request.itemId);
             await persistBitwardenSession(account, result.session);
             return publicBitwardenFolderMutationResult(result.result);
         },
@@ -421,14 +383,15 @@ export function createBitwardenRuntime(deps: Dependencies) {
                 throw new BitwardenCollectionError("cipher-target-not-found", "项目不存在或不属于所选 Bitwarden 密码源。");
             }
             const cipherId = bitwardenCipherIdForItem(account.id, item);
+            const probe = await deps.service.readBitwardenSyncProbe(account);
             const result = await bitwardenCollections.moveCipher(readBitwardenSession(account), cipherId, request.collectionIds, request.expectedCipherRevision);
             if (!result.result.rawCipher)
                 throw new BitwardenCollectionError("cipher-response-invalid", "Bitwarden Collection 响应缺少项目状态。");
-            await acknowledgeBitwardenCipherProjection(account, result.session, [result.result.rawCipher], request.itemId);
+            await acknowledgeBitwardenCipherProjection(account, [result.result.rawCipher], probe, 'collectionIds', request.itemId);
             await persistBitwardenSession(account, result.session);
             return publicBitwardenCollectionMutationResult(result.result);
         },
     };
-    return { acknowledgeBitwardenAttachmentMutation, bitwardenAttachmentDownloads, bitwardenAttachmentMutations, bitwardenClient, bitwardenDeviceIdentity, bitwardenTransferAttachmentSource, clearBitwardenOrganizationKeys, handlers, loadBitwardenAttachmentContext, loadBitwardenTransferAttachmentContext, persistBitwardenSession, requireBitwardenAccountRecord };
+    return { acknowledgeBitwardenAttachmentMutation, bitwardenAttachmentDownloads, bitwardenAttachmentMutations, bitwardenClient, bitwardenDeviceIdentity, bitwardenTransferAttachmentSource, clearBitwardenOrganizationKeys, handlers, loadBitwardenAttachmentContext, loadBitwardenTransferAttachmentContext: loadBitwardenAttachmentContext, persistBitwardenSession, requireBitwardenAccountRecord };
 }
 export type BitwardenRuntime = ReturnType<typeof createBitwardenRuntime>;

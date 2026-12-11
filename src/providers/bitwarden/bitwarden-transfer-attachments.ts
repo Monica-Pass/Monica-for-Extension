@@ -1,3 +1,4 @@
+import { sameBitwardenRevision } from './bitwarden-revision';
 import type { ProviderAccount, VaultItem } from '../../core/model';
 import { bitwardenProjectCipherId } from '../../core/bitwarden-project-removal-local';
 import { MDBX2_ATTACHMENT_MAX_BYTES, PROVIDER_ATTACHMENT_CHUNK_BYTES, type ProviderAttachmentSummary } from '../attachments/attachment-contract';
@@ -72,11 +73,9 @@ export class BitwardenTransferAttachmentSource implements TransferAttachmentSour
     try {
       const raw = context.rawCipher;
       const revision = raw.RevisionDate ?? raw.revisionDate;
-      // The Cipher codec projects ISO timestamps to millisecond precision.
-      const revisionTime = typeof revision === 'string' ? Date.parse(revision) : NaN;
       if (context.providerId !== account.id || context.itemId !== item.id
         || (raw.Id ?? raw.id) !== bitwardenProjectCipherId(ref.remoteId)
-        || !Number.isFinite(revisionTime) || revisionTime !== Date.parse(ref.revision) || raw.DeletedDate || raw.deletedDate)
+        || !sameBitwardenRevision(revision, ref.revision) || raw.DeletedDate || raw.deletedDate)
         throw new Error('Bitwarden 来源项目已变化，请同步后重新预览传输。');
       return await task({ ...context, requireReadableFileName: true });
     } finally {

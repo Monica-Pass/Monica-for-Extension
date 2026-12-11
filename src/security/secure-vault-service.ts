@@ -97,6 +97,9 @@ import { assertPasskeyCounterNotRegressed, nextBitwardenPasskeyCounter, nextPass
 export type VaultLifecycleStatus = "uninitialized" | "locked" | "unlocked";
 
 export interface AutofillContext {
+  /** Internal selection and unlock generation; never sent to a page. */
+  selectedItemId?: string;
+  sessionId?: string;
   locked: boolean;
   items: VaultItem[];
   credentialIdentities: Record<string, AutofillCredentialIdentity>;
@@ -694,20 +697,40 @@ export class SecureVaultService {
     return this.runExclusive(async () => {
       const { envelope, key, session } = await this.unlockedContext();
       const state = await this.readDecodedSnapshot(envelope, key, session);
-      const current = state.providers.find(row => row.id === account.id);
-      if (!current?.enabled || !sameProviderBinding(current, account)) throw new Error('Bitwarden 密码源已变化，已停止同步。');
-      if (!session.id) return undefined;
-      if (state.mutationQueue.some(row => row.providerId === account.id)
-        || state.providerMutationReceipts.some(row => row.providerId === account.id)
-        || state.providerConflicts.some(row => row.providerId === account.id && row.requiresExplicitResolution)
-        || state.bitwardenBatchTransfers?.some(row => row.target.id === account.id && row.status === 'writing')
-        || readPasswordProjectRemovalJournal(state.passwordProjectRemovals).some(row => row.providerBindings.some(binding => binding.id === account.id))) return undefined;
-      for (const item of state.items) {
-        const reference = item.providerRefs.find(row => row.providerId === account.id);
-        if (reference && (item.updatedAt !== reference.revision
-          || item.kind === 'login' && isSteamMaFileLogin(item) && !item.steamSharedSecretBase64)) return undefined;
-      }
-      return { epoch: this.snapshotEpoch, sessionId: session.id };
+      return this.bitwardenProbeForState(account, state, session);
+    });
+  }
+
+  private bitwardenProbeForState(account: ProviderAccount, state: VaultState, session: VaultSessionRecord): BitwardenSyncProbe | undefined {
+    const current = state.providers.find(row => row.id === account.id);
+    if (!current?.enabled || !sameProviderBinding(current, account)) throw new Error('Bitwarden 密码源已变化，已停止同步。');
+    if (!session.id) return undefined;
+    if (state.mutationQueue.some(row => row.providerId === account.id)
+      || state.providerMutationReceipts.some(row => row.providerId === account.id)
+      || state.providerConflicts.some(row => row.providerId === account.id && row.requiresExplicitResolution)
+      || state.bitwardenBatchTransfers?.some(row => row.target.id === account.id && row.status === 'writing')
+      || readPasswordProjectRemovalJournal(state.passwordProjectRemovals).some(row => row.providerBindings.some(binding => binding.id === account.id))) return undefined;
+    for (const item of state.items) {
+      const reference = item.providerRefs.find(row => row.providerId === account.id);
+      if (reference && (item.updatedAt !== reference.revision
+        || item.kind === 'login' && isSteamMaFileLogin(item) && !item.steamSharedSecretBase64)) return undefined;
+    }
+    return { epoch: this.snapshotEpoch, sessionId: session.id };
+  }
+
+  /** A background sync can finish while the server handles a file or folder.
+   * Rebase its readback on the latest clean state in the same unlocked session.
+   * The projection only compares stored/local ciphertext; it does no network I/O. */
+  async applyBitwardenMetadata(account: ProviderAccount, started: BitwardenSyncProbe, project: (state: Readonly<VaultState>) =>
+    Promise<{ items: VaultItem[]; sourceRecords: ProviderSourceRecord[] } | undefined>): Promise<void> {
+    await this.runExclusive(async () => {
+      const { envelope, key, session } = await this.unlockedContext();
+      const state = await this.readDecodedSnapshot(envelope, key, session);
+      const probe = this.bitwardenProbeForState(account, state, session);
+      if (!probe || probe.sessionId !== started.sessionId || state.providerConflicts.some(row => row.providerId === account.id)) return;
+      const patch = await project(state);
+      if (patch) await this.applyProviderSyncInside(account.id, patch.items, undefined, [], patch.sourceRecords,
+        state.items, [], [], false, [], { expectedAccount: account, bitwardenMetadataProbe: probe });
     });
   }
 
@@ -1235,36 +1258,65 @@ export class SecureVaultService {
 
   /** Background-only projection; the runtime exposes summaries and explicit fills. */
   async readAutofillContext(selectedItemId?: string): Promise<AutofillContext> {
+    return this.runExclusive(() => this.readAutofillContextInside(selectedItemId));
+  }
+
+  private async readAutofillContextInside(selectedItemId?: string): Promise<AutofillContext> {
+    const envelope = await this.requireEnvelope();
+    // Strings are immutable. Retain encrypted bytes without serializing the
+    // entire vault twice per fill; copy mutable metadata for the final recheck.
+    const envelopeVersion = { ...envelope, kdf: { ...envelope.kdf } };
+    const session = await this.sessions.read();
+    if (session && session.expiresAt > this.now()) {
+      const state = await this.readDecodedSnapshot(envelope, await importVaultKey(session.rawKey), session);
+      return {
+        locked: false, envelopeVersion, sessionId: session.id, selectedItemId, items: structuredClone(autofillContextItems(state.items, selectedItemId)),
+        credentialIdentities: selectedItemId === undefined ? autofillCredentialIdentities(state.items) : {},
+        allowedIds: [...(state.settings.lockedAutofillItemIds || [])], blockedHosts: [...state.settings.autofillBlockedHosts],
+        blockedFieldSignatures: state.settings.autofillBlockedFieldSignatures.map((record) => record.signature)
+      };
+    }
+    this.clearDecryptedState();
+    const cached = await this.lockedAutofill.read(envelope);
+    return { locked: true, envelopeVersion, items: autofillContextItems(cached?.logins || [], selectedItemId), credentialIdentities: selectedItemId === undefined ? cached?.credentialIdentities || {} : {}, allowedIds: cached?.logins.map((item) => item.id) || [], blockedHosts: cached?.blockedHosts || [], blockedFieldSignatures: cached?.blockedFieldSignatures || [] };
+  }
+
+  /** Project only suggestion summaries in one read. The callback uses local matching and
+   * the device preference; no page request or credential delivery runs under this lock. */
+  readInlineSuggestions(project: (context: AutofillContext) => Promise<import('../autofill/inline-contract').InlineAutofillResult>) {
     return this.runExclusive(async () => {
-      const envelope = await this.requireEnvelope();
-      // Strings are immutable. Retain encrypted bytes without serializing the
-      // entire vault twice per fill; copy mutable metadata for the final recheck.
-      const envelopeVersion = { ...envelope, kdf: { ...envelope.kdf } };
-      const session = await this.sessions.read();
-      if (session && session.expiresAt > this.now()) {
-        const state = await this.readDecodedSnapshot(envelope, await importVaultKey(session.rawKey), session);
-        return {
-          locked: false, envelopeVersion, items: structuredClone(autofillContextItems(state.items, selectedItemId)),
-          credentialIdentities: selectedItemId === undefined ? autofillCredentialIdentities(state.items) : {},
-          allowedIds: [...(state.settings.lockedAutofillItemIds || [])], blockedHosts: [...state.settings.autofillBlockedHosts],
-          blockedFieldSignatures: state.settings.autofillBlockedFieldSignatures.map((record) => record.signature)
-        };
-      }
-      this.clearDecryptedState();
-      const cached = await this.lockedAutofill.read(envelope);
-      return { locked: true, envelopeVersion, items: autofillContextItems(cached?.logins || [], selectedItemId), credentialIdentities: selectedItemId === undefined ? cached?.credentialIdentities || {} : {}, allowedIds: cached?.logins.map((item) => item.id) || [], blockedHosts: cached?.blockedHosts || [], blockedFieldSignatures: cached?.blockedFieldSignatures || [] };
+      const context = await this.readAutofillContextInside();
+      const result = await project(context);
+      await this.assertAutofillContextCurrent(context);
+      return result;
     });
   }
 
+  private async assertAutofillContextCurrent(context: AutofillContext, selectedItemId?: string): Promise<void> {
+    const denied = () => new Error("填写权限或密码库已变化，请重新打开 Monica 后再填充。");
+    const envelope = await this.requireEnvelope();
+    const session = await this.sessions.read();
+    const locked = !session || session.expiresAt <= this.now();
+    if (locked !== context.locked || !locked && context.sessionId !== session?.id) throw denied();
+    if (sameVaultEnvelope(envelope, context.envelopeVersion)) return;
+    // Only the user's specific inline choice can survive an unrelated commit.
+    // Never retry a delivery, a locked grant, or a choice from another unlock.
+    if (!selectedItemId || selectedItemId !== context.selectedItemId || locked || !session?.id
+      || context.items[0]?.id !== selectedItemId || JSON.stringify(envelope.kdf) !== JSON.stringify(context.envelopeVersion.kdf)) throw denied();
+    const current = await this.readAutofillContextInside(selectedItemId);
+    if (current.locked || current.sessionId !== context.sessionId
+      || JSON.stringify(current.items) !== JSON.stringify(context.items)
+      || JSON.stringify(current.allowedIds) !== JSON.stringify(context.allowedIds)
+      || JSON.stringify(current.blockedHosts) !== JSON.stringify(context.blockedHosts)
+      || JSON.stringify(current.blockedFieldSignatures) !== JSON.stringify(context.blockedFieldSignatures)) throw denied();
+    // Recheck the live session and storage after the fresh read, without another fallback.
+    await this.assertAutofillContextCurrent(current);
+  }
+
   /** Recheck after asynchronous page inspection and OTP generation, immediately before dispatch. */
-  async dispatchAutofill<T>(context: AutofillContext, dispatch: () => Promise<T>): Promise<T> {
+  async dispatchAutofill<T>(context: AutofillContext, dispatch: () => Promise<T>, selectedItemId?: string): Promise<T> {
     const { result } = await this.runExclusive(async () => {
-      const envelope = await this.requireEnvelope();
-      const session = await this.sessions.read();
-      const locked = !session || session.expiresAt <= this.now();
-      if (locked !== context.locked || !sameVaultEnvelope(envelope, context.envelopeVersion)) {
-        throw new Error("填写权限或密码库已变化，请重新打开 Monica 后再填充。");
-      }
+      await this.assertAutofillContextCurrent(context, selectedItemId);
       // Start delivery while authorized, but never hold the vault lock while awaiting a page.
       return { result: dispatch() };
     });
@@ -1487,6 +1539,16 @@ export class SecureVaultService {
     const provider = state.providers.find((candidate) => candidate.id === providerId);
     if (!provider) throw new Error("密码源不存在。");
     if (guard.expectedAccount && !sameProviderBinding(guard.expectedAccount, provider)) throw new Error("同步期间密码源配置已变化，请重新同步。");
+    if (guard.bitwardenMetadataProbe) {
+      const probe = guard.bitwardenMetadataProbe;
+      const existing = state.providerConflicts.filter(row => row.providerId === providerId);
+      // A file/folder acknowledgement is not a provider sync. If the clean
+      // snapshot no longer applies, leave adoption to the normal coordinator.
+      if (provider.kind !== 'bitwarden' || !provider.enabled || !guard.expectedAccount
+        || probe.epoch !== this.snapshotEpoch || probe.sessionId !== this.mutationBase.get(key)?.session.id
+        || existing.length || state.mutationQueue.some(row => row.providerId === providerId)
+        || state.providerMutationReceipts.some(row => row.providerId === providerId)) return { conflicts: existing.length };
+    }
     if (readMdbx2MoveJournal(state.mdbx2MoveFinalizations).some(row => row.status !== 'completed' && row.sourceProviderId === providerId))
       throw new Error('此密码源还有待恢复的移动，普通同步不能覆盖来源恢复快照。');
     if (readBitwardenBatches(state.bitwardenBatchTransfers).some(row => row.status === 'writing' && row.mdbxMoves?.some(group => group.account.id === providerId)))

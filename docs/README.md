@@ -1,6 +1,6 @@
 # Monica Extension 文档索引
 
-`docs/` 全部 362 篇文档的分类索引。常青参考是维护与发版随时查阅的入口；编号过程记录（316–321 等阶段标记）按主题归组，保留原始决策与验证细节；历史开发记录（`RELEASE-0.1.36`–`0.1.45`）与验证记录（`VALIDATION-0.1.24`–`0.1.45`）已分别归档至 `releases/` 与 `verification/`。
+`docs/` 全部 363 篇文档的分类索引。常青参考是维护与发版随时查阅的入口；编号过程记录（316–321 等阶段标记）按主题归组，保留原始决策与验证细节；历史开发记录（`RELEASE-0.1.36`–`0.1.45`）与验证记录（`VALIDATION-0.1.24`–`0.1.45`）已分别归档至 `releases/` 与 `verification/`。
 
 > 机器可检索的解决方案库位于 `docs/solutions/`（YAML frontmatter：`module`、`tags`、`problem_type`）；共享领域词汇见仓库根 `CONCEPTS.md`。
 >
@@ -305,7 +305,7 @@ docs/releases/ 的发行说明、changelog 与历史阶段记录。
 - [RELEASE-0.1.44.md](releases/RELEASE-0.1.44.md) — 0.1.44 本地开发阶段记录：登录项网站图标
 - [RELEASE-0.1.45.md](releases/RELEASE-0.1.45.md) — 0.1.45 本地开发阶段记录：弹窗账号列表
 
-## 验证记录（114）
+## 验证记录（115）
 
 - [autofill-form-compatibility.md](verification/autofill-form-compatibility.md) — 浏览器自动填充实测、公开页回放与 Proton 识别基准
 - [passkey-registration-prf-335.md](verification/passkey-registration-prf-335.md) — 新建 PRF、Android 335 加密备份双向验签与密码库重开
@@ -346,6 +346,7 @@ docs/releases/ 的发行说明、changelog 与历史阶段记录。
 - [verification/passkey-first-wifi-20261129.md](verification/passkey-first-wifi-20261129.md) — Passkey JSON 参数修复与首次 Wi-Fi 入口、接收确认及验证边界。
 - [verification/mdbx-native-integration-20261129.md](verification/mdbx-native-integration-20261129.md) — MDBX 本地持久保存、完整草稿审阅与浏览器验证。
 
+- [bitwarden-operations-20261211.md](verification/bitwarden-operations-20261211.md) — 同机对比附件、文件夹、回收站与边保存边填充的表现。
 - [bitwarden-extension-comparison-20261112.md](verification/bitwarden-extension-comparison-20261112.md) — 官方Bitwarden对照、后台摘要分页搜索与管理页按需加载。
 
 - [extension-performance-20261112.md](verification/extension-performance-20261112.md) — Bitwarden诊断合并提交、Popup分阶段加载和大库分页性能验证。

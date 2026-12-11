@@ -6,6 +6,9 @@
 
 ## 待发布 / Unreleased
 
+- 在另一个标签页保存条目时，当前登录框会重新获取候选。Bitwarden 编辑和文件夹移动保留服务端修订的完整精度；从回收站还原后先核对原条目再继续保存。读取个人附件或重命名文件夹时按条读取，其他条目待上传的编辑保留在队列里。
+- Saving an item in another tab refreshes suggestions for the active login field. Bitwarden edits and folder moves retain full server revision precision; restoring a trashed item verifies its contents before applying edits. Reading personal attachments and renaming folders fetch only the records they need. Edits to other items stay queued for upload.
+
 - 自动填充支持分格密码、验证码和四格卡号，能处理分开的生日、国家切换后的地址和有明确选项的自定义选择器。原生登录弹窗内可用键盘选账号；超过字段长度时会说明原因。工具栏会显示唯一可填支付框的域名，点选后才填写。
 - Autofill supports segmented credentials and card numbers, split birthdays, address fields replaced by a country change, and labelled custom selectors. Keyboard selection works inside native dialogs. Short credential fields explain why nothing was filled. The popup identifies a sole fillable payment frame before filling a selected card.
 

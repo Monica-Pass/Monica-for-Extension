@@ -1,4 +1,7 @@
 {
+  "Bitwarden 还原前项目已变化，已保留待同步操作，请重新同步检查。": "Der Bitwarden-Eintrag wurde vor der Wiederherstellung geändert. Die Änderung steht noch aus. Bitte erneut synchronisieren und prüfen.",
+  "Bitwarden 还原后未确认项目内容，已保留待同步操作，请重新同步检查。": "Der wiederhergestellte Bitwarden-Eintrag konnte nicht verifiziert werden. Die Änderung steht noch aus. Bitte erneut synchronisieren und prüfen.",
+  "Bitwarden 文件夹响应的标识或修订无效。": "Bitwarden hat eine ungültige Ordner-ID oder Revision zurückgegeben.",
   "Bitwarden 无法保留此 Passkey 的 PRF、credBlob 或 largeBlob 材料，请保留在当前密码库。": "Bitwarden kann das PRF-, credBlob- oder largeBlob-Material dieses Passkeys nicht erhalten. Belassen Sie ihn im aktuellen Tresor.",
   "Passkey 扩展材料不受支持，仅可安全查看。": "Dieses Passkey-Erweiterungsmaterial wird nicht unterstützt und ist nur lesbar.",
   "不能移除 Passkey 扩展材料。": "Passkey-Erweiterungsmaterial kann nicht entfernt werden.",

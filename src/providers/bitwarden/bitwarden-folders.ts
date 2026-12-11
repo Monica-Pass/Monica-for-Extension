@@ -1,3 +1,4 @@
+import { bitwardenRevision, sameBitwardenRevision } from './bitwarden-revision';
 import { decryptBitwardenString, encryptBitwardenString, type BitwardenSymmetricKey } from "./bitwarden-crypto";
 import { BitwardenClient, type BitwardenFolderRequest, type BitwardenSessionConfig } from "./bitwarden-client";
 import { mergeBitwardenCipherProjection, routeBitwardenCipherToFolder } from "./bitwarden-cipher-codec";
@@ -70,14 +71,13 @@ export class BitwardenFolderService {
     signal?: AbortSignal
   ): Promise<{ session: BitwardenSessionConfig; result: BitwardenFolderMutationResult }> {
     const trimmed = validateFolderName(name);
-    const synced = await this.client.sync(session, signal);
-    const key = this.client.vaultKey(synced.session);
+    const key = this.client.vaultKey(session);
     try {
       const payload: BitwardenFolderRequest = { name: await encryptBitwardenString(trimmed, key) };
-      const created = await this.client.createFolder(synced.session, payload, signal);
+      const created = await this.client.createFolder(session, payload, signal);
       const raw = unwrapFolderRecord(created.payload);
       const folder = await this.decodeFolder(raw, key, 0);
-      if (!folder) throw new BitwardenFolderError("folder-response-invalid", "Bitwarden 创建文件夹响应缺少有效 ID 或名称。");
+      if (!folder || !folder.readable || folder.name !== trimmed || !bitwardenRevision(folder.revision)) throw new BitwardenFolderError("folder-response-invalid", "Bitwarden 创建文件夹响应缺少有效 ID 或名称。");
       return { session: created.session, result: { changed: true, folder } };
     } finally {
       clearSymmetricKey(key);
@@ -93,15 +93,16 @@ export class BitwardenFolderService {
   ): Promise<{ session: BitwardenSessionConfig; result: BitwardenFolderMutationResult }> {
     assertFolderId(folderId);
     const trimmed = validateFolderName(name);
-    const synced = await this.client.sync(session, signal);
-    const key = this.client.vaultKey(synced.session);
+    const detail = await this.client.getFolder(session, folderId, signal);
+    if (!detail.payload) throw new BitwardenFolderError("folder-not-found", "目标文件夹不存在或已被删除，请刷新列表。");
+    const key = this.client.vaultKey(detail.session);
     try {
-      const current = await this.findFolder(synced.payload, key, folderId);
-      assertFolderRevision(current, expectedRevision);
-      const updated = await this.client.updateFolder(synced.session, folderId, { name: await encryptBitwardenString(trimmed, key) }, signal);
+      const current = await this.decodeFolder(detail.payload, key, 0);
+      assertMatchingRevision(current?.revision, expectedRevision);
+      const updated = await this.client.updateFolder(detail.session, folderId, { name: await encryptBitwardenString(trimmed, key) }, signal);
       const raw = unwrapFolderRecord(updated.payload);
       const folder = await this.decodeFolder(raw, key, current?.cipherCount || 0);
-      if (!folder) throw new BitwardenFolderError("folder-response-invalid", "Bitwarden 重命名响应缺少有效文件夹信息。");
+      if (!folder || folder.folderId !== folderId || !bitwardenRevision(folder.revision) || !folder.readable || folder.name !== trimmed) throw new BitwardenFolderError("folder-response-invalid", "Bitwarden 重命名响应缺少有效文件夹信息。");
       return { session: updated.session, result: { changed: folder.name !== current?.name || folder.revision !== current?.revision, folder } };
     } finally {
       clearSymmetricKey(key);
@@ -115,17 +116,13 @@ export class BitwardenFolderService {
     signal?: AbortSignal
   ): Promise<{ session: BitwardenSessionConfig; result: BitwardenFolderMutationResult }> {
     assertFolderId(folderId);
-    const synced = await this.client.sync(session, signal);
-    const key = this.client.vaultKey(synced.session);
-    let current: BitwardenFolderSummary | undefined;
-    try {
-      current = await this.findFolder(synced.payload, key, folderId);
-      assertFolderRevision(current, expectedRevision);
-    } finally {
-      clearSymmetricKey(key);
+    const detail = await this.client.getFolder(session, folderId, signal);
+    if (!detail.payload) {
+      if (expectedRevision) throw new BitwardenFolderError("folder-conflict", "文件夹已在其他设备删除，请刷新列表。");
+      return { session: detail.session, result: { changed: false, alreadyAbsent: true, targetFolderId: folderId } };
     }
-    if (!current && expectedRevision) throw new BitwardenFolderError("folder-conflict", "文件夹已在其他设备删除，请刷新列表。");
-    const deleted = await this.client.deleteFolder(synced.session, folderId, signal);
+    assertMatchingRevision(stringValue(detail.payload, "RevisionDate", "revisionDate"), expectedRevision);
+    const deleted = await this.client.deleteFolder(detail.session, folderId, signal);
     return { session: deleted.session, result: { changed: !deleted.alreadyAbsent, alreadyAbsent: deleted.alreadyAbsent, targetFolderId: folderId } };
   }
 
@@ -138,29 +135,31 @@ export class BitwardenFolderService {
     signal?: AbortSignal
   ): Promise<{ session: BitwardenSessionConfig; result: BitwardenFolderMutationResult }> {
     assertCipherId(cipherId);
-    const synced = await this.client.sync(session, signal);
-    const key = this.client.vaultKey(synced.session);
+    const detail = await this.client.getCipherDetails(session, cipherId, signal);
+    let active = detail.session;
+    const key = this.client.vaultKey(active);
     try {
-      const ciphers = recordArray(synced.payload, "Ciphers", "ciphers");
-      const raw = ciphers.find((candidate) => stringValue(candidate, "Id", "id") === cipherId);
+      const raw = detail.payload;
       if (!raw) throw new BitwardenFolderError("cipher-not-found", "Bitwarden 项目不存在或已被删除，请先同步密码源。");
       if (stringValue(raw, "DeletedDate", "deletedDate")) throw new BitwardenFolderError("cipher-deleted", "回收站项目不能移动文件夹。");
       if (stringValue(raw, "OrganizationId", "organizationId")) throw new BitwardenFolderError("folder-organization-cipher", "组织项目不能使用个人文件夹，请在 Collection 中管理。");
       const currentRevision = stringValue(raw, "RevisionDate", "revisionDate");
-      if (expectedCipherRevision && expectedCipherRevision !== currentRevision) throw new BitwardenFolderError("cipher-conflict", "项目已在其他设备修改，请刷新后再移动。");
+      if (expectedCipherRevision && !sameBitwardenRevision(expectedCipherRevision, currentRevision)) throw new BitwardenFolderError("cipher-conflict", "项目已在其他设备修改，请刷新后再移动。");
       const normalizedTarget = targetFolderId?.trim() || undefined;
       let target: BitwardenFolderSummary | undefined;
       if (normalizedTarget) {
-        target = await this.findFolder(synced.payload, key, normalizedTarget);
+        const folder = await this.client.getFolder(active, normalizedTarget, signal);
+        active = folder.session;
+        target = folder.payload ? await this.decodeFolder(folder.payload, key, 0) : undefined;
         if (!target) throw new BitwardenFolderError("folder-not-found", "目标文件夹不存在或已被删除，请刷新列表。");
         if (!target.readable) throw new BitwardenFolderError("folder-unreadable", "目标文件夹名称无法解密，已停止移动以避免错误路由。");
-        assertFolderRevision(target, expectedTargetFolderRevision);
+        assertMatchingRevision(target.revision, expectedTargetFolderRevision);
       }
       const previousFolderId = stringValue(raw, "FolderId", "folderId") || undefined;
       if (previousFolderId === normalizedTarget) {
-        return { session: synced.session, result: { changed: false, previousFolderId, targetFolderId: normalizedTarget, rawCipher: raw } };
+        return { session: active, result: { changed: false, previousFolderId, targetFolderId: normalizedTarget, rawCipher: raw } };
       }
-      const resolvedUser = await resolveBitwardenUserId(this.client, synced.session, { syncPayload: synced.payload, accountConfig: synced.session, signal });
+      const resolvedUser = await resolveBitwardenUserId(this.client, active, { signal });
       const movePayload = withBitwardenEncryptedFor(routeBitwardenCipherToFolder(raw, normalizedTarget), resolvedUser.userId);
       if (currentRevision) movePayload.lastKnownRevisionDate = currentRevision;
       const updated = await this.client.updateCipher(resolvedUser.session, cipherId, movePayload, signal);
@@ -183,13 +182,6 @@ export class BitwardenFolderService {
     const rawFolders = recordArray(payload, "Folders", "folders", "Data", "data");
     const decoded = await Promise.all(rawFolders.map((raw, index) => this.decodeFolder(raw, key, index)));
     return decoded.filter((folder): folder is BitwardenFolderSummary => Boolean(folder));
-  }
-
-  private async findFolder(payload: Record<string, unknown>, key: BitwardenSymmetricKey, folderId: string): Promise<BitwardenFolderSummary | undefined> {
-    const rawFolders = recordArray(payload, "Folders", "folders", "Data", "data");
-    const raw = rawFolders.find((candidate) => stringValue(candidate, "Id", "id") === folderId);
-    if (!raw) return undefined;
-    return this.decodeFolder(raw, key, 0);
   }
 
   private async decodeFolder(raw: Record<string, unknown>, key: BitwardenSymmetricKey, cipherCount: number): Promise<BitwardenFolderSummary | undefined> {
@@ -222,12 +214,8 @@ function assertCipherId(value: string): void {
   if (!String(value || "").trim() || value.length > 512) throw new BitwardenFolderError("cipher-id-invalid", "Cipher 标识无效。");
 }
 
-function assertFolderRevision(current: BitwardenFolderSummary | undefined, expected?: string): void {
-  if (!current) {
-    if (expected) throw new BitwardenFolderError("folder-conflict", "文件夹已在其他设备删除，请刷新列表。");
-    return;
-  }
-  if (expected && expected !== current.revision) throw new BitwardenFolderError("folder-conflict", "文件夹已在其他设备修改，请刷新列表。");
+function assertMatchingRevision(current: string | undefined, expected?: string): void {
+  if (expected && !sameBitwardenRevision(expected, current)) throw new BitwardenFolderError("folder-conflict", "文件夹已在其他设备修改，请刷新列表。");
 }
 
 function paginate(items: BitwardenFolderSummary[], input: { pageSize?: number; cursor?: string }): BitwardenFolderPage {

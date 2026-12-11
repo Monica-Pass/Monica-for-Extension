@@ -41,6 +41,7 @@ test("Bitwarden folders are encrypted, manager-only, conflict-aware, and route C
     const extensionId = new URL(worker.url()).host;
     const manager = await context.newPage();
     await manager.goto(`chrome-extension://${extensionId}/index.html`);
+    await manager.evaluate(() => chrome.storage.local.set({ 'monica.sync.preferences.v1': { enabled: false } }));
     expect(await sendRuntime(manager, { type: "VAULT_SETUP", masterPassword: VAULT_PASSWORD })).toMatchObject({ ok: true });
     const login = await sendRuntime<{ status: string; providerId?: string }>(manager, {
       type: "BITWARDEN_LOGIN", name: "Bitwarden folders", vaultUrl: VAULT_HOST, email: EMAIL, masterPassword: MASTER_PASSWORD, isDefaultSaveTarget: true
@@ -87,9 +88,24 @@ test("Bitwarden folders are encrypted, manager-only, conflict-aware, and route C
     await dialog.getByRole("button", { name: "删除" }).click();
     await expect(dialog.getByRole("button", { name: "确认删除" })).toBeFocused();
     await manager.screenshot({ path: testInfo.outputPath("bitwarden-folder-delete-confirm.png") });
+    const items = await sendRuntime<{ id: string }[]>(manager, { type: "VAULT_LIST_ITEMS" });
+    const read = async () => {
+      const row = await sendRuntime<{ notes: string; providerRefs: { revision: string }[] }>(manager, { type: "VAULT_GET_ITEM", itemId: items.data![0].id });
+      expect(row, row.error).toMatchObject({ ok: true });
+      return row.data!;
+    };
+    const original = await read();
+    const remoteNotes = "Saved on another fixture client";
+    server.cipher.notes = await encryptBitwardenString(remoteNotes, server.key);
+    server.cipher.revisionDate = "2026-08-08T09:05:00.000Z";
     await dialog.getByRole("button", { name: "确认删除" }).click();
+    await expect(dialog.getByText("Personal 已删除；其中项目已回到无文件夹。", { exact: true })).toBeVisible();
     expect(server.folders.has("folder-personal")).toBe(false);
     expect(server.cipher.folderId).toBeNull();
+    const afterDelete = await read();
+    expect(afterDelete.notes === remoteNotes || afterDelete.providerRefs[0].revision === original.providerRefs[0].revision).toBe(true);
+    expect(await sendRuntime(manager, { type: "PROVIDER_SYNC", providerId })).toMatchObject({ ok: true, data: { conflicts: 0 } });
+    expect((await read()).notes).toBe(remoteNotes);
 
     const popup = await context.newPage();
     await popup.goto(`chrome-extension://${extensionId}/popup.html`);
@@ -130,9 +146,15 @@ async function createFolderServer(): Promise<FolderServer> {
       server.folders.set("folder-personal", { id: "folder-personal", name: body.name, revisionDate: "2026-08-08T09:01:00.000Z" });
       return jsonRoute(route, { id: "folder-personal", name: body.name, revisionDate: "2026-08-08T09:01:00.000Z" });
     }
+    if (url.pathname === "/api/ciphers/cipher-folder/details") return jsonRoute(route, structuredClone(server.cipher));
+    if (url.pathname === "/api/accounts/profile") return jsonRoute(route, { Id: "folder-user" });
     const folderMatch = url.pathname.match(/^\/api\/folders\/([^/]+)$/);
     if (folderMatch) {
       const id = decodeURIComponent(folderMatch[1]);
+      if (request.method() === "GET") {
+        const folder = server.folders.get(id);
+        return jsonRoute(route, folder ?? {}, folder ? 200 : 404);
+      }
       if (request.method() === "PUT") {
         const body = request.postDataJSON() as Record<string, unknown>;
         const current = server.folders.get(id);
@@ -144,7 +166,7 @@ async function createFolderServer(): Promise<FolderServer> {
       if (request.method() === "DELETE") {
         if (!server.folders.delete(id)) return jsonRoute(route, { message: "missing" }, 404);
         server.cipher.folderId = null;
-        server.cipher.revisionDate = "2026-08-08T09:03:00.000Z";
+        server.cipher.revisionDate = "2026-08-08T09:06:00.000Z";
         return route.fulfill({ status: 204 });
       }
     }

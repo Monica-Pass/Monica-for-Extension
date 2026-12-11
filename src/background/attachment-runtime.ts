@@ -36,9 +36,9 @@ export interface AttachmentDependencies {
   bitwardenAttachmentDownloads: BitwardenAttachmentDownloadService;
   bitwardenAttachmentMutations: BitwardenAttachmentMutationService;
   ensureKeePassSession(account: ProviderAccount, requireUnlocked: true): Promise<KeePassSessionSummary>;
-  loadBitwardenAttachmentContext(account: ProviderAccount, item: VaultItem): Promise<BitwardenAttachmentContext>;
+  loadBitwardenAttachmentContext(account: ProviderAccount, item: VaultItem, forMutation?: boolean): Promise<BitwardenAttachmentContext>;
   persistBitwardenSession(account: ProviderAccount, session: BitwardenSessionConfig): Promise<void>;
-  acknowledgeBitwardenAttachmentMutation(account: ProviderAccount, item: VaultItem, session: BitwardenSessionConfig, rawCipher: Record<string, unknown>): Promise<void>;
+  acknowledgeBitwardenAttachmentMutation(account: ProviderAccount, item: VaultItem, session: BitwardenSessionConfig, rawCipher: Record<string, unknown>, probe: BitwardenAttachmentContext["metadataProbe"]): Promise<void>;
   clearBitwardenOrganizationKeys(keys: Map<string, BitwardenSymmetricKey>): void;
   executeKeePassDurableMutation<T>(input: {
     account: ProviderAccount; operationId: string; kind: KeePassDurableMutationKind; intent: unknown;
@@ -591,7 +591,7 @@ export function createAttachmentRuntime(dependencies: AttachmentDependencies) {
         const upload = await providerAttachmentUploads.complete(request.transferId);
         const operationId = upload.intent.operationId || request.operationId;
         if (!operationId) throw new ProviderAttachmentError("attachment-operation-invalid", "Bitwarden 附件上传缺少可恢复的操作标识。");
-        const context = await loadBitwardenAttachmentContext(account, item);
+        const context = await loadBitwardenAttachmentContext(account, item, true);
         try {
           const result = await bitwardenAttachmentMutations.upload({
             ...context,
@@ -601,7 +601,7 @@ export function createAttachmentRuntime(dependencies: AttachmentDependencies) {
             sha256: upload.sha256,
             replaceAttachmentId: upload.intent.replaceExisting ? upload.intent.attachmentId : undefined
           });
-          await acknowledgeBitwardenAttachmentMutation(account, item, result.session, result.rawCipher);
+          await acknowledgeBitwardenAttachmentMutation(account, item, result.session, result.rawCipher, context.metadataProbe);
           const publicResult: ProviderAttachmentMutationResult = {
             changed: result.changed,
             attachment: result.attachment
@@ -680,14 +680,14 @@ export function createAttachmentRuntime(dependencies: AttachmentDependencies) {
         return { changed: result.changed, attachment: providerAttachmentSummaryFromMdbx2(result.attachment) };
       }
       if (account.kind === "bitwarden") {
-        const context = await loadBitwardenAttachmentContext(account, item);
+        const context = await loadBitwardenAttachmentContext(account, item, true);
         try {
           const result = await bitwardenAttachmentMutations.delete({
             ...context,
             operationId: request.operationId,
             attachmentId: request.attachmentId
           });
-          await acknowledgeBitwardenAttachmentMutation(account, item, result.session, result.rawCipher);
+          await acknowledgeBitwardenAttachmentMutation(account, item, result.session, result.rawCipher, context.metadataProbe);
           return { changed: result.changed };
         } finally {
           clearBitwardenOrganizationKeys(context.organizationKeys);

@@ -17,6 +17,59 @@ const REVISION = "2026-08-08T00:00:00.000Z";
 const P256_PKCS8 = "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgsloK6aKNvj0CZMYdBdSZs+AUAsFy1t66q4tq5SvyeJahRANCAASlCTbHlIcaKQ2lzoEFhtjkLEO++f3cYq6FMYG7eH3BmuLQPz71FAtWq4z+tIb7oequwhUJL3xos1nA8jFqpkDs";
 
 describe("Bitwarden durable item synchronization", () => {
+  it("rechecks a metadata response after an unrelated local commit, but never reuses another unlock", async () => {
+    const account = bitwardenAccount(), service = new SecureVaultService(new MemoryVaultStorage(), new MemoryVaultSessionStore());
+    const master = "Synthetic metadata rebase test";
+    await service.setup(master);
+    await service.upsertProvider(account);
+    const started = (await service.readBitwardenSyncProbe(account))!;
+    await service.setAutofillSitePolicy({ blockedHosts: ["example.test"], saveBlockedHosts: [] });
+    expect((await service.readBitwardenSyncProbe(account))!.epoch).not.toBe(started.epoch);
+    let projections = 0;
+    const project = async () => { projections++; return undefined; };
+    await service.applyBitwardenMetadata(account, started, project);
+    expect(projections).toBe(1);
+    await service.lock();
+    await service.unlock(master);
+    await service.applyBitwardenMetadata(account, started, project);
+    expect(projections).toBe(1);
+  });
+
+  it("a late attachment acknowledgement cannot consume another item's queued edit", async () => {
+    const account = bitwardenAccount(), service = new SecureVaultService(new MemoryVaultStorage(), new MemoryVaultSessionStore());
+    await service.setup("Synthetic metadata overlap test");
+    await service.upsertProvider(account);
+    const raws = [await loginCipher("one", REVISION, "attachment-owner"), await loginCipher("two", REVISION, "edited")];
+    let writes = 0;
+    const provider = new BitwardenProvider(async (input, init) => {
+      if (String(input).includes("/sync")) return json({ Profile: { Id: "user" }, Ciphers: raws });
+      if (String(input).endsWith("/ciphers/edited") && init?.method === "PUT") {
+        writes++;
+        const body = JSON.parse(String(init.body));
+        raws[1] = { ...body, Id: "edited", RevisionDate: "2026-08-08T02:02:00.000Z", CreationDate: REVISION };
+        return json(raws[1]);
+      }
+      throw new Error("Unexpected synthetic request");
+    });
+    const sync = new BitwardenDurableSyncCoordinator(provider, service);
+    await sync.synchronize(account);
+    const probe = await service.readBitwardenSyncProbe(account);
+    expect(probe).toBeDefined();
+    const target = (await service.readState()).items.find(row => row.providerRefs[0].remoteId === "edited")!;
+    await service.upsertItem({ ...target, notes: "keep this edit", updatedAt: "2026-08-08T02:01:00.000Z" });
+    const snapshot = await service.readState();
+    const projected = snapshot.items.map(row => row.id === target.id ? row : { ...row, updatedAt: "2026-08-08T02:00:00.000Z" });
+    await service.applyProviderSync(account.id, projected, undefined, [], snapshot.sourceRecords, snapshot.items,
+      [], [], false, [], { expectedAccount: account, bitwardenMetadataProbe: probe });
+    expect((await service.readState()).mutationQueue).toEqual(snapshot.mutationQueue);
+    expect(snapshot.mutationQueue).toHaveLength(1);
+    await sync.synchronize(account);
+    expect(writes).toBe(1);
+    const verified = await new BitwardenProvider(async () => json({ Profile: { Id: "user" }, Ciphers: raws }))
+      .sync(account, { localItems: [], now: REVISION });
+    expect(verified.items.find(row => row.providerRefs[0].remoteId === "edited")?.notes).toBe("keep this edit");
+  });
+
   it.each(['canonical', 'base64url-key', 'uuid-id', 'legacy-canonical', 'legacy-url', 'legacy-edited', 'ambiguous', 'missing', 'changed-key'])(
     'recovers a committed Passkey create after restart with %s input without another write', async representation => {
       const storage = new MemoryVaultStorage(), account = bitwardenAccount();
@@ -400,6 +453,7 @@ describe("Bitwarden durable item synchronization", () => {
         remote = { ...remote, DeletedDate: "2026-08-08T00:03:00.000Z" };
         throw new DOMException("response lost", "AbortError");
       }
+      if (url.endsWith("/details")) return json(remote);
       if (url.endsWith("/restore") && init?.method === "PUT") {
         restoreCount += 1;
         remote = { ...remote, DeletedDate: null };

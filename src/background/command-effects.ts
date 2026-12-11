@@ -8,10 +8,10 @@ interface Dependencies {
     service: Pick<import("../security/secure-vault-service").SecureVaultService, "readState" | "recordUserActivity">;
 }
 export function createCommandEffects(deps: Dependencies) {
-    async function dismissInlineMenus(): Promise<void> {
+    async function dismissInlineMenus(reason?: "items-changed"): Promise<void> {
         try {
             const tabs = await chrome.tabs.query({});
-            await Promise.allSettled(tabs.filter(tab => tab.id !== undefined).map(tab => chrome.tabs.sendMessage(tab.id!, { type: "MONICA_INLINE_INVALIDATE" })));
+            await Promise.allSettled(tabs.filter(tab => tab.id !== undefined).map(tab => chrome.tabs.sendMessage(tab.id!, { type: "MONICA_INLINE_INVALIDATE", reason })));
         }
         catch { /* A closed or restricted tab has no menu to dismiss. */ }
     }

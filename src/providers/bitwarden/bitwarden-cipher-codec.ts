@@ -1,3 +1,4 @@
+import { bitwardenRevision } from './bitwarden-revision';
 import type { CardItem, IdentityItem, LoginItem, LoginUriMatchType, LoginUriRule, PasskeyItem, ProviderReference, SecureCustomField, SecureNoteItem, TotpItem, VaultItem } from "../../core/model";
 import { hasAndroidUrlRules, readAndroidUrlRules, writeAndroidUrlRules } from '../../core/url-rules';
 import { decryptBitwardenString, decryptBitwardenSymmetricKey, encryptBitwardenString, reuseBitwardenCryptoKey, type BitwardenSymmetricKey } from "./bitwarden-crypto";
@@ -68,7 +69,10 @@ export async function decodeBitwardenCipher(raw: Record<string, unknown>, provid
   if (!cipherId) return { items: [], warning: "Bitwarden Cipher 缺少 ID，已跳过。" };
   const key = await resolveBitwardenCipherKey(raw, vaultKey);
   const type = numberValue(raw, "Type", "type");
-  const revision = dateValue(value(raw, "RevisionDate", "revisionDate"));
+  // Offline/imported Ciphers can lack a server revision altogether.
+  const wireRevision = value(raw, "RevisionDate", "revisionDate");
+  const revision = wireRevision == null ? new Date().toISOString() : bitwardenRevision(wireRevision);
+  if (!revision) return { items: [], warning: "Bitwarden 项目响应的标识或修订无效。" };
   const createdAt = dateValue(value(raw, "CreationDate", "creationDate"), revision);
   const name = await decryptBitwardenString(stringValue(raw, "Name", "name"), key);
   const notes = await decryptBitwardenString(stringValue(raw, "Notes", "notes"), key);

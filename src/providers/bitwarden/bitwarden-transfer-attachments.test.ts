@@ -68,10 +68,14 @@ describe('Bitwarden transfer attachment source', () => {
     expect((fixture.downloads as unknown as { retainedPlaintextBytes: number }).retainedPlaintextBytes).toBe(0);
   });
 
-  it('accepts the same server timestamp after codec millisecond normalization and rejects invalid revisions', async () => {
+  it('requires the same complete UTC revision before copying attachment bytes', async () => {
     const fixture = await setup();
     fixture.rawCipher.RevisionDate = '2026-10-11T00:00:00.1234567Z';
     fixture.item.providerRefs[0].revision = '2026-10-11T00:00:00.123Z';
+    await expect(fixture.source.list(fixture.account, fixture.item)).rejects.toThrow('已变化');
+    fixture.item.providerRefs[0].revision = '2026-10-11T00:00:00.1234568Z';
+    await expect(fixture.source.list(fixture.account, fixture.item)).rejects.toThrow('已变化');
+    fixture.item.providerRefs[0].revision = '2026-10-11T08:00:00.1234567+08:00';
     expect(await fixture.source.list(fixture.account, fixture.item)).toHaveLength(1);
     fixture.rawCipher.RevisionDate = 'invalid';
     await expect(fixture.source.list(fixture.account, fixture.item)).rejects.toThrow('已变化');

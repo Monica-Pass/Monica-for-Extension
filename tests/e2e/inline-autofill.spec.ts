@@ -280,6 +280,27 @@ test("anchors to the selected form, supports keyboard filling and sends no secre
   await expect(page.locator("#password")).toHaveValue("inline-secret-bravo");
 });
 
+test("refreshes a focused field after a manager edit and fills the newly selected account", async ({ app }) => {
+  const page = await target(app);
+  await open(page);
+  const oldMenu = await page.locator(hostSelector).elementHandle();
+  await page.keyboard.press("ArrowDown");
+  const changed = await app.manager.evaluate(async () => {
+    const row = await chrome.runtime.sendMessage({ type: "VAULT_GET_ITEM", itemId: "inline-alpha" });
+    return chrome.runtime.sendMessage({ type: "VAULT_UPSERT_ITEM", expectedUpdatedAt: row.data.updatedAt,
+      item: { ...row.data, title: "Renamed login", password: "changed synthetic password" } });
+  });
+  expect(changed.ok).toBe(true);
+  await page.waitForFunction(el => el && !el.isConnected, oldMenu);
+  await expect(page.locator(hostSelector)).toBeVisible();
+  expect((await menu(page)).text).toContain("Renamed login");
+  await expect(page.locator("#username")).toBeFocused();
+  await expect(page.locator("#password")).toHaveValue("");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#password")).toHaveValue("changed synthetic password");
+});
+
 test("flips above a bottom field, follows scrolling, and dismisses on escape, typing and removal", async ({ app }, info) => {
   const page = await target(app);
   await page.setViewportSize({ width: 390, height: 700 });
