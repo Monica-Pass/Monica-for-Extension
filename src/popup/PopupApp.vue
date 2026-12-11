@@ -210,7 +210,7 @@ async function initialize(preserveTarget = false) {
     pageUnsupported.value = !nextScans.length;
     selectedFrameId.value = fillTargets.value.find((candidate) => candidate.hasFocusedLoginField)?.frameId
       ?? fillTargets.value.find((candidate) => candidate.hasPasswordField || candidate.hasTotpField)?.frameId
-      ?? nextScans[0]?.frameId ?? 0;
+      ?? fillTargets.value[0]?.frameId ?? nextScans[0]?.frameId ?? 0;
     lifecycle.value = nextLifecycle;
     if (lifecycle.value !== "uninitialized") await loadMatches(() => {
       if (revision === initializeRevision) loading.value = false;

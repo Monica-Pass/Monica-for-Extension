@@ -19,28 +19,37 @@ function countryCode(value: string, language: string): string | undefined {
   const found = names.get(normalize(value)); return found?.size === 1 ? [...found][0] : undefined;
 }
 
+export function walletBirthPart(iso: string, token: string): string | undefined {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!match) return;
+  const date = new Date(iso + 'T00:00:00Z');
+  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== iso) return;
+  return token === 'bday-year' ? match[1] : token === 'bday-month' ? match[2] : token === 'bday-day' ? match[3] : undefined;
+}
+
+export function walletOptionMatches(name: WalletFieldName, value: string, text: string, language: string): boolean {
+  if (normalize(text) === normalize(value)) return true;
+  if (name === 'birthDate' && /^\d{1,2}$/.test(value) && /^\d{1,2}$/.test(text.trim())) return Number(text) === Number(value);
+  if (name === 'country') { const code = countryCode(value, language); return !!code && countryCode(text, language) === code; }
+  if (name === 'cardExpiryMonth' && /^\d{1,2}$/.test(value) && +value >= 1 && +value <= 12) {
+    if (/^\d{1,2}$/.test(text.trim())) return +text === +value;
+    for (const locale of new Set(['en', language])) for (const format of ['long', 'short'] as const) {
+      let label: string; try { label = new Intl.DateTimeFormat(locale, { month: format, timeZone: 'UTC' }).format(new Date(Date.UTC(2020, +value - 1, 1))); } catch { continue; }
+      const normalized = normalize(text).replace(/^\d{1,2}\s*[-/.]?\s*/, '');
+      if (normalized === normalize(label)) return true;
+    }
+  }
+  if (name === 'cardExpiryYear' && /^(?:\d{2}|\d{4})$/.test(value) && /^(?:\d{2}|\d{4})$/.test(text.trim()))
+    return text.trim().length !== value.length && text.trim().slice(-2) === value.slice(-2);
+  return false;
+}
+
 /** Select only one enabled option. Unknown or duplicate semantics are not a
  * reason to guess or abort filling the other controls. */
 export function walletSelectOption(element: HTMLSelectElement, name: WalletFieldName, value: string): HTMLOptionElement | undefined {
   const options = [...element.options].filter(o => !o.disabled && !o.hidden && !o.closest('optgroup[disabled]') && o.value !== '');
   const language = element.ownerDocument.documentElement.lang || 'en';
-  const monthNames = Array.from({ length: 12 }, (_, i) => new Date(Date.UTC(2020, i, 1)));
-  const matches = (text: string) => {
-    if (normalize(text) === normalize(value)) return true;
-    if (name === 'country') { const code = countryCode(value, language); return !!code && countryCode(text, language) === code; }
-    if (name === 'cardExpiryMonth' && /^\d{1,2}$/.test(value) && +value >= 1 && +value <= 12) {
-      if (/^\d{1,2}$/.test(text.trim())) return +text === +value;
-      for (const locale of new Set(['en', language])) for (const format of ['long', 'short'] as const) {
-        let label: string; try { label = new Intl.DateTimeFormat(locale, { month: format, timeZone: 'UTC' }).format(monthNames[+value - 1]); } catch { continue; }
-        const normalized = normalize(text).replace(/^\d{1,2}\s*[-/.]?\s*/, '');
-        if (normalized === normalize(label)) return true;
-      }
-    }
-    if (name === 'cardExpiryYear' && /^(?:\d{2}|\d{4})$/.test(value) && /^(?:\d{2}|\d{4})$/.test(text.trim()))
-      return text.trim().length !== value.length && text.trim().slice(-2) === value.slice(-2);
-    return false;
-  };
-  const candidates = options.filter(o => matches(o.value) || matches(o.textContent || ''));
+  const candidates = options.filter(o => walletOptionMatches(name, value, o.value, language) || walletOptionMatches(name, value, o.textContent || '', language));
   return candidates.length === 1 ? candidates[0] : undefined;
 }
 

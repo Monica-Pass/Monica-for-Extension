@@ -1,3 +1,4 @@
+import { focusedWalletCombobox } from './wallet-combobox';
 import { queryComposedAll } from "./composed-dom";
 import { loginFieldRole } from "./login-field-role";
 import { walletFieldName } from "./wallet-dom";
@@ -18,42 +19,62 @@ const MAX_CREDENTIAL_TARGETS = 128;
 
 export async function createCurrentFieldContext(rootDocument: Document = document, pageLocation: Location = location): Promise<AutofillFieldContext | undefined> {
   const active = deepActiveControl(rootDocument);
-  if (!active) return undefined;
+  if (!active) {
+    const combo = focusedWalletCombobox(rootDocument);
+    const hostname = normalizeHostname(pageLocation.hostname);
+    if (!combo || !hostname) return;
+    // Use a separate namespace: pages with custom pickers retain their native-field signatures.
+    const index = queryComposedAll(rootDocument, '[role="combobox"]').indexOf(combo.button);
+    const frameScope = isTopLevel(rootDocument) ? "top-level" : "frame";
+    const signature = await sha256Hex([hostname, frameScope, 'combobox', combo.token, index].join('|'));
+    return { hostname, frameScope, role: 'wallet', hints: ['wallet'], signature };
+  }
   return createFieldContext(active, rootDocument, pageLocation);
 }
 
 export async function createFieldContextsForRoot(root: ParentNode, rootDocument: Document = document, pageLocation: Location = location): Promise<AutofillFieldContext[]> {
   const controls = queryComposedAll<AutofillControl>(root, "input,select,textarea").slice(0, MAX_CREDENTIAL_TARGETS);
-  const contexts = await Promise.all(controls.map((control) => createFieldContext(control, rootDocument, pageLocation)));
+  if (!controls.length) return [];
+  // All descriptions in this call belong to the same synchronous DOM snapshot.
+  // Never reuse it across messages, focus changes or a page's input handlers.
+  const describe = describeDocument(rootDocument, pageLocation);
+  const contexts = await Promise.all(controls.map(control => describe(control)));
   return contexts.filter((context): context is AutofillFieldContext => Boolean(context));
 }
 
 export async function createFieldContext(active: AutofillControl, rootDocument: Document, pageLocation: Location): Promise<AutofillFieldContext | undefined> {
   const role = fieldRole(active, rootDocument);
   if (!role) return undefined;
+  return describeDocument(rootDocument, pageLocation)(active, role);
+}
 
+function describeDocument(rootDocument: Document, pageLocation: Location) {
   const allControls = queryComposedAll<AutofillControl>(rootDocument, "input,select,textarea");
-  const boundedControls = allControls.slice(0, MAX_STRUCTURAL_CONTROLS);
-  if (!boundedControls.includes(active)) boundedControls.push(active);
+  const indices = new Map(allControls.map((control, index) => [control, index]));
   const forms = queryComposedAll<HTMLFormElement>(rootDocument, "form").slice(0, MAX_STRUCTURAL_CONTROLS);
-  const targets = boundedControls.flatMap((control) => {
-    const candidateRole = fieldRole(control, rootDocument);
-    if (!candidateRole) return [];
-    const formIndex = control.form ? boundedIndex(forms.indexOf(control.form)) : -1;
-    return [`${candidateRole}@${boundedIndex(allControls.indexOf(control))}@${formIndex}@${isVisible(control) ? 1 : 0}`];
-  }).slice(0, MAX_CREDENTIAL_TARGETS);
-  const currentIndex = boundedIndex(allControls.indexOf(active));
-  const currentFormIndex = active.form ? boundedIndex(forms.indexOf(active.form)) : -1;
   const hostname = normalizeHostname(pageLocation.hostname);
-  if (!hostname) return undefined;
   const frameScope = isTopLevel(rootDocument) ? "top-level" : "frame";
-  const raw = `${hostname}|${frameScope}|${role}@${currentIndex}@${currentFormIndex}@${isVisible(active) ? 1 : 0}|${targets.join("|")}`;
-  return {
-    signature: await sha256Hex(raw),
-    hostname,
-    frameScope,
-    role,
-    hints: [...new Set(targets.map((target) => target.split("@", 1)[0] as AutofillFieldRole))]
+  const describe = (control: AutofillControl, role: AutofillFieldRole) =>
+    `${role}@${boundedIndex(indices.get(control) ?? -1)}@${control.form ? forms.indexOf(control.form) : -1}@${isVisible(control) ? 1 : 0}`;
+  // The role used to hash a saved exclusion is versioned independently of filling heuristics.
+  const policyRoles = new Map<AutofillControl, AutofillFieldRole | undefined>();
+  const targets: string[] = [], hints = new Set<AutofillFieldRole>();
+  for (const control of allControls.slice(0, MAX_STRUCTURAL_CONTROLS)) {
+    const role = fieldRole(control, rootDocument, "policy-v1");
+    policyRoles.set(control, role);
+    if (role) { targets.push(describe(control, role)); hints.add(role); }
+    if (targets.length === MAX_CREDENTIAL_TARGETS) break;
+  }
+  const structural = targets.join('|');
+  return async (active: AutofillControl, knownRole?: AutofillFieldRole): Promise<AutofillFieldContext | undefined> => {
+    const role = knownRole ?? fieldRole(active, rootDocument);
+    if (!hostname || !role) return;
+    const policyRole = (policyRoles.has(active) ? policyRoles.get(active) : fieldRole(active, rootDocument, "policy-v1")) ?? role;
+    const current = describe(active, policyRole), index = indices.get(active) ?? -1;
+    const append = (index < 0 || index >= MAX_STRUCTURAL_CONTROLS) && targets.length < MAX_CREDENTIAL_TARGETS;
+    const suffix = append ? (structural ? structural + '|' + current : current) : structural;
+    return { signature: await sha256Hex(`${hostname}|${frameScope}|${current}|${suffix}`), hostname, frameScope, role,
+      hints: [...new Set([...hints, role])] };
   };
 }
 
@@ -67,14 +88,14 @@ function deepActiveControl(rootDocument: Document): AutofillControl | undefined 
   return active instanceof view.HTMLInputElement || active instanceof view.HTMLSelectElement || active instanceof view.HTMLTextAreaElement ? active : undefined;
 }
 
-function fieldRole(control: AutofillControl, rootDocument: Document): AutofillFieldRole | undefined {
+function fieldRole(control: AutofillControl, rootDocument: Document, mode: 'fill' | 'policy-v1' = 'fill'): AutofillFieldRole | undefined {
   const view = rootDocument.defaultView;
   if (!view) return undefined;
   if (control instanceof view.HTMLInputElement) {
-    const role = loginFieldRole(control, rootDocument);
+    const role = loginFieldRole(control, rootDocument, mode);
     if (role !== "other") return role;
   }
-  return walletFieldName(control) ? "wallet" : undefined;
+  return walletFieldName(control, mode) ? "wallet" : undefined;
 }
 
 function isVisible(control: AutofillControl): boolean {

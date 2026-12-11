@@ -2897,6 +2897,7 @@
   "含验证码": "Con autenticador",
   "打开 Monica": "Abrir Monica",
   "自动填充菜单已失效，请重新选择输入框。": "El menú de autorrelleno ha caducado. Selecciona el campo de nuevo.",
+  "网站字段的长度限制与此凭据不符，未填写。": "La credencial supera la longitud permitida del campo. No se ha rellenado nada.",
   "填写失败，请重新选择输入框后重试。": "No se pudo rellenar. Selecciona el campo de nuevo e inténtalo otra vez.",
   "API 密钥": "Clave API",
   "管理服务商密钥、访问令牌与补充信息。": "Gestiona claves de servicios, tokens de acceso y sus detalles.",

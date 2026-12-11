@@ -1,6 +1,7 @@
+import { fillWalletCombobox, focusedWalletCombobox } from './wallet-combobox';
 import type { WalletFieldName, WalletFillKind, WalletFillPayload, WalletFillResult } from "../runtime/messages";
 import { elementByIdInRoot, queryComposedAll } from "./composed-dom";
-import { walletPhoneSegment, walletSelectOption } from './wallet-values';
+import { walletBirthPart, walletPhoneSegment, walletSelectOption } from './wallet-values';
 
 type WalletControl = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 
@@ -12,6 +13,7 @@ interface WalletField {
   section: string;
   addressKind: string;
   contact: string;
+  cardPart?: number;
 }
 
 const AUTOCOMPLETE_FIELDS: Record<string, WalletFieldName> = {
@@ -20,6 +22,7 @@ const AUTOCOMPLETE_FIELDS: Record<string, WalletFieldName> = {
   "additional-name": "middleName",
   "family-name": "lastName",
   bday: "birthDate",
+  'bday-day': 'birthDate', 'bday-month': 'birthDate', 'bday-year': 'birthDate',
   organization: "company",
   "street-address": "streetAddress",
   "address-line1": "streetAddress",
@@ -107,14 +110,56 @@ const HEURISTICS: Array<[WalletFieldName, RegExp]> = [
 ];
 
 export function scanWalletKinds(rootDocument: Document = document): WalletFillKind[] {
+  const combo = focusedWalletCombobox(rootDocument);
+  if (combo) return FIELD_KINDS[combo.name];
   const found = new Set(findWalletFields(rootDocument).flatMap((field) => field.kinds));
   return (["identity", "billing-address", "card", "payment-account"] as WalletFillKind[]).filter((kind) => found.has(kind));
 }
 
 export function fillWallet(payload: WalletFillPayload, rootDocument: Document = document): { ok: boolean; error?: string } & WalletFillResult {
   const filledFields: WalletFieldName[] = [];
-  for (const field of scopedWalletFields(findWalletFields(rootDocument).filter(f => f.kinds.includes(payload.kind)), rootDocument)) {
+  const combo = focusedWalletCombobox(rootDocument);
+  if (combo) {
+    if (fillWalletCombobox(combo, payload)) return { ok: true, filledCount: 1, filledFields: [combo.name] };
+    return { ok: false, error: '当前页面没有与此项目对应的安全可填写字段。', filledCount: 0, filledFields: [] };
+  }
+  const fields = () => scopedWalletFields(findWalletFields(rootDocument).filter(f => f.kinds.includes(payload.kind)), rootDocument);
+  let pending = fields();
+  // A country selector may synchronously replace state and postal code controls.
+  // Rediscover once, anchored to the same visible selector and the same form/section.
+  const country = pending.find(f => f.name === 'country' && f.element.tagName === 'SELECT');
+  if (payload.kind === 'billing-address' && country && payload.fields.country) {
+    const owner = country.element.form, root = country.element.getRootNode(), value = payload.fields.country;
+    const option = walletSelectOption(country.element as HTMLSelectElement, 'country', value);
+    if (option && option.value !== country.element.value && setControlValue(country.element, value, 'country')) {
+      filledFields.push('country');
+      pending = country.element.isConnected && country.element.form === owner && country.element.getRootNode() === root && visibleControl(country.element)
+        ? scopedWalletFields(findWalletFields(rootDocument).filter(f => f.kinds.includes(payload.kind)), rootDocument, country.element)
+          .filter(f => f.name !== 'country' && f.element.form === owner && f.element.getRootNode() === root && f.section === country.section && f.addressKind === country.addressKind) : [];
+    }
+  }
+  // A short card-number widget must accept the complete PAN before we deliver the expiry or CVC.
+  const shortNumbers = pending.filter(f => f.name === 'cardNumber' && f.element.tagName === 'INPUT'
+    && (f.element as HTMLInputElement).maxLength >= 0 && (f.element as HTMLInputElement).maxLength < 12);
+  if (shortNumbers.length && payload.fields.cardNumber) {
+    const digits = payload.fields.cardNumber.replace(/[ -]/g, '');
+    const refused = () => ({ ok: false, error: '当前页面没有与此项目对应的安全可填写字段。', filledCount: 0, filledFields: [] });
+    if (!/^\d{16}$/.test(digits) || shortNumbers.length !== 4 || shortNumbers.some((f,i) => f.cardPart !== i)) return refused();
+    const cells = shortNumbers.map((f, i) => {
+      const input = f.element as HTMLInputElement, owner = input.form, parent = input.parentElement, token = input.autocomplete, type = input.type;
+      return { input, value: digits.slice(i * 4, i * 4 + 4), valid: () => input.isConnected && input.form === owner
+        && input.parentElement === parent && input.autocomplete === token && input.type === type && input.maxLength === 4 && visibleControl(input) };
+    });
+    for (const cell of cells) {
+      if (!cells.every(c => c.valid()) || !setControlValue(cell.input, cell.value, 'cardNumber')) return refused();
+    }
+    if (!cells.every(c => c.valid() && c.input.value === c.value)) return refused();
+    filledFields.push(...shortNumbers.map(f => f.name));
+    pending = pending.filter(f => f.cardPart === undefined);
+  }
+  for (const field of pending) {
     let value = payload.fields[field.name];
+    if (value && field.token?.startsWith('bday-')) value = walletBirthPart(value, field.token);
     if (field.token === 'street-address') value = [payload.fields.streetAddress, payload.fields.apartment, payload.fields.addressLine3].filter(Boolean).join('\n');
     if (value && field.token?.startsWith('tel-')) value = walletPhoneSegment(value, payload.fields.country, field.token, rootDocument.documentElement.lang || 'en');
     if (!value || !field.element.isConnected || !visibleControl(field.element) || !setControlValue(field.element, value, field.name)) continue;
@@ -125,18 +170,35 @@ export function fillWallet(payload: WalletFillPayload, rootDocument: Document = 
 }
 
 function findWalletFields(rootDocument: Document): WalletField[] {
-  return queryComposedAll<WalletControl>(rootDocument, "input,select,textarea").flatMap((element) => {
+  const controls = queryComposedAll<WalletControl>(rootDocument, "input,select,textarea");
+  const fields: WalletField[] = controls.flatMap((element) => {
     if (!visibleControl(element)) return [];
     const parsed = describeWalletField(element);
     return parsed ? [{ element, ...parsed, kinds: FIELD_KINDS[parsed.name] }] : [];
   });
+  // Short cc-number fields are meaningful only as one complete, consecutive
+  // 4×4 group. Never send an entire card to a short field or mix two cards.
+  const groups = new Map<Element, WalletField[]>();
+  for (const field of fields) {
+    const el = field.element;
+    if (el.tagName !== 'INPUT' || field.token !== 'cc-number' || (el as HTMLInputElement).maxLength !== 4 || !el.parentElement) continue;
+    const owner = el.closest('fieldset,[role="group"]') ?? el.parentElement;
+    const group = groups.get(owner) ?? []; group.push(field); groups.set(owner, group);
+  }
+  for (const group of groups.values()) {
+    if (group.length !== 4) continue;
+    const base = controls.indexOf(group[0].element);
+    if (group.every((f,i) => controls[base+i] === f.element && f.section === group[0].section && f.addressKind === group[0].addressKind && f.element.form === group[0].element.form))
+      group.forEach((f,i) => { f.cardPart=i; });
+  }
+  return fields;
 }
 
-export function walletFieldName(element: WalletControl): WalletFieldName | undefined {
-  return describeWalletField(element)?.name;
+export function walletFieldName(element: WalletControl, mode: 'fill' | 'policy-v1' = 'fill'): WalletFieldName | undefined {
+  return describeWalletField(element, mode)?.name;
 }
 
-function describeWalletField(element: WalletControl): Omit<WalletField, 'element' | 'kinds'> | undefined {
+function describeWalletField(element: WalletControl, mode: 'fill' | 'policy-v1' = 'fill'): Omit<WalletField, 'element' | 'kinds'> | undefined {
   const tokens = (element.getAttribute('autocomplete') || '').toLowerCase().trim().split(/\s+/).filter(Boolean);
   let section = '', addressKind = '', contact = '', token: string | undefined, name: WalletFieldName | undefined;
   if (tokens.length && !['on', 'off'].includes(tokens[0])) {
@@ -146,12 +208,16 @@ function describeWalletField(element: WalletControl): Omit<WalletField, 'element
     token = tokens.shift();
     if (tokens.length || !token || !AUTOCOMPLETE_FIELDS[token] || contact && token !== 'email' && !token.startsWith('tel')) return;
     if (contact && contact !== 'home' && contact !== 'work') return; // No independent stored value for other contact groups.
+    if (mode === 'policy-v1' && token.startsWith('bday-')) return;
     name = AUTOCOMPLETE_FIELDS[token];
     if (contact) name = `${contact}${name === 'email' ? 'Email' : 'Phone'}` as WalletFieldName;
   } else name = heuristicField(element);
   if (!name) return;
   if (element instanceof element.ownerDocument.defaultView!.HTMLInputElement) {
-    if (element.type === 'tel' && !['phone', 'homePhone', 'workPhone'].includes(name)) return;
+    if (mode === 'fill' && name === 'cardNumber' && heuristicField(element) === 'phone') return;
+    if (element.type === 'tel' && !['phone', 'homePhone', 'workPhone'].includes(name)) {
+      if (mode === 'policy-v1' || !(token === 'cc-number' && element.maxLength === 4 || token === 'cc-csc' && [3,4].includes(element.maxLength))) return;
+    }
     if (element.type === 'email' && !['email', 'homeEmail', 'workEmail'].includes(name)) return;
   }
   if (!contact && /^(home|work)(Email|Phone)$/.test(name)) contact = name.startsWith('home') ? 'home' : 'work';
@@ -165,8 +231,8 @@ export function installWalletFocusTracking(rootDocument: Document = document): v
     if (element instanceof rootDocument.defaultView!.Element) lastFocused.set(rootDocument, element);
   }, true);
 }
-function scopedWalletFields(fields: WalletField[], doc: Document): WalletField[] {
-  let focus = doc.activeElement;
+function scopedWalletFields(fields: WalletField[], doc: Document, selected?: Element): WalletField[] {
+  let focus = selected ?? doc.activeElement;
   while (focus?.shadowRoot?.activeElement) focus = focus.shadowRoot.activeElement;
   if (!focus || focus === doc.body || focus === doc.documentElement) focus = lastFocused.get(doc) ?? null;
   const anchor = fields.find(f => f.element === focus);
@@ -175,13 +241,14 @@ function scopedWalletFields(fields: WalletField[], doc: Document): WalletField[]
     let group = [...groups].reverse().find(g => g[0].element.form === field.element.form && g[0].element.getRootNode() === field.element.getRootNode()
       && g[0].section === field.section && g[0].addressKind === field.addressKind);
     // Repeated unmarked blocks are separated in document order.
-    if (group?.some(f => f.name === field.name && f.token === field.token)) group = undefined;
+    if (group?.some(f => f.name === field.name && f.token === field.token) &&
+        !(field.cardPart !== undefined && field.cardPart > 0 && group[group.length - 1]?.cardPart === field.cardPart-1)) group = undefined;
     if (!group) { group = []; groups.push(group); }
     group.push(field);
   }
-  const selected = anchor ? groups.find(g => g.includes(anchor)) : groups.length === 1 && (!focus || focus === doc.body || focus === doc.documentElement) ? groups[0] : undefined;
-  if (!selected) return [];
-  return anchor?.contact ? selected.filter(f => f.contact === anchor.contact) : selected;
+  const chosen = anchor ? groups.find(g => g.includes(anchor)) : groups.length === 1 && (!focus || focus === doc.body || focus === doc.documentElement) ? groups[0] : undefined;
+  if (!chosen) return [];
+  return anchor?.contact ? chosen.filter(f => f.contact === anchor.contact) : chosen;
 }
 
 function heuristicField(element: WalletControl): WalletFieldName | undefined {
@@ -198,11 +265,12 @@ function normalizeHint(value: string): string {
 
 function visibleControl(element: WalletControl): boolean {
   if (element instanceof element.ownerDocument.defaultView!.HTMLSelectElement && element.multiple) return false;
-  if (element.disabled || element instanceof element.ownerDocument.defaultView!.HTMLInputElement && (element.readOnly || /^(hidden|password|file|submit|button|checkbox|radio)$/i.test(element.type))) return false;
+  if (element.matches(':disabled') || element.closest('[inert],[aria-hidden="true"]') || element.disabled || element instanceof element.ownerDocument.defaultView!.HTMLInputElement && (element.readOnly || /^(hidden|password|file|submit|button|checkbox|radio)$/i.test(element.type))) return false;
   if (element instanceof element.ownerDocument.defaultView!.HTMLTextAreaElement && element.readOnly) return false;
   const style = element.ownerDocument.defaultView?.getComputedStyle(element);
   const rect = element.getBoundingClientRect();
-  return style?.display !== "none" && style?.visibility !== "hidden" && rect.width > 0 && rect.height > 0;
+  return !element.closest('[hidden]') && (!element.checkVisibility || element.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
+    && style?.display !== "none" && style?.visibility !== "hidden" && rect.width > 0 && rect.height > 0;
 }
 
 function setControlValue(element: WalletControl, requestedValue: string, name: WalletFieldName): boolean {
@@ -219,6 +287,7 @@ function setControlValue(element: WalletControl, requestedValue: string, name: W
     prototype = view.HTMLTextAreaElement.prototype;
   } else {
     value = value.replace(/\r?\n/g, ', ');
+    if (element.maxLength >= 0 && value.length > element.maxLength) return false;
     prototype = view.HTMLInputElement.prototype;
   }
   const descriptor = Object.getOwnPropertyDescriptor(prototype, "value");
@@ -226,5 +295,7 @@ function setControlValue(element: WalletControl, requestedValue: string, name: W
   try { descriptor.set.call(element, value); } catch { return false; }
   element.dispatchEvent(new view.InputEvent("input", { bubbles: true, inputType: "insertText", data: value }));
   element.dispatchEvent(new view.Event("change", { bubbles: true }));
-  return true;
+  if (!element.isConnected || !visibleControl(element)) return false;
+  if (name === 'cardNumber') return element.value.replace(/[ -]/g,'') === value.replace(/[ -]/g,'');
+  return element.value === value;
 }

@@ -2940,6 +2940,7 @@
   "含验证码": "Authenticator linked",
   "打开 Monica": "Open Monica",
   "自动填充菜单已失效，请重新选择输入框。": "The autofill menu has expired. Select the field again.",
+  "网站字段的长度限制与此凭据不符，未填写。": "This credential exceeds the field’s length limit. Nothing was filled.",
   "填写失败，请重新选择输入框后重试。": "Could not fill. Select the field again and retry.",
   "API 密钥": "API key",
   "管理服务商密钥、访问令牌与补充信息。": "Manage service keys, access tokens and their details.",

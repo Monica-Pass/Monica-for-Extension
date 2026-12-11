@@ -1,6 +1,7 @@
 import { JSDOM } from "jsdom";
 import { describe, expect, it } from "vitest";
 import { createCurrentFieldContext, createFieldContextsForRoot } from "./field-signature";
+import { createHash } from 'node:crypto';
 
 function page(html: string) {
   return new JSDOM(html, { url: "https://Login.Example.com/account?secret=hidden", pretendToBeVisual: true });
@@ -97,5 +98,19 @@ describe("autofill field signatures", () => {
     const contexts = await createFieldContextsForRoot(dom.window.document.querySelector("form")!, dom.window.document, dom.window.location);
     expect(contexts.map((context) => context.role)).toEqual(["username", "current-password"]);
     expect(JSON.stringify(contexts)).not.toMatch(/private-user|private-password/);
+  });
+
+  it('keeps an existing field exclusion when conflicting hints are reclassified', async () => {
+    const dom = page('<form><input type=email autocomplete=new-password><input type=password autocomplete=username><select autocomplete=bday-day></select></form>');
+    const doc = dom.window.document;
+    for (const el of doc.querySelectorAll('input,select')) show(el);
+    focus(dom, 'input');
+    const legacy = 'login.example.com|top-level|new-password@0@0@1|new-password@0@0@1|current-password@1@0@1';
+    const digest = createHash('sha256').update(legacy).digest('hex');
+    const current = await createCurrentFieldContext(doc, dom.window.location);
+    expect(current).toMatchObject({ role: 'username', signature: digest });
+    const batch = await createFieldContextsForRoot(doc.forms[0], doc, dom.window.location);
+    expect(batch[0]).toEqual(current);
+    expect(batch.map(field => field.role)).toEqual(['username', 'current-password', 'wallet']);
   });
 });

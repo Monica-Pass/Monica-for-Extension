@@ -1,3 +1,4 @@
+import { segmentedFields } from './segmented-fields';
 import type { CredentialCaptureInput } from "../runtime/messages";
 import { loginFieldRole } from "./login-field-role";
 
@@ -20,7 +21,8 @@ const USERNAME_SELECTORS = [
 
 export function captureCredentialInput(root: ParentNode, rootDocument: Document = document, pageLocation: Location = location, fallbackUsername = ""): CredentialCaptureInput | null {
   const passwordInputs = Array.from(root.querySelectorAll<HTMLInputElement>('input[type="password"]'))
-    .filter((input) => !input.disabled && !input.readOnly && input.value.length > 0 && loginFieldRole(input, root) !== "totp");
+    .filter((input) => !input.disabled && !input.readOnly && input.value.length > 0
+      && ['current-password', 'new-password'].includes(loginFieldRole(input, root)));
   if (!passwordInputs.length) return null;
 
   const newPasswordInputs = passwordInputs.filter((input) => loginFieldRole(input, root) === "new-password");
@@ -49,6 +51,13 @@ export function captureRootForEvent(target: EventTarget | null, rootDocument: Do
 }
 
 function choosePassword(inputs: HTMLInputElement[]): string {
+  if (inputs.some(input => input.maxLength === 1)) {
+    const cells = segmentedFields(inputs[0], 'password');
+    // Never offer a single cell as an update to the saved password.
+    if (!cells || cells.length !== inputs.length || !cells.every((cell, i) => cell === inputs[i] && cell.value.length === 1
+      && !cell.matches(':disabled') && !cell.closest('[inert],[hidden],[aria-hidden="true"]'))) return '';
+    return cells.map(cell => cell.value).join('');
+  }
   if (inputs.length === 1) return inputs[0].value;
   const counts = new Map<string, number>();
   for (const input of inputs) counts.set(input.value, (counts.get(input.value) || 0) + 1);

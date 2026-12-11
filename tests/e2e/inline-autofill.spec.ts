@@ -112,6 +112,64 @@ async function clickMenu(page: Page, text: string) {
   await page.mouse.click(entry!.x, entry!.y);
 }
 
+test('keyboard fills a reopened native dialog; a short field explains the refusal before changing the form', async ({ app }) => {
+  await app.context.route('https://inline.example.test/modal', route => route.fulfill({
+    contentType: 'text/html', body: '<button id=open>Sign in</button><dialog><form><input id=user autocomplete=username><input id=p type=password autocomplete=current-password></form></dialog>'
+      + '<script>document.querySelector("button").onclick=()=>document.querySelector("dialog").showModal()</script>'
+  }));
+  const page = await app.context.newPage();
+  await page.goto('https://inline.example.test/modal');
+  await expect(page.locator(hostSelector)).toHaveCount(0);
+  await page.locator('#open').click();
+  await expect(page.locator('dialog').locator(hostSelector)).toBeVisible();
+  await page.keyboard.press('Escape'); // Dismiss the suggestions, then the dialog.
+  await page.keyboard.press('Escape');
+  await expect(page.locator('dialog')).not.toBeVisible();
+  await page.locator('#open').click();
+  await open(page, '#user');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#p')).toHaveValue(secret);
+  await page.evaluate(() => {
+    document.querySelector('form')!.reset();
+    document.querySelector<HTMLInputElement>('#p')!.maxLength = 4;
+  });
+  await open(page, '#p');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect.poll(async () => (await menu(page)).text).toContain('长度限制');
+  await expect(page.locator('#user')).toHaveValue('');
+  await expect(page.locator('#p')).toHaveValue('');
+});
+
+test('the popup names the only fillable payment frame and waits for a card selection', async ({ app }) => {
+  const now = new Date().toISOString();
+  expect(await app.manager.evaluate(item => chrome.runtime.sendMessage({ type: 'VAULT_UPSERT_ITEM', item }), {
+    id: 'frame-card', kind: 'card', title: 'Checkout example', cardholderName: 'Example', number: '4242424242424242',
+    expiryMonth: '12', expiryYear: '2030', securityCode: '123', brand: 'Visa', favorite: false, notes: '',
+    createdAt: now, updatedAt: now, providerRefs: []
+  })).toMatchObject({ ok: true });
+  await app.context.route('https://inline.example.test/checkout', route => route.fulfill({
+    contentType: 'text/html', body: '<title>Merchant</title><iframe src="https://pay.example.net/checkout"></iframe>'
+  }));
+  await app.context.route('https://pay.example.net/checkout', route => route.fulfill({
+    contentType: 'text/html', body: '<title>Card details</title><input autocomplete="cc-number">'
+  }));
+  const page = await app.context.newPage();
+  await page.goto('https://inline.example.test/checkout');
+  const number = page.frameLocator('iframe').locator('input');
+  await number.click();
+  const popup = await app.context.newPage();
+  await page.bringToFront();
+  await popup.goto(`chrome-extension://${app.extensionId}/popup.html`);
+  await expect(popup.locator('.site-summary')).toContainText('pay.example.net');
+  const card = popup.locator('.wallet-row').filter({ hasText: 'Checkout example' });
+  await expect(card).toBeVisible();
+  await expect(number).toHaveValue('');
+  await card.click();
+  await expect(number).toHaveValue('4242424242424242');
+});
+
 test('HOTP autofill preserves intervening edits and advances only the used Android credential group', async ({ app }, info) => {
   const otp = 'otpauth://hotp/Test?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&counter=0';
   const rows = projectLogins('https://inline.example.test').map(item => ({ ...item, totpSecret: otp }));

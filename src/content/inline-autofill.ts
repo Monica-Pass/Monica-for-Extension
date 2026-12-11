@@ -3,7 +3,7 @@ import type { InlineAutofillResult } from "../autofill/inline-contract";
 import { formatAutofillCredential } from "../autofill/credential-identity";
 import { getUiLocale, initializeUiLocale, tr } from "../i18n/runtime";
 import { createPromptI18n } from "./prompt-i18n";
-import { fillCredential, type FillCredentialInput } from "./dom";
+import { FIELD_LENGTH_ERROR, fillCredential, type FillCredentialInput } from "./dom";
 import { createCurrentFieldContext } from "./field-signature";
 import { loginFieldRole, loginFieldScope } from "./login-field-role";
 import { inlineMenuPosition } from "./inline-position";
@@ -62,12 +62,16 @@ export function installInlineAutofill(handlers: Handlers, rootDocument: Document
       && input.checkVisibility({ opacityProperty: true, visibilityProperty: true });
   }
 
+  function menuHasFocus() {
+    return !!host && (host.getRootNode() as Document | ShadowRoot).activeElement === host;
+  }
+
   function valid(current: FieldSession, requireInputFocus = false) {
     return !disposed && enabled && session === current && !current.consumed
       && rootDocument.visibilityState !== "hidden" && current.url === view.location.href
       && visible(current.input) && loginFieldRole(current.input, rootDocument) === current.role
       && loginFieldScope(current.input, rootDocument) === current.scope
-      && (activeInput() === current.input || !requireInputFocus && rootDocument.activeElement === host);
+      && (activeInput() === current.input || !requireInputFocus && menuHasFocus());
   }
 
   function focusInput(current: FieldSession) {
@@ -223,7 +227,15 @@ export function installInlineAutofill(handlers: Handlers, rootDocument: Document
     // Keep the field focused during a pointer selection; keyboard navigation remains native.
     panel.addEventListener("pointerdown", event => { if (event.isTrusted && event.button === 0) event.preventDefault(); });
     shadow.append(style, panel);
-    rootDocument.documentElement.append(host);
+    // A native modal makes its outside subtree inert, including a body-level menu.
+    let anchor: Element | null = current.input;
+    let modal: Element | null = null;
+    while (anchor && !modal) {
+      modal = anchor.closest('dialog:modal');
+      const root = anchor.getRootNode();
+      anchor = root instanceof view.ShadowRoot ? root.host : null;
+    }
+    (modal || rootDocument.documentElement).append(host);
     if (typeof host.showPopover === "function") {
       host.setAttribute("popover", "manual");
       try { host.showPopover(); } catch { /* Older engines retain the fixed-position fallback. */ }
@@ -248,12 +260,13 @@ export function installInlineAutofill(handlers: Handlers, rootDocument: Document
     try {
       await action();
       if (session === current) dismiss();
-    } catch {
+    } catch (error) {
       if (session !== current) return;
       current.busy = false;
       controls.forEach(control => { control.disabled = false; });
       const status = shadow?.querySelector<HTMLElement>(".status");
-      if (status) { status.hidden = false; status.textContent = tr("填写失败，请重新选择输入框后重试。"); }
+      if (status) { status.hidden = false; status.textContent = error instanceof Error && error.message === tr(FIELD_LENGTH_ERROR)
+        ? tr(FIELD_LENGTH_ERROR) : tr("填写失败，请重新选择输入框后重试。"); }
       schedulePosition();
     }
   }
@@ -325,7 +338,7 @@ export function installInlineAutofill(handlers: Handlers, rootDocument: Document
       : (index + (event.key === "ArrowDown" ? 1 : buttons.length - 1)) % buttons.length;
     buttons[next]?.focus();
   }
-  function hide() { dismiss(Boolean(host && rootDocument.activeElement === host)); }
+  function hide() { dismiss(menuHasFocus()); }
   function invalidate() { held = undefined; hide(); }
   function visibility() { if (rootDocument.visibilityState === "hidden") invalidate(); }
   function preferenceChanged(changes: Record<string, chrome.storage.StorageChange>, area: string) {
@@ -369,8 +382,11 @@ export function installInlineAutofill(handlers: Handlers, rootDocument: Document
       if (!current || current.id !== sessionId || !current.busy || !valid(current, true)) return { ok: false, error: "自动填充菜单已失效，请重新选择输入框。" };
       current.consumed = true;
       applying = true;
-      try { return fillCredential(current.role === "totp" ? { totpCode: credential.totpCode } : credential, rootDocument); }
-      finally { applying = false; dismiss(); }
+      try {
+        const result = fillCredential(current.role === "totp" ? { totpCode: credential.totpCode } : credential, rootDocument);
+        if (result.error === FIELD_LENGTH_ERROR) current.consumed = false; // Preflight refused before any write.
+        return result;
+      } finally { applying = false; if (current.consumed) dismiss(); }
     },
     holdForPicker(sessionId: string) {
       const current = session;

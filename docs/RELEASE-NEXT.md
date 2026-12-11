@@ -6,6 +6,9 @@
 
 ## 待发布 / Unreleased
 
+- 自动填充支持分格密码、验证码和四格卡号，能处理分开的生日、国家切换后的地址和有明确选项的自定义选择器。原生登录弹窗内可用键盘选账号；超过字段长度时会说明原因。工具栏会显示唯一可填支付框的域名，点选后才填写。
+- Autofill supports segmented credentials and card numbers, split birthdays, address fields replaced by a country change, and labelled custom selectors. Keyboard selection works inside native dialogs. Short credential fields explain why nothing was filled. The popup identifies a sole fillable payment frame before filling a selected card.
+
 - 新建或编辑 Wi-Fi 和条码时可从图片识别并填入表单。保存密码前即可预览验证码；预览 HOTP 不会推进计数器。
 - Fill Wi-Fi and barcode forms by reading a local image. Preview verification codes before saving passwords without advancing the HOTP counter.
 

@@ -1,3 +1,4 @@
+import { segmentedFields } from './segmented-fields';
 import type { WalletFillKind } from "../runtime/messages";
 import { queryComposedAll } from "./composed-dom";
 import { inputHints, loginFieldRole, loginFieldScope, normalizeHint, type AutofillFormControl } from "./login-field-role";
@@ -36,6 +37,8 @@ export interface LoginFields {
   totp?: HTMLInputElement;
   scope: ParentNode;
 }
+
+export const FIELD_LENGTH_ERROR = "网站字段的长度限制与此凭据不符，未填写。";
 
 export function findLoginFields(rootDocument: Document = document): LoginFields {
   const active = deepActiveInput(rootDocument);
@@ -79,16 +82,31 @@ export function fillCredential(credential: FillCredentialInput, rootDocument: Do
   const targets: Array<ControlTarget & { kind: Kind }> = [];
   for (const [kind, value] of [['username', credential.username], ['password', credential.password], ['totp', credential.totpCode]] as const) {
     const input = fields[kind];
-    if (input && value) targets.push({ input, value, kind });
+    if (!input || !value) continue;
+    if (input.maxLength >= 0 && value.length > input.maxLength) {
+      const cells = kind === 'username' ? undefined : segmentedFields(input, kind);
+      if (!cells || cells.length !== value.length || [...value].length !== value.length || !cells.every(visibleInput)
+          || (kind === 'totp' && !/^\d{6,8}$/.test(value))) return { ok: false, error: FIELD_LENGTH_ERROR };
+      const group = input.closest('fieldset,[role="group"]') ?? input.parentElement;
+      cells.forEach((cell, i) => targets.push({ input: cell, value: value[i], kind, group }));
+    } else targets.push({ input, value, kind });
   }
-  targets.push(...customFieldTargets(websiteCustomFields(credential.customFields || []), fields, fields.scope).map(target => ({ ...target, kind: 'custom' as const })));
+  const reserved = new Set(targets.map(target => target.input));
+  targets.push(...customFieldTargets(websiteCustomFields(credential.customFields || []), fields, fields.scope)
+    .filter(target => !reserved.has(target.input)).map(target => ({ ...target, kind: 'custom' as const })));
+  if (targets.some(({input,value}) => 'maxLength' in input && input.maxLength >= 0 && value.length > input.maxLength)) return { ok:false,error:FIELD_LENGTH_ERROR };
   if (!targets.length) return { ok: false, error: "当前页面没有与此登录项对应的可填写字段。" };
-  const planned = targets.map(target => ({ ...target, current: currentInputGuard(target.input, rootDocument) }));
+  const planned = targets.map(target => {
+    const unchanged = currentInputGuard(target.input, rootDocument);
+    return { ...target, current: () => unchanged() && (!target.group || (target.input.closest('fieldset,[role="group"]') ?? target.input.parentElement) === target.group) };
+  });
   const completed: typeof planned = [];
+  const complete = (kind: Kind) => planned.some(t => t.kind === kind) && planned.filter(t => t.kind === kind)
+    .every(t => completed.includes(t) && t.current() && hasTargetValue(t));
   const result = () => ({
     filledUsername: completed.some(target => target.kind === 'username' && target.current() && hasTargetValue(target)),
-    filledPassword: completed.some(target => target.kind === 'password' && target.current() && hasTargetValue(target)),
-    filledTotp: completed.some(target => target.kind === 'totp' && target.current() && hasTargetValue(target)),
+    filledPassword: complete('password'),
+    filledTotp: complete('totp'),
     filledCustomFields: completed.filter(target => target.kind === 'custom' && target.current() && hasTargetValue(target)).length
   });
   for (const target of planned) {
@@ -98,13 +116,13 @@ export function fillCredential(credential: FillCredentialInput, rootDocument: Do
     }
     completed.push(target);
   }
-  if (completed.some(target => !target.current() || !hasTargetValue(target))) return { ok: false, error: "页面字段已变化，请重新选择输入框后填写。", ...result() };
-  completed[completed.length - 1].input.focus();
+  // Keep the user's focus and let segmented sites manage it themselves. Moving it after
+  // delivery can invoke a page's focus handler and erase values that it just accepted.
   if (completed.some(target => !target.current() || !hasTargetValue(target))) return { ok: false, error: "页面字段已变化，请重新选择输入框后填写。", ...result() };
   return { ok: true, ...result() };
 }
 
-interface ControlTarget { input: AutofillFormControl; value: string; checked?: boolean; option?: HTMLOptionElement; }
+interface ControlTarget { input: AutofillFormControl; value: string; group?: Element | null; checked?: boolean; option?: HTMLOptionElement; }
 const isInput = (input: AutofillFormControl): input is HTMLInputElement => input.tagName === 'INPUT';
 const isSelect = (input: AutofillFormControl): input is HTMLSelectElement => input.tagName === 'SELECT';
 
@@ -112,7 +130,7 @@ export function currentInputGuard(input: AutofillFormControl, root: Document): (
   const scope = loginFieldScope(input, root);
   const originalForm = input.form;
   const originalOptions = isSelect(input) ? Array.from(input.options) : [];
-  const attributes = () => JSON.stringify([input.type, input.id, input.name, input.autocomplete, inputHints(input),
+  const attributes = () => JSON.stringify([input.type, input.id, input.name, input.autocomplete, 'maxLength' in input ? input.maxLength : null, inputHints(input),
     isInput(input) && input.type === 'checkbox' ? [input.value, input.indeterminate] : null,
     isSelect(input) ? [input.multiple, Array.from(input.options, option => [option.value, option.label, option.disabled, option.hidden,
       option.parentElement?.tagName === 'OPTGROUP' && option.parentElement.hasAttribute('disabled')])] : null]);
@@ -125,6 +143,7 @@ export function currentInputGuard(input: AutofillFormControl, root: Document): (
 }
 
 function customFieldTargets(values: AutofillCustomField[], loginFields: ReturnType<typeof findLoginFields>, root: ParentNode): ControlTarget[] {
+  if (!values.length) return [];
   const reserved = new Set([loginFields.username, loginFields.password, loginFields.totp].filter(Boolean));
   const associated = 'tagName' in root && root.tagName === 'FORM' ? Array.from((root as HTMLFormElement).elements)
     .filter((element): element is AutofillFormControl => ['INPUT', 'TEXTAREA', 'SELECT'].includes(element.tagName)) : [];
@@ -180,7 +199,9 @@ function firstVisibleRole(role: "username" | "current-password" | "totp", root: 
 function visibleInput(input: AutofillFormControl): boolean {
   const style = input.ownerDocument.defaultView?.getComputedStyle(input);
   const rect = input.getBoundingClientRect();
-  return !input.disabled && !input.matches(':disabled') && !('readOnly' in input && input.readOnly)
+  return !input.closest('[hidden],[inert],[aria-hidden="true"]')
+    && (!input.checkVisibility || input.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
+    && !input.disabled && !input.matches(':disabled') && !('readOnly' in input && input.readOnly)
     && !(isInput(input) && input.type === 'hidden') && style?.display !== "none" && style?.visibility !== "hidden" && rect.width > 0 && rect.height > 0;
 }
 

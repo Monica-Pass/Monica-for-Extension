@@ -2897,6 +2897,7 @@
   "含验证码": "Có mã xác thực",
   "打开 Monica": "Mở Monica",
   "自动填充菜单已失效，请重新选择输入框。": "Menu tự động điền đã hết hiệu lực. Vui lòng chọn lại ô nhập.",
+  "网站字段的长度限制与此凭据不符，未填写。": "Thông tin đăng nhập vượt quá giới hạn độ dài của trường. Chưa điền dữ liệu nào.",
   "填写失败，请重新选择输入框后重试。": "Không thể điền. Vui lòng chọn lại ô nhập và thử lại.",
   "API 密钥": "Khóa API",
   "管理服务商密钥、访问令牌与补充信息。": "Quản lý khóa dịch vụ, mã truy cập và thông tin bổ sung.",
