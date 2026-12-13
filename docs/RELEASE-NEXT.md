@@ -6,6 +6,12 @@
 
 ## 待发布 / Unreleased
 
+- 修复部分新版 Bitwarden 账号登录时使用错误密钥派生参数的问题。服务器同时返回新旧设置时，扩展会先核对两者是否一致。
+- Fixed sign-in for Bitwarden accounts that return nested key derivation settings. When both formats are present, the extension checks that they agree before continuing.
+
+- 连接 Bitwarden 时可在所选区域的网页保险库注册。展开密码源的「账号安全」可前往对应服务器修改主密码或 KDF，修改后回到原密码源重新登录。
+- Create a Bitwarden account in the selected region’s web vault. Open Account security on an existing source to change the master password or KDF in its web vault, then sign back in to the same source.
+
 - 支持登录和同步新版 Bitwarden 账号，验证账号安全状态和公钥。新版个人库新建和跨库复制的条目使用独立密钥。复制回执丢失后可识别已保存的条目，避免重复创建。其他客户端修改主密码或切换 PBKDF2、Argon2id 后，可用新设置重新连接。修复部分服务器返回重复字段时文件夹移动失败的问题。
 - Sign in and sync with Bitwarden v2 accounts, verify the account security state and public key, and use a separate key for each new or copied personal vault item. Recover copies after a lost response without creating duplicates. Reconnect after a password or KDF change in another client. Folder moves now accept identical fields echoed with different casing.
 

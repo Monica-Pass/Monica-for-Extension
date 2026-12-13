@@ -53,6 +53,7 @@ import type { VaultExportResult } from './security/authenticated-export';
 import { connectLiveVault } from "./runtime/live-vault";
 import BitwardenCollectionsDialog from "./components/BitwardenCollectionsDialog.vue";
 import BitwardenFoldersDialog from "./components/BitwardenFoldersDialog.vue";
+import { bitwardenWebVaultLinks } from './providers/bitwarden/bitwarden-server';
 import BitwardenProviderCard from "./components/BitwardenProviderCard.vue";
 const BitwardenSendsPanel = defineAsyncComponent(() => import("./components/BitwardenSendsPanel.vue"));
 const GeneratorPanel = defineAsyncComponent(() => import("./components/GeneratorPanel.vue"));
@@ -427,6 +428,7 @@ function selectLoginHeaderType(value: string) {
 }
 const webDavForm = reactive({ name: "Monica Android WebDAV", baseUrl: "", username: "", password: "", backupPassword: "", passwordConfigured: false, backupPasswordConfigured: false, isDefaultSaveTarget: false });
 const bitwardenForm = reactive({ name: "Bitwarden", vaultUrl: "https://vault.bitwarden.com", email: "", masterPassword: "", twoFactorCode: "", twoFactorProvider: 0, rememberTwoFactor: false, newDeviceOtp: "", ssoOrganizationIdentifier: "", isDefaultSaveTarget: false });
+const registrationUrl = computed(() => bitwardenWebVaultLinks(bitwardenForm.vaultUrl)?.register);
 const bitwardenCustomServerUrl = ref("");
 const bitwardenServerRegion = computed(() => {
   const url = bitwardenForm.vaultUrl.trim().replace(/\/+$/, "").toLowerCase();
@@ -3935,7 +3937,9 @@ function errorCode(error: unknown): string | undefined {
         </div>
       </m3e-expansion-panel>
       <p v-if="bitwardenError" class="form-error" role="alert">{{ bitwardenError }}</p>
-      <footer class="provider-actions"><m3e-button variant="text" type="button" @click="closeBitwardenDialog">{{ tr('取消') }}</m3e-button><m3e-button variant="filled" type="submit" :disabled="bitwardenBusy">{{ bitwardenBusy ? tr('连接中…') : bitwardenDeviceVerificationRequired ? tr('验证新设备并连接') : bitwardenTwoFactorProviders.length ? tr('验证并连接') : bitwardenForm.ssoOrganizationIdentifier.trim() ? tr('打开 SSO 并连接') : tr('登录并连接') }}</m3e-button></footer>
+      <footer class="provider-actions">
+        <m3e-button v-if="registrationUrl && !editingBitwardenId && !bitwardenDeviceVerificationRequired && !bitwardenTwoFactorProviders.length && !bitwardenForm.ssoOrganizationIdentifier.trim()" variant="text" type="button" :disabled="bitwardenBusy" :href="registrationUrl" target="_blank" rel="noopener noreferrer"><m3e-icon slot="icon" name="open_in_new" />{{ tr('注册账号') }}</m3e-button>
+        <m3e-button variant="text" type="button" @click="closeBitwardenDialog">{{ tr('取消') }}</m3e-button><m3e-button variant="filled" type="submit" :disabled="bitwardenBusy">{{ bitwardenBusy ? tr('连接中…') : bitwardenDeviceVerificationRequired ? tr('验证新设备并连接') : bitwardenTwoFactorProviders.length ? tr('验证并连接') : bitwardenForm.ssoOrganizationIdentifier.trim() ? tr('打开 SSO 并连接') : tr('登录并连接') }}</m3e-button></footer>
     </form></section></div>
 
     <PasswordProjectRestoreDialog v-if="restoringProject" :items="restoringProject.items" :anchor-item-id="restoringProject.anchorItemId" :source-name="restoringProject.sourceName" :keepass-project="restoringProject.keepassProject" @close="restoringProject = undefined" @completed="projectRestoreCompleted" @changed="refreshItems" @pending="showPendingRestores" />

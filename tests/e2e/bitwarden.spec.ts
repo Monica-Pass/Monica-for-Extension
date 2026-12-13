@@ -1,16 +1,17 @@
 import { dialogContent } from "./fixtures/material";
-import { chromium, expect, test, type BrowserContext, type Locator, type Page } from "@playwright/test";
+import { expect, test, type BrowserContext, type Locator, type Page } from "@playwright/test";
+import { launchTestContext } from "./fixtures/edge";
 import path from "node:path";
 import { expectNoHorizontalOverflow } from "./fixtures/layout";
 
 const PROVIDER_ID = "bitwarden-ui-demo";
 
 test("Bitwarden status conflict permission and recovery UI is truthful responsive and secret-free", async ({}, testInfo) => {
-  const extensionPath = path.resolve("dist");
+  const extensionPath = path.resolve(process.env.MONICA_UX_EXTENSION || 'dist');
   let context: BrowserContext | undefined;
   const nativeDialogs: string[] = [];
   try {
-    context = await chromium.launchPersistentContext(testInfo.outputPath("bitwarden-status-ui-profile"), {
+    context = await launchTestContext(testInfo.outputPath("bitwarden-status-ui-profile"), {
       channel: "chromium",
       headless: true, locale: "zh-CN",
       colorScheme: "dark",
@@ -142,6 +143,7 @@ test("Bitwarden status conflict permission and recovery UI is truthful responsiv
 
     const card = page.locator(".bitwarden-provider-card").filter({ has: page.getByRole("heading", { name: "Bitwarden 工作库" }) });
     await expect(card).toBeVisible();
+    await expect(card.locator('.bitwarden-account-security')).toHaveCount(0);
     await expect(card).toHaveCSS("border-radius", "24px");
     await expect(card.getByText("vault.example.test", { exact: true })).toBeVisible();
     await expect(card).not.toContainText("never-render-url-token");

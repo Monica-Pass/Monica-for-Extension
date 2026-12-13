@@ -74,6 +74,32 @@ describe("Bitwarden auth client", () => {
     expect(legacyFetcher).toHaveBeenCalledTimes(2);
   });
 
+  it.each([
+    [{ kdfSettings: { kdfType: 1, iterations: 3, memory: 32, parallelism: 2 } }, { type: 1, iterations: 3, memoryMb: 32, parallelism: 2 }],
+    [{ KdfSettings: { KdfType: 0, Iterations: 700000 }, Kdf: 0, kdfIterations: 700000 }, { type: 0, iterations: 700000 }],
+    [{ kdf: '0', kdfIterations: '100000', kdfMemory: null }, { type: 0, iterations: 100000 }]
+  ])('reads the prelogin settings and independent salt from %j', async (response, expected) => {
+    const client = new BitwardenClient(async () => json({ ...response, salt: 'independent-salt' }));
+    const result = await client.prelogin('https://vault.example.test', EMAIL);
+    expect(result.kdf).toEqual(expected);
+    expect(result.salt).toBe('independent-salt');
+  });
+
+  it.each([
+    { kdf: 0, kdfIterations: 0 }, { kdf: false }, { kdf: 'invalid' }, { kdf: 0, Kdf: 1 },
+    { kdf: 1, kdfMemory: 'invalid' }, { kdf: 0, kdfIterations: 1, salt: '   ' },
+    { kdfSettings: { kdfType: 1, iterations: 3, memory: 64 } },
+    { kdfSettings: { kdfType: 0, iterations: 4999 } },
+    { kdfSettings: { kdfType: 0, iterations: 600000 }, kdfIterations: 100000 },
+    { kdfSettings: { kdfType: 1, iterations: 3, memory: 64, parallelism: 2 }, kdf: 0 },
+    { kdfSettings: { kdfType: 0, iterations: 600000, memory: 32 } }
+  ])('stops before requesting a token for invalid prelogin settings %j', async response => {
+    const fetcher = vi.fn(async () => json(response));
+    const client = new BitwardenClient(fetcher);
+    await expect(client.login({ vaultUrl: 'https://vault.example.test', email: EMAIL, masterPassword: PASSWORD, deviceId: 'device-1' })).rejects.toThrow();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
   it("returns a resumable two-factor requirement without persisting the master password", async () => {
     const fetcher = vi.fn(async (input: RequestInfo | URL) => {
       if (String(input).includes("/accounts/prelogin")) return json({ kdf: 0, kdfIterations: 1 });

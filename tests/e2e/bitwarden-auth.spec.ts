@@ -4,15 +4,19 @@ import { expect, test, type BrowserContext, type Route } from "@playwright/test"
 import path from "node:path";
 import fs from "node:fs/promises";
 import { BitwardenClient } from "../../src/providers/bitwarden/bitwarden-client";
-import { deriveBitwardenMasterKey, stretchBitwardenMasterKey, type BitwardenSymmetricKey } from "../../src/providers/bitwarden/bitwarden-crypto";
+import { deriveBitwardenMasterKey, deriveBitwardenMasterKeyWithSalt, deriveBitwardenMasterPasswordHash, stretchBitwardenMasterKey, type BitwardenSymmetricKey } from "../../src/providers/bitwarden/bitwarden-crypto";
 
 const VAULT_URL = "https://bitwarden-auth.example.test";
 const EMAIL = "alice@example.com";
 const MASTER_PASSWORD = "bitwarden new device password";
+const extensionPath = path.resolve(process.env.MONICA_UX_EXTENSION || 'dist');
 
 for (const keyResponse of ['legacy', 'nested'] as const) {
 test(`Bitwarden login completes current prelogin and new-device email verification (${keyResponse})`, async ({}, testInfo) => {
-  const masterKey = await deriveBitwardenMasterKey(MASTER_PASSWORD, EMAIL, { type: 0, iterations: 1 });
+  const iterations = keyResponse === 'nested' ? 100_000 : 1;
+  const salt = keyResponse === 'nested' ? 'Independent-Prelogin-Salt' : EMAIL;
+  const masterKey = await deriveBitwardenMasterKeyWithSalt(MASTER_PASSWORD, salt, { type: 0, iterations });
+  const expectedProof = await deriveBitwardenMasterPasswordHash(masterKey, MASTER_PASSWORD);
   const stretchedKey = await stretchBitwardenMasterKey(masterKey);
   const vaultKey: BitwardenSymmetricKey = { encKey: new Uint8Array(32).fill(1), macKey: new Uint8Array(32).fill(2) };
   const protectedKey = await new BitwardenClient().protectVaultKey(vaultKey, stretchedKey, new Uint8Array(16));
@@ -26,16 +30,19 @@ test(`Bitwarden login completes current prelogin and new-device email verificati
       channel: "chromium",
       headless: true, locale: "zh-CN",
       viewport: { width: 1280, height: 900 },
-      args: [`--disable-extensions-except=${path.resolve("dist")}`, `--load-extension=${path.resolve("dist")}`]
+      args: [`--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`]
     });
     await context.route(`${VAULT_URL}/**`, async (route) => {
       const requestUrl = new URL(route.request().url());
       requestedPaths.push(requestUrl.pathname);
       if (requestUrl.pathname === "/identity/accounts/prelogin/password") {
-        return jsonRoute(route, { Kdf: 0, KdfIterations: 1 });
+        return jsonRoute(route, keyResponse === 'nested'
+          ? { KdfSettings: { KdfType: 0, Iterations: iterations }, Salt: salt }
+          : { Kdf: 0, KdfIterations: iterations });
       }
       if (requestUrl.pathname === "/identity/connect/token") {
         const form = new URLSearchParams(route.request().postData() || "");
+        expect(form.get('password') === expectedProof, 'Login must use the prelogin salt and KDF before verification').toBe(true);
         const otp = form.get("newDeviceOtp");
         const device = form.get("deviceIdentifier") || "";
         submittedDevices.push(device);
@@ -47,7 +54,7 @@ test(`Bitwarden login completes current prelogin and new-device email verificati
         return jsonRoute(route, { access_token: "access", refresh_token: "refresh", expires_in: 3600,
           ...(keyResponse === 'legacy' ? { Key: protectedKey } : { UserDecryptionOptions: {
             HasMasterPassword: true, MasterPasswordUnlock: {
-              Salt: EMAIL, Kdf: { KdfType: 0, Iterations: 1 }, MasterKeyEncryptedUserKey: protectedKey
+              Salt: salt, Kdf: { KdfType: 0, Iterations: iterations }, MasterKeyEncryptedUserKey: protectedKey
             }
           } })
         });
@@ -66,12 +73,28 @@ test(`Bitwarden login completes current prelogin and new-device email verificati
 
     const dialog = dialogContent(page, { name: "连接 Bitwarden" });
     const region = dialog.locator("#bitwarden-server-region");
+    const register = dialog.getByRole('link', { name: '注册账号' });
+    await expect(register).toHaveJSProperty('href', 'https://vault.bitwarden.com/#/register');
     await chooseOption(region, "eu");
+    await expect(register).toHaveJSProperty('href', 'https://vault.bitwarden.eu/#/register');
     await expect(dialog.getByLabel("服务器地址 *")).toHaveValue("https://vault.bitwarden.eu");
     await chooseOption(region, "us");
     await expect(dialog.getByLabel("服务器地址 *")).toHaveValue("https://vault.bitwarden.com");
     await chooseOption(region, "custom");
+    await expect(register).toHaveCount(0);
     await dialog.getByLabel("服务器地址 *").fill(VAULT_URL);
+    await context.route(`${VAULT_URL}/`, route => route.fulfill({ contentType: 'text/html', body: '<title>Web vault</title>' }));
+    const openWebVault = async (label: string, path: string) => {
+      const [tab] = await Promise.all([
+        page.context().waitForEvent('page'),
+        page.getByRole('link', { name: label, exact: true }).click()
+      ]);
+      await expect(tab).toHaveURL(`${VAULT_URL}/#/${path}`);
+      expect(await tab.evaluate(() => !window.opener && !document.referrer)).toBe(true);
+      await tab.close();
+    };
+    await openWebVault('注册账号', 'register');
+    expect(submittedDevices).toHaveLength(0);
     await chooseOption(region, "us");
     await chooseOption(region, "custom");
     await expect(dialog.getByLabel("服务器地址 *")).toHaveValue(VAULT_URL);
@@ -81,6 +104,7 @@ test(`Bitwarden login completes current prelogin and new-device email verificati
 
     const otp = dialog.getByLabel("新设备验证码 *");
     await expect(otp).toBeVisible();
+    await expect(register).toHaveCount(0);
     await expect(dialog).toContainText("Bitwarden 已向账号邮箱发送新设备验证码");
     await otp.fill("111111");
     await dialog.getByRole("button", { name: "验证新设备并连接" }).click();
@@ -102,6 +126,16 @@ test(`Bitwarden login completes current prelogin and new-device email verificati
     expect(requestedPaths).toContain("/identity/accounts/prelogin/password");
     expect(requestedPaths).not.toContain("/identity/accounts/prelogin");
     expect(new Set(submittedDevices).size).toBe(1);
+    const card = page.locator('.bitwarden-provider-card');
+    await card.getByText('账号安全', { exact: true }).click();
+    await openWebVault('更改主密码', 'settings/security/password');
+    await openWebVault('KDF 设置', 'settings/security/security-keys');
+    await card.getByRole('button', { name: '重新登录 Bitwarden' }).click();
+    const reconnect = dialogContent(page, { name: '重新登录 Bitwarden' });
+    await expect(reconnect.getByLabel('服务器地址 *')).toHaveValue(VAULT_URL);
+    await expect(reconnect.getByLabel('邮箱 *')).toHaveValue(EMAIL);
+    await expect(reconnect.getByLabel('主密码 *')).toHaveValue('');
+    await expect(reconnect.getByRole('link', { name: '注册账号' })).toHaveCount(0);
   } finally {
     await context?.close();
   }
@@ -120,7 +154,7 @@ for (const reset of ["none", "password", "server", "email", "close"] as const) {
       context = await launchTestContext(testInfo.outputPath("bitwarden-combined-auth-profile"), {
         channel: "chromium", headless: true, locale: "zh-CN",
         viewport: { width: 1280, height: 900 },
-        args: [`--disable-extensions-except=${path.resolve("dist")}`, `--load-extension=${path.resolve("dist")}`]
+        args: [`--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`]
       });
       await context.route(`${VAULT_URL}/**`, async route => {
         const pathname = new URL(route.request().url()).pathname;
@@ -219,7 +253,7 @@ test("Bitwarden retains email two-factor verification when the device challenge 
     context = await launchTestContext(testInfo.outputPath("bitwarden-factor-first-profile"), {
       channel: "chromium", headless: true, locale: "zh-CN",
       viewport: { width: 1280, height: 900 },
-      args: [`--disable-extensions-except=${path.resolve("dist")}`, `--load-extension=${path.resolve("dist")}`]
+      args: [`--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`]
     });
     await context.route(`${VAULT_URL}/**`, async route => {
       const pathname = new URL(route.request().url()).pathname;

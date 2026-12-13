@@ -1,4 +1,8 @@
 {
+  "注册账号": "Create account",
+  "账号安全": "Account security",
+  "KDF 设置": "KDF settings",
+  "请先核对网页保险库中的账号，修改后回到这里重新登录。": "Check the account in the web vault first. After making changes, sign in again here.",
   "Bitwarden 还原前项目已变化，已保留待同步操作，请重新同步检查。": "The Bitwarden item changed before restoration. Your edit is still pending. Sync again to review it.",
   "Bitwarden 还原后未确认项目内容，已保留待同步操作，请重新同步检查。": "The restored Bitwarden item could not be verified. Your edit is still pending. Sync again to review it.",
   "Bitwarden 文件夹响应的标识或修订无效。": "Bitwarden returned an invalid folder ID or revision.",

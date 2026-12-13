@@ -1,3 +1,5 @@
+import { inferBitwardenServerUrls, isLoopbackHost, type BitwardenServerUrls } from './bitwarden-server';
+export { inferBitwardenServerUrls, type BitwardenServerUrls } from './bitwarden-server';
 import { field, storedKey, verifyAccount } from './bitwarden-account-keys';
 import { check, decodeKey, encodeKey, keyHex, XAES } from './bitwarden-cose';
 import { bitwardenRevision } from './bitwarden-revision';
@@ -16,12 +18,6 @@ import {
   type BitwardenKdfConfig,
   type BitwardenSymmetricKey
 } from "./bitwarden-crypto";
-
-export interface BitwardenServerUrls {
-  vault: string;
-  api: string;
-  identity: string;
-}
 
 export interface BitwardenSessionConfig extends Record<string, unknown> {
   vaultUrl: string;
@@ -158,7 +154,7 @@ export class BitwardenClient {
       }
     }
     const salt = field(body, 'salt');
-    check(salt == null || (typeof salt === 'string' && salt.length > 0 && salt.length <= 256));
+    check(salt == null || (typeof salt === 'string' && salt.trim().length > 0 && salt.length <= 256));
     return { urls, email: normalizedEmail, ...(salt ? { salt } : {}), kdf: parseKdf(body) };
   }
 
@@ -943,19 +939,6 @@ export class BitwardenClient {
   }
 }
 
-export function inferBitwardenServerUrls(rawVaultUrl: string): BitwardenServerUrls {
-  const raw = rawVaultUrl.trim() || "https://vault.bitwarden.com";
-  const parsed = new URL(raw.includes("://") ? raw : `https://${raw}`);
-  if (parsed.username || parsed.password) throw new Error("Bitwarden 地址不能包含用户名或密码。");
-  if (parsed.search || parsed.hash) throw new Error("Bitwarden 地址不能包含查询参数或片段。");
-  if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && isLoopbackHost(parsed.hostname))) throw new Error("Bitwarden 地址必须使用 HTTPS。");
-  parsed.pathname = parsed.pathname.replace(/\/(api|identity)\/?$/i, "").replace(/\/$/, "");
-  const vault = parsed.toString().replace(/\/$/, "");
-  if (parsed.hostname === "vault.bitwarden.com") return { vault: "https://vault.bitwarden.com", api: "https://api.bitwarden.com", identity: "https://identity.bitwarden.com" };
-  if (parsed.hostname === "vault.bitwarden.eu") return { vault: "https://vault.bitwarden.eu", api: "https://api.bitwarden.eu", identity: "https://identity.bitwarden.eu" };
-  return { vault, api: `${vault}/api`, identity: `${vault}/identity` };
-}
-
 interface MasterPasswordUnlock {
   containedKeyId?: unknown;
   salt: string;
@@ -1011,18 +994,37 @@ async function decryptMasterPasswordUnlock(password: string, unlock: MasterPassw
 }
 
 function parseKdf(body: Record<string, unknown>): BitwardenKdfConfig {
-  const type = numberValue(body, "Kdf", "kdf");
-  const iterations = numberValue(body, "KdfIterations", "kdfIterations");
-  if (type === 0) return { type: 0, iterations: iterations || 600_000 };
-  if (type === 1) {
-    return {
-      type: 1,
-      iterations: iterations || 3,
-      memoryMb: numberValue(body, "KdfMemory", "kdfMemory") || 64,
-      parallelism: numberValue(body, "KdfParallelism", "kdfParallelism") || 4
-    };
+  const settings = field(body, 'kdfSettings');
+  check(settings == null || (typeof settings === 'object' && !Array.isArray(settings)));
+  function parameter(flatName: string, nestedName: string): number | undefined {
+    const raw = field(body, flatName);
+    const flat = typeof raw === 'string' && /^\d+$/.test(raw) ? Number(raw) : raw;
+    const value = settings == null ? flat : field(settings as Record<string, unknown>, nestedName);
+    check(flat == null || flat === value);
+    if (value == null) return undefined;
+    check(typeof value === 'number' && Number.isSafeInteger(value));
+    return value;
   }
-  throw new Error(`不支持的 Bitwarden KDF 类型：${type}`);
+  const type = parameter('kdf', 'kdfType');
+  const iterations = parameter('kdfIterations', 'iterations');
+  check(type === 0 || type === 1);
+  check(iterations === undefined || iterations > 0);
+  if (type === 0 && settings == null) return { type, iterations: iterations ?? 600_000 };
+  const memoryMb = parameter('kdfMemory', 'memory');
+  const parallelism = parameter('kdfParallelism', 'parallelism');
+  if (type === 0) {
+    check(iterations !== undefined && iterations >= 5_000 && iterations <= 2_000_000);
+    check(memoryMb === undefined && parallelism === undefined);
+    return { type, iterations };
+  }
+  if (settings == null) {
+    check((memoryMb ?? 64) > 0 && (parallelism ?? 4) > 0);
+    return { type, iterations: iterations ?? 3, memoryMb: memoryMb ?? 64, parallelism: parallelism ?? 4 };
+  }
+  check(iterations !== undefined && iterations >= 2 && iterations <= 10);
+  check(memoryMb !== undefined && memoryMb >= 16 && memoryMb <= 1024);
+  check(parallelism !== undefined && parallelism >= 1 && parallelism <= 16);
+  return { type, iterations, memoryMb, parallelism };
 }
 
 function parseTwoFactorProviders(body: Record<string, unknown>): number[] {
@@ -1133,10 +1135,6 @@ function bitwardenSafeHttpMessage(prefix: string, status: number, body?: Record<
     return "Bitwarden 服务器未收到有效设备信息，请更新 Monica 扩展后重试。";
   }
   return "Bitwarden 登录失败（HTTP 400）：服务器拒绝了登录请求。若官方网页可以正常登录，请反馈扩展登录兼容问题。";
-}
-
-function isLoopbackHost(hostname: string): boolean {
-  return hostname === "localhost" || hostname === "[::1]" || /^127(?:\.\d{1,3}){3}$/.test(hostname);
 }
 
 function stringValue(body: Record<string, unknown>, ...keys: string[]): string {

@@ -1,4 +1,8 @@
 {
+  "注册账号": "Crear cuenta",
+  "账号安全": "Seguridad de la cuenta",
+  "KDF 设置": "Ajustes de KDF",
+  "请先核对网页保险库中的账号，修改后回到这里重新登录。": "Comprueba la cuenta en la caja fuerte web. Tras los cambios, vuelve a iniciar sesión aquí.",
   "Bitwarden 还原前项目已变化，已保留待同步操作，请重新同步检查。": "El elemento de Bitwarden cambió antes de la restauración. La edición sigue pendiente. Sincroniza de nuevo para revisarla.",
   "Bitwarden 还原后未确认项目内容，已保留待同步操作，请重新同步检查。": "No se pudo verificar el elemento restaurado de Bitwarden. La edición sigue pendiente. Sincroniza de nuevo para revisarla.",
   "Bitwarden 文件夹响应的标识或修订无效。": "Bitwarden devolvió un identificador de carpeta o una revisión no válidos.",

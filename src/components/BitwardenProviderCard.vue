@@ -4,6 +4,7 @@ import { tr, locale } from '../i18n';
 import { computed, ref } from "vue";
 import type { ProviderAccount, ProviderConflictResolution, ProviderConflictSummary } from "../core/model";
 import M3eIconBadge from "./M3eIconBadge.vue";
+import { bitwardenWebVaultLinks } from '../providers/bitwarden/bitwarden-server';
 import { providerTone } from "../lib/m3e-icon-tones";
 import type { ProviderQueueStatus } from '../manager/provider-card';
 
@@ -42,6 +43,7 @@ const queuePending = computed(() => Math.max(0, props.queue?.pending || 0));
 const queueFailed = computed(() => Math.max(0, props.queue?.failed || 0));
 const queueRecovering = computed(() => Math.max(0, props.queue?.recovering || 0));
 const queueHasActivity = computed(() => queuePending.value > 0 || queueFailed.value > 0 || queueRecovering.value > 0);
+const webVault = computed(() => bitwardenWebVaultLinks(props.provider.config.vaultUrl));
 const authenticated = computed(() => props.provider.config.authenticated === true);
 const accountState = computed(() => {
   const value = props.provider.config.accountState;
@@ -185,6 +187,15 @@ function toggleConflicts() {
         </div>
         <m3e-button v-if="conflicts.length > 2" class="bitwarden-conflict-toggle" variant="text" type="button" :aria-expanded="conflictsExpanded" @click="toggleConflicts">{{ conflictsExpanded ? tr('收起其余冲突') : tr('查看其余 {0} 个冲突', { 0: conflicts.length - 2 }) }}</m3e-button>
       </section>
+
+      <m3e-expansion-panel v-if="webVault" class="bitwarden-capability-details bitwarden-account-security">
+        <span slot="header"><m3e-icon name="shield" aria-hidden="true" /><span>{{ tr('账号安全') }}</span></span>
+        <div class="source-actions-routing">
+          <m3e-button variant="text" type="button" :href="webVault.password" target="_blank" rel="noopener noreferrer"><m3e-icon slot="icon" name="open_in_new" />{{ tr('更改主密码') }}</m3e-button>
+          <m3e-button variant="text" type="button" :href="webVault.kdf" target="_blank" rel="noopener noreferrer"><m3e-icon slot="icon" name="open_in_new" />{{ tr('KDF 设置') }}</m3e-button>
+        </div>
+        <p>{{ tr('请先核对网页保险库中的账号，修改后回到这里重新登录。') }}</p>
+      </m3e-expansion-panel>
 
       <m3e-expansion-panel class="bitwarden-capability-details">
         <span slot="header"><m3e-icon name="info" aria-hidden="true"></m3e-icon><span>{{ tr('支持范围与安全边界') }}</span></span>
