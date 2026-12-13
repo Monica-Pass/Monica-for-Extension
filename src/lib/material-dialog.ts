@@ -97,14 +97,70 @@ M3eDialogElement.elementStyles = [...M3eDialogElement.elementStyles, css`
     .content { padding-inline: 16px; }
     .actions { padding: 12px 16px 16px; }
   }
+  @media (max-width: 580px), (max-height: 540px) {
+    :host(.material-editor-dialog) .base {
+      overflow: hidden;
+    }
+    :host(.material-editor-dialog) .container {
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      scroll-padding-bottom: 120px;
+      background-color: var(--m3e-dialog-container-color, var(--md-sys-color-surface-container-low));
+    }
+    :host(.material-editor-dialog) .header {
+      padding: 10px 16px 8px;
+      gap: 8px;
+      align-items: flex-start;
+    }
+    :host(.material-editor-dialog) .close {
+      margin-inline-start: 0;
+    }
+    :host(.material-editor-dialog) .content {
+      min-height: min(180px, 42dvh);
+    }
+    :host(.workspace-sheet) .content {
+      padding-block-start: 8px;
+    }
+    :host(.material-editor-dialog) .actions {
+      position: sticky;
+      bottom: 0;
+      z-index: 2;
+      max-height: 45dvh;
+      overflow-y: auto;
+      padding: 8px 16px max(8px, env(safe-area-inset-bottom));
+      background: var(--m3e-dialog-container-color, var(--md-sys-color-surface-container-low));
+    }
+    :host(.workspace-sheet) .actions {
+      background: var(--workspace-sheet-chrome, var(--md-sys-color-surface-container-high));
+    }
+  }
   @media (max-width: 580px) {
     :host(.material-editor-dialog) .base {
       inset: 0; margin: 0; width: 100%; min-width: 0; max-width: 100%;
       height: 100dvh; max-height: 100dvh; border-radius: 0; border: 0;
     }
-    :host(.material-editor-dialog) .header { padding: 12px 14px; align-items: center; }
+    :host(.material-editor-dialog) .header {
+      position: relative;
+      padding: 8px 12px;
+      gap: 6px;
+      align-items: flex-start;
+    }
+    :host(.material-editor-dialog) .close {
+      position: absolute;
+      inset-block-start: 6px;
+      inset-inline-end: 6px;
+      margin: 0;
+    }
+    :host(.material-editor-dialog) ::slotted([slot="header"]) {
+      padding-inline-end: 48px;
+      box-sizing: border-box;
+      min-height: 40px;
+    }
+    :host(.material-editor-dialog) ::slotted(.editor-dialog-heading--desktop) {
+      padding-inline-end: 0;
+    }
     :host(.material-editor-dialog) .content { padding-inline: 12px; }
-    :host(.material-editor-dialog) .actions { padding: 12px 12px max(12px, env(safe-area-inset-bottom)); }
+    :host(.material-editor-dialog) .actions { padding: 8px 10px max(8px, env(safe-area-inset-bottom)); }
   }
 `];
 

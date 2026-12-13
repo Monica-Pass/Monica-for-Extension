@@ -253,7 +253,9 @@ const specialQrDataUrl = ref("");
 let specialQrRevision = 0;
 const specialQrError = ref("");
 const barcodeRenderMode = ref<"qr" | "code128">("qr");
-const formError = ref("");
+const missingLoginName = Symbol("missingLoginName");
+const formError = ref<string | typeof missingLoginName>("");
+const formErrorMessage = computed(() => formError.value === missingLoginName ? tr('请输入登录项名称。') : formError.value);
 const notice = ref("");
 const webDavBusy = ref<"" | "test" | "save" | "sync" | "remove" | "logout">("");
 const activeSyncProviderId = ref("");
@@ -361,6 +363,9 @@ watch(settingsPage, (_page, previous) => {
 
 const PROTECTION_MODE_STORAGE_KEY = "monica.ui.protectionMode.v1";
 const form = reactive<LoginForm>(emptyLoginForm());
+watch(() => form.name, name => {
+  if (formError.value === missingLoginName && name.trim()) formError.value = "";
+});
 const loginClose = useDraftClose(() => ({ ...form, iconBusy: undefined }), () => editorOpen.value, () => credentialSaving.value, () => { editorOpen.value = false; });
 function requestLoginClose(event?: Event) {
   // A staged removal is already durable. Closing leaves its recovery workflow
@@ -1956,7 +1961,7 @@ async function submitCredential() {
   if (removalRequest.value) return runCredentialRemoval();
   if (form.iconBusy) return void (formError.value = tr('正在处理图片…'));
   if (!form.name.trim()) {
-    formError.value = tr('请输入登录项名称。');
+    formError.value = missingLoginName;
     await nextTick();
     const input = document.querySelector<HTMLInputElement>('[data-login-name]');
     input?.focus(); input?.scrollIntoView({ block: 'center' });
@@ -3735,7 +3740,7 @@ function errorCode(error: unknown): string | undefined {
             <div v-show="!removalReview && !removalRequest" :inert="credentialSaving || removalReview || Boolean(removalRequest)" class="editor-fields login-item-form structured-editor"><LoginEditorFields :form="form" :editing="Boolean(editingId)" :saving="credentialSaving" :owner="editingCredentialSnapshot" :providers="providers" :totp-items="totpItems" :items="vaultItems" :ssh-format-hint="sshBitwardenFormatHint" :native-bitwarden-ssh="nativeBitwardenSshEdit" :qr-data-url="specialQrDataUrl" :qr-error="specialQrError" v-model:barcode-mode="barcodeRenderMode" @apply-raw="applySpecialRaw" @copy-payload="copySpecialPayload" @generate-qr="refreshSpecialQr" @clear-qr="clearSpecialQr" /></div>
 
           </form>
-<footer slot="actions" end><p v-if="formError" class="form-error editor-footer-status" role="alert">{{ formError }}</p><m3e-button v-if="removalReview && !removalRequest" variant="text" type="button" :disabled="credentialSaving" @click="setRemovalReview(false)">{{ tr('返回编辑') }}</m3e-button><m3e-button v-else variant="text" type="button" :disabled="credentialSaving" @click="requestLoginClose()">{{ removalRequest ? tr('关闭') : tr('取消') }}</m3e-button><m3e-button data-credential-save form="login-item-form" variant="filled" type="submit" :disabled="credentialSaving">{{ credentialSaving ? tr('正在保存…') : removalRequest ? tr('重试这次保存') : removalReview ? tr('确认移除并保存') : removalSelection.length ? tr('查看移除并保存') : tr('加密保存') }}</m3e-button></footer>
+<footer slot="actions" end><p v-if="formError" class="form-error editor-footer-status" role="alert">{{ formErrorMessage }}</p><m3e-button v-if="removalReview && !removalRequest" variant="text" type="button" :disabled="credentialSaving" @click="setRemovalReview(false)">{{ tr('返回编辑') }}</m3e-button><m3e-button v-else variant="text" type="button" :disabled="credentialSaving" @click="requestLoginClose()">{{ removalRequest ? tr('关闭') : tr('取消') }}</m3e-button><m3e-button data-credential-save form="login-item-form" variant="filled" type="submit" :disabled="credentialSaving">{{ credentialSaving ? tr('正在保存…') : removalRequest ? tr('重试这次保存') : removalReview ? tr('确认移除并保存') : removalSelection.length ? tr('查看移除并保存') : tr('加密保存') }}</m3e-button></footer>
 <DiscardChangesDialog v-if="loginClose.pending.value" @continue-editing="loginClose.pending.value = false" @discard="loginClose.discard" />
 </m3e-dialog>
 

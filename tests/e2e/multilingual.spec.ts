@@ -9,6 +9,69 @@ const extension = path.resolve("dist");
 const password = "multilingual synthetic vault password";
 const extraLanguages = localeOptions.filter((option) => option.value !== "zh-CN" && option.value !== "en");
 
+test("short editor keeps fields, validation and keyboard actions reachable at 200%", async ({}, info) => {
+  const context = await launchTestContext(info.outputPath("compact-profile"), {
+    channel: "chromium", headless: true, locale: "zh-CN", reducedMotion: "reduce",
+    viewport: { width: 320, height: 480 },
+    args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`]
+  });
+  try {
+    await context.setOffline(true);
+    const worker = context.serviceWorkers()[0] || await context.waitForEvent("serviceworker");
+    const page = await context.newPage();
+    await page.goto(`chrome-extension://${new URL(worker.url()).host}/index.html`);
+    expect(await page.evaluate(password => chrome.runtime.sendMessage({ type: "VAULT_SETUP", masterPassword: password }), password)).toMatchObject({ ok: true });
+    await page.reload();
+    await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+    await page.getByRole("button", { name: "打开导航", exact: true }).click();
+    await page.getByRole("navigation").getByRole("button", { name: /^登录项/ }).click();
+    await page.getByRole("button", { name: "新建", exact: true }).click();
+    const editor = dialogContent(page, { name: "添加密码", exact: true });
+    const title = editor.getByRole("heading", { name: "添加密码", exact: true });
+    const largeTitle = await title.evaluate(node => parseFloat(getComputedStyle(node).fontSize));
+    await page.evaluate(() => { document.documentElement.style.fontSize = "100%"; });
+    const normalTitle = await title.evaluate(node => parseFloat(getComputedStyle(node).fontSize));
+    await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+    expect(largeTitle / normalTitle).toBeCloseTo(2, 1);
+    const name = editor.getByLabel("名称 *", { exact: true });
+    const save = editor.locator("[data-credential-save]");
+    await name.click();
+    await name.fill(" ");
+    await save.click();
+    await expect(editor.getByRole("alert")).toHaveText("请输入登录项名称。");
+    await expect(name).toBeFocused();
+    await name.fill("  ");
+    await expect(editor.getByRole("alert")).toBeVisible();
+    await name.fill("Synthetic compact editor");
+    await expect(editor.getByRole("alert")).toHaveCount(0);
+    const notes = editor.getByLabel("备注", { exact: true });
+    await notes.scrollIntoViewIfNeeded();
+    await notes.click();
+    await expect(notes).toBeFocused();
+    await notes.fill("Synthetic accessible notes");
+    await expect(save).toBeInViewport({ ratio: 1 });
+    await save.focus();
+    await page.keyboard.press("Tab");
+    expect(await editor.evaluate(host => {
+      let active = document.activeElement;
+      while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+      for (let node = active; node; node = node.parentElement || (node.getRootNode() as ShadowRoot).host) {
+        if (node === host) return true;
+      }
+      return false;
+    })).toBe(true);
+    await page.keyboard.press("Shift+Tab");
+    await expect(save).toBeFocused();
+    await expect(save).toHaveCSS("outline-style", "none");
+    await expect(save.locator("m3e-focus-ring .outline")).toHaveCSS("visibility", "visible");
+    await page.screenshot({ path: info.outputPath("compact-validation-200.png"), animations: "disabled" });
+    await page.keyboard.press("Enter");
+    await expect(editor).toHaveCount(0);
+    const result = await page.evaluate(() => chrome.runtime.sendMessage({ type: "VAULT_LIST_ITEMS" }));
+    expect(result).toMatchObject({ ok: true, data: [expect.objectContaining({ title: "Synthetic compact editor", notes: "Synthetic accessible notes" })] });
+  } finally { await context.close(); }
+});
+
 async function usable(root: Locator) {
   await root.page().evaluate(() => document.fonts.ready);
   await root.evaluate(async element => {
@@ -20,7 +83,7 @@ async function usable(root: Locator) {
     const issues: string[] = [];
     const width = document.documentElement.clientWidth;
     if (document.documentElement.scrollWidth > width + 1) issues.push("Page scrolls horizontally");
-    for (const control of root.querySelectorAll<HTMLElement>("button, m3e-button, m3e-icon-button, m3e-list-action, m3e-list-option, input, select, m3e-select, textarea, h1, h2, h3, p")) {
+    for (const control of root.querySelectorAll<HTMLElement>("button, m3e-button, m3e-icon-button, m3e-list-action, m3e-list-option, input, select, m3e-select, textarea, h1, h2, h3, p, .editor-storage-label, .editor-storage-value")) {
       const box = control.getBoundingClientRect();
       if (box.width < 2 || box.height < 2 || getComputedStyle(control).visibility === "hidden") continue;
       const name = control.getAttribute("aria-label") || control.textContent?.trim().slice(0, 80) || control.tagName;
@@ -136,7 +199,11 @@ for (const language of extraLanguages) {
       await expect(save).toBeInViewport({ ratio: 1 });
       await editor.getByLabel(catalog["名称 *"], { exact: true }).fill("多语言编辑 / " + language.value);
       // Login notes are now part of the connected main form.
-      await editor.getByLabel(catalog["备注"], { exact: true }).fill("保留原文 <>& {0}");
+      const notes = editor.getByLabel(catalog["备注"], { exact: true });
+      await notes.scrollIntoViewIfNeeded();
+      await notes.click();
+      await expect(notes).toBeFocused();
+      await notes.fill("保留原文 <>& {0}");
       await usable(editor);
       await expect(save).toBeInViewport({ ratio: 1 });
       await manager.screenshot({ path: testInfo.outputPath(`editor-${language.value}-200.png`), animations: "disabled" });

@@ -51,7 +51,7 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--app-primary); 
 
 /* Action menus and form choices use the component library's own surfaces. */
 m3e-option-panel {
-  --m3e-option-panel-container-max-height: min(17.5rem, calc(100dvh - 24px));
+  --m3e-option-panel-container-max-height: min(17.5rem, max(44px, calc(50dvh - var(--app-field-height, 48px) / 2 - 1rem)));
 }
 m3e-menu {
   --m3e-menu-container-shape: 16px;
@@ -119,7 +119,6 @@ m3e-form-field.field { display: inline-flex; gap: 0; }
 #root m3e-form-field [slot='label'], #popup-root m3e-form-field [slot='label'] { font: inherit; color: inherit; }
 m3e-form-field [slot='suffix'] { margin-inline-end: 4px; }
 m3e-form-field m3e-select { min-width: 0; max-width: 100%; }
-m3e-option-panel { --m3e-option-panel-max-height: min(28rem, 60dvh); }
 #root m3e-expansion-panel { min-width: 0; border: 0; padding: 0; }
 #root m3e-expansion-panel [slot='header'] { min-width: 0; }
 #root m3e-expansion-panel [slot='header'] small { margin-inline-start: 8px; color: var(--app-muted); }

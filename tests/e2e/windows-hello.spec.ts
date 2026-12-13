@@ -42,7 +42,9 @@ test("Windows Hello remains manager-only and exposes a truthful device-key recov
     expect(lock).toMatchObject({ ok: true });
     await manager.reload();
     await expect(manager.getByRole("heading", { name: "解锁 Monica" })).toBeVisible();
-    await expect(manager.getByText(/取消或超时会保持锁定|设备密钥模式可留空解锁/)).toBeVisible();
+    await expect(manager.getByLabel('主密码', { exact: true })).toHaveValue('');
+    await expect(manager.getByRole('button', { name: '使用 Windows Hello 解锁', exact: true })).toHaveCount(0);
+    expect(await manager.evaluate(() => chrome.runtime.sendMessage({ type: 'VAULT_STATUS' }))).toMatchObject({ ok: true, data: 'locked' });
 
     const dimensions = await manager.evaluate(() => ({
       clientWidth: document.documentElement.clientWidth,
@@ -54,6 +56,9 @@ test("Windows Hello remains manager-only and exposes a truthful device-key recov
     }));
     expect(dimensions.scrollWidth).toBe(dimensions.clientWidth);
     expect(dimensions.controlGradients).toEqual([]);
+    await manager.getByRole('button', { name: '解锁', exact: true }).click();
+    await expect(manager.getByRole('heading', { name: '全部项目', exact: true })).toBeVisible();
+    expect(await manager.evaluate(() => chrome.runtime.sendMessage({ type: 'VAULT_STATUS' }))).toMatchObject({ ok: true, data: 'unlocked' });
   } finally {
     await context?.close();
   }

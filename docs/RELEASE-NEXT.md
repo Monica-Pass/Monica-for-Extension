@@ -6,6 +6,9 @@
 
 ## 待发布 / Unreleased
 
+- 窄窗大字号下，新建和编辑面板的保存按钮保持可见。补全登录项名称后，必填提示随即消失。键盘选中按钮时只显示一圈圆角焦点环。语言选项可在窗口内滚动选择，较长的免解锁填写标记可以换行。
+- Keep Save visible in narrow editors with large text. The required-name message clears as soon as a valid name is entered. Keyboard focus uses a single rounded ring on buttons. Language options scroll within the window and long locked-autofill badges wrap without clipping.
+
 - 在另一个标签页保存条目时，当前登录框会重新获取候选。Bitwarden 编辑和文件夹移动保留服务端修订的完整精度；从回收站还原后先核对原条目再继续保存。读取个人附件或重命名文件夹时按条读取，其他条目待上传的编辑保留在队列里。
 - Saving an item in another tab refreshes suggestions for the active login field. Bitwarden edits and folder moves retain full server revision precision; restoring a trashed item verifies its contents before applying edits. Reading personal attachments and renaming folders fetch only the records they need. Edits to other items stay queued for upload.
 

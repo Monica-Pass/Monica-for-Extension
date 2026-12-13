@@ -18,15 +18,15 @@ IconButton.elementStyles = [...IconButton.elementStyles, controlGeometry, css`
 `];
 ActionButton.elementStyles = [...ActionButton.elementStyles, controlGeometry, css`
   :host { min-inline-size: 44px; max-inline-size: 100%; white-space: normal; }
-  :host([size]) .base {
+  :host(:not([hidden])) .base {
     height: auto;
-    min-height: var(--app-control-height, 44px);
+    min-height: var(--m3e-button-container-height, var(--app-control-height, 44px));
     box-sizing: border-box;
   }
   .wrapper {
     box-sizing: border-box;
     min-width: 0;
-    padding-block: 10px;
+    padding-block: var(--app-button-padding-block, 10px);
   }
   .label {
     min-width: 0;

@@ -156,6 +156,7 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
   min-height: 36px;
   max-width: 100%;
   padding: 6px 12px;
@@ -163,7 +164,7 @@ onBeforeUnmount(() => {
   background: var(--md-sys-color-secondary-container, var(--app-selected));
   color: var(--md-sys-color-on-secondary-container, var(--app-text));
   font: 500 0.8125rem/1.2 var(--font-ui);
-  white-space: nowrap;
+  white-space: normal;
 }
 
 .editor-type-icon,
@@ -206,6 +207,14 @@ onBeforeUnmount(() => {
   --m3e-button-small-leading-space: 10px;
   --m3e-button-small-trailing-space: 10px;
   --m3e-button-small-icon-label-space: 4px;
+}
+
+@media (max-width: 580px), (max-height: 540px) {
+  .editor-type-static {
+    padding: 6px 10px;
+    font-size: .8125rem;
+    line-height: 1.2;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

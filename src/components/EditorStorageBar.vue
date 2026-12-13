@@ -226,7 +226,9 @@ onBeforeUnmount(() => {
 }
 
 .editor-storage-label {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-size: 0.75rem;
   font-weight: 500;
   line-height: 1.35;

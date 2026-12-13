@@ -4,6 +4,8 @@
 
 ## 中文
 
+- 未发布：改善窄窗大字号下编辑器保存按钮、语言菜单、免解锁标记和 MDBX 诊断图标的显示。修复按钮键盘焦点框重叠，以及补全登录项名称后仍显示必填提示的问题。
+
 - 未发布：Bitwarden 编辑和文件夹操作保留服务器时间精度，回收站还原后核对内容；个人附件改为按条目读取。附件和文件夹回执不会确认尚未读取的正文或清掉其他待同步编辑。另一标签页保存时，当前登录字段可以继续获取候选。
 
 - 未发布：Wi-Fi、条码编辑器支持从图片填写；保存密码前可预览验证码，HOTP 计数不会因预览改变。
@@ -123,6 +125,8 @@
 - 减少无变化时的重复写盘：解锁时若锁定自动填充缓存的内容与密码库摘要都未变，跳过重写；缓存损坏或内容变化仍自动重建，摘要绑定与最小化字段投影不变。自动同步重复失败不再改写密码源记录、不追加完全相同的诊断；队列中有待写修改时的重试计数、恢复回执与成功诊断同事务提交的语义保持不变。重新加载扩展并解锁后，无改动的本地库不再产生额外写入，重复同步失败不再刷穿诊断环形缓冲。
 
 ## English
+
+- Unreleased: Keep editor actions and language options reachable, wrap locked-autofill badges, and align MDBX diagnostic icons in narrow layouts with large text. Remove duplicate keyboard focus outlines on buttons and clear the required-name alert when corrected.
 
 - Unreleased: Keep full Bitwarden revision precision, verify restored items, and fetch personal attachments by item. Folder and attachment acknowledgements no longer advance unseen edits or consume pending changes. Inline sign-in suggestions stay available while another tab saves.
 

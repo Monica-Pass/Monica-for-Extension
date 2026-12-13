@@ -37,7 +37,10 @@ test('protection controls retain denied clipboard permission and Hello eligibili
     await page.reload();
     await page.getByRole('button', { name: '设置与备份', exact: true }).click();
     await page.locator('[data-settings-entry="protection"]').click();
-    const newPassword = page.getByLabel('新主密码（可选）', { exact: true });
+    const changeMode = page.getByRole('button', { name: '更改保护方式', exact: true });
+    await expect(changeMode).toHaveAttribute('aria-expanded', 'false');
+    await changeMode.click();
+    const newPassword = page.getByLabel('新主密码', { exact: true });
     const passwordField = page.locator('.settings-password-field').filter({ has: newPassword });
     await newPassword.fill('Synthetic visibility check');
     await passwordField.getByRole('button', { name: '显示密码', exact: true }).click();
