@@ -272,10 +272,9 @@ export function installInlineAutofill(handlers: Handlers, rootDocument: Document
   }
 
   async function show(input: HTMLInputElement) {
-    if (disposed || !enabled || !visible(input) || activeInput() !== input) return;
+    if (disposed || !enabled || session?.input === input || !visible(input) || activeInput() !== input) return;
     const role = loginFieldRole(input, rootDocument);
     if (role !== "username" && role !== "current-password" && role !== "totp") return;
-    if (session?.input === input) return;
     dismiss();
     const current: FieldSession = { id: crypto.randomUUID(), input, scope: loginFieldScope(input, rootDocument), role, url: view.location.href, busy: false, consumed: false };
     session = current;

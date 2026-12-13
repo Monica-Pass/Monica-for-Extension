@@ -4,6 +4,8 @@
 
 ## 中文
 
+- 自动填充按当前网站筛选后再复制匹配项，减少动态页面的重复扫描。弹窗遇到无响应的子页面时仍可使用主页面。
+
 - 切换分类时，密码库列表的详情按钮从第一帧起就保持至少 44 像素高。用方向键打开磁贴菜单后，可以立即按 Esc 返回原按钮。
 
 - Windows 可选助手更新了完整备份使用的 ZIP 组件，与浏览器内置引擎保持一致。备份格式不变。
@@ -132,6 +134,8 @@
 - 减少无变化时的重复写盘：解锁时若锁定自动填充缓存的内容与密码库摘要都未变，跳过重写；缓存损坏或内容变化仍自动重建，摘要绑定与最小化字段投影不变。自动同步重复失败不再改写密码源记录、不追加完全相同的诊断；队列中有待写修改时的重试计数、恢复回执与成功诊断同事务提交的语义保持不变。重新加载扩展并解锁后，无改动的本地库不再产生额外写入，重复同步失败不再刷穿诊断环形缓冲。
 
 ## English
+
+- Autofill filters logins by site before copying matches and avoids repeated scans on dynamic pages. The popup can use the main page when a frame stalls.
 
 - Vault detail buttons stay at least 44 pixels tall from the first frame when switching categories. Pressing Escape immediately after opening a tile menu with the down arrow returns focus to its button.
 

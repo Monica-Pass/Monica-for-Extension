@@ -29,6 +29,27 @@ async function fixture() {
 }
 
 describe("device-local selective autofill", () => {
+  it('scopes site reads before copying and preserves project numbering across grants and revocation', async () => {
+    const { service, item, other } = await fixture();
+    const url = 'https://unrelated.example.net';
+    const first = { ...item, passwordGroupId: 'fixture-group', sortOrder: 0 };
+    const second = { ...other, passwordGroupId: 'fixture-group', username: item.username, sortOrder: 1, uris: [url] };
+    await service.importItems([first, second]);
+    const site = await service.readSiteLogins(url);
+    expect(site.items.map(row => row.id)).toEqual([second.id]);
+    expect(site.credentialIdentities[second.id]).toEqual({ passwordNumber: 2 });
+    site.items[0].title = 'changed externally';
+    expect((await service.readSiteLogins(url)).items[0].title).toBe(second.title);
+    await service.setLockedAutofill(item.id, true);
+    await service.lock();
+    expect((await service.readSiteLogins(url)).items).toEqual([]);
+    expect((await service.readSiteLogins(item.uris[0])).items.map(row => row.id)).toEqual([item.id]);
+    await service.unlock('selective autofill master password');
+    await service.setLockedAutofill(item.id, false);
+    await service.lock();
+    expect((await service.readSiteLogins(item.uris[0])).items).toEqual([]);
+  });
+
   it('retains Android case-sensitive matching while stripping private carrier metadata from the locked cache', async () => {
     const { service, item } = await fixture();
     const value = JSON.stringify({ version: 1, private: 'future-secret-sentinel', urls: [{ url: '^https://example.com/Case$', mode: 'REGEX', private: 'row-secret-sentinel' }] });

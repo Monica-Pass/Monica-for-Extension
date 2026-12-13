@@ -53,6 +53,35 @@ function launch(profile: string) {
     args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`] });
 }
 
+test('a stalled frame cannot block the main login or change the target after opening', async ({}, info) => {
+  const context = await launch(info.outputPath('profile'));
+  try {
+    const { root } = await setup(context);
+    await context.route('https://login.example.test/**', route => route.fulfill({ contentType: 'text/html', body: '<input autocomplete="username"><input type="password">' }));
+    const site = await context.newPage();
+    await site.goto('https://login.example.test/');
+    const popup = await context.newPage();
+    await popup.addInitScript(() => {
+      const frames = chrome.webNavigation.getAllFrames.bind(chrome.webNavigation);
+      chrome.webNavigation.getAllFrames = (async (args: { tabId: number }) => [
+        ...await frames(args) || [], { frameId: 42, documentId: 'slow', url: 'https://slow.example.test/' }
+      ]) as typeof chrome.webNavigation.getAllFrames;
+      const message = chrome.tabs.sendMessage.bind(chrome.tabs);
+      chrome.tabs.sendMessage = ((tab: number, request: unknown, options: { documentId: string }) =>
+        options.documentId === 'slow' ? new Promise(resolve => {
+          (window as any).releaseSlowFrame = () => resolve({ ok: true, hasFocusedLoginField: true, walletKinds: [] });
+        }) : message(tab, request, options)) as typeof chrome.tabs.sendMessage;
+    });
+    await site.bringToFront();
+    await popup.goto(`${root}/popup.html`);
+    const login = popup.locator('#popup-matches .credential-card').getByRole('button');
+    await expect(login).toBeVisible();
+    await popup.evaluate(() => (window as any).releaseSlowFrame());
+    await login.click();
+    await expect(site.locator('input[type=password]')).toHaveValue('synthetic-password');
+  } finally { await context.close(); }
+});
+
 test('current-site logins appear while optional popup queries are still pending', async ({}, info) => {
   const context = await launch(info.outputPath('profile'));
   try {

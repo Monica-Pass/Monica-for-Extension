@@ -174,6 +174,33 @@ function onSessionChanged(changes: Record<string, chrome.storage.StorageChange>,
   void initialize(true);
 }
 
+async function scanTab(tab: number, url = ""): Promise<PageScan[]> {
+  if (!/^https?:\/\//i.test(url)) return [];
+  const frames = await chrome.webNavigation.getAllFrames({ tabId: tab });
+  const targets = (frames || []).filter(frame => /^https?:\/\//i.test(frame.url));
+  // One unresponsive document must not block the popup. Only publish a
+  // snapshot, never change the chosen frame after the user starts interacting.
+  const scans = new Map<number, PageScan>();
+  const pending = targets.map(async frame => {
+    try {
+      const result = await chrome.tabs.sendMessage(tab, { type: "MONICA_SCAN_PAGE" }, { documentId: frame.documentId });
+      if (result?.ok && Array.isArray(result.walletKinds)) {
+        scans.set(frame.frameId, { ...result, url: frame.url, origin: new URL(frame.url).origin, frameId: frame.frameId, documentId: frame.documentId });
+      }
+    } catch { /* A frame can navigate or disappear during discovery. */ }
+  });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const completed = await Promise.race([
+      Promise.all(pending).then(() => true),
+      new Promise<false>(resolve => { timer = setTimeout(() => resolve(false), 800); })
+    ]);
+    // Don't default to a different embedded origin when the intended frame is unknown.
+    if (!completed) return scans.has(0) ? [scans.get(0)!] : [];
+    return targets.flatMap(frame => scans.get(frame.frameId) ?? []);
+  } finally { clearTimeout(timer); }
+}
+
 async function initialize(preserveTarget = false) {
   runtimeReloadRequired.value = false;
   const revision = ++initializeRevision;
@@ -187,20 +214,7 @@ async function initialize(preserveTarget = false) {
       ? await chrome.tabs.get(tabId.value)
       : (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0];
     if (!tab?.id) throw new Error(tr('无法读取当前标签页。'));
-    let nextScans: PageScan[] = [];
-    if (/^https?:\/\//i.test(tab.url || "")) {
-      const frames = await chrome.webNavigation.getAllFrames({ tabId: tab.id });
-      const results = await Promise.all((frames || []).filter((frame) => /^https?:\/\//i.test(frame.url)).map(async (frame) => {
-        try {
-          const result = await chrome.tabs.sendMessage(tab.id!, { type: "MONICA_SCAN_PAGE" }, { documentId: frame.documentId }) as Omit<PageScan, "frameId" | "documentId">;
-          return { ...result, url: frame.url, origin: new URL(frame.url).origin, frameId: frame.frameId, documentId: frame.documentId };
-        } catch {
-          return null;
-        }
-      }));
-      nextScans = results.filter((result): result is PageScan => Boolean(result?.ok));
-    }
-    const nextLifecycle = await vaultClient.status();
+    const [nextLifecycle, nextScans] = await Promise.all([vaultClient.status(), scanTab(tab.id, tab.url)]);
     if (revision !== initializeRevision) return;
     tabId.value = tab.id;
     windowId.value = tab.windowId;

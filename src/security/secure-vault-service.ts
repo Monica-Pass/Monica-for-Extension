@@ -60,7 +60,8 @@ import { isAutofillBlocked, normalizeSitePolicy, type AutofillSitePolicy } from 
 import { addBlockedFieldSignature, normalizeBlockedFieldSignature, type BlockedFieldSignatureRecord } from "../autofill/field-policy";
 import { normalizeHomePreferences, type HomePreferences } from "../core/home-preferences";
 import { apiTokenValidationError } from "../core/api-token";
-import type { LoginItem } from "../core/model";
+import { isLoginItem, type LoginItem } from "../core/model";
+import { matchingLogins } from "../core/matching";
 import { passwordGroupMembers } from "../core/password-groups";
 import { reconcileProjectCredentialEdits } from "../core/project-credential-edits";
 import { readProjectCredential } from "../core/project-credentials";
@@ -1265,7 +1266,16 @@ export class SecureVaultService {
     return this.runExclusive(() => this.readAutofillContextInside(selectedItemId));
   }
 
-  private async readAutofillContextInside(selectedItemId?: string): Promise<AutofillContext> {
+  readSiteLogins(pageUrl: string) {
+    return this.runExclusive(() => this.readAutofillContextInside(undefined, pageUrl));
+  }
+
+  private async readAutofillContextInside(selectedItemId?: string, pageUrl?: string): Promise<AutofillContext> {
+    // Match inside the vault snapshot before cloning. Group numbering still
+    // uses the full active vault and locked reads use only the granted cache.
+    const selectItems = (items: VaultItem[]) => pageUrl === undefined
+      ? autofillContextItems(items, selectedItemId)
+      : matchingLogins(items.filter(isLoginItem), pageUrl);
     const envelope = await this.requireEnvelope();
     // Strings are immutable. Retain encrypted bytes without serializing the
     // entire vault twice per fill; copy mutable metadata for the final recheck.
@@ -1274,7 +1284,7 @@ export class SecureVaultService {
     if (session && session.expiresAt > this.now()) {
       const state = await this.readDecodedSnapshot(envelope, await importVaultKey(session.rawKey), session);
       return {
-        locked: false, envelopeVersion, sessionId: session.id, selectedItemId, items: structuredClone(autofillContextItems(state.items, selectedItemId)),
+        locked: false, envelopeVersion, sessionId: session.id, selectedItemId, items: structuredClone(selectItems(state.items)),
         credentialIdentities: selectedItemId === undefined ? autofillCredentialIdentities(state.items) : {},
         allowedIds: [...(state.settings.lockedAutofillItemIds || [])], blockedHosts: [...state.settings.autofillBlockedHosts],
         blockedFieldSignatures: state.settings.autofillBlockedFieldSignatures.map((record) => record.signature)
@@ -1282,14 +1292,14 @@ export class SecureVaultService {
     }
     this.clearDecryptedState();
     const cached = await this.lockedAutofill.read(envelope);
-    return { locked: true, envelopeVersion, items: autofillContextItems(cached?.logins || [], selectedItemId), credentialIdentities: selectedItemId === undefined ? cached?.credentialIdentities || {} : {}, allowedIds: cached?.logins.map((item) => item.id) || [], blockedHosts: cached?.blockedHosts || [], blockedFieldSignatures: cached?.blockedFieldSignatures || [] };
+    return { locked: true, envelopeVersion, items: selectItems(cached?.logins || []), credentialIdentities: selectedItemId === undefined ? cached?.credentialIdentities || {} : {}, allowedIds: cached?.logins.map((item) => item.id) || [], blockedHosts: cached?.blockedHosts || [], blockedFieldSignatures: cached?.blockedFieldSignatures || [] };
   }
 
   /** Project only suggestion summaries in one read. The callback uses local matching and
    * the device preference; no page request or credential delivery runs under this lock. */
-  readInlineSuggestions(project: (context: AutofillContext) => Promise<import('../autofill/inline-contract').InlineAutofillResult>) {
+  readInlineSuggestions(pageUrl: string, project: (context: AutofillContext) => Promise<import('../autofill/inline-contract').InlineAutofillResult>) {
     return this.runExclusive(async () => {
-      const context = await this.readAutofillContextInside();
+      const context = await this.readAutofillContextInside(undefined, pageUrl);
       const result = await project(context);
       await this.assertAutofillContextCurrent(context);
       return result;

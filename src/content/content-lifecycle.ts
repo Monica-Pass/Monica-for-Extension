@@ -1,6 +1,6 @@
 import type { CredentialCaptureInput } from "../runtime/messages";
 import { captureCredentialInput, captureRootForEvent, captureUsernameInput } from "./credential-capture";
-import { openShadowRoots } from "./composed-dom";
+import { directShadowRoots } from "./composed-dom";
 import { OPEN_SHADOW_ROOT_EVENT } from "./shadow-bridge";
 
 export { OPEN_SHADOW_ROOT_EVENT } from "./shadow-bridge";
@@ -125,10 +125,18 @@ export function installCredentialCapture(options: CaptureOptions): () => void {
           }
         }
       }
+      // SPA renders often insert a container and then populate it in the same
+      // tick. Scan only the outermost added subtrees in their final locations.
+      const added = new Set<Element>();
       for (const record of records) {
-        for (const node of Array.from(record.addedNodes)) {
-          if (node.isConnected && (node instanceof view.Element || node instanceof view.DocumentFragment)) registerDescendantRoots(node);
+        for (const node of record.addedNodes) {
+          if (node instanceof view.Element && node.isConnected) added.add(node);
         }
+      }
+      for (const node of added) {
+        let parent = node.parentElement;
+        while (added.size > 1 && parent && !added.has(parent)) parent = parent.parentElement;
+        if (added.size === 1 || !parent) registerDescendantRoots(node);
       }
     });
     observer.observe(root, { childList: true, subtree: true });
@@ -137,7 +145,7 @@ export function installCredentialCapture(options: CaptureOptions): () => void {
   };
 
   const registerDescendantRoots = (root: ParentNode): void => {
-    for (const shadowRoot of openShadowRoots(root)) registerRoot(shadowRoot);
+    for (const shadowRoot of directShadowRoots(root)) registerRoot(shadowRoot);
   };
 
   const onOpenShadowRoot = (event: Event): void => {

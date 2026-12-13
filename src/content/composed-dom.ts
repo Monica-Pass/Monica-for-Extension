@@ -30,26 +30,13 @@ export function elementByIdInRoot(element: Element, id: string): Element | null 
   return element.ownerDocument.getElementById(id);
 }
 
-export function openShadowRoots(root: ParentNode): ShadowRoot[] {
-  const roots: ShadowRoot[] = [];
-  const visited = new Set<ShadowRoot>();
-  const visit = (current: ParentNode): void => {
-    const rootShadow = asElement(current)?.shadowRoot;
-    if (rootShadow && !visited.has(rootShadow)) {
-      visited.add(rootShadow);
-      roots.push(rootShadow);
-      visit(rootShadow);
-    }
-    for (const element of Array.from(current.querySelectorAll<HTMLElement>("*"))) {
-      const shadowRoot = element.shadowRoot;
-      if (!shadowRoot || visited.has(shadowRoot)) continue;
-      visited.add(shadowRoot);
-      roots.push(shadowRoot);
-      visit(shadowRoot);
-    }
-  };
-  visit(root);
-  return roots;
+// The caller registers and observes each discovered root before descending into it.
+export function* directShadowRoots(root: ParentNode): Generator<ShadowRoot> {
+  const own = asElement(root)?.shadowRoot;
+  if (own) yield own;
+  for (const element of root.querySelectorAll("*")) {
+    if (element.shadowRoot) yield element.shadowRoot;
+  }
 }
 
 function asElement(root: ParentNode): Element | null {

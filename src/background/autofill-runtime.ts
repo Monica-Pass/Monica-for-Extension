@@ -1,7 +1,7 @@
 import { assertManagerPage, assertExtensionPage } from './request-access';
 import { walletPayload } from "../autofill/wallet-payload";
 import { isLoginItem, type BillingAddressItem, type CardItem, type IdentityItem, type PaymentAccountItem, type VaultItem } from "../core/model";
-import { loginMatchScore, matchingLogins } from "../core/matching";
+import { loginMatchScore } from "../core/matching";
 import { readInlineAutofillEnabled } from "../autofill/inline-preferences";
 import { assertInlineSessionId, INLINE_SUGGESTION_LIMIT, type InlineAutofillResult } from "../autofill/inline-contract";
 import { websiteAutofillFields } from "../autofill/custom-fields";
@@ -25,7 +25,7 @@ interface Dependencies {
     afterRuntimeRequest: CommandEffects["afterRuntimeRequest"];
     autofillBlocked: AutofillPolicyRuntime["autofillBlocked"];
     dismissInlineMenus: CommandEffects["dismissInlineMenus"];
-    service: Pick<import("../security/secure-vault-service").SecureVaultService, "addAutofillBlockedFieldSignature" | "consumeHotp" | "dispatchAutofill" | "getAutofillSitePolicy" | "getItem" | "isAutofillFieldSignatureBlocked" | "listAutofillBlockedFieldSignatures" | "listItems" | "listLoginSummaries" | "readAutofillContext" | "readInlineSuggestions" | "readPasskeyContext" | "removeAutofillBlockedFieldSignature" | "setAutofillSitePolicy" | "status">;
+    service: Pick<import("../security/secure-vault-service").SecureVaultService, "addAutofillBlockedFieldSignature" | "consumeHotp" | "dispatchAutofill" | "getAutofillSitePolicy" | "getItem" | "isAutofillFieldSignatureBlocked" | "listAutofillBlockedFieldSignatures" | "listItems" | "listLoginSummaries" | "readAutofillContext" | "readSiteLogins" | "readInlineSuggestions" | "readPasskeyContext" | "removeAutofillBlockedFieldSignature" | "setAutofillSitePolicy" | "status">;
 }
 export type AutofillRuntimeRequest = Extract<ExtensionRequest, {
     type: "AUTOFILL_INLINE_QUERY" | "AUTOFILL_INLINE_FILL" | "AUTOFILL_INLINE_OPEN" | "VAULT_MATCH_LOGINS" | "VAULT_LIST_LOGIN_SUMMARIES" | "VAULT_LOGIN_SECRET" | "VAULT_MATCH_PASSKEYS" | "VAULT_FILL_LOGIN" | "VAULT_LIST_WALLET_ITEMS" | "VAULT_FILL_WALLET" | "AUTOFILL_SITE_POLICY_GET" | "AUTOFILL_SITE_POLICY_SET" | "AUTOFILL_FIELD_POLICY_LIST" | "AUTOFILL_FIELD_POLICY_STATUS" | "AUTOFILL_FIELD_POLICY_SET_CURRENT" | "AUTOFILL_FIELD_POLICY_REMOVE";
@@ -85,9 +85,9 @@ export function createAutofillRuntime(deps: Dependencies) {
         const status = await deps.service.status();
         if (status === "uninitialized")
             return { sessionId, enabled: true, status, candidates: [], total: 0 };
-        return deps.service.readInlineSuggestions(async context => {
+        return deps.service.readInlineSuggestions(target.url, async context => {
             const blocked = isAutofillBlocked(target.url, { blockedHosts: context.blockedHosts, saveBlockedHosts: [] }) || context.blockedFieldSignatures.includes(field.signature);
-            const matches = blocked ? [] : matchingLogins(context.items.filter(isLoginItem), target.url)
+            const matches = blocked ? [] : context.items.filter(isLoginItem)
                 .filter(item => field.role !== "totp" || !context.locked && toMatchSummary(item).hasTotp);
             const result: InlineAutofillResult = {
                 sessionId, enabled: !blocked, status: context.locked ? "locked" : "unlocked", total: matches.length,
@@ -219,12 +219,12 @@ export function createAutofillRuntime(deps: Dependencies) {
             assertExtensionPage(sender);
             if (!isSecureSensitivePageUrl(request.pageUrl))
                 return [];
-            const context = await deps.service.readAutofillContext();
+            const context = await deps.service.readSiteLogins(request.pageUrl);
             if (isAutofillBlocked(request.pageUrl, { blockedHosts: context.blockedHosts, saveBlockedHosts: [] }))
                 return [];
             if (request.fieldSignature && context.blockedFieldSignatures.includes(request.fieldSignature))
                 return [];
-            return matchingLogins(context.items.filter(isLoginItem), request.pageUrl)
+            return context.items.filter(isLoginItem)
                 .map((item) => ({ ...toMatchSummary(item, context.credentialIdentities[item.id]), allowLockedAutofill: context.allowedIds.includes(item.id) }));
         },
         "VAULT_LIST_LOGIN_SUMMARIES": async (request, sender) => {

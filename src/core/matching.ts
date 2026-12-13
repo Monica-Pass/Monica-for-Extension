@@ -16,10 +16,13 @@ export function normalizeHost(value: string): string {
 }
 
 export function loginMatchScore(item: LoginItem, pageUrl: string): number {
+  const page = parsePageUrl(pageUrl);
+  return page ? scoreForPage(item, page) : 0;
+}
+
+function scoreForPage(item: LoginItem, page: URL): number {
   if (item.deletedAt || item.archivedAt) return 0;
   if (item.loginType && item.loginType !== "PASSWORD" && item.loginType !== "SSO") return 0;
-  const page = parsePageUrl(pageUrl);
-  if (!page) return 0;
   const rules = effectiveLoginUriRules(item), android = hasAndroidUrlRules(item.customFields);
   const score = rules.reduce((best, rule) => Math.max(best, uriRuleMatchScore(rule, page, android)), 0);
   if (score > 0 || android || rules.some((rule) => rule.uri.trim())) return score;
@@ -27,8 +30,10 @@ export function loginMatchScore(item: LoginItem, pageUrl: string): number {
 }
 
 export function matchingLogins(items: LoginItem[], pageUrl: string): LoginItem[] {
+  const page = parsePageUrl(pageUrl);
+  if (!page) return [];
   return items
-    .map((item) => ({ item, score: loginMatchScore(item, pageUrl) }))
+    .map((item) => ({ item, score: scoreForPage(item, page) }))
     .filter(({ score }) => score > 0)
     .sort((left, right) => right.score - left.score || Number(right.item.favorite) - Number(left.item.favorite) || left.item.title.localeCompare(right.item.title))
     .map(({ item }) => item);

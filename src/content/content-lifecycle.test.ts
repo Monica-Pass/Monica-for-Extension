@@ -20,6 +20,32 @@ async function settle(dom: JSDOM): Promise<void> {
 }
 
 describe("dynamic credential capture lifecycle", () => {
+  it("observes nested roots once after a batched render and releases both on removal", async () => {
+    const dom = page();
+    const doc = dom.window.document;
+    let count = 0;
+    const stop = installCredentialCapture({ rootDocument: doc, pageLocation: dom.window.location, onCandidate: () => { count++; } });
+    const wrapper = doc.createElement("section");
+    doc.body.append(wrapper);
+    const layout = wrapper.appendChild(doc.createElement("outer-panel")).attachShadow({ mode: "open" });
+    const inner = layout.appendChild(doc.createElement("login-panel")).attachShadow({ mode: "open" });
+    inner.innerHTML = '<form><input type="password" value="fixture"></form>';
+    const form = inner.querySelector("form")!;
+    await settle(dom);
+    submit(dom, form);
+    expect(count).toBe(1);
+    wrapper.remove();
+    await settle(dom);
+    submit(dom, form);
+    expect(count).toBe(1);
+    doc.body.append(wrapper);
+    await settle(dom);
+    submit(dom, form);
+    expect(count).toBe(2);
+    stop();
+    dom.window.close();
+  });
+
   it("releases removed shadow roots and resumes capture when the same host is reattached", async () => {
     const dom = page();
     const candidates: CredentialCaptureInput[] = [];
