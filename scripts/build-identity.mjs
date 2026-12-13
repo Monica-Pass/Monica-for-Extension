@@ -27,7 +27,7 @@ for (const name of names.sort()) {
   const bytes = await readFile(resolve(root, name));
   // Git checkouts may use CRLF or LF. Hash the same text on either platform,
   // while preserving every byte of binary resources such as icons and fonts.
-  const canonical = /\.(?:ts|vue|json|css|html|js|mjs|svg|txt)$/.test(name)
+  const canonical = /\.(?:ts|vue|json|css|html|js|mjs|svg|txt|md)$/.test(name)
     ? bytes.toString('utf8').replace(/\r\n/g, '\n') : bytes;
   hash.update(name); hash.update('\0'); hash.update(canonical); hash.update('\0');
 }
