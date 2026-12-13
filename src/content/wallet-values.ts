@@ -1,5 +1,13 @@
-import { getCountries, parsePhoneNumberFromString, type CountryCode } from 'libphonenumber-js/min';
+import { getCountries, parsePhoneNumberFromString, type CountryCode, type MetadataJson } from 'libphonenumber-js/core';
+import metadata from 'libphonenumber-js/metadata.min.json';
 import type { WalletFieldName } from '../runtime/messages';
+
+// esbuild supplies JSON text in content scripts. Other consumers use the
+// package's normal object export. Never load metadata from the website.
+let parsedMetadata: MetadataJson | undefined;
+function phoneMetadata(): MetadataJson {
+  return parsedMetadata ??= typeof metadata === 'string' ? JSON.parse(metadata) : metadata;
+}
 
 const normalize = (value: string) => value.trim().toLocaleLowerCase().replace(/\s+/g, ' ');
 const countryCache = new Map<string, Map<string, Set<string>>>();
@@ -10,7 +18,7 @@ function countryCode(value: string, language: string): string | undefined {
     for (const locale of new Set(['en', 'zh', language])) {
       let display: Intl.DisplayNames;
       try { display = new Intl.DisplayNames([locale], { type: 'region' }); } catch { continue; }
-      for (const code of getCountries()) for (const name of [code, display.of(code)!]) {
+      for (const code of getCountries(phoneMetadata())) for (const name of [code, display.of(code)!]) {
         const key = normalize(name), values = names.get(key) ?? new Set(); values.add(code); names.set(key, values);
       }
     }
@@ -55,7 +63,7 @@ export function walletSelectOption(element: HTMLSelectElement, name: WalletField
 
 export function walletPhoneSegment(value: string, country: string | undefined, token: string, language: string): string | undefined {
   const region = country ? countryCode(country, language) as CountryCode | undefined : undefined;
-  const phone = parsePhoneNumberFromString(value, region);
+  const phone = parsePhoneNumberFromString(value, region ?? {}, phoneMetadata());
   if (!phone?.isPossible()) return undefined;
   if (token === 'tel-country-code') return `+${phone.countryCallingCode}`;
   if (token === 'tel-national') return phone.nationalNumber;

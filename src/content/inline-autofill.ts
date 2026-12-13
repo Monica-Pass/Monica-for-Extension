@@ -117,6 +117,16 @@ export function installInlineAutofill(handlers: Handlers, rootDocument: Document
   }
 
   function watchPosition(current: FieldSession) {
+    rootDocument.addEventListener("scroll", schedulePosition, true);
+    view.addEventListener("resize", schedulePosition);
+    view.visualViewport?.addEventListener("resize", schedulePosition);
+    view.visualViewport?.addEventListener("scroll", schedulePosition);
+    openCleanups.push(() => {
+      rootDocument.removeEventListener("scroll", schedulePosition, true);
+      view.removeEventListener("resize", schedulePosition);
+      view.visualViewport?.removeEventListener("resize", schedulePosition);
+      view.visualViewport?.removeEventListener("scroll", schedulePosition);
+    });
     const resize = new view.ResizeObserver(schedulePosition);
     resize.observe(current.input);
     resize.observe(panel!);
@@ -359,13 +369,9 @@ export function installInlineAutofill(handlers: Handlers, rootDocument: Document
   rootDocument.addEventListener("click", click, true);
   rootDocument.addEventListener("input", input, true);
   rootDocument.addEventListener("keydown", key, true);
-  rootDocument.addEventListener("scroll", schedulePosition, true);
   rootDocument.addEventListener("visibilitychange", visibility);
-  view.addEventListener("resize", schedulePosition);
   view.addEventListener("blur", hide);
   view.addEventListener("pagehide", invalidate);
-  view.visualViewport?.addEventListener("resize", schedulePosition);
-  view.visualViewport?.addEventListener("scroll", schedulePosition);
 
   return {
     async fieldContext(sessionId: string) {
@@ -425,13 +431,9 @@ export function installInlineAutofill(handlers: Handlers, rootDocument: Document
       rootDocument.removeEventListener("click", click, true);
       rootDocument.removeEventListener("input", input, true);
       rootDocument.removeEventListener("keydown", key, true);
-      rootDocument.removeEventListener("scroll", schedulePosition, true);
       rootDocument.removeEventListener("visibilitychange", visibility);
-      view.removeEventListener("resize", schedulePosition);
       view.removeEventListener("blur", hide);
       view.removeEventListener("pagehide", invalidate);
-      view.visualViewport?.removeEventListener("resize", schedulePosition);
-      view.visualViewport?.removeEventListener("scroll", schedulePosition);
     }
   };
 }

@@ -1,4 +1,6 @@
 import { build } from "esbuild";
+import ts from "typescript";
+import { createRequire } from "node:module";
 import { readFile, mkdir, copyFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { execFileSync } from 'node:child_process';
@@ -43,11 +45,50 @@ const stripKdbxwebEvalFallback = {
   }
 };
 
+// Collect literal labels from the actual content and background graphs, including
+// shared modules and errors returned by the worker. Keep parameterized errors
+// even when the source builds their text dynamically. Only the page bundle is
+// filtered. The locale loader validates other languages against these same keys.
+const contentEntry = resolve(root, "src/content/index.ts");
+const backgroundEntry = resolve(root, "src/background/index.ts");
+const graph = await build({
+  entryPoints: [contentEntry, backgroundEntry], bundle: true, write: false, outdir: output,
+  platform: "browser", alias: kdbxwebAlias, metafile: true, absWorkingDir: root
+});
+const keys = new Set();
+function collectLabels(node) {
+  if (ts.isStringLiteralLike(node)) keys.add(node.text);
+  ts.forEachChild(node, collectLabels);
+}
+for (const name of Object.keys(graph.metafile.inputs)) {
+  if (!name.startsWith("src/") || !name.endsWith(".ts")) continue;
+  const text = await readFile(resolve(root, name), "utf8");
+  collectLabels(ts.createSourceFile(name, text, ts.ScriptTarget.Latest));
+}
+const pageResources = {
+  name: "page-resources",
+  setup(builder) {
+    builder.onLoad({ filter: /[\\/]i18n[\\/]ui-en\.json$/ }, async ({ path }) => {
+      const english = JSON.parse(await readFile(path, "utf8"));
+      const labels = Object.entries(english).filter(([label]) => keys.has(label) || /\{\d+\}/.test(label));
+      if (!labels.length || labels.length === Object.keys(english).length) throw new Error("Invalid content catalog");
+      return { contents: JSON.stringify(Object.fromEntries(labels)), loader: "json" };
+    });
+    // Bundle the official offline data as text. Only wallet operations parse it.
+    builder.onResolve({ filter: /^libphonenumber-js\/metadata\.min\.json$/ }, () => ({
+      path: createRequire(import.meta.url).resolve("libphonenumber-js/metadata.min.json"), namespace: "phone-data"
+    }));
+    builder.onLoad({ filter: /.*/, namespace: "phone-data" }, async ({ path }) => ({
+      contents: await readFile(path, "utf8"), loader: "text"
+    }));
+  }
+};
+
 await Promise.all([
   build({ entryPoints: [resolve(root, 'src/providers/mdbx2/browser/offscreen.ts')], outfile: resolve(output, 'mdbx-browser/offscreen.js'), bundle: true, format: 'esm', platform: 'browser', target: 'chrome128', minify: true, legalComments: 'none' }),
   build({ entryPoints: [resolve(root, 'src/providers/mdbx2/browser/engine-worker.ts')], outfile: resolve(output, 'mdbx-browser/engine-worker.js'), bundle: true, format: 'esm', platform: 'browser', target: 'chrome128', external: ['./engine.js'], minify: true, legalComments: 'none' }),
   build({
-    entryPoints: [resolve(root, "src/background/index.ts")],
+    entryPoints: [backgroundEntry],
     outfile: resolve(output, "background.js"),
     bundle: true,
     format: "iife",
@@ -59,7 +100,8 @@ await Promise.all([
     legalComments: "none"
   }),
   build({
-    entryPoints: [resolve(root, "src/content/index.ts")],
+    entryPoints: [contentEntry],
+    plugins: [pageResources],
     outfile: resolve(output, "content.js"),
     bundle: true,
     format: "iife",

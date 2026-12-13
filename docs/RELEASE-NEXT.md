@@ -6,6 +6,9 @@
 
 ## 待发布 / Unreleased
 
+- 减少网页脚本加载的界面文案，按需解析电话号码数据。离开搜索页时清理输入框，避免浏览器在锁库后保留整页列表。
+- Reduced the labels loaded on websites and deferred phone metadata parsing. The vault search field now detaches on unmount so the browser can release the list after locking.
+
 - 修复部分新版 Bitwarden 账号登录时使用错误密钥派生参数的问题。服务器同时返回新旧设置时，扩展会先核对两者是否一致。
 - Fixed sign-in for Bitwarden accounts that return nested key derivation settings. When both formats are present, the extension checks that they agree before continuing.
 
