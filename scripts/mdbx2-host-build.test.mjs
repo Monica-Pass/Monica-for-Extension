@@ -16,7 +16,9 @@ test('packaging rejects unbound, replaced, stale and test-hook executables', asy
   const binary = Buffer.from('synthetic binary'), sources = await hostSourceInventory();
   await writeFile(executable, binary);
   await assert.rejects(verifyRelease(executable), /receipt missing/);
-  const record = { schema: 1, profile: 'release', features: [], rust: '1.86.0', sha256: hash(binary), bytes: binary.length, sources };
+  const record = { schema: 1, profile: 'release', features: [], rust: '1.88.0', sha256: hash(binary), bytes: binary.length, sources };
+  await writeFile(receiptPath(executable), JSON.stringify({ ...record, rust: '1.86.0' }));
+  await assert.rejects(verifyRelease(executable), /does not match/);
   await writeFile(receiptPath(executable), JSON.stringify(record));
   assert.deepEqual((await verifyRelease(executable)).binary, binary);
   await writeFile(executable, 'replaced binary');

@@ -6,6 +6,9 @@
 
 ## 待发布 / Unreleased
 
+- Windows 可选助手更新了完整备份使用的 ZIP 组件，与浏览器内置引擎保持一致。备份格式不变。
+- The optional Windows helper now uses the same ZIP library version as the built-in browser engine for full backups. The backup format is unchanged.
+
 - 保存成功后立即显示项目，合并重复刷新，避免刷新失败导致重复新建。切换密码和 API 令牌后仍会提醒保留草稿。管理页和弹窗支持忽略重音和词序搜索，弹窗的附加查询失败时保留可用的登录项。
 - Show saved items immediately and combine refreshes so a failed read no longer prompts a duplicate save. Protect drafts when switching between passwords and API tokens. Search in any word order and without accents in the manager and popup. Keep available logins visible when an optional popup query fails.
 

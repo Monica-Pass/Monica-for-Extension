@@ -3,6 +3,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { resolve, relative } from 'node:path';
 import { requestWindowsHelloHost, expectHostSuccess, expectHostError } from './windows-hello-native-protocol.mjs';
 
+export const hostRust = '1.88.0';
 export const root = resolve(import.meta.dirname, '..');
 export const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 export function releaseExecutable(env = process.env) {
@@ -30,7 +31,7 @@ export async function hostSourceInventory() {
 export async function verifyRelease(executable) {
   const binary = await readFile(executable);
   const record = JSON.parse(await readFile(receiptPath(executable), 'utf8').catch(() => { throw Error('Host build receipt missing. Run npm run build:mdbx2-host with the intended CARGO_TARGET_DIR.'); }));
-  if (record.schema !== 1 || record.profile !== 'release' || record.features?.length !== 0 || record.rust !== '1.86.0'
+  if (record.schema !== 1 || record.profile !== 'release' || record.features?.length !== 0 || record.rust !== hostRust
     || record.sha256 !== hash(binary) || record.bytes !== binary.length || binary.includes(Buffer.from('test-local-write-')))
     throw Error('Host release binary does not match its production build receipt.');
   if (JSON.stringify(record.sources) !== JSON.stringify(await hostSourceInventory())) throw Error('Host release is stale for the current sources. Run npm run build:mdbx2-host.');

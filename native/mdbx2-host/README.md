@@ -28,7 +28,7 @@ The four Android patches in `runtime-patches/` add policy-bounded read sessions,
 
 The source inventory includes upstream synthetic golden fixtures and the upstream license; `.gitignore` allows its public synthetic golden vaults to be tracked. To reconstruct, export `Cargo.toml`, `Cargo.lock`, `LICENSE` and `crates/` from the exact commit, apply the four Android patches in provenance order, then the separately listed extension overlays, and run the verifier. Run `git apply` from the export root outside any parent Git checkout, or pass an explicit repository-relative `--directory`; Git otherwise may skip paths from a nested directory.
 
-The Rust toolchain is pinned to `1.86.0` and UniFFI to `0.31.1`. Android packages the runtime as MDBX3 `3.0.0-alpha.1`; the Rust crate/FFI engine version remains `0.2.0`, and the writable format remains `MDBX-2`.
+The Rust toolchain is pinned to `1.88.0` and UniFFI to `0.31.1`. Android packages the runtime as MDBX3 `3.0.0-alpha.1`; the Rust crate/FFI engine version remains `0.2.0`, and the writable format remains `MDBX-2`.
 
 ## Current protocol
 

@@ -1,6 +1,7 @@
 import { readFile, readdir } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { resolve } from "node:path";
+import { hostRust } from "./mdbx2-host-build.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const hostRoot = resolve(root, "native", "mdbx2-host");
@@ -78,7 +79,7 @@ if (!runtime.includes(`MDBX_CORE_REVISION: &str = "${coreRevision}"`) || !contra
 for (const capability of ["supportsNativeObjectIdentity", "supportsObjectRevisionPreconditions", "supportsLosslessJson", "supportsAtomicObjectAttachmentMove", "supportsVaultWriteRevision", "supportsObjectRestore"]) {
   if (!runtime.includes(`"${capability}": true`)) throw new Error(`MDBX2 Host is missing ${capability}.`);
 }
-if (!toolchain.includes('channel = "1.86.0"')) throw new Error("MDBX2 Host Rust toolchain differs from the reviewed core release toolchain.");
+if (!toolchain.includes(`channel = "${hostRust}"`)) throw new Error("MDBX2 Host Rust toolchain differs from the pinned host release toolchain.");
 
 const parsedHostManifest = JSON.parse(hostManifest);
 if (parsedHostManifest.name !== "com.monica_pass.mdbx2" || parsedHostManifest.type !== "stdio") {
@@ -152,4 +153,4 @@ for (const required of ["MDBX2_MAX_ATTACHMENT_BYTES", "MDBX2_MAX_ATTACHMENT_MEMO
   if (!contract.includes(required)) throw new Error(`MDBX2 extension attachment contract is missing ${required}.`);
 }
 
-console.log(`Verified MDBX2 Host pin ${coreRevision} with all four Android overlays, ${(provenance.extension_overlays || []).length} explicit extension overlays and ${Object.keys(provenance.files).length} vendored files, Rust 1.86.0, UniFFI 0.31.1, lossless JSON/native identity/revision boundaries, exact-origin installer, Windows Hello, Collection, diagnostics, Tiga, history, snapshot, conflict and attachment boundaries.`);
+console.log(`Verified MDBX2 Host pin ${coreRevision} with all four Android overlays, ${(provenance.extension_overlays || []).length} explicit extension overlays and ${Object.keys(provenance.files).length} vendored files, Rust ${hostRust}, UniFFI 0.31.1, lossless JSON/native identity/revision boundaries, exact-origin installer, Windows Hello, Collection, diagnostics, Tiga, history, snapshot, conflict and attachment boundaries.`);
