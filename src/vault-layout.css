@@ -101,7 +101,21 @@
   #root .vault-list-card .item-card-meta { grid-area: meta; }
   #root .vault-list-card .item-card-actions { grid-area: actions; }
 }
+/* In the logins view the account belongs next to its title. Keep the
+   separate column only for a live authenticator. */
+#root .vault-list-card .item-card--login:not(.item-card--has-otp) {
+  grid-template-columns: minmax(0, 1fr) minmax(7rem, .3fr) 44px;
+  grid-template-areas: 'main meta actions';
+}
+@container manager-content (max-width: 58rem) {
+  #root .vault-list-card .item-card--login .item-card-meta time { display: none; }
+  #root .vault-list-card .item-card--login:not(.item-card--has-otp) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, auto) 44px;
+  }
+  #root .vault-list-card .item-card--login .item-card-meta { max-width: 12rem; overflow-wrap: anywhere; }
+}
 @container manager-content (max-width: 38rem) {
+  #root .vault-list-card .item-card--login:not(.item-card--has-otp),
   #root .vault-list-card .item-card {
     grid-template-columns: minmax(0, 1fr) 44px;
     grid-template-areas: 'main actions';

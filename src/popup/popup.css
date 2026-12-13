@@ -802,6 +802,21 @@ body.popup-body {
   transition: background-color var(--popup-ease), color var(--popup-ease);
 }
 
+#popup-matches .login-row-main {
+  display: grid;
+  align-content: center;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 56px;
+}
+#popup-matches .fill-action {
+  min-height: 32px;
+  padding: 6px 12px;
+  font-size: .8125rem;
+  background: var(--md-sys-color-primary);
+  color: var(--md-sys-color-on-primary);
+}
+.other-logins-toggle { justify-self: start; min-height: 44px; }
+
 .fill-action m3e-icon {
   --m3e-icon-size: 15px;
   width: 15px;

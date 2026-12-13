@@ -134,8 +134,7 @@ m3e-theme > * {
 }
 
 #root .nav-count--zero {
-  opacity: 0.4;
-  font-weight: 500;
+  visibility: hidden;
 }
 
 #root .nav-status-dot {

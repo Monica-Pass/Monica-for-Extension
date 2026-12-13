@@ -27,12 +27,15 @@ async function delayedPopup(context: BrowserContext, root: string, failQuery = '
   const popup = await context.newPage();
   await popup.setViewportSize({ width: 390, height: 600 });
   await popup.addInitScript(failQuery => {
+    let pageRequests = 0;
+    (window as any).__loginPageRequests = () => pageRequests;
     const held: Array<() => void> = [];
     let released = false;
     (window as any).__releasePopupQueries = () => { released = true; for (const done of held.splice(0).reverse()) done(); };
     (window as any).__heldPopupQueries = () => held.length;
     const send = chrome.runtime.sendMessage.bind(chrome.runtime);
     chrome.runtime.sendMessage = ((request: { type: string }) => {
+      if (request.type === 'VAULT_LIST_LOGIN_SUMMARIES') pageRequests++;
       const response = request.type === failQuery ? Promise.resolve({ ok: false, error: 'Synthetic query failure' }) : send(request);
       if (!released && ['VAULT_MATCH_PASSKEYS', 'VAULT_LIST_LOGIN_SUMMARIES'].includes(request.type)) {
         // Releasing can happen while the real response is still in flight.
@@ -95,6 +98,7 @@ test('current-site logins appear while optional popup queries are still pending'
     await popup.locator('#popup-matches .credential-card').getByRole('button').click();
     const site = context.pages().find(page => page.url().startsWith('https://login.example.test'))!;
     await expect(site.locator('input[type="password"]')).toHaveValue('synthetic-password');
+    await popup.locator('.other-logins-toggle').click();
     await popup.evaluate(() => (window as any).__releasePopupQueries());
     await expect(popup.locator('#popup-login-results').getByText('Account 00001', { exact: true })).toBeVisible();
     await expect(popup.locator('.popup-supplement-loading')).toHaveCount(0);
@@ -109,6 +113,7 @@ for (const failure of ['VAULT_MATCH_PASSKEYS', 'VAULT_LIST_LOGIN_SUMMARIES']) {
       const popup = await delayedPopup(context, root, failure);
       const candidate = popup.locator('#popup-matches').getByText('Fast candidate', { exact: true });
       await expect(candidate).toBeVisible();
+      await popup.locator('.other-logins-toggle').click();
       await popup.evaluate(() => (window as any).__releasePopupQueries());
       await expect(popup.locator('.popup-supplement-loading')).toHaveCount(0);
       await expect(candidate).toBeVisible();
@@ -127,6 +132,7 @@ test('a lost runtime during a popup search clears all candidates', async ({}, in
   try {
     const { root } = await setup(context);
     const popup = await delayedPopup(context, root);
+    await popup.locator('.other-logins-toggle').click();
     await popup.evaluate(() => (window as any).__releasePopupQueries());
     await expect(popup.locator('#popup-login-results')).toBeVisible();
     await expect(popup.locator('#popup-matches')).toBeVisible();
@@ -147,6 +153,7 @@ test('a replaced refresh cannot overwrite newer fallback summaries', async ({}, 
   try {
     const { root, manager } = await setup(context);
     const popup = await delayedPopup(context, root);
+    await popup.locator('.other-logins-toggle').click();
     await expect.poll(() => popup.evaluate(() => (window as any).__heldPopupQueries())).toBeGreaterThanOrEqual(2);
     expect(await manager.evaluate(async () => {
       const response = await chrome.runtime.sendMessage({ type: 'VAULT_GET_ITEM', itemId: 'performance-1' });
@@ -154,6 +161,7 @@ test('a replaced refresh cannot overwrite newer fallback summaries', async ({}, 
       return chrome.runtime.sendMessage({ type: 'VAULT_UPSERT_ITEM', item: { ...response.data, title: 'Fresh fallback' } });
     })).toMatchObject({ ok: true });
     await popup.evaluate(() => { void (window as any).__monicaPopupRefresh(); });
+    await popup.locator('.other-logins-toggle').click();
     await expect.poll(() => popup.evaluate(() => (window as any).__heldPopupQueries())).toBeGreaterThanOrEqual(4);
     await popup.evaluate(() => (window as any).__releasePopupQueries());
     await expect(popup.locator('#popup-login-results').getByText('Fresh fallback', { exact: true })).toBeVisible();
@@ -167,6 +175,7 @@ test('locking a progressively loaded popup rejects late optional results', async
     const { root, manager } = await setup(context);
     const popup = await delayedPopup(context, root);
     await expect(popup.locator('#popup-matches').getByText('Fast candidate', { exact: true })).toBeVisible();
+    await popup.locator('.other-logins-toggle').click();
     expect(await manager.evaluate(() => chrome.runtime.sendMessage({ type: 'VAULT_LOCK' }))).toMatchObject({ ok: true });
     await expect(popup.locator('.popup-unlock')).toBeVisible();
     await popup.evaluate(() => (window as any).__releasePopupQueries());
@@ -210,6 +219,7 @@ test('popup searches the complete vault across fields while transporting only on
   try {
     const { root } = await setup(context, 1101);
     const popup = await delayedPopup(context, root);
+    await popup.locator('.other-logins-toggle').click();
     await popup.evaluate(() => (window as any).__releasePopupQueries());
     await expect(popup.locator('#popup-login-results .credential-card')).toHaveCount(20);
     const measured = await popup.evaluate(async () => {
@@ -237,6 +247,7 @@ test('new search terms and locking revoke delayed fallback search results', asyn
   try {
     const { root, manager } = await setup(context, 3);
     const popup = await delayedPopup(context, root);
+    await popup.locator('.other-logins-toggle').click();
     await popup.evaluate(() => (window as any).__releasePopupQueries());
     await expect(popup.locator('#popup-login-results .credential-card')).toHaveCount(2);
     await popup.evaluate(() => {
@@ -264,5 +275,38 @@ test('new search terms and locking revoke delayed fallback search results', asyn
     await expect(popup.locator('.popup-unlock')).toBeVisible();
     await popup.evaluate(() => (window as any).__releaseSearch());
     await expect(popup.locator('#popup-login-results')).toHaveCount(0);
+  } finally { await context.close(); }
+});
+
+test('site matches defer other accounts until explicit browsing or search', async ({}, info) => {
+  const context = await launch(info.outputPath('profile'));
+  try {
+    const { root } = await setup(context);
+    const popup = await delayedPopup(context, root);
+    const toggle = popup.locator('.other-logins-toggle');
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(await popup.evaluate(() => (window as any).__loginPageRequests())).toBe(0);
+    const match = popup.locator('#popup-matches .login-row').first();
+    await expect(match.locator('.fill-action')).toBeVisible();
+    await expect.poll(() => match.evaluate(row => {
+      const center = (element: Element) => {
+        const rect = element.getBoundingClientRect();
+        return rect.top + rect.height / 2;
+      };
+      return Math.max(...['.popup-row-badge', '.fill-action'].map(selector =>
+        Math.abs(center(row) - center(row.querySelector(selector)!))));
+    })).toBeLessThanOrEqual(1);
+    await toggle.click();
+    await expect.poll(() => popup.evaluate(() => (window as any).__heldPopupQueries())).toBe(2);
+    await toggle.click();
+    await popup.evaluate(() => (window as any).__releasePopupQueries());
+    await expect(popup.locator('.popup-supplement-loading')).toHaveCount(0);
+    await expect(popup.locator('#popup-login-results')).toHaveCount(0);
+    await popup.getByRole('searchbox').fill('Account');
+    await expect(popup.locator('#popup-login-results .credential-card')).toHaveCount(1);
+    await popup.getByRole('searchbox').fill('');
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(popup.locator('#popup-login-results')).toHaveCount(0);
+    expect(await popup.evaluate(() => (window as any).__loginPageRequests())).toBe(2);
   } finally { await context.close(); }
 });

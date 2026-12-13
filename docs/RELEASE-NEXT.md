@@ -6,6 +6,9 @@
 
 ## 待发布 / Unreleased
 
+- 弹窗优先展示当前站点的登录项，搜索或展开时再读取其他账号。登录列表将账号放到标题下方，精简窄屏信息和空历史入口。
+- The popup now prioritizes site matches and loads other accounts on demand. Login rows pair titles with usernames, with fewer repeated labels on smaller screens. Empty password history is hidden.
+
 - 减少网页脚本加载的界面文案，按需解析电话号码数据。离开搜索页时清理输入框，避免浏览器在锁库后保留整页列表。
 - Reduced the labels loaded on websites and deferred phone metadata parsing. The vault search field now detaches on unmount so the browser can release the list after locking.
 

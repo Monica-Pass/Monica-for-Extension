@@ -424,7 +424,7 @@ const fieldSections = computed(() => {
               </dl>
             </component>
 
-            <PasswordHistoryDetail v-if="item.kind === 'login'" :key="item.id" :item="item" :remove="readOnly ? undefined : deleteHistory" :local-only="item.providerRefs.some(ref => providers.some(provider => provider.id === ref.providerId && ['keepass', 'mdbx2'].includes(provider.kind)))" />
+            <PasswordHistoryDetail v-if="item.kind === 'login' && (item.passwordHistory?.length || item.passwordHistoryIncomplete)" :key="item.id" :item="item" :remove="readOnly ? undefined : deleteHistory" :local-only="item.providerRefs.some(ref => providers.some(provider => provider.id === ref.providerId && ['keepass', 'mdbx2'].includes(provider.kind)))" />
             <section v-if="item.notes" :style="{order:rank('NOTES')}" class="detail-section detail-notes" aria-labelledby="detail-notes-title">
               <h3 id="detail-notes-title" class="detail-section-title">{{ tr('备注') }}</h3>
               <p class="detail-notes-line">{{ item.notes }}</p>

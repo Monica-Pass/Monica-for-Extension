@@ -73,8 +73,12 @@ const loginTotal = ref(0);
 const loginPage = ref(1);
 const loginQueryLoading = ref(false);
 const search = ref("");
+const otherLoginsOpen = ref(false);
 const pageUnsupported = ref(false);
 const currentFieldBlocked = ref(false);
+const canBrowseOthers = computed(() => !currentFieldBlocked.value && lifecycle.value === 'unlocked');
+const needsLoginPage = computed(() => canBrowseOthers.value &&
+  (!matches.value.length || Boolean(search.value.trim()) || otherLoginsOpen.value));
 const fieldPolicyBusy = ref(false);
 let initializeRevision = 0;
 let matchRevision = 0;
@@ -269,6 +273,12 @@ function clearMatches() {
   matches.value = [];
   passkeys.value = [];
   walletItems.value = [];
+  otherLoginsOpen.value = false;
+  resetLoginPage();
+}
+
+function resetLoginPage() {
+  loginPageError.value = '';
   allLogins.value = [];
   loginTotal.value = 0;
   loginPage.value = 1;
@@ -300,7 +310,7 @@ function failMatches(cause: unknown) {
 async function loadLoginPage(page = loginPage.value) {
   if (loginQueryTimer !== undefined) clearTimeout(loginQueryTimer);
   const revision = ++loginQueryRevision, refresh = matchRevision;
-  const current = () => revision === loginQueryRevision && refresh === matchRevision && lifecycle.value === 'unlocked';
+  const current = () => revision === loginQueryRevision && refresh === matchRevision && needsLoginPage.value;
   if (!current()) return;
   loginPageError.value = '';
   loginQueryLoading.value = true;
@@ -329,13 +339,16 @@ function changeLoginPage(page: number) {
   void loadLoginPage(page);
 }
 
+function toggleOtherLogins() {
+  otherLoginsOpen.value = !otherLoginsOpen.value;
+  resetLoginPage();
+  if (otherLoginsOpen.value) void loadLoginPage();
+}
+
 watch(search, () => {
-  loginQueryRevision += 1;
-  if (loginQueryTimer !== undefined) clearTimeout(loginQueryTimer);
-  allLogins.value = [];
-  loginTotal.value = 0;
-  loginPage.value = 1;
-  loginQueryLoading.value = lifecycle.value === 'unlocked';
+  otherLoginsOpen.value = false;
+  resetLoginPage();
+  loginQueryLoading.value = needsLoginPage.value;
   // Coalesce synchronous changes without adding a fixed delay to a completed query.
   if (loginQueryLoading.value) loginQueryTimer = setTimeout(() => changeLoginPage(1), 0);
 }, { flush: 'sync' });
@@ -379,7 +392,8 @@ async function loadMatches(primaryReady?: () => void) {
       // Every later response still belongs to this exact refresh/lock generation.
       primary.then(async () => {
         if (!unlocked || !current()) return;
-        await loadLoginPage();
+        if (needsLoginPage.value) await loadLoginPage();
+        else resetLoginPage();
       })
     ]);
   } catch (cause) {
@@ -768,7 +782,13 @@ function isSensitivePageAllowed(raw: string): boolean {
           <ListPagination :page="matchPagination.page.value" :total="visibleMatches.length" :page-size="20" target="popup-matches" @change="matchPagination.change" />
         </section>
 
-        <section v-if="!currentFieldBlocked && loginTotal" id="popup-login-results" tabindex="-1" class="match-section popup-stage-flow">
+        <m3e-button v-if="canBrowseOthers && matches.length && !search.trim()" class="other-logins-toggle" variant="tonal" type="button" :aria-expanded="otherLoginsOpen" @click="toggleOtherLogins">
+          <m3e-icon slot="icon" name="key" aria-hidden="true" />
+          {{ tr('选择其他账号') }}
+          <m3e-icon slot="trailing-icon" :name="otherLoginsOpen ? 'expand_less' : 'expand_more'" aria-hidden="true" />
+        </m3e-button>
+        <span v-if="otherLoginsOpen && !loginQueryLoading && !loginPageError && !loginTotal" class="section-title" role="status">{{ tr('没有匹配的登录项') }}</span>
+        <section v-if="needsLoginPage && loginTotal" id="popup-login-results" tabindex="-1" class="match-section popup-stage-flow">
           <div class="section-title">
             <div class="section-title-group">
               <h2>{{ search.trim() ? tr('搜索结果') : tr('全部登录项') }}</h2>
@@ -847,7 +867,7 @@ function isSensitivePageAllowed(raw: string): boolean {
           <span>{{ tr('正在加载…') }}</span>
         </div>
 
-        <div v-else-if="!supplementError && !loginPageError && !visibleMatches.length && !passkeys.length && !walletItems.length && !loginTotal" class="popup-state popup-stage-card empty-popup">
+        <div v-else-if="!currentFieldBlocked && !supplementError && !loginPageError && !visibleMatches.length && !passkeys.length && !walletItems.length && !loginTotal" class="popup-state popup-stage-card empty-popup">
           <M3eIconBadge class="popup-state-badge" tone="surface" size="52px" icon-size="24px" :animate-on-hover="false" aria-hidden="true">
             <m3e-icon :name="search.trim() ? 'search_off' : 'key_off'" />
           </M3eIconBadge>
