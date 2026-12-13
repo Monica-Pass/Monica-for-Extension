@@ -21,19 +21,19 @@ async function setup(context: BrowserContext, count = 2) {
   return { root, manager };
 }
 
-async function delayedPopup(context: BrowserContext, root: string): Promise<Page> {
+async function delayedPopup(context: BrowserContext, root: string, failQuery = ''): Promise<Page> {
   await context.route('https://login.example.test/**', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><label>Username<input autocomplete="username"></label><label>Password<input type="password" autocomplete="current-password"></label>' }));
   const site = await context.newPage(); await site.goto('https://login.example.test');
   const popup = await context.newPage();
   await popup.setViewportSize({ width: 390, height: 600 });
-  await popup.addInitScript(() => {
+  await popup.addInitScript(failQuery => {
     const held: Array<() => void> = [];
     let released = false;
     (window as any).__releasePopupQueries = () => { released = true; for (const done of held.splice(0).reverse()) done(); };
     (window as any).__heldPopupQueries = () => held.length;
     const send = chrome.runtime.sendMessage.bind(chrome.runtime);
     chrome.runtime.sendMessage = ((request: { type: string }) => {
-      const response = send(request);
+      const response = request.type === failQuery ? Promise.resolve({ ok: false, error: 'Synthetic query failure' }) : send(request);
       if (!released && ['VAULT_MATCH_PASSKEYS', 'VAULT_LIST_LOGIN_SUMMARIES'].includes(request.type)) {
         // Releasing can happen while the real response is still in flight.
         // Do not enqueue a response after its only release has already run.
@@ -41,7 +41,7 @@ async function delayedPopup(context: BrowserContext, root: string): Promise<Page
       }
       return response;
     }) as typeof chrome.runtime.sendMessage;
-  });
+  }, failQuery);
   await site.bringToFront();
   await popup.goto(`${root}/popup.html`);
   return popup;
@@ -69,6 +69,47 @@ test('current-site logins appear while optional popup queries are still pending'
     await popup.evaluate(() => (window as any).__releasePopupQueries());
     await expect(popup.locator('#popup-login-results').getByText('Account 00001', { exact: true })).toBeVisible();
     await expect(popup.locator('.popup-supplement-loading')).toHaveCount(0);
+  } finally { await context.close(); }
+});
+
+for (const failure of ['VAULT_MATCH_PASSKEYS', 'VAULT_LIST_LOGIN_SUMMARIES']) {
+  test(`optional failure in ${failure} preserves current-site logins until lock`, async ({}, info) => {
+    const context = await launch(info.outputPath('profile'));
+    try {
+      const { root, manager } = await setup(context);
+      const popup = await delayedPopup(context, root, failure);
+      const candidate = popup.locator('#popup-matches').getByText('Fast candidate', { exact: true });
+      await expect(candidate).toBeVisible();
+      await popup.evaluate(() => (window as any).__releasePopupQueries());
+      await expect(popup.locator('.popup-supplement-loading')).toHaveCount(0);
+      await expect(candidate).toBeVisible();
+      await expect(popup.locator('.popup-status')).toContainText('Synthetic query failure');
+      await expect(popup.locator('#popup-login-results')).toHaveCount(failure === 'VAULT_MATCH_PASSKEYS' ? 1 : 0);
+      expect(await manager.evaluate(() => chrome.runtime.sendMessage({ type: 'VAULT_LOCK' }))).toMatchObject({ ok: true });
+      await expect(popup.locator('.popup-unlock')).toBeVisible();
+      await expect(candidate).toHaveCount(0);
+      await expect(popup.locator('.popup-status')).toBeEmpty();
+    } finally { await context.close(); }
+  });
+}
+
+test('a lost runtime during a popup search clears all candidates', async ({}, info) => {
+  const context = await launch(info.outputPath('profile'));
+  try {
+    const { root } = await setup(context);
+    const popup = await delayedPopup(context, root);
+    await popup.evaluate(() => (window as any).__releasePopupQueries());
+    await expect(popup.locator('#popup-login-results')).toBeVisible();
+    await expect(popup.locator('#popup-matches')).toBeVisible();
+    await popup.evaluate(() => {
+      const send = chrome.runtime.sendMessage.bind(chrome.runtime);
+      chrome.runtime.sendMessage = ((request: { type: string }) => request.type === 'VAULT_LIST_LOGIN_SUMMARIES'
+        ? Promise.reject(new Error('Could not establish connection. Receiving end does not exist.'))
+        : send(request)) as typeof chrome.runtime.sendMessage;
+    });
+    await popup.getByRole('searchbox').fill('Fast');
+    await expect(popup.locator('.error-state')).toBeVisible();
+    await expect(popup.locator('#popup-login-results, #popup-matches, .empty-popup')).toHaveCount(0);
   } finally { await context.close(); }
 });
 

@@ -23,6 +23,20 @@ async function fixture() {
   return { storage, sessions, vault, items, query };
 }
 
+it('isolates manager snapshots from the live vault and refuses reads after lock', async () => {
+  const { vault } = await fixture();
+  const snapshot = await vault.itemSnapshot();
+  expect(Object.keys(snapshot).sort()).toEqual(['items', 'lockedAutofillIds']);
+  const title = snapshot.items[0].title;
+  snapshot.items[0].title = 'caller mutation';
+  snapshot.lockedAutofillIds.push('row-0');
+  const next = await vault.itemSnapshot();
+  expect(next.items[0].title).toBe(title);
+  expect(next.lockedAutofillIds).toEqual([]);
+  await vault.lock();
+  await expect(vault.itemSnapshot()).rejects.toThrow();
+});
+
 it('returns only the requested summary page and searches the whole vault across fields', async () => {
   const f = await fixture();
   const fullRead = vi.spyOn(f.vault, 'listItems');

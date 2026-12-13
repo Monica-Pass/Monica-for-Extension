@@ -1,5 +1,5 @@
 /** A trusted extension-page port carries invalidation only, never vault contents. */
-export function connectLiveVault(refresh: () => Promise<void>, onError: (error: unknown) => void = () => undefined): () => void {
+export function connectLiveVault(refresh: () => Promise<void>, onError: (error: unknown) => void = () => undefined) {
   let port: chrome.runtime.Port | undefined;
   let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
   let refreshTimer: ReturnType<typeof setTimeout> | undefined;
@@ -64,7 +64,7 @@ export function connectLiveVault(refresh: () => Promise<void>, onError: (error: 
   document.addEventListener("keydown", activity, true);
   window.addEventListener("focus", focus);
   window.addEventListener("online", online);
-  return () => {
+  function disconnect() {
     stopped = true;
     if (reconnectTimer !== undefined) clearTimeout(reconnectTimer);
     if (refreshTimer !== undefined) clearTimeout(refreshTimer);
@@ -74,5 +74,6 @@ export function connectLiveVault(refresh: () => Promise<void>, onError: (error: 
     document.removeEventListener("keydown", activity, true);
     window.removeEventListener("focus", focus);
     window.removeEventListener("online", online);
-  };
+  }
+  return { invalidate, disconnect };
 }

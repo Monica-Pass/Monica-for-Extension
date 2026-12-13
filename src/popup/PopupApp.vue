@@ -48,6 +48,8 @@ const matchesLoading = ref(false);
 const unlocking = ref(false);
 const fillingId = ref<string | null>(null);
 const status = ref("");
+const supplementError = ref('');
+const loginPageError = ref('');
 const error = ref("");
 const runtimeReloadRequired = ref(false);
 const masterPassword = ref("");
@@ -78,7 +80,7 @@ let initializeRevision = 0;
 let matchRevision = 0;
 let loginQueryRevision = 0;
 let loginQueryTimer: ReturnType<typeof setTimeout> | undefined;
-let disconnectLiveVault: (() => void) | undefined;
+let liveVault: ReturnType<typeof connectLiveVault> | undefined;
 
 useMaterialThemePreferences();
 
@@ -141,12 +143,12 @@ onMounted(() => {
   (window as unknown as { __monicaPopupRefresh?: () => Promise<void> }).__monicaPopupRefresh = initialize;
   void initialize();
   chrome.storage.onChanged.addListener(onSessionChanged);
-  disconnectLiveVault = connectLiveVault(async () => {
+  liveVault = connectLiveVault(async () => {
     if (lifecycle.value === "unlocked" && !loading.value) await loadMatches();
   });
 });
 onUnmounted(() => {
-  disconnectLiveVault?.();
+  liveVault?.disconnect();
   initializeRevision += 1;
   matchRevision += 1;
   loginQueryRevision += 1;
@@ -161,10 +163,8 @@ function onSessionChanged(changes: Record<string, chrome.storage.StorageChange>,
     return previous?.rawKey !== next?.rawKey;
   })) return;
   matchRevision += 1;
-  matches.value = [];
-  passkeys.value = [];
-  walletItems.value = [];
-  allLogins.value = [];
+  clearMatches();
+  status.value = '';
   search.value = "";
   masterPassword.value = "";
   showMasterPassword.value = false;
@@ -251,6 +251,7 @@ async function unlock() {
 }
 
 function clearMatches() {
+  supplementError.value = loginPageError.value = '';
   matches.value = [];
   passkeys.value = [];
   walletItems.value = [];
@@ -262,11 +263,32 @@ function clearMatches() {
   if (loginQueryTimer !== undefined) clearTimeout(loginQueryTimer);
 }
 
+function invalidatesMatches(cause: unknown) {
+  return !(cause instanceof ExtensionRuntimeError) || Boolean(cause.code && !['PASSKEY_UNAVAILABLE', 'PASSKEY_EXCLUDED'].includes(cause.code));
+}
+
+function failMatches(cause: unknown) {
+  matchRevision++;
+  clearMatches();
+  matchesLoading.value = false;
+  status.value = masterPassword.value = '';
+  showMasterPassword.value = false;
+  runtimeReloadRequired.value = cause instanceof ExtensionRuntimeError && cause.code === 'RUNTIME_RELOAD_REQUIRED';
+  if (cause instanceof ExtensionRuntimeError && ['VAULT_LOCKED', 'VAULT_HELLO_REQUIRED'].includes(cause.code || '')) {
+    lifecycle.value = 'locked';
+    search.value = '';
+    websiteIconCache.clear();
+    return;
+  }
+  error.value = errorMessage(cause, tr('无法连接当前页面，请刷新网页后重试。'));
+}
+
 async function loadLoginPage(page = loginPage.value) {
   if (loginQueryTimer !== undefined) clearTimeout(loginQueryTimer);
   const revision = ++loginQueryRevision, refresh = matchRevision;
   const current = () => revision === loginQueryRevision && refresh === matchRevision && lifecycle.value === 'unlocked';
   if (!current()) return;
+  loginPageError.value = '';
   loginQueryLoading.value = true;
   try {
     const pageUrl = scan.value?.url || tabUrl.value;
@@ -282,14 +304,15 @@ async function loadLoginPage(page = loginPage.value) {
     if (!current()) return;
     allLogins.value = [];
     loginTotal.value = 0;
-    throw cause;
+    if (invalidatesMatches(cause)) failMatches(cause);
+    else loginPageError.value = errorMessage(cause, tr('无法连接当前页面，请刷新网页后重试。'));
   } finally {
     if (current()) loginQueryLoading.value = false;
   }
 }
 
 function changeLoginPage(page: number) {
-  void loadLoginPage(page).catch(cause => { status.value = errorMessage(cause, tr('无法连接当前页面，请刷新网页后重试。')); });
+  void loadLoginPage(page);
 }
 
 watch(search, () => {
@@ -311,6 +334,18 @@ async function loadMatches(primaryReady?: () => void) {
   const allowFill = isSensitivePageAllowed(pageUrl) && !pageUnsupported.value;
   const unlocked = lifecycle.value === "unlocked";
   const current = () => revision === matchRevision && unlocked === (lifecycle.value === 'unlocked');
+  supplementError.value = '';
+  async function supplement<T>(request: Promise<T[]>, publish: (items: T[]) => void) {
+    try {
+      const items = await request;
+      if (current()) publish(items);
+    } catch (cause) {
+      if (!current()) return;
+      if (invalidatesMatches(cause)) throw cause;
+      publish([]);
+      supplementError.value = errorMessage(cause, tr('无法连接当前页面，请刷新网页后重试。'));
+    }
+  }
   matchesLoading.value = true;
   try {
     const blocked = Boolean(fieldSignature && await vaultClient.isAutofillFieldBlocked(fieldSignature));
@@ -323,9 +358,9 @@ async function loadMatches(primaryReady?: () => void) {
     });
     await Promise.all([
       primary,
-      (allowFill && unlocked ? vaultClient.matchPasskeys(tabUrl.value) : Promise.resolve([])).then(items => { if (current()) passkeys.value = items; }),
-      (allowFill && unlocked && !blocked && walletKinds.length ? vaultClient.listWalletItems(walletKinds, pageUrl, fieldSignature) : Promise.resolve([]))
-        .then(items => { if (current()) walletItems.value = items; }),
+      supplement(allowFill && unlocked ? vaultClient.matchPasskeys(tabUrl.value) : Promise.resolve([]), items => { passkeys.value = items; }),
+      supplement(allowFill && unlocked && !blocked && walletKinds.length ? vaultClient.listWalletItems(walletKinds, pageUrl, fieldSignature) : Promise.resolve([]),
+        items => { walletItems.value = items; }),
       // Publish current-site candidates before preparing the full-vault fallback.
       // Every later response still belongs to this exact refresh/lock generation.
       primary.then(async () => {
@@ -334,8 +369,7 @@ async function loadMatches(primaryReady?: () => void) {
       })
     ]);
   } catch (cause) {
-    if (current()) { matchRevision += 1; clearMatches(); matchesLoading.value = false; }
-    throw cause;
+    if (current()) failMatches(cause);
   } finally {
     if (current()) matchesLoading.value = false;
   }
@@ -799,7 +833,7 @@ function isSensitivePageAllowed(raw: string): boolean {
           <span>{{ tr('正在加载…') }}</span>
         </div>
 
-        <div v-else-if="!visibleMatches.length && !passkeys.length && !walletItems.length && !loginTotal" class="popup-state popup-stage-card empty-popup">
+        <div v-else-if="!supplementError && !loginPageError && !visibleMatches.length && !passkeys.length && !walletItems.length && !loginTotal" class="popup-state popup-stage-card empty-popup">
           <M3eIconBadge class="popup-state-badge" tone="surface" size="52px" icon-size="24px" :animate-on-hover="false" aria-hidden="true">
             <m3e-icon :name="search.trim() ? 'search_off' : 'key_off'" />
           </M3eIconBadge>
@@ -818,7 +852,7 @@ function isSensitivePageAllowed(raw: string): boolean {
         </div>
       </template>
 
-      <p class="popup-status" aria-live="polite">{{ status }}</p>
+      <p class="popup-status" aria-live="polite">{{ status || loginPageError || supplementError }}</p>
 
       <footer v-if="sidePanelAvailable" class="popup-footer">
         <m3e-button class="popup-dock-btn" variant="text" type="button" @click="openManager">

@@ -2,6 +2,7 @@
 import { materialSelectTag, materialOptionTag } from "./lib/material-controls";
 import { containTab, tabStops } from "./lib/material-dialog";
 import { tr, locale } from './i18n';
+import { createTextMatcher } from './autofill/login-search';
 import { useDraftClose } from './manager/draft-close';
 import DiscardChangesDialog from './components/DiscardChangesDialog.vue';
 import PasskeyGuide from './components/PasskeyGuide.vue';
@@ -184,6 +185,7 @@ const providerConflicts = ref<ProviderConflictSummary[]>([]);
 const lifecycle = ref<VaultLifecycleStatus>("locked");
 const activeSection = ref<Section>("vault");
 const query = ref("");
+const managerSearch = vaultDerived(() => createTextMatcher(query.value));
 type AndroidQuickFilter = "favorite" | "two-fa" | "notes" | "passkey" | "uncategorized" | "local-only" | "attachments";
 const activeQuickFilters = ref<AndroidQuickFilter[]>([]);
 const managerScopes = ref<Record<string,ManagerScope>>({});
@@ -238,6 +240,7 @@ const createDialogOpen = ref(false);
 const apiTokenEditorOpen = ref(false);
 const apiTokenEditorItem = shallowRef<ApiTokenItem>();
 const apiTokenCreateDraft = shallowRef<ApiTokenDraft>();
+const inheritedDraftChanges = ref(false);
 const vaultEditorOpen = ref(false);
 const vaultEditorItem = ref<VaultItem | undefined>();
 const vaultEditorKind = ref<EditableVaultKind>("card");
@@ -366,7 +369,7 @@ const form = reactive<LoginForm>(emptyLoginForm());
 watch(() => form.name, name => {
   if (formError.value === missingLoginName && name.trim()) formError.value = "";
 });
-const loginClose = useDraftClose(() => ({ ...form, iconBusy: undefined }), () => editorOpen.value, () => credentialSaving.value, () => { editorOpen.value = false; });
+const loginClose = useDraftClose(() => ({ ...form, iconBusy: undefined }), () => editorOpen.value, () => credentialSaving.value, () => { editorOpen.value = false; }, () => inheritedDraftChanges.value);
 function requestLoginClose(event?: Event) {
   // A staged removal is already durable. Closing leaves its recovery workflow
   // intact; it must not be described as discarding an unsaved draft.
@@ -582,12 +585,22 @@ const tileOtpPeriod = computed(() => {
   return periods.size === 1 ? [...periods][0] : undefined;
 });
 onMounted(initialize);
-let disconnectLiveVault: (() => void) | undefined;
+let liveVault: ReturnType<typeof connectLiveVault> | undefined;
+let retryItemRefresh = false;
 watch(editorOpen, open => { if (!open) { editingCredentialSnapshot.value = undefined; editingCredentialFormSnapshot = ""; removalRequest.value = undefined; removalReview.value = false; keePassEditorBinding.value = undefined; } });
 onMounted(() => {
-  disconnectLiveVault = connectLiveVault(async () => {
+  liveVault = connectLiveVault(async () => {
     if (lifecycle.value !== "unlocked" || loading.value) return;
-    await Promise.all([refreshItems(), refreshProviders()]);
+    const revision = vaultViewRevision;
+    await Promise.all([refreshItems().then(() => { if (revision === vaultViewRevision) retryItemRefresh = false; }).catch(error => {
+      if (revision !== vaultViewRevision) return;
+      if (retryItemRefresh && !(error instanceof ExtensionRuntimeError && error.code)) {
+        retryItemRefresh = false;
+        liveVault?.invalidate();
+      }
+      throw error;
+    }), refreshProviders()]);
+    if (revision !== vaultViewRevision) return;
     removalRevision.value++;
   }, error => {
     if (error instanceof ExtensionRuntimeError && error.code === "VAULT_LOCKED") clearVaultView();
@@ -618,7 +631,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   managerPasskeyInspector.clear();
   mdbxExportAbort?.abort();
-  disconnectLiveVault?.();
+  liveVault?.disconnect();
   navigationMedia.removeEventListener("change", updateNavigationLayout);
   document.removeEventListener("keydown", handleNavigationKeydown, true);
   chrome.storage.onChanged.removeListener(onVaultSessionChanged);
@@ -901,6 +914,8 @@ async function lockVault() {
 }
 
 function clearVaultView() {
+  retryItemRefresh = false;
+  inheritedDraftChanges.value = false;
   managerScopesRestored = false; managerScopes.value = {};
   mdbxExportAbort?.abort();
   editingCredentialFormSnapshot = "";
@@ -1068,13 +1083,13 @@ let itemRefreshRevision = 0;
 async function refreshItems() {
   const revision = vaultViewRevision;
   const requestRevision = ++itemRefreshRevision;
-  const [snapshot, displayPreferences] = await Promise.all([vaultClient.itemSnapshot(), vaultClient.getHomePreferences()]);
+  const [snapshot, displayPreferences] = await Promise.all([vaultClient.itemSnapshot(), managerScopesRestored ? undefined : vaultClient.getHomePreferences()]);
   if (revision !== vaultViewRevision || requestRevision !== itemRefreshRevision) return;
   const active = snapshot.items.filter(item => !item.deletedAt && !item.archivedAt);
   const archived = snapshot.items.filter(item => !item.deletedAt && Boolean(item.archivedAt));
   const deleted = snapshot.items.filter(item => Boolean(item.deletedAt));
   vaultItems.value = active;
-  if (!managerScopesRestored) {
+  if (!managerScopesRestored && displayPreferences) {
     managerScopes.value = displayPreferences.managerScopes || {};
     const scope = readManagerScope(managerScopes.value,activeSection.value);
     databaseSourceFilter.value = scope.source; folderFilter.value = scope.folder;
@@ -1087,21 +1102,47 @@ async function refreshItems() {
   if (detailId) vaultDetailItem.value = active.find(item => item.id === detailId) || archived.find(item => item.id === detailId) || deleted.find(item => item.id === detailId);
 }
 
+function reflectSavedItems(saved: VaultItem[], allowLockedAutofill?: boolean) {
+  itemRefreshRevision++;
+  retryItemRefresh = true;
+  liveVault?.invalidate();
+  const changes = new Map(saved.map(item => [item.id, item]));
+  const merge = (current: VaultItem[], incoming: VaultItem[]) => {
+    const existing = new Set(current.map(item => item.id));
+    const replacements = new Map(incoming.map(item => [item.id, item]));
+    return [...incoming.filter(item => !existing.has(item.id)),
+      ...current.filter(item => !changes.has(item.id) || replacements.has(item.id)).map(item => replacements.get(item.id) ?? item)];
+  };
+  vaultItems.value = merge(vaultItems.value, saved.filter(item => !item.archivedAt && !item.deletedAt));
+  archivedItems.value = merge(archivedItems.value, saved.filter(item => item.archivedAt && !item.deletedAt));
+  if (vaultDetailItem.value) vaultDetailItem.value = changes.get(vaultDetailItem.value.id) ?? vaultDetailItem.value;
+  if (allowLockedAutofill !== undefined && saved.length) {
+    const ids = new Set(lockedAutofillIds.value);
+    if (allowLockedAutofill) ids.add(saved[0].id);
+    else ids.delete(saved[0].id);
+    lockedAutofillIds.value = [...ids];
+  }
+}
+
+let providerRefreshRevision = 0;
 async function refreshProviders() {
   const revision = vaultViewRevision;
+  const requestRevision = ++providerRefreshRevision;
   const [nextProviders, nextQueues, nextConflicts] = await Promise.all([
     vaultClient.listProviders(),
     vaultClient.providerQueueStatus(),
     vaultClient.listProviderConflicts()
   ]);
-  if (revision !== vaultViewRevision) return;
+  if (revision !== vaultViewRevision || requestRevision !== providerRefreshRevision) return;
   providers.value = nextProviders;
   providerQueues.value = nextQueues;
   providerConflicts.value = nextConflicts;
   await Promise.all([refreshKeePassSessions(nextProviders), refreshMdbx2Statuses(nextProviders)]);
 }
 
+let keePassRefreshRevision = 0;
 async function refreshKeePassSessions(accounts = providers.value) {
+  const revision = vaultViewRevision, request = ++keePassRefreshRevision;
   const entries = await Promise.all(accounts.filter((provider) => provider.kind === "keepass").map(async (provider) => {
     if (isRemoteKeePassSource(provider.config.sourceMode)) {
       try {
@@ -1118,6 +1159,7 @@ async function refreshKeePassSessions(accounts = providers.value) {
       return { providerId: provider.id, error };
     }
   }));
+  if (revision !== vaultViewRevision || request !== keePassRefreshRevision) return;
   keePassSessions.value = Object.fromEntries(entries.flatMap((entry) => entry.session ? [[entry.providerId, entry.session]] : []));
   keePassRemoteStatuses.value = Object.fromEntries(entries.flatMap((entry) => entry.remote ? [[entry.providerId, entry.remote]] : []));
   const nextErrors = { ...keePassCardErrors.value };
@@ -1128,9 +1170,12 @@ async function refreshKeePassSessions(accounts = providers.value) {
   keePassCardErrors.value = nextErrors;
 }
 
+let mdbxRefreshRevision = 0;
 async function refreshMdbx2Statuses(accounts = providers.value) {
+  const revision = vaultViewRevision, request = ++mdbxRefreshRevision;
   const mdbx2Accounts = accounts.filter((provider) => provider.kind === "mdbx2");
   if (!mdbx2Accounts.length) {
+    mdbx2HostStatuses.value = {};
     mdbx2RuntimeStatuses.value = {};
     mdbx2SyncStatuses.value = {};
     return;
@@ -1142,6 +1187,7 @@ async function refreshMdbx2Statuses(accounts = providers.value) {
     const sync = await vaultClient.mdbx2SyncStatus(provider.id).catch(() => undefined);
     return { providerId: provider.id, runtime, sync, host };
   }));
+  if (revision !== vaultViewRevision || request !== mdbxRefreshRevision) return;
   mdbx2HostStatuses.value = Object.fromEntries(entries.flatMap(entry => entry.host ? [[entry.providerId, entry.host]] : []));
   mdbx2RuntimeStatuses.value = Object.fromEntries(entries.flatMap((entry) => entry.runtime ? [[entry.providerId, entry.runtime]] : []));
   mdbx2SyncStatuses.value = Object.fromEntries(entries.flatMap((entry) => entry.sync ? [[entry.providerId, entry.sync]] : []));
@@ -1260,8 +1306,7 @@ const managerFilterSummary = computed(() => activeFilterChips.value.map((chip) =
 
 function matchesManagerFilters(item: VaultItem): boolean {
   if (kindFilter.value && item.kind !== kindFilter.value) return false;
-  const needle = query.value.trim().toLocaleLowerCase();
-  if (needle && !itemSearchText(item).toLocaleLowerCase().includes(needle)) return false;
+  if (managerSearch.value && !managerSearch.value(itemSearchText(item))) return false;
   if (!matchesManagerFolder(item, folderFilter.value, databaseSourceFilter.value, providers.value)) return false;
   if (hasAndroidFilter("favorite") && !item.favorite) return false;
   if (hasAndroidFilter("two-fa") && !itemCarriesAuthenticator(item)) return false;
@@ -1470,6 +1515,7 @@ async function selectCreateType(type: CreateItemType) {
 }
 
 function openCreate() {
+  inheritedDraftChanges.value = false;
   apiTokenCreateDraft.value = undefined;
   keePassEditorBinding.value = undefined;
   editingCredentialFormSnapshot = "";
@@ -1482,8 +1528,9 @@ function openCreate() {
   editorOpen.value = true;
 }
 
-async function switchCredentialCreate(type: CredentialCreateType, tokenDraft?: ApiTokenDraft) {
+async function switchCredentialCreate(type: CredentialCreateType, tokenDraft?: ApiTokenDraft, changed = loginClose.needsConfirmation()) {
   if (editingId.value || apiTokenEditorItem.value || credentialSaving.value || !CREDENTIAL_CREATE_TYPES.includes(type)) return;
+  inheritedDraftChanges.value = changed;
   if (tokenDraft) {
     apiTokenCreateDraft.value = tokenDraft;
     Object.assign(form, { name: tokenDraft.title, notes: tokenDraft.notes, favorite: tokenDraft.favorite, providerId: tokenDraft.providerId });
@@ -1502,7 +1549,10 @@ async function switchCredentialCreate(type: CredentialCreateType, tokenDraft?: A
 }
 
 watch([editorOpen, apiTokenEditorOpen], ([loginOpen, tokenOpen]) => {
-  if (!loginOpen && !tokenOpen) apiTokenCreateDraft.value = undefined;
+  if (!loginOpen && !tokenOpen) {
+    apiTokenCreateDraft.value = undefined;
+    inheritedDraftChanges.value = false;
+  }
 });
 
 function openEdit(item: LoginItem) {
@@ -1895,6 +1945,7 @@ function closeNativeDraft() {
 async function refuseDraftOtp() { throw new Error(tr('草稿中的验证码不可使用，请打开当前已保存项目。')); }
 
 async function saveVaultItem(item: VaultItem) {
+  const revision = vaultViewRevision;
   const original = item.kind === "api-token" ? apiTokenEditorItem.value : vaultEditorItem.value;
   if ('cardFace' in item && item.cardFace?.imageAttachmentName && item.cardFace.imageAttachmentName !== (original && 'cardFace' in original ? original.cardFace?.imageAttachmentName : undefined)) {
     const providerId = original?.providerRefs[0]?.providerId;
@@ -1903,12 +1954,14 @@ async function saveVaultItem(item: VaultItem) {
     if (!/^image\/(png|jpeg|webp|gif)$/.test(checked.mediaType)) { checked.bytes.fill(0); throw new Error("卡面附件必须是可安全显示的图片。"); }
     checked.bytes.fill(0);
   }
-  await vaultClient.upsertItem(item, undefined, original?.id === item.id ? original.updatedAt : undefined);
-  await refreshItems();
+  if (revision !== vaultViewRevision) return;
+  const saved = await vaultClient.upsertItem(item, undefined, original?.id === item.id ? original.updatedAt : undefined);
+  if (revision !== vaultViewRevision) return;
   vaultEditorOpen.value = false;
   apiTokenEditorOpen.value = false;
   apiTokenEditorItem.value = undefined;
   showNotice(tr('{0}已加密保存。', { 0: itemKindLabel(item.kind) }));
+  reflectSavedItems([saved]);
 }
 
 async function advanceHotpItem(item: LoginItem | TotpItem) {
@@ -1939,8 +1992,7 @@ async function runCredentialRemoval() {
     // Locking or closing the editor invalidates the captured UI context.
     if (removalRequest.value !== request) return;
     if (result.status !== 'completed' && result.status !== 'cancelled') throw new Error('操作尚未完成，可以继续重试。');
-    await refreshItems();
-    if (removalRequest.value !== request) return;
+    liveVault?.invalidate();
     showNotice(result.status === 'cancelled' ? tr('已取消这次移除，其他编辑已保留。') : tr('密码移除已完成。'));
     editorOpen.value = false;
   } catch (cause) {
@@ -1984,6 +2036,7 @@ async function submitCredential() {
   const ssoRefEntryId = form.ssoRefEntryId.trim() ? Number(form.ssoRefEntryId) : undefined;
   if (ssoRefEntryId !== undefined && (!Number.isSafeInteger(ssoRefEntryId) || ssoRefEntryId < 0)) return void (formError.value = tr('SSO 引用条目 ID 必须是非负整数。'));
 
+  const revision = vaultViewRevision;
   const existing = editingCredentialSnapshot.value;
   const wifiMetadata = form.loginType === "WIFI"
     ? serializeWifiMetadata(form.wifiMetadataRaw, toRaw(form.wifi))
@@ -2031,12 +2084,15 @@ async function submitCredential() {
       }), ...shared };
   if (!existing) item = withLoginDraftSource(item, providers.value.find(provider => provider.id === form.providerId));
   if (existing && editingCredentialFormSnapshot) item = preserveLoginFormSource(existing, item, editingCredentialFormSnapshot, toRaw(form));
+  let saved: VaultItem[];
+  const allowLockedAutofill = form.allowLockedAutofill && form.loginType === "PASSWORD" && !form.archived;
   credentialSaving.value = true;
   try {
     if (providers.value.find(provider => provider.id === form.providerId)?.kind === 'keepass') {
       const { nativeKeePassIcon } = await import('./manager/keepass-icon-image');
       Object.assign(item, await nativeKeePassIcon(item));
     }
+    if (revision !== vaultViewRevision) return;
     if (form.boundNoteEdited) item = applyBoundNoteChoice(item, form.boundNoteEntryId || "", vaultItems.value);
     if (form.ssoRefEdited) item = applySsoAccountChoice(item, form.ssoRefLogicalId || "", vaultItems.value);
     if (form.groupMembers.length || item.passwordGroupId && (!form.providerId || providers.value.some(provider => provider.id === form.providerId && ['local', 'mdbx2', 'monica-webdav', 'bitwarden', 'keepass'].includes(provider.kind)))) {
@@ -2050,7 +2106,6 @@ async function submitCredential() {
         ...(member.boundTotpItemId !== undefined ? { boundTotpItemId: member.boundTotpItemId } : {}),
       }))];
       const expected = Object.fromEntries([...(existing ? [[existing.id,existing.updatedAt]] : []), ...form.groupMembers.flatMap(member => member.original ? [[member.id,member.original.updatedAt]] : [])]);
-      const allowLockedAutofill = form.allowLockedAutofill && form.loginType === "PASSWORD" && !form.archived;
       const removedItemIds = removedProjectItemIds(form, members);
       const originals = [...(existing ? [existing] : []), ...form.groupMembers.flatMap(member => member.original ? [member.original] : [])];
       if (removedItemIds.some(id => Object.prototype.hasOwnProperty.call(expected, id))) {
@@ -2068,14 +2123,19 @@ async function submitCredential() {
         await runCredentialRemoval();
         return;
       }
-      await vaultClient.savePasswordGroup(removedItemIds.length ? omitUnsavedProjectPasswords(members, originals, removedItemIds) : members, expected, allowLockedAutofill);
-    } else await vaultClient.upsertItem(item, form.allowLockedAutofill && form.loginType === "PASSWORD" && !form.archived, existing?.updatedAt);
-    await refreshItems();
-    showNotice(existing ? tr('登录项已加密更新。') : tr('登录项已加密保存。'));
-    editorOpen.value = false;
+      saved = await vaultClient.savePasswordGroup(removedItemIds.length ? omitUnsavedProjectPasswords(members, originals, removedItemIds) : members, expected, allowLockedAutofill);
+    } else {
+      const committed = await vaultClient.upsertItem(item, allowLockedAutofill, existing?.updatedAt);
+      saved = [committed];
+    }
   } catch (cause) {
-    formError.value = cause instanceof Error ? cause.message : tr('保存失败，请重试。');
-  } finally { credentialSaving.value = false; }
+    if (revision === vaultViewRevision) formError.value = cause instanceof Error ? cause.message : tr('保存失败，请重试。');
+    return;
+  } finally { if (revision === vaultViewRevision) credentialSaving.value = false; }
+  if (revision !== vaultViewRevision) return;
+  editorOpen.value = false;
+  showNotice(existing ? tr('登录项已加密更新。') : tr('登录项已加密保存。'));
+  reflectSavedItems(saved, allowLockedAutofill);
 }
 
 function emptyLoginForm(providerId = ""): LoginForm {
@@ -3698,7 +3758,7 @@ function errorCode(error: unknown): string | undefined {
       <m3e-button slot="actions" variant="filled" class="bulk-trash-confirm" :disabled="selectionBusy" @click="mutateSelection('trash')">{{ tr('确认移到回收站') }}</m3e-button>
     </m3e-dialog>
     <CreateItemDialog v-else-if="createDialogOpen" @cancel="createDialogOpen = false" @select="selectCreateType" />
-    <ApiTokenEditor v-else-if="apiTokenEditorOpen" :initial-draft="apiTokenCreateDraft" @switch-type="switchCredentialCreate" :item="apiTokenEditorItem" :providers="providers" :save-item="saveVaultItem" @cancel="apiTokenEditorOpen = false; apiTokenEditorItem = undefined" />
+    <ApiTokenEditor v-else-if="apiTokenEditorOpen" :initial-draft="apiTokenCreateDraft" :inherited-changes="inheritedDraftChanges" @switch-type="switchCredentialCreate" :item="apiTokenEditorItem" :providers="providers" :save-item="saveVaultItem" @cancel="apiTokenEditorOpen = false; apiTokenEditorItem = undefined" />
 
     <SteamAccountDialog v-else-if="selectedSteamItem" :key="selectedSteamItem.id" :item="selectedSteamItem" @close="steamAccountId = undefined" @details="showSteamItemDetails" />
 

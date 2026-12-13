@@ -10,8 +10,8 @@ import { tr } from "../i18n";
 import type { ApiTokenItem, ProviderAccount, VaultItem } from "../core/model";
 import { apiTokenValidationError, serializeApiTokenMetadata, serializeApiTokenPayload } from "../core/api-token";
 
-const props = defineProps<{ item?: ApiTokenItem; initialDraft?: ApiTokenDraft; providers: ProviderAccount[]; saveItem: (item: VaultItem) => Promise<void> }>();
-const emit = defineEmits<{ cancel: []; switchType: [type: CredentialCreateType, draft: ApiTokenDraft] }>();
+const props = defineProps<{ item?: ApiTokenItem; initialDraft?: ApiTokenDraft; inheritedChanges?: boolean; providers: ProviderAccount[]; saveItem: (item: VaultItem) => Promise<void> }>();
+const emit = defineEmits<{ cancel: []; switchType: [type: CredentialCreateType, draft: ApiTokenDraft, changed: boolean] }>();
 const providers = computed(() => props.providers.filter((provider) => provider.enabled && ["local", "mdbx2"].includes(provider.kind)));
 const defaultProvider = providers.value.find((provider) => provider.isDefaultSaveTarget) || providers.value.find((provider) => provider.kind === "local") || providers.value[0];
 const fields = reactive<ApiTokenDraft>({
@@ -47,7 +47,7 @@ const headerTypeOptions = computed<HeaderTypeOption[]>(() =>
 function switchType(value: string) {
   const type = value as CredentialCreateType;
   if (!props.item && !saving.value && type !== "api-token" && CREDENTIAL_CREATE_TYPES.includes(type)) {
-    emit("switchType", type, structuredClone(toRaw(fields)));
+    emit("switchType", type, structuredClone(toRaw(fields)), draftClose.needsConfirmation());
   }
 }
 
@@ -114,7 +114,7 @@ async function submit() {
   }
 }
 
-const draftClose = useDraftClose(() => fields, () => true, () => saving.value, () => emit("cancel"));
+const draftClose = useDraftClose(() => fields, () => true, () => saving.value, () => emit("cancel"), () => Boolean(props.inheritedChanges));
 </script>
 
 <template>

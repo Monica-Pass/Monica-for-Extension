@@ -1232,6 +1232,10 @@ export class SecureVaultService {
     });
   }
 
+  async itemSnapshot() {
+    return this.readProjection(state => ({ items: state.items, lockedAutofillIds: state.settings.lockedAutofillItemIds || [] }));
+  }
+
   async listItems(): Promise<VaultItem[]> {
     return this.readProjection(state => state.items.filter((item) => !item.deletedAt && !item.archivedAt));
   }

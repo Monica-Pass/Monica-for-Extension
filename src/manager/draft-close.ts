@@ -1,7 +1,7 @@
 import { onBeforeUnmount, ref, watch } from 'vue';
 
 /** A memory-only comparison. Closing/locking the owner releases the snapshot. */
-export function useDraftClose(draft: () => unknown, active: () => boolean, busy: () => boolean, close: () => void) {
+export function useDraftClose(draft: () => unknown, active: () => boolean, busy: () => boolean, close: () => void, inheritedChanges: () => boolean = () => false) {
   const pending = ref(false);
   let original = '';
   watch(active, open => {
@@ -9,7 +9,7 @@ export function useDraftClose(draft: () => unknown, active: () => boolean, busy:
     original = open ? JSON.stringify(draft()) : '';
   }, { immediate: true });
   onBeforeUnmount(() => { original = ''; pending.value = false; });
-  function needsConfirmation() { return active() && original !== JSON.stringify(draft()); }
+  function needsConfirmation() { return active() && (inheritedChanges() || original !== JSON.stringify(draft())); }
   function request() {
     if (busy()) return;
     if (needsConfirmation()) pending.value = true;
@@ -26,5 +26,5 @@ export function useDraftClose(draft: () => unknown, active: () => boolean, busy:
     pending.value = false;
     close();
   }
-  return { pending, request, closing, discard };
+  return { pending, request, closing, discard, needsConfirmation };
 }

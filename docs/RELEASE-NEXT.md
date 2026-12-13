@@ -6,6 +6,9 @@
 
 ## 待发布 / Unreleased
 
+- 保存成功后立即显示项目，合并重复刷新，避免刷新失败导致重复新建。切换密码和 API 令牌后仍会提醒保留草稿。管理页和弹窗支持忽略重音和词序搜索，弹窗的附加查询失败时保留可用的登录项。
+- Show saved items immediately and combine refreshes so a failed read no longer prompts a duplicate save. Protect drafts when switching between passwords and API tokens. Search in any word order and without accents in the manager and popup. Keep available logins visible when an optional popup query fails.
+
 - 窄窗大字号下，新建和编辑面板的保存按钮保持可见。补全登录项名称后，必填提示随即消失。键盘选中按钮时只显示一圈圆角焦点环。语言选项可在窗口内滚动选择，较长的免解锁填写标记可以换行。
 - Keep Save visible in narrow editors with large text. The required-name message clears as soon as a valid name is entered. Keyboard focus uses a single rounded ring on buttons. Language options scroll within the window and long locked-autofill badges wrap without clipping.
 

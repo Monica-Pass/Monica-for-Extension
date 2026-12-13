@@ -55,6 +55,10 @@ export function itemSafeSummary(item: VaultItem): string {
 }
 
 export function itemSearchText(item: VaultItem): string {
+  if (item.kind === 'login' && (!item.loginType || item.loginType === 'PASSWORD')) {
+    const websites = item.uris.length === 1 ? item.uris[0] : item.uris.join(' ');
+    return `${item.title} ${item.notes} ${itemKindLabel('login')} ${item.username || tr('无用户名')} ${item.uris[0] ? '· ' : ''}${websites}`;
+  }
   const common = `${item.title} ${item.notes} ${itemKindLabel(item.kind)} ${itemSafeSummary(item)}`;
   switch (item.kind) {
     case "opaque": return `${item.title} ${item.nativeType} ${itemKindLabel(item.kind)}`;

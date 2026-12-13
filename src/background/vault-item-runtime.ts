@@ -5,7 +5,7 @@ import type { ExtensionRequest } from '../runtime/messages';
 interface Dependencies {
     monicaWebDavProvider: Pick<import("../providers/webdav/monica-webdav-provider").MonicaWebDavProvider, "deleteGeneratorHistoryEntry" | "listGeneratorHistory">;
     restoreVaultItem: ProjectRuntime["restoreVaultItem"];
-    service: Pick<import("../security/secure-vault-service").SecureVaultService, "batchMutateItems" | "consumeHotp" | "deleteItem" | "deletePasswordGroup" | "deletePasswordHistory" | "emptyLocalTrash" | "getHomePreferences" | "getItem" | "getProvider" | "importItems" | "listArchivedItems" | "listDeletedItems" | "listItems" | "listLockedAutofillItemIds" | "readState" | "savePasswordGroup" | "setHomePreferences" | "setLockedAutofill" | "setPasswordCover" | "setPasswordStack" | "unarchiveItem" | "upsertItem">;
+    service: Pick<import("../security/secure-vault-service").SecureVaultService, "batchMutateItems" | "consumeHotp" | "deleteItem" | "deletePasswordGroup" | "deletePasswordHistory" | "emptyLocalTrash" | "getHomePreferences" | "getItem" | "getProvider" | "importItems" | "listArchivedItems" | "listDeletedItems" | "listItems" | "listLockedAutofillItemIds" | "itemSnapshot" | "savePasswordGroup" | "setHomePreferences" | "setLockedAutofill" | "setPasswordCover" | "setPasswordStack" | "unarchiveItem" | "upsertItem">;
 }
 export type VaultItemRuntimeRequest = Extract<ExtensionRequest, {
     type: "VAULT_IMPORT_ITEMS" | "VAULT_LIST_ITEMS" | "VAULT_ITEM_SNAPSHOT" | "VAULT_LIST_ARCHIVED_ITEMS" | "VAULT_LIST_DELETED_ITEMS" | "VAULT_GET_ITEM" | "VAULT_HOME_GET" | "VAULT_HOME_SET" | "VAULT_UPSERT_ITEM" | "VAULT_SAVE_PASSWORD_GROUP" | "VAULT_CONSUME_HOTP" | "VAULT_UNARCHIVE_ITEM" | "VAULT_DELETE_PASSWORD_HISTORY" | "VAULT_SET_PASSWORD_COVER" | "VAULT_SET_PASSWORD_STACK" | "VAULT_LOCKED_AUTOFILL_IDS" | "VAULT_SET_LOCKED_AUTOFILL" | "VAULT_BATCH_MUTATE" | "VAULT_DELETE_ITEM" | "VAULT_EMPTY_LOCAL_TRASH" | "VAULT_DELETE_PASSWORD_GROUP" | "VAULT_RESTORE_ITEM" | "ANDROID_GENERATOR_HISTORY_LIST" | "ANDROID_GENERATOR_HISTORY_DELETE";
@@ -22,8 +22,7 @@ export function createVaultItemRuntime(deps: Dependencies) {
         },
         "VAULT_ITEM_SNAPSHOT": async (request, sender) => {
             assertManagerPage(sender);
-            const state = await deps.service.readState(false);
-            return { items: state.items, lockedAutofillIds: state.settings.lockedAutofillItemIds || [] };
+            return deps.service.itemSnapshot();
         },
         "VAULT_LIST_ARCHIVED_ITEMS": async (request, sender) => {
             assertManagerPage(sender);
