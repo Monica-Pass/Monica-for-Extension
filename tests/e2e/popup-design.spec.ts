@@ -1,6 +1,45 @@
 import { expect, test } from '@playwright/test';
+import { M3eShapeElement } from '@m3e/web/shape';
+import { M3eLoadingIndicatorElement } from '@m3e/web/loading-indicator';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { launchTestContext } from './fixtures/edge';
+
+test('built popup preserves upstream M3E paths and respects reduced motion', async ({}, info) => {
+  const extension = path.resolve('dist');
+  const context = await launchTestContext(info.outputPath('profile'), {
+    channel: 'chromium', headless: true, reducedMotion: 'reduce',
+    args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`]
+  });
+  try {
+    const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
+    const popup = await context.newPage();
+    await popup.goto(`chrome-extension://${new URL(worker.url()).host}/popup.html`);
+    const components = [
+      ['m3e-shape', '.wrapper', M3eShapeElement.styles],
+      ['m3e-loading-indicator', '.active-indicator', M3eLoadingIndicatorElement.styles]
+    ] as const;
+    for (const [tag, selector, upstream] of components) {
+      const actual = await popup.evaluate(async ({ tag, selector }) => {
+        const component = await customElements.whenDefined(tag) as CustomElementConstructor & { elementStyles: unknown[] };
+        const element = document.createElement(tag);
+        if (tag === 'm3e-shape') element.setAttribute('name', 'flower');
+        document.body.append(element);
+        await new Promise(requestAnimationFrame);
+        const style = getComputedStyle(element.shadowRoot!.querySelector(selector)!);
+        return { css: component.elementStyles.map(String).join(''), clipped: style.clipPath.startsWith('polygon('),
+          animation: style.animationName, transition: style.transitionDuration };
+      }, { tag, selector });
+      // Compare the unbundled library with the extension, including each path's name and point order.
+      const paths = (css: string) => css.match(/(?:\[name="[^"]+"\]|--_polygon-[\w-]+:|polygon\([^)]+\))/g) ?? [];
+      const digest = (css: string) => createHash('sha256').update(JSON.stringify(paths(css))).digest('hex');
+      const expected = [upstream].flat(Infinity).map(String).join('');
+      expect(expected).toContain('polygon(');
+      expect(digest(actual.css), tag).toBe(digest(expected));
+      expect(actual).toMatchObject({ clipped: true, animation: 'none', transition: '0s' });
+    }
+  } finally { await context.close(); }
+});
 
 test('popup password reveal resets after clearing, unlocking and relocking without helper actions submitting', async ({}, info) => {
   const extension = path.resolve('dist');

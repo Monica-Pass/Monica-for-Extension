@@ -6,6 +6,9 @@
 
 ## 待发布 / Unreleased
 
+- 弹窗打开时可直接使用预先算好的形状和加载动画路径，减少反复打开时的等待。
+- The popup now uses precomputed shapes and loading indicator paths to open faster on repeat visits.
+
 - 密码源卡片统一显示同步队列和冲突操作。WebDAV 有失败任务时会提示处理，KeePass 等待状态返回后再提示重新连接，OneDrive 数据库不再显示 WebDAV 说明。
 - Source cards share sync queue and conflict controls. WebDAV flags failed jobs, KeePass waits for status before suggesting reconnection, and OneDrive databases no longer show WebDAV instructions.
 

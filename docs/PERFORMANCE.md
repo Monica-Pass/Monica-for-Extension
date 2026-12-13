@@ -174,3 +174,11 @@ node scripts/benchmark-popup-startup.mjs ./references/proton ./references/bitwar
 ```
 
 脚本按产品逐行输出 JSON。`fresh` 和 `reopened` 分别记录首次和重开结果，`failed` 与 `skipped` 分开计数。第一个配置首次失败时跳过重开，重开连续失败两次时提前停止。Monica 有缺失样本时脚本返回非零退出码。复测其他版本时请核对主按钮文案。
+
+### 预计算 M3E 形状后的复测
+
+CPU 采样显示，每次打开页面，形状和加载指示器都会重新采样固定的 SVG 路径并对齐多边形顶点。构建 `fe66996138503ee5d71f` 改用 `@m3e/web` 自带的 `generateClipPaths` 在打包时生成坐标。解包目录由 24,731,492 增至 24,869,251 字节，增加约 135 KiB。Vite 插件只处理已核对的两个初始化片段，升级组件库时若片段变化，构建会中止并提示复核。
+
+用上面的 Chrome 设置和按钮检测方法，按旧、新、新、旧顺序各启一个独立配置，每组首次打开后再重开 20 次。旧版为 `0a43e976bc8ed2e4c7d3`。合并每版的两组重开样本后，80 次全部成功，P50 从 146.4 降至 125.3 毫秒（减少 14.4%），P95 从 190.8 降至 185.1 毫秒。
+
+另一次运行 `node scripts/benchmark-popup-startup.mjs ./references/previous-monica ./references/proton`，按新版、旧版、Proton Pass 顺序测得首次 P50 分别为 457.1、466.5、1182.4 毫秒，重开 P50 为 111.6、128.9、181.7 毫秒。两次新旧对照的改善方向一致。Proton Pass 的跨轮波动较大，这些数据不足以判断各款扩展日常操作的整体快慢。
