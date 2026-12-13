@@ -78,6 +78,36 @@ test('distinguishes project passwords before site filtering and fills the chosen
   await expect(page.locator('#password')).toHaveValue('project-secret-2');
 });
 
+test('explains partial fills without exposing a password or replaying a cleared account', async ({ app }) => {
+  const page = await target(app);
+  await page.locator('#second').evaluate(form => {
+    form.innerHTML = '<input id="username" autocomplete="username"><label>Password<input id="plain" type="text"></label>';
+  });
+  await open(page);
+  expect((await menu(page)).text).toContain('仅填账号，密码请手动输入');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#username')).toHaveValue('alpha@example.test');
+  await expect(page.locator('#plain')).toHaveValue('');
+  await page.reload();
+  await page.locator('#second').evaluate(form => form.insertAdjacentHTML('beforeend', '<input name="elements" type="hidden">'));
+  await open(page);
+  expect((await menu(page)).text).not.toContain('仅填账号');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#username')).toHaveValue('alpha@example.test');
+  await page.locator('#outside').click();
+  await page.locator('#username').evaluate(field => {
+    field.addEventListener('focusin', () => { (field as HTMLInputElement).value = ''; }, { once: true });
+  });
+  await open(page);
+  expect((await menu(page)).text).toContain('网页清空了账号，请重新选择');
+  await expect(page.locator('#username')).toHaveValue('');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#username')).toHaveValue('alpha@example.test');
+});
+
 async function target(app: App) {
   const page = await app.context.newPage();
   await page.goto("https://inline.example.test/login");

@@ -6,6 +6,9 @@
 
 ## 待发布 / Unreleased
 
+- 网页用普通文本框代替密码框时，填充菜单会提示手动输入密码。网页在重新聚焦时清空刚填好的账号，菜单会提醒重新选择。
+- Inline suggestions flag text-only password fields and prompt you to choose again if a site clears a filled username on refocus.
+
 - 弹窗优先展示当前站点的登录项，搜索或展开时再读取其他账号。登录列表将账号放到标题下方，精简窄屏信息和空历史入口。
 - The popup now prioritizes site matches and loads other accounts on demand. Login rows pair titles with usernames, with fewer repeated labels on smaller screens. Empty password history is hidden.
 

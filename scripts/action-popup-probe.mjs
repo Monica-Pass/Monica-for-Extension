@@ -212,8 +212,12 @@ try {
   });
   assert(seeded?.ok, `Action Popup search probe could not seed logins: ${seeded?.error || "unknown"}`);
   await popup.evaluate(() => window.__monicaPopupRefresh());
-  await popup.getByText("全部登录项").waitFor({ timeout: 15000 });
   await popup.locator("#popup-matches .popup-totp-icon").waitFor({ state: "visible" });
+  const otherLogins = popup.locator(".other-logins-toggle");
+  assert(await otherLogins.getAttribute("aria-expanded") === "false" && !await popup.locator("#popup-login-results").count(), "A site match should keep other logins collapsed on first open.");
+  await otherLogins.click();
+  await popup.getByText("全部登录项", { exact: true }).waitFor({ timeout: 15000 });
+  assert(await otherLogins.getAttribute("aria-expanded") === "true", "The other logins control did not report the expanded list.");
   const overflow = await popup.evaluate(() => ({ client: document.documentElement.clientWidth, scroll: document.documentElement.scrollWidth }));
   assert(overflow.scroll <= overflow.client + 1, `Action Popup global list causes horizontal overflow: client=${overflow.client} scroll=${overflow.scroll}`);
   const rowIssues = await popup.locator(".login-row").evaluateAll((rows) => rows.flatMap((row) => {

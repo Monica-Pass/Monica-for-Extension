@@ -37,6 +37,28 @@ beforeEach(() => {
 afterEach(() => { controller.dispose(); dom.window.close(); vi.restoreAllMocks(); vi.unstubAllGlobals(); shadow = undefined; });
 
 describe("inline menu lifecycle and request boundaries", () => {
+  it.each([
+    ['plain', '<label>Password<input type="text"></label>', true],
+    ['normal', '<input type="password">', false],
+    ['separate step', '', false],
+    ['OTP', '<input type="text" autocomplete="one-time-code" placeholder="Password">', false],
+    ['registration', '<input type="text" autocomplete="new-password" placeholder="Password">', false],
+    ['another form', '<input type="text" form="elsewhere" placeholder="Password">', false],
+    ['real password available', '<input type="text" placeholder="Password"><input type="password">', false],
+  ] as const)("offers manual password guidance only for a text substitute (%s)", async (_, markup, expected) => {
+    input("password").outerHTML = markup;
+    input().focus();
+    await vi.waitFor(() => expect(host()).toBeTruthy());
+    expect(Boolean(shadow!.querySelector(".field-guidance"))).toBe(expected);
+    expect(fill).not.toHaveBeenCalled();
+  });
+  it("does not report an ordinary cleared field as a lost autofill", async () => {
+    input().value = "typed";
+    input().addEventListener("focusin", () => { input().value = ""; });
+    input().focus();
+    await vi.waitFor(() => expect(host()).toBeTruthy());
+    expect(shadow!.querySelector(".field-guidance")).toBeNull();
+  });
   it("queries only with an opaque field session and ignores script-generated selections", async () => {
     input("password").value = "must-not-leave-the-field";
     input("password").focus();

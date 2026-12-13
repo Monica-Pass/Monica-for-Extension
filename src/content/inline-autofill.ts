@@ -5,7 +5,7 @@ import { getUiLocale, initializeUiLocale, tr } from "../i18n/runtime";
 import { createPromptI18n } from "./prompt-i18n";
 import { FIELD_LENGTH_ERROR, fillCredential, type FillCredentialInput } from "./dom";
 import { createCurrentFieldContext } from "./field-signature";
-import { loginFieldRole, loginFieldScope } from "./login-field-role";
+import { inputHints, loginFieldRole, loginFieldScope } from "./login-field-role";
 import { inlineMenuPosition } from "./inline-position";
 import { INLINE_AUTOFILL_STYLES } from "./inline-styles";
 import { captureManualFillTarget } from "./manual-fill-target";
@@ -39,6 +39,8 @@ export function installInlineAutofill(handlers: Handlers, rootDocument: Document
   let disposed = false;
   let session: FieldSession | undefined;
   let held: { id: string; input: HTMLInputElement; target: ReturnType<typeof captureManualFillTarget> } | undefined;
+  // Remember only the last field, never its value. Detached forms can be collected.
+  let filledAccount = new WeakMap<HTMLInputElement, ParentNode>();
   let requestingPicker = false;
   let host: HTMLElement | undefined;
   let shadow: ShadowRoot | undefined;
@@ -147,7 +149,21 @@ export function installInlineAutofill(handlers: Handlers, rootDocument: Document
     updatePosition();
   }
 
-  function render(current: FieldSession, result: InlineAutofillResult) {
+  function hasPlainPasswordField(input: HTMLInputElement) {
+    const controls = input.form?.elements;
+    // A form control named "elements" can shadow the native collection.
+    if (!(controls instanceof view.HTMLFormControlsCollection) || controls.length > 32) return false;
+    let plain = false;
+    for (const control of controls) {
+      if (!(control instanceof view.HTMLInputElement) || control === input) continue;
+      if (control.type === "password" || control.autocomplete === "new-password") return false;
+      if (control.type === "text" && inputHints(control).some(hint => /^(password|currentpassword|密码|登录密码)$/.test(hint))
+          && loginFieldRole(control, rootDocument) === "other" && visible(control)) plain = true;
+    }
+    return plain;
+  }
+
+  function render(current: FieldSession, result: InlineAutofillResult, clearedOnFocus: boolean) {
     const i18n = createPromptI18n();
     openCleanups.push(() => i18n.dispose());
     host = rootDocument.createElement("div");
@@ -175,6 +191,13 @@ export function installInlineAutofill(handlers: Handlers, rootDocument: Document
     close.addEventListener("click", event => { if (event.isTrusted) dismiss(true); });
     header.append(logo, heading, label, close);
     panel.append(header);
+    if (result.status === "unlocked" && result.candidates.length && current.role === "username"
+        && (clearedOnFocus || hasPlainPasswordField(current.input))) {
+      const hint = rootDocument.createElement("p");
+      hint.className = "count field-guidance";
+      i18n.text(hint, () => clearedOnFocus ? tr("网页清空了账号，请重新选择") : tr("仅填账号，密码请手动输入"));
+      panel.append(hint);
+    }
     const list = rootDocument.createElement("div");
     list.className = "suggestions";
     list.setAttribute("role", "group");
@@ -281,20 +304,22 @@ export function installInlineAutofill(handlers: Handlers, rootDocument: Document
     }
   }
 
-  async function show(input: HTMLInputElement) {
+  async function show(input: HTMLInputElement, onFocus = false) {
     if (disposed || !enabled || session?.input === input || !visible(input) || activeInput() !== input) return;
     const role = loginFieldRole(input, rootDocument);
     if (role !== "username" && role !== "current-password" && role !== "totp") return;
     dismiss();
     const current: FieldSession = { id: crypto.randomUUID(), input, scope: loginFieldScope(input, rootDocument), role, url: view.location.href, busy: false, consumed: false };
     session = current;
+    const checkCleared = onFocus && role === "username" && filledAccount.get(input) === current.scope && Boolean(input.value);
+    if (onFocus) filledAccount.delete(input);
     try {
       await initializeUiLocale();
       if (!valid(current, true)) { if (session === current) dismiss(); return; }
       const result = await handlers.query(current.id);
       if (!valid(current, true)) { if (session === current) dismiss(); return; }
       if (!result.enabled || result.sessionId !== current.id) return dismiss();
-      render(current, result);
+      render(current, result, checkCleared && !input.value);
     } catch { if (session === current) dismiss(); }
   }
 
@@ -310,7 +335,7 @@ export function installInlineAutofill(handlers: Handlers, rootDocument: Document
       held = undefined;
     }
     const input = eventInput(event);
-    if (input) void show(input);
+    if (input) void show(input, true);
     if (!input || session?.input !== input) dismiss();
   }
   function pointer(event: PointerEvent) {
@@ -326,8 +351,11 @@ export function installInlineAutofill(handlers: Handlers, rootDocument: Document
     if (input) void show(input);
   }
   function input(event: Event) {
-    if (!applying) held = undefined;
-    if (!applying && eventInput(event) === session?.input) dismiss();
+    if (applying) return;
+    held = undefined;
+    const target = eventInput(event);
+    if (target) filledAccount.delete(target);
+    if (target === session?.input) dismiss();
   }
   function key(event: KeyboardEvent) {
     if (!event.isTrusted || !enabled) return;
@@ -348,7 +376,7 @@ export function installInlineAutofill(handlers: Handlers, rootDocument: Document
     buttons[next]?.focus();
   }
   function hide() { dismiss(menuHasFocus()); }
-  function invalidate() { held = undefined; hide(); }
+  function invalidate() { held = undefined; filledAccount = new WeakMap(); hide(); }
   function visibility() { if (rootDocument.visibilityState === "hidden") invalidate(); }
   function preferenceChanged(changes: Record<string, chrome.storage.StorageChange>, area: string) {
     if (area !== "local" || !changes[INLINE_AUTOFILL_ENABLED_KEY]) return;
@@ -389,6 +417,9 @@ export function installInlineAutofill(handlers: Handlers, rootDocument: Document
       applying = true;
       try {
         const result = fillCredential(current.role === "totp" ? { totpCode: credential.totpCode } : credential, rootDocument);
+        if (result.ok && result.filledUsername && current.role === "username") {
+          filledAccount = new WeakMap([[current.input, current.scope]]);
+        }
         if (result.error === FIELD_LENGTH_ERROR) current.consumed = false; // Preflight refused before any write.
         return result;
       } finally { applying = false; if (current.consumed) dismiss(); }

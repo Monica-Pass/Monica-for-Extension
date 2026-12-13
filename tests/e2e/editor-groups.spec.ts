@@ -126,12 +126,17 @@ test('credential group includes native API token with reversible separate drafts
     await expect(editor.getByLabel('API 密钥 *', { exact: true })).toHaveValue('');
     await editor.getByLabel('API 密钥 *', { exact: true }).fill('cancelled-token');
     await chooseOption(type(), 'PASSWORD');
+    // The type menu can disappear before the replacement dialog is open.
+    await expect(dialogContent(page).getByLabel('密码', { exact: true })).toBeVisible();
     await page.keyboard.press('Escape');
     await page.locator('[data-discard-dialog]').getByRole('button', { name: '放弃修改', exact: true }).click();
     await expect(editor).toHaveCount(0);
     editor = await create(page, 'API Token');
     await expect(editor.getByLabel('API 密钥 *', { exact: true })).toHaveValue('');
     await chooseOption(type(), 'PASSWORD');
+    const freshPassword = dialogContent(page).getByLabel('密码', { exact: true });
+    await expect(freshPassword).toBeVisible();
+    await expect(freshPassword).toHaveValue('');
     await page.keyboard.press('Escape');
     await expect(dialogContent(page)).toHaveCount(0);
   } finally { await context.close(); }
