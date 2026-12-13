@@ -99,6 +99,24 @@ for (const [width, height, scale] of sizes) {
   });
 }
 
+test("a newly mounted Passkey action has a full hit area on its first frame", async ({}, testInfo) => {
+  const { context, page } = await launch(testInfo, 2560, 1440, 100);
+  try {
+    await navigate(page, "Steam");
+    await expect(page.locator(".item-card-main")).toHaveCount(0);
+    // Observe the first paint before M3E applies its measured line count.
+    const heights = await page.locator(".sidebar").getByRole("button", { name: /^Passkey/ }).evaluate(button => {
+      (button as HTMLElement).click();
+      return new Promise<number[]>(resolve => requestAnimationFrame(() => {
+        const action = document.querySelector('.item-card[data-item-id="responsive-passkey"] .item-card-main');
+        const target = action?.shadowRoot?.querySelector("m3e-list-item-button");
+        resolve([action, target].map(el => el?.getBoundingClientRect().height ?? 0));
+      }));
+    });
+    expect(Math.min(...heights)).toBeGreaterThanOrEqual(44);
+  } finally { await context.close(); }
+});
+
 test("narrow navigation closes, traps focus, and survives a desktop resize", async ({}, testInfo) => {
   const { context, page } = await launch(testInfo, 390, 640, 200);
   try {

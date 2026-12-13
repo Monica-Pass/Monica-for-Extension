@@ -41,6 +41,10 @@
   z-index: 1;
 }
 #root .vault-list-card .item-card-main {
+  /* Stretch the inner button before M3E measures its line count on the next frame. */
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 44px;
   min-width: 0;
   width: 100%;
   --m3e-list-item-leading-space: 0;

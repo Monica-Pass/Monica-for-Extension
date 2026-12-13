@@ -6,6 +6,9 @@
 
 ## 待发布 / Unreleased
 
+- 切换分类时，密码库列表的详情按钮从第一帧起就保持至少 44 像素高。用方向键打开磁贴菜单后，可以立即按 Esc 返回原按钮。
+- Vault detail buttons stay at least 44 pixels tall from the first frame when switching categories. Pressing Escape immediately after opening a tile menu with the down arrow returns focus to its button.
+
 - Windows 可选助手更新了完整备份使用的 ZIP 组件，与浏览器内置引擎保持一致。备份格式不变。
 - The optional Windows helper now uses the same ZIP library version as the built-in browser engine for full backups. The backup format is unchanged.
 

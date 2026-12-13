@@ -84,11 +84,18 @@ function sizeMenu() {
   menu.value.style.setProperty("--m3e-menu-container-max-height", `${Math.max(44, Math.max(above, below) - 4)}px`);
 }
 
-function openWithKeyboard(event: KeyboardEvent) {
+async function openWithKeyboard(event: KeyboardEvent) {
   if (event.key !== "ArrowDown") return;
   event.preventDefault();
   sizeMenu();
-  if (trigger.value) void menu.value?.show(trigger.value);
+  const opener = trigger.value;
+  const popup = menu.value;
+  if (!opener || !popup) return;
+  await popup.show(opener);
+  // M3E delays autofocus. Route an immediate Escape to the open menu too.
+  if (popup.isOpen && opener.matches(":focus-within")) {
+    popup.querySelector<HTMLElement>("m3e-menu-item:not([disabled])")?.focus({ preventScroll: true });
+  }
 }
 
 async function select(action: TileAction) {

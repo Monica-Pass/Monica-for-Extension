@@ -195,12 +195,23 @@ test("tiles reflow across themes and enlarged text with whole-card focus and key
   await expect(manager.locator(".vault-tile-menu m3e-menu-item")).toHaveCount(0);
   const trigger = first.locator(".vault-tile-menu-trigger");
   await trigger.focus();
+  // Capture focus at opening, before the component's delayed autofocus runs.
+  await manager.evaluate(() => {
+    document.addEventListener("toggle", function onOpen(event) {
+      const menu = event.target;
+      if (!(menu instanceof HTMLElement) || !menu.matches(".vault-tile-menu:popover-open")) return;
+      document.removeEventListener("toggle", onOpen, true);
+      menu.dataset.focusOnOpen = String(menu.matches(":focus-within"));
+    }, true);
+  });
   await trigger.press("ArrowDown");
   const keyboardMenu = manager.locator(".vault-tile-menu:popover-open");
   await expect(keyboardMenu).toBeVisible();
+  await expect(keyboardMenu).toHaveAttribute("data-focus-on-open", "true");
   await expect(keyboardMenu.getByRole("menuitem", { name: "查看详情", exact: true })).toBeVisible();
   await expect(keyboardMenu.getByRole("menuitem", { name: "移到回收站", exact: true })).toBeVisible();
   await manager.keyboard.press("Escape");
+  await expect(keyboardMenu).toHaveCount(0);
   await expect(trigger).toBeFocused();
   const accessibility = await new AxeBuilder({ page: manager }).include(".tile-page").analyze();
   expect(accessibility.violations.filter(violation => violation.impact === "serious" || violation.impact === "critical")).toEqual([]);
