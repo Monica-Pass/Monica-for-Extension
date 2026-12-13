@@ -4,6 +4,8 @@
 
 ## 中文
 
+- 密码源卡片统一显示同步队列和冲突操作。WebDAV 有失败任务时会提示处理，KeePass 等待状态返回后再提示重新连接，OneDrive 数据库不再显示 WebDAV 说明。
+
 - 自动填充按当前网站筛选后再复制匹配项，减少动态页面的重复扫描。弹窗遇到无响应的子页面时仍可使用主页面。同步后的刷新失败只重试读取，锁库后忽略迟到的结果。MDBX 状态读取失败时不再误报副本丢失。
 
 - 切换分类时，密码库列表的详情按钮从第一帧起就保持至少 44 像素高。用方向键打开磁贴菜单后，可以立即按 Esc 返回原按钮。
@@ -134,6 +136,8 @@
 - 减少无变化时的重复写盘：解锁时若锁定自动填充缓存的内容与密码库摘要都未变，跳过重写；缓存损坏或内容变化仍自动重建，摘要绑定与最小化字段投影不变。自动同步重复失败不再改写密码源记录、不追加完全相同的诊断；队列中有待写修改时的重试计数、恢复回执与成功诊断同事务提交的语义保持不变。重新加载扩展并解锁后，无改动的本地库不再产生额外写入，重复同步失败不再刷穿诊断环形缓冲。
 
 ## English
+
+- Source cards share sync queue and conflict controls. WebDAV flags failed jobs, KeePass waits for status before suggesting reconnection, and OneDrive databases no longer show WebDAV instructions.
 
 - Autofill filters logins by site before copying matches and avoids repeated scans on dynamic pages. The popup can use the main page when a frame stalls. After sync, a failed refresh retries only the read. Locking discards late results. Failed MDBX status checks no longer imply a missing copy.
 

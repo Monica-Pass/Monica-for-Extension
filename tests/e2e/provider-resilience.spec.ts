@@ -25,6 +25,46 @@ async function launchExtension(testInfo: TestInfo): Promise<{ context: BrowserCo
   return { context, extensionId, manager };
 }
 
+test('source cards isolate failed queues and wait for KeePass status before suggesting reconnection', async ({}, testInfo) => {
+  const { context, manager } = await launchExtension(testInfo);
+  try {
+    await manager.evaluate(() => {
+      const send = chrome.runtime.sendMessage.bind(chrome.runtime);
+      const lastSyncAt = new Date().toISOString();
+      const webDav = { kind: 'monica-webdav', enabled: true, lastSyncAt, config: {} };
+      const pending = new Promise<void>(resolve => { (window as any).finishSourceCheck = resolve; });
+      chrome.runtime.sendMessage = (async (request: { type: string }) => {
+        if (request.type === 'PROVIDER_LIST') return { ok: true, data: [
+          { ...webDav, id: 'ready', name: 'Ready' },
+          { ...webDav, id: 'failed', name: 'Failed' },
+          { kind: 'keepass', enabled: true, id: 'drive', name: 'Drive', config: { sourceMode: 'onedrive' } }
+        ] };
+        if (request.type === 'PROVIDER_QUEUE_STATUS') return { ok: true, data: [
+          { providerId: 'failed', pending: 1, failed: 1, maxAttempts: 3 }
+        ] };
+        if (request.type === 'KEEPASS_REMOTE_STATUS') {
+          await pending;
+          return { ok: true, data: { providerId: 'drive', sourceMode: 'onedrive', sessionState: 'reconnect-required',
+            workingCopyState: 'missing', publicationState: 'clean', remoteBaselineState: 'missing' } };
+        }
+        return send(request);
+      }) as typeof chrome.runtime.sendMessage;
+    });
+    await manager.getByRole('button', { name: '密码源', exact: true }).click();
+    const failed = manager.locator('[data-home-provider-id="failed"]');
+    await expect(failed.locator('.state')).toHaveText('需要处理');
+    await expect(failed.getByRole('button', { name: '重试同步' })).toBeVisible();
+    await expect(manager.locator('[data-home-provider-id="ready"] .state')).toHaveText('已同步');
+    const drive = manager.locator('[data-home-provider-id="drive"]');
+    await expect(drive.locator('.state')).toHaveText('正在检查');
+    await expect(drive).not.toContainText('需重新连接');
+    await manager.evaluate(() => (window as any).finishSourceCheck());
+    await expect(drive.locator('.state')).toHaveText('需要重新连接');
+    await drive.locator('summary').click();
+    await expect(drive).not.toContainText('WebDAV');
+  } finally { await context.close(); }
+});
+
 test('manual sync keeps its outcome across refresh errors and revokes late results on lock', async ({}, testInfo) => {
   const { context, manager } = await launchExtension(testInfo);
   try {

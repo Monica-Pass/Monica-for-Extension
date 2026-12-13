@@ -5,15 +5,7 @@ import { computed, ref } from "vue";
 import type { ProviderAccount, ProviderConflictResolution, ProviderConflictSummary } from "../core/model";
 import M3eIconBadge from "./M3eIconBadge.vue";
 import { providerTone } from "../lib/m3e-icon-tones";
-
-interface ProviderQueueStatus {
-  providerId: string;
-  pending: number;
-  failed: number;
-  recovering?: number;
-  maxAttempts: number;
-  lastError?: string;
-}
+import type { ProviderQueueStatus } from '../manager/provider-card';
 
 const props = defineProps<{
   provider: ProviderAccount;

@@ -6,6 +6,9 @@
 
 ## 待发布 / Unreleased
 
+- 密码源卡片统一显示同步队列和冲突操作。WebDAV 有失败任务时会提示处理，KeePass 等待状态返回后再提示重新连接，OneDrive 数据库不再显示 WebDAV 说明。
+- Source cards share sync queue and conflict controls. WebDAV flags failed jobs, KeePass waits for status before suggesting reconnection, and OneDrive databases no longer show WebDAV instructions.
+
 - 自动填充按当前网站筛选后再复制匹配项，减少动态页面的重复扫描。弹窗遇到无响应的子页面时仍可使用主页面。同步后的刷新失败只重试读取，锁库后忽略迟到的结果。MDBX 状态读取失败时不再误报副本丢失。
 - Autofill filters logins by site before copying matches and avoids repeated scans on dynamic pages. The popup can use the main page when a frame stalls. After sync, a failed refresh retries only the read. Locking discards late results. Failed MDBX status checks no longer imply a missing copy.
 

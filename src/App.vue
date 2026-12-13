@@ -14,12 +14,13 @@ import "@m3e/web/card";
 import "@m3e/web/icon";
 import "@m3e/web/icon-button";
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, defineAsyncComponent, watch, toRaw, type ComputedRef } from "vue";
-import KeePassSourceStatus from './components/KeePassSourceStatus.vue';
-import NativeRecoveryActions from './components/NativeRecoveryActions.vue';
+import { conflictTitle, type ProviderQueueStatus } from './manager/provider-card';
+import Mdbx2ProviderCard from './components/Mdbx2ProviderCard.vue';
+import WebDavProviderCard from './components/WebDavProviderCard.vue';
+import KeePassProviderCard from './components/KeePassProviderCard.vue';
 const UnifiedBackupDialog = defineAsyncComponent(() => import('./components/UnifiedBackupDialog.vue'));
 const unifiedBackupIntent = ref<'create' | 'restore'>();
 const ImportExportSettings = defineAsyncComponent(() => import('./components/ImportExportSettings.vue'));
-import KeePassProjectConflicts from './components/KeePassProjectConflicts.vue';
 import OneDriveKeePassDialog from './components/OneDriveKeePassDialog.vue';
 import { isRemoteKeePassSource, hasLocalKeePassWorkingCopy } from './providers/keepass/keepass-source';
 import type { KeePassOneDriveConnectResult } from './background/onedrive-keepass-connection';
@@ -125,7 +126,7 @@ import { managerFolders, matchesManagerFolder, readManagerScope, type ManagerSco
 import FolderScopeList from './components/FolderScopeList.vue';
 import { projectSteamItem } from "./core/steam-item";
 import { isLocalTrashItem, isLocalOnlyVaultItem } from "./core/local-trash";
-import { presentKeePassRemoteError, type KeePassRemoteErrorPresentation } from "./providers/keepass/keepass-remote-status";
+import type { KeePassRemoteErrorPresentation } from "./providers/keepass/keepass-remote-status";
 import type { Mdbx2HostStatus, Mdbx2VaultRuntimeStatus } from "./providers/mdbx2/native-contract";
 import type { MonicaWebDavConfig } from "./providers/webdav/monica-webdav-provider";
 import { ExtensionRuntimeError, vaultClient } from "./runtime/client";
@@ -180,7 +181,7 @@ const emptyingTrash = ref(false);
 const deletedItems = shallowRef<VaultItem[]>([]);
 const restoringProject = shallowRef<{ items: LoginItem[]; anchorItemId: string; sourceName: string; keepassProject?: LoginItem[] }>();
 const providers = ref<ProviderAccount[]>([]);
-const providerQueues = ref<Array<{ providerId: string; pending: number; failed: number; recovering?: number; maxAttempts: number; lastError?: string }>>([]);
+const providerQueues = ref<ProviderQueueStatus[]>([]);
 const providerConflicts = ref<ProviderConflictSummary[]>([]);
 const lifecycle = ref<VaultLifecycleStatus>("locked");
 const activeSection = ref<Section>("vault");
@@ -1201,28 +1202,17 @@ async function refreshMdbx2Statuses(accounts = providers.value) {
   mdbx2SyncStatuses.value = Object.fromEntries(entries.flatMap((entry) => entry.sync ? [[entry.providerId, entry.sync]] : []));
 }
 
-function queueFor(providerId: string) {
-  return providerQueues.value.find((queue) => queue.providerId === providerId);
-}
-
-function conflictsFor(providerId: string) {
-  return providerConflicts.value.filter((conflict) => conflict.providerId === providerId);
-}
-
-function conflictTitle(conflict: ProviderConflictSummary) {
-  return conflict.local?.title || conflict.remote?.title || tr('密码源级冲突');
-}
-
-function webDavEndpointLabel(provider: ProviderAccount): string {
-  const raw = typeof provider.config.baseUrl === "string" ? provider.config.baseUrl.trim() : "";
-  if (!raw) return tr('WebDAV 服务器');
-  try {
-    const url = new URL(raw);
-    return url.host || tr('WebDAV 服务器');
-  } catch {
-    return tr('WebDAV 服务器地址已配置');
+const queuesByProvider = computed(() => new Map(providerQueues.value.map(queue => [queue.providerId, queue])));
+const conflictsByProvider = computed(() => {
+  const groups = new Map<string, ProviderConflictSummary[]>();
+  for (const conflict of providerConflicts.value) {
+    const group = groups.get(conflict.providerId);
+    if (group) group.push(conflict);
+    else groups.set(conflict.providerId, [conflict]);
   }
-}
+  return groups;
+});
+const noConflicts: ProviderConflictSummary[] = [];
 
 function navigate(section: Section) {
   settingsPage.value = 'home';
@@ -2288,32 +2278,6 @@ function mdbx2SyncFor(providerId: string): Mdbx2ManagerSyncStatus | undefined {
   return mdbx2SyncStatuses.value[providerId];
 }
 
-function mdbx2StateLabel(provider: ProviderAccount): string {
-  const runtime = mdbx2RuntimeFor(provider.id);
-  const sync = mdbx2SyncFor(provider.id);
-  if (provider.lastError || conflictsFor(provider.id).length || sync?.blockedStreamCount) return tr('需要处理');
-  if (mdbx2HostStatuses.value[provider.id]?.availability !== "ready") return tr('数据库暂不可用');
-  if (!runtime) return tr('数据库暂不可用');
-  if (!runtime.available) return tr('本机副本缺失');
-  if (!runtime.open) return tr('已锁定');
-  if (queueFor(provider.id)?.pending) return tr('待同步');
-  if (!sync) return tr('需要处理');
-  if (!sync.initialized) return sync.configured ? tr('待发布') : tr('仅本机');
-  if (sync.hasLocalChanges || sync.pendingSegment || sync.pendingRemoteAcknowledgement) return tr('待同步');
-  return provider.lastSyncAt ? tr('已同步') : tr('已连接');
-}
-
-function mdbx2StateClass(provider: ProviderAccount): string {
-  const state = mdbx2StateLabel(provider);
-  if (state === tr('已同步') || state === tr('已连接')) return "state-healthy";
-  if (state === tr('已锁定') || state === tr('仅本机')) return "state-local-only";
-  return "state-attention";
-}
-
-function mdbx2CanSync(provider: ProviderAccount): boolean {
-  return Boolean(mdbx2RuntimeFor(provider.id)?.open && (!provider.config.webDavBaseUrl || mdbx2SyncFor(provider.id)?.initialized));
-}
-
 function requestPasswordDetach(item: LoginItem) {
   if (!item.passwordGroupId || passwordGroupMembers(item, [...vaultItems.value, ...archivedItems.value]).length < 2) return;
   confirmationError.value = "";
@@ -2945,45 +2909,6 @@ async function connectedOneDrive(result: KeePassOneDriveConnectResult) {
   try { await refreshProviders(); } catch (error) { showNotice(errorMessage(error)); }
 }
 
-function keePassRemoteErrorPresentationFor(provider: ProviderAccount): KeePassRemoteErrorPresentation | undefined {
-  if (!isRemoteKeePass(provider)) return undefined;
-  const statusError = keePassRemoteStatusFor(provider.id)?.lastError;
-  if (statusError) return presentKeePassRemoteError(statusError, provider.config.sourceMode);
-  const local = keePassCardErrors.value[provider.id];
-  if (!local) return undefined;
-  return presentKeePassRemoteError({
-    code: (local.code || "unknown") as NonNullable<KeePassRemoteManagerStatus["lastError"]>["code"],
-    retryable: false,
-    at: new Date().toISOString()
-  }, provider.config.sourceMode);
-}
-
-function keePassStateLabel(provider: ProviderAccount): string {
-  if (provider.lastError || conflictsFor(provider.id).length || keePassCardErrors.value[provider.id] || keePassRemoteErrorPresentationFor(provider)) return tr('需要处理');
-  if (isRemoteKeePass(provider)) {
-    const status = keePassRemoteStatusFor(provider.id);
-    if (!status) return tr('正在检查');
-    if (status.publicationState === "pending-confirmation") return tr('结果待确认');
-    if (status.workingCopyState === "missing" || status.sessionState === "reconnect-required") return tr('需要重新连接');
-    if (status.sessionState === "restorable") return tr('可恢复');
-    if (status.publicationState === "local-changes") return tr('待上传');
-    return tr('已解锁');
-  }
-  const session = keePassSessionFor(provider.id);
-  if (!session) return tr('已锁定');
-  return session.dirty ? tr('待导出') : tr('已解锁');
-}
-
-function keePassStateClass(provider: ProviderAccount): string {
-  if (provider.lastError || conflictsFor(provider.id).length || keePassCardErrors.value[provider.id] || keePassRemoteErrorPresentationFor(provider) || keePassSessionFor(provider.id)?.dirty) return "state-attention";
-  if (isRemoteKeePass(provider)) {
-    const status = keePassRemoteStatusFor(provider.id);
-    if (!status || status.publicationState !== "clean") return "state-attention";
-    return status.sessionState === "unlocked" ? "state-healthy" : "state-local-only";
-  }
-  return keePassSessionFor(provider.id) ? "state-healthy" : "state-local-only";
-}
-
 function keePassProtectionLabel(provider: ProviderAccount): string {
   return ({
     password: tr('仅密码'),
@@ -3566,102 +3491,44 @@ function errorCode(error: unknown): string | undefined {
           <section class="provider-connected-group" aria-labelledby="provider-connected-title">
             <h2 id="provider-connected-title">{{ tr('已连接的密码源') }}</h2>
             <div class="provider-list" :aria-label="tr('已连接的密码源')">
-            <m3e-card v-for="provider in mdbx2Providers" :key="provider.id" variant="filled" class="motion-card source-card" :data-home-provider-id="provider.id" tabindex="-1"><div slot="content" class="stack">
-              <div class="source-card-head"><div class="source-title"><M3eIconBadge class="source-icon" :tone="providerTone('mdbx2')" size="44px" icon-size="22px" aria-hidden="true"><m3e-icon name="database"></m3e-icon></M3eIconBadge><div><h2>{{ provider.name }}</h2><p>{{ String(provider.config.remotePath || tr('本机加密工作副本')) }}</p></div></div>
-              <span class="state" :class="mdbx2StateClass(provider)">{{ mdbx2StateLabel(provider) }}</span></div>
-              <p v-if="provider.lastError" class="form-error">{{ provider.lastError }}</p>
-              <div class="mdbx2-card-facts" :aria-label="tr('MDBX2 状态摘要')">
-                <span><strong>{{ !mdbx2RuntimeFor(provider.id) ? '—' : mdbx2RuntimeFor(provider.id)?.open ? tr('已解锁') : tr('已锁定') }}</strong><small>{{ tr('本机副本') }}</small></span>
-                <span><strong>Schema {{ String(provider.config.schemaVersion ?? '—') }}</strong><small>MDBX-2</small></span>
-                <span><strong>{{ mdbx2SyncFor(provider.id)?.remoteStreamCount ?? '—' }}</strong><small>{{ tr('远端 stream') }}</small></span>
-                <span><strong>{{ mdbx2SyncFor(provider.id)?.blockedStreamCount ?? '—' }}</strong><small>{{ tr('受阻 stream') }}</small></span>
-              </div>
-              <p v-if="mdbx2SyncFor(provider.id)?.hasLocalChanges" class="supporting">{{ tr('本机存在尚未发布的 Commit 或 state delta。') }}</p>
-              <p v-if="queueFor(provider.id)?.pending" class="supporting">{{ tr('同步队列：{0} 项', { 0: queueFor(provider.id)?.pending ?? 0 }) }}</p>
-              <div v-if="mdbx2SyncFor(provider.id)?.blockedStreamCount" class="provider-conflict"><strong>{{ tr('远端 stream 已受阻') }}</strong><p>{{ tr('检测到序号缺口、摘要碰撞、缺失父 Commit 或 Blob 未完成。同步不会跳过该位置，也不会静默覆盖。') }}</p></div>
-              <div v-for="conflict in conflictsFor(provider.id)" :key="conflict.id" class="provider-conflict"><strong>{{ conflictTitle(conflict) }}</strong><p>{{ tr(conflict.reason) }}</p><small><time :datetime="conflict.detectedAt">{{ new Date(conflict.detectedAt).toLocaleString(locale) }}</time></small><NativeRecoveryActions v-if="conflict.nativeReview" :conflict="conflict" :busy="Boolean(webDavBusy)" @inspect="inspectNativeDraft(conflict)" @resolve="resolveProviderConflict(conflict, $event)" /><div v-else-if="conflict.local || conflict.remote" class="conflict-actions"><m3e-button v-if="conflict.local" variant="tonal" :disabled="Boolean(webDavBusy)" @click="resolveProviderConflict(conflict, 'keep-local')">{{ tr('保留浏览器版本') }}</m3e-button><m3e-button variant="text" :disabled="Boolean(webDavBusy)" @click="resolveProviderConflict(conflict, 'use-remote')">{{ conflict.remote ? tr('采用 MDBX2 版本') : tr('接受远端删除') }}</m3e-button></div></div>
-              <p v-if="provider.lastSyncAt || mdbx2SyncFor(provider.id)" class="supporting">{{ provider.lastSyncAt ? tr('上次同步：{0}', { 0: new Date(provider.lastSyncAt).toLocaleString(locale) }) : mdbx2SyncFor(provider.id)?.initialized ? tr('增量同步已注册，尚未执行首次同步。') : tr('尚未发布或注册 WebDAV bootstrap。') }}</p>
-              <div class="source-actions">
-                <m3e-button v-if="activeSyncProviderId === provider.id" variant="text" @click="cancelProviderSync(provider)"><m3e-icon slot="icon" name="cancel"></m3e-icon>{{ tr('取消同步') }}</m3e-button>
-                <m3e-button v-else-if="mdbx2CanSync(provider)" variant="filled" :disabled="Boolean(webDavBusy) || Boolean(mdbx2Busy)" @click="syncProvider(provider)"><m3e-icon slot="icon" name="sync"></m3e-icon>{{ queueFor(provider.id)?.failed ? tr('重试同步') : tr('立即同步') }}</m3e-button>
-                <m3e-button v-else variant="filled" :disabled="Boolean(mdbx2Busy)" @click="openMdbx2Dialog(provider)"><m3e-icon slot="icon" :name="mdbx2RuntimeFor(provider.id)?.open ? 'cloud_upload' : 'lock_open'"></m3e-icon>{{ mdbx2RuntimeFor(provider.id)?.open ? tr('配置并发布') : tr('解锁并设置') }}</m3e-button>
-                <m3e-button variant="text" :disabled="!mdbx2RuntimeFor(provider.id)?.open || Boolean(mdbx2Busy)" @click="openMdbx2BatchTransfer(provider)"><m3e-icon slot="icon" name="drive_file_move"></m3e-icon>{{ tr('批量传输') }}</m3e-button>
-                <m3e-button v-if="mdbx2RuntimeFor(provider.id)?.open" variant="text" :disabled="Boolean(mdbx2Busy)" @click="lockMdbx2(provider)"><m3e-icon slot="icon" name="lock"></m3e-icon>{{ activeMdbx2ProviderId === provider.id && mdbx2Busy === 'lock' ? tr('锁定中…') : tr('锁定') }}</m3e-button>
-                <m3e-button v-if="mdbx2RuntimeFor(provider.id)?.open" variant="text" :disabled="Boolean(mdbx2Busy) || Boolean(webDavBusy)" @click="exportMdbx2(provider)"><m3e-icon slot="icon" name="download" />{{ tr('导出 MDBX2 完整备份') }}</m3e-button>
-                <m3e-button v-if="mdbx2Busy === 'export' && activeMdbx2ProviderId === provider.id" variant="text" @click="mdbxExportAbort?.abort()">{{ tr('取消导出') }}</m3e-button>
-                <m3e-icon-button :aria-label="tr('管理 MDBX2')" @click="openMdbx2Dialog(provider)"><m3e-icon name="settings"></m3e-icon></m3e-icon-button>
-                <m3e-icon-button :aria-label="tr('移除 MDBX2')" @click="removeProvider(provider)"><m3e-icon name="delete"></m3e-icon></m3e-icon-button>
-              </div>
-              <m3e-expansion-panel class="source-note-disclosure">
-                <span slot="header" class="source-note-header"><m3e-icon name="info" aria-hidden="true" /><span>{{ tr('备份与同步说明') }}</span></span>
-                <p class="source-note-body">{{ tr('含外部附件时导出完整备份 ZIP，可在插件中直接打开。Android 暂不支持直接恢复此 ZIP，请保留完整备份。') }}</p>
-              </m3e-expansion-panel>
-            </div></m3e-card>
-            <m3e-card v-for="provider in webDavProviders" :key="provider.id" variant="filled" class="motion-card source-card" :data-home-provider-id="provider.id" tabindex="-1"><div slot="content" class="stack">
-              <div class="source-card-head"><div class="source-title"><M3eIconBadge class="source-icon" :tone="providerTone('webdav')" size="44px" icon-size="22px" aria-hidden="true"><m3e-icon name="folder_copy"></m3e-icon></M3eIconBadge><div><h2>{{ provider.name }}</h2><p>{{ webDavEndpointLabel(provider) }}</p></div></div>
-              <span class="state" :class="provider.lastError || conflictsFor(provider.id).length ? 'state-attention' : 'state-healthy'">{{ conflictsFor(provider.id).length ? tr('{0} 个冲突', { 0: conflictsFor(provider.id).length }) : provider.lastError ? tr('需要处理') : provider.lastSyncAt ? tr('已同步') : tr('已连接') }}</span></div>
-              <p v-if="provider.lastError" class="form-error">{{ provider.lastError }}</p>
-              <p v-if="queueFor(provider.id)" class="supporting">{{ tr('同步队列：{0} 项', { 0: queueFor(provider.id)?.pending ?? 0 }) }}<span v-if="queueFor(provider.id)?.failed">{{ tr('· {0} 项失败 · 已尝试 {1}/5 次', { 0: queueFor(provider.id)?.failed, 1: queueFor(provider.id)?.maxAttempts }) }}</span></p>
-              <div v-for="conflict in conflictsFor(provider.id)" :key="conflict.id" class="provider-conflict"><strong>{{ conflictTitle(conflict) }}</strong><p>{{ tr(conflict.reason) }}</p><small><time :datetime="conflict.detectedAt">{{ new Date(conflict.detectedAt).toLocaleString(locale) }}</time></small><NativeRecoveryActions v-if="conflict.nativeReview" :conflict="conflict" :busy="Boolean(webDavBusy)" @inspect="inspectNativeDraft(conflict)" @resolve="resolveProviderConflict(conflict, $event)" /><div v-else-if="conflict.local || conflict.remote" class="conflict-actions"><m3e-button v-if="conflict.local" variant="tonal" :disabled="Boolean(webDavBusy)" @click="resolveProviderConflict(conflict, 'keep-local')">{{ tr('保留浏览器版本') }}</m3e-button><m3e-button variant="text" :disabled="Boolean(webDavBusy)" @click="resolveProviderConflict(conflict, 'use-remote')">{{ conflict.remote ? tr('采用 Android 版本') : tr('接受远端删除') }}</m3e-button></div></div>
-              <p v-if="provider.lastSyncAt" class="supporting">{{ tr('上次同步：{0}', { 0: new Date(provider.lastSyncAt).toLocaleString(locale) }) }}</p>
-              <div class="source-actions"><m3e-button v-if="activeSyncProviderId === provider.id" variant="text" @click="cancelProviderSync(provider)"><m3e-icon slot="icon" name="cancel"></m3e-icon>{{ tr('取消同步') }}</m3e-button><m3e-button v-else variant="filled" :disabled="Boolean(webDavBusy)" @click="syncProvider(provider)"><m3e-icon slot="icon" name="sync"></m3e-icon>{{ queueFor(provider.id)?.failed ? tr('重试同步') : tr('立即同步') }}</m3e-button><m3e-icon-button :aria-label="tr('编辑 WebDAV')" @click="editWebDav(provider)"><m3e-icon name="edit"></m3e-icon></m3e-icon-button><m3e-icon-button :aria-label="tr('移除 WebDAV')" @click="removeProvider(provider)"><m3e-icon name="delete"></m3e-icon></m3e-icon-button></div>
-            </div></m3e-card>
-            <m3e-card v-for="provider in keePassProviders" :key="provider.id" variant="filled" class="motion-card source-card" :data-home-provider-id="provider.id" tabindex="-1"><div slot="content" class="stack" :aria-busy="activeKeePassProviderId === provider.id && Boolean(keePassBusy)">
-              <div class="source-card-head"><div class="source-title"><M3eIconBadge class="source-icon" :tone="providerTone(provider.config.sourceMode === 'onedrive' ? 'onedrive' : 'keepass')" size="44px" icon-size="22px" aria-hidden="true"><m3e-icon :name="provider.config.sourceMode === 'onedrive' ? 'cloud' : 'key'"></m3e-icon></M3eIconBadge><div><h2>{{ provider.name }}</h2><p>{{ String(provider.config.sourceMode === 'onedrive' ? provider.config.fileName || 'OneDrive KDBX' : isRemoteKeePass(provider) ? provider.config.remotePath || 'WebDAV KDBX' : provider.config.fileName || tr('请选择 .kdbx 文件')) }}</p></div></div>
-              <span class="state" :class="keePassStateClass(provider)" aria-live="polite">{{ keePassStateLabel(provider) }}</span></div>
-
-              <template v-if="isRemoteKeePass(provider)">
-                <KeePassSourceStatus :status="keePassRemoteStatusFor(provider.id)" />
-                <KeePassProjectConflicts :provider="provider" :items="vaultItems" :revision="removalRevision" :disabled="Boolean(webDavBusy) || Boolean(keePassBusy) || !provider.enabled" @completed="handleMdbx2BatchTransferCompleted" />
-                <div v-if="keePassRemoteErrorPresentationFor(provider)" class="keepass-remote-error" role="alert">
-                  <m3e-icon :name="keePassRemoteErrorPresentationFor(provider)?.icon || 'error'"></m3e-icon>
-                  <div><strong>{{ keePassRemoteErrorPresentationFor(provider)?.title }}</strong><p>{{ keePassRemoteErrorPresentationFor(provider)?.message }}</p></div>
-                  <m3e-button v-if="keePassRemoteErrorPresentationFor(provider)?.action !== 'none'" variant="tonal" :disabled="Boolean(webDavBusy) || Boolean(keePassBusy)" @click="handleKeePassRecoveryAction(provider, keePassRemoteErrorPresentationFor(provider))">{{ keePassRemoteErrorPresentationFor(provider)?.actionLabel }}</m3e-button>
-                </div>
-                <div v-if="keePassRemoteStatusFor(provider.id)?.publicationState === 'pending-confirmation'" class="provider-dirty-warning" role="status"><m3e-icon name="pending_actions"></m3e-icon><div><strong>{{ tr('上次结果待确认') }}</strong><p>{{ tr('检测到加密持久操作记录。本机工作副本仍保留，恢复会话或再次同步会复用原操作语义。') }}</p></div></div>
-                <div v-else-if="keePassRemoteStatusFor(provider.id)?.publicationState === 'local-changes'" class="provider-dirty-warning" role="status"><m3e-icon name="cloud_upload"></m3e-icon><div><strong>{{ tr('本机工作副本有待上传修改') }}</strong><p>{{ tr('修改已经加密保存，浏览器后台重启不会丢失；同步后其他设备才能读取。') }}</p></div></div>
-                <p class="supporting">{{ provider.lastSyncAt ? tr('上次同步：{0}', { 0: new Date(provider.lastSyncAt).toLocaleString(locale) }) : keePassRemoteStatusFor(provider.id)?.updatedAt ? tr('本机副本更新：{0}', { 0: new Date(String(keePassRemoteStatusFor(provider.id)?.updatedAt)).toLocaleString(locale) }) : tr('尚未完成首次同步。') }}</p>
-              </template>
-              <p v-else-if="provider.lastError" class="form-error">{{ provider.lastError }}</p>
-
-              <details class="source-session-details">
-                <summary>{{ tr('数据库信息') }}</summary>
-              <div class="provider-session-summary" :class="{ locked: !keePassSessionFor(provider.id) }">
-                <template v-if="keePassSessionFor(provider.id)">
-                  <span><strong>{{ keePassSessionFor(provider.id)?.itemCount }}</strong><small>{{ tr('项目') }}</small></span>
-                  <span><strong>KDBX {{ keePassSessionFor(provider.id)?.versionMajor }}</strong><small>{{ keePassSessionFor(provider.id)?.cipherName || tr('现有加密算法') }}</small></span>
-                  <span><strong>{{ keePassProtectionLabel(provider) }}</strong><small>{{ tr('解锁保护') }}</small></span>
-                </template>
-                <p v-else-if="isRemoteKeePass(provider)"><m3e-icon name="encrypted"></m3e-icon><span>{{ keePassRemoteStatusFor(provider.id)?.sessionState === 'restorable' ? tr('本机加密工作副本可恢复，无需重新下载远端文件。') : tr('请重新连接 WebDAV 文件并验证数据库凭据。') }}</span></p>
-                <p v-else><m3e-icon name="lock"></m3e-icon><span>{{ tr('本地文件会话已锁定；需要重新选择文件并解锁。') }}</span></p>
-              </div>
-              <p class="provider-capability-note"><m3e-icon name="info"></m3e-icon><span>{{ isRemoteKeePass(provider) ? tr('WebDAV 使用本机加密工作副本和精确 ETag 条件写入；并发修改会重组或明确停止，远端文件不会按最后修改时间静默覆盖。') : tr('本机加密副本可在重新解锁后继续编辑；原文件需要导出后自行保存。Twofish KDBX 需先转换为 AES-256。') }}</span></p>
-              </details>
-              <ul v-if="keePassSessionFor(provider.id)?.warnings.length" class="provider-warning-list" :aria-label="tr('KeePass 兼容性提示')"><li v-for="warning in keePassSessionFor(provider.id)?.warnings" :key="warning">{{ warning }}</li></ul>
-              <p v-if="keePassSessionFor(provider.id)?.skipped.length" class="supporting">{{ tr('有 {0} 个本版本无法解析的条目，已保留在 KDBX 中且不会被改写。', { 0: keePassSessionFor(provider.id)?.skipped.length }) }}</p>
-              <div v-if="!isRemoteKeePass(provider) && keePassSessionFor(provider.id)?.dirty" class="provider-dirty-warning" role="status"><m3e-icon name="save"></m3e-icon><div><strong>{{ tr('有尚未导出的 KDBX 修改') }}</strong><p>{{ hasLocalKeePassWorkingCopy(provider.config) ? tr('已保存的修改会在本机加密保留。请导出并自行保存原文件；锁定或重启后仍需文件凭据才能继续。') : tr('修改只在内存中。请立即导出并手动覆盖原文件；锁库、关闭浏览器或后台重启都会丢失未导出的文件改动。') }}</p></div></div>
-              <div v-for="conflict in conflictsFor(provider.id)" :key="conflict.id" class="provider-conflict"><strong>{{ conflictTitle(conflict) }}</strong><p>{{ tr(conflict.reason) }}</p><small><time :datetime="conflict.detectedAt">{{ new Date(conflict.detectedAt).toLocaleString(locale) }}</time></small><NativeRecoveryActions v-if="conflict.nativeReview" :conflict="conflict" :busy="Boolean(webDavBusy)" @inspect="inspectNativeDraft(conflict)" @resolve="resolveProviderConflict(conflict, $event)" /><div v-else-if="conflict.local || conflict.remote" class="conflict-actions"><m3e-button v-if="conflict.local" variant="tonal" :disabled="Boolean(webDavBusy)" @click="resolveProviderConflict(conflict, 'keep-local')">{{ tr('保留浏览器版本') }}</m3e-button><m3e-button variant="text" :disabled="Boolean(webDavBusy)" @click="resolveProviderConflict(conflict, 'use-remote')">{{ conflict.remote ? tr('采用 KDBX 版本') : tr('接受文件删除') }}</m3e-button></div></div>
-
-              <p v-if="queueFor(provider.id)" class="supporting">{{ tr('同步队列：{0} 项', { 0: queueFor(provider.id)?.pending ?? 0 }) }}<span v-if="queueFor(provider.id)?.recovering">{{ tr('· {0} 项正在恢复远端结果', { 0: queueFor(provider.id)?.recovering }) }}</span><span v-if="queueFor(provider.id)?.failed">{{ tr('· {0} 项失败 · 已尝试 {1}/5 次', { 0: queueFor(provider.id)?.failed, 1: queueFor(provider.id)?.maxAttempts }) }}</span></p>
-              <div class="source-actions">
-                <m3e-button v-if="activeSyncProviderId === provider.id" variant="text" @click="cancelProviderSync(provider)"><m3e-icon slot="icon" name="cancel"></m3e-icon>{{ tr('取消同步') }}</m3e-button>
-                <m3e-button v-else-if="isRemoteKeePass(provider) && keePassRemoteStatusFor(provider.id)?.sessionState === 'restorable'" variant="filled" :disabled="Boolean(keePassBusy) || Boolean(webDavBusy)" @click="restoreKeePassRemoteSession(provider)"><m3e-icon slot="icon" name="restore"></m3e-icon>{{ activeKeePassProviderId === provider.id && keePassBusy === 'restore' ? tr('恢复中…') : tr('恢复本机会话') }}</m3e-button>
-                <m3e-button v-else variant="filled" :disabled="!keePassSessionFor(provider.id) || Boolean(keePassBusy) || Boolean(webDavBusy)" @click="syncProvider(provider)"><m3e-icon slot="icon" name="sync"></m3e-icon>{{ queueFor(provider.id)?.failed ? tr('重试同步') : tr('立即同步') }}</m3e-button>
-                <m3e-button v-if="keePassSessionFor(provider.id)" variant="text" :disabled="Boolean(keePassBusy)" @click="openKeePassGroups(provider)"><m3e-icon slot="icon" name="folder_managed"></m3e-icon>{{ tr('管理分组') }}</m3e-button>
-                <m3e-button variant="text" :disabled="Boolean(keePassBusy)" @click="openMdbx2BatchTransfer(provider)"><m3e-icon slot="icon" name="drive_file_move"></m3e-icon>{{ tr('批量传输') }}</m3e-button>
-                <m3e-button v-if="keePassSessionFor(provider.id)" :variant="!isRemoteKeePass(provider) && keePassSessionFor(provider.id)?.dirty ? 'filled' : 'text'" :disabled="Boolean(keePassBusy)" @click="exportKeePass(provider)"><m3e-icon slot="icon" name="download"></m3e-icon>{{ activeKeePassProviderId === provider.id && keePassBusy === 'export' ? tr('导出中…') : isRemoteKeePass(provider) ? tr('导出备份副本') : tr('导出 KDBX') }}</m3e-button>
-                <m3e-button v-if="keePassSessionFor(provider.id)" variant="text" :disabled="Boolean(keePassBusy)" @click="lockKeePass(provider)"><m3e-icon slot="icon" name="lock"></m3e-icon>{{ activeKeePassProviderId === provider.id && keePassBusy === 'lock' ? tr('锁定中…') : tr('锁定') }}</m3e-button>
-                <m3e-icon-button :aria-label="tr('管理 KeePass')" @click="openKeePassDialog(provider)"><m3e-icon name="settings"></m3e-icon></m3e-icon-button>
-                <m3e-icon-button :aria-label="tr('移除 KeePass')" @click="removeProvider(provider)"><m3e-icon name="delete"></m3e-icon></m3e-icon-button>
-              </div>
-            </div></m3e-card>
+            <Mdbx2ProviderCard v-for="provider in mdbx2Providers" :key="provider.id"
+              :provider="provider" :queue="queuesByProvider.get(provider.id)" :conflicts="conflictsByProvider.get(provider.id) ?? noConflicts"
+              :active-sync="activeSyncProviderId === provider.id" :busy="Boolean(webDavBusy)"
+              @inspect="inspectNativeDraft" @resolve="resolveProviderConflict"
+              @sync="syncProvider(provider)" @cancel="cancelProviderSync(provider)" @remove="removeProvider(provider)"
+              :runtime="mdbx2RuntimeFor(provider.id)" :sync-status="mdbx2SyncFor(provider.id)"
+              :host-ready="mdbx2HostStatuses[provider.id]?.availability === 'ready'"
+              :operation="mdbx2Busy" :active="activeMdbx2ProviderId === provider.id"
+              @edit="openMdbx2Dialog(provider)" @transfer="openMdbx2BatchTransfer(provider)" @lock="lockMdbx2(provider)"
+              @export="exportMdbx2(provider)" @cancel-export="mdbxExportAbort?.abort()"
+            />
+            <WebDavProviderCard v-for="provider in webDavProviders" :key="provider.id"
+              :provider="provider" :queue="queuesByProvider.get(provider.id)" :conflicts="conflictsByProvider.get(provider.id) ?? noConflicts"
+              :active-sync="activeSyncProviderId === provider.id" :busy="Boolean(webDavBusy)"
+              @inspect="inspectNativeDraft" @resolve="resolveProviderConflict"
+              @sync="syncProvider(provider)" @cancel="cancelProviderSync(provider)" @remove="removeProvider(provider)"
+              @edit="editWebDav(provider)"
+            />
+            <KeePassProviderCard v-for="provider in keePassProviders" :key="provider.id"
+              :provider="provider" :queue="queuesByProvider.get(provider.id)" :conflicts="conflictsByProvider.get(provider.id) ?? noConflicts"
+              :active-sync="activeSyncProviderId === provider.id" :busy="Boolean(webDavBusy)"
+              @inspect="inspectNativeDraft" @resolve="resolveProviderConflict"
+              @sync="syncProvider(provider)" @cancel="cancelProviderSync(provider)" @remove="removeProvider(provider)"
+              :remote-status="keePassRemoteStatusFor(provider.id)" :session="keePassSessionFor(provider.id)"
+              :card-error="keePassCardErrors[provider.id]" :protection-label="keePassProtectionLabel(provider)"
+              :items="vaultItems" :revision="removalRevision" :operation="keePassBusy" :active="activeKeePassProviderId === provider.id"
+              @completed="handleMdbx2BatchTransferCompleted" @recover="handleKeePassRecoveryAction(provider, $event)"
+              @restore="restoreKeePassRemoteSession(provider)" @groups="openKeePassGroups(provider)"
+              @transfer="openMdbx2BatchTransfer(provider)" @export="exportKeePass(provider)"
+              @lock="lockKeePass(provider)" @edit="openKeePassDialog(provider)"
+            />
             <BitwardenProviderCard
               :data-home-provider-id="provider.id" tabindex="-1"
               v-for="provider in bitwardenProviders"
               :key="provider.id"
               :provider="provider"
-              :queue="queueFor(provider.id)"
-              :conflicts="conflictsFor(provider.id)"
+              :queue="queuesByProvider.get(provider.id)"
+              :conflicts="conflictsByProvider.get(provider.id) ?? noConflicts"
               :active-sync="activeSyncProviderId === provider.id"
               :busy="Boolean(webDavBusy) || syncingAllBitwarden"
               @sync="syncProvider"

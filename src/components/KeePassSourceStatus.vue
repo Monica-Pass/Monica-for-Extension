@@ -2,19 +2,19 @@
 import { computed } from 'vue';
 import { tr } from '../i18n';
 import type { KeePassRemoteManagerStatus } from '../providers/keepass/keepass-remote-session';
-const props = defineProps<{ status?: KeePassRemoteManagerStatus }>();
+const props = defineProps<{ status: KeePassRemoteManagerStatus }>();
 const rows = computed(() => {
   const status = props.status;
   return [
-    { label: '连接状态', icon: status?.sessionState === 'unlocked' ? 'lock_open' : 'lock', value: status?.sessionState === 'unlocked' ? '已解锁' : status?.sessionState === 'restorable' ? '可恢复' : '需重新连接' },
-    { label: '离线访问', icon: 'offline_pin', value: status?.workingCopyState === 'ready' && status.sessionState !== 'reconnect-required' ? '可用' : '需重新连接' },
-    { label: '云端保存', icon: status?.publicationState === 'clean' && status.remoteBaselineState === 'available' ? 'cloud_done' : 'cloud_upload', value: status?.publicationState === 'pending-confirmation' ? '结果待确认' : status?.publicationState === 'local-changes' ? '本机有修改' : status?.remoteBaselineState === 'available' && status.workingCopyState === 'ready' ? '已同步' : '尚未同步' }
+    { label: '连接状态', icon: status.sessionState === 'unlocked' ? 'lock_open' : 'lock', value: status.sessionState === 'unlocked' ? '已解锁' : status.sessionState === 'restorable' ? '可恢复' : '需重新连接' },
+    { label: '离线访问', icon: 'offline_pin', value: status.workingCopyState === 'ready' && status.sessionState !== 'reconnect-required' ? '可用' : '需重新连接' },
+    { label: '云端保存', icon: status.publicationState === 'clean' && status.remoteBaselineState === 'available' ? 'cloud_done' : 'cloud_upload', value: status.publicationState === 'pending-confirmation' ? '结果待确认' : status.publicationState === 'local-changes' ? '本机有修改' : status.remoteBaselineState === 'available' && status.workingCopyState === 'ready' ? '已同步' : '尚未同步' }
   ];
 });
 </script>
 
 <template>
-  <dl class="keepass-source-status" :aria-label="status?.sourceMode === 'onedrive' ? tr('KeePass OneDrive 状态摘要') : tr('KeePass WebDAV 状态摘要')" aria-live="polite">
+  <dl class="keepass-source-status" :aria-label="status.sourceMode === 'onedrive' ? tr('KeePass OneDrive 状态摘要') : tr('KeePass WebDAV 状态摘要')" aria-live="polite">
     <div v-for="row in rows" :key="row.label" class="keepass-source-status-row">
       <dt><m3e-icon :name="row.icon" aria-hidden="true" /><span>{{ tr(row.label) }}</span></dt>
       <dd>{{ tr(row.value) }}</dd>
@@ -29,8 +29,6 @@ const rows = computed(() => {
   gap: 8px 14px;
   margin: 0;
   padding-block: 10px;
-  border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 55%, transparent);
-  border-bottom: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 55%, transparent);
 }
 .keepass-source-status-row {
   display: grid;
