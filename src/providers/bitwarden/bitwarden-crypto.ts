@@ -1,3 +1,4 @@
+import { decodeKey, LEGACY_KEY, open, seal, TEXT } from "./bitwarden-cose";
 import { argon2id } from "hash-wasm";
 import { base64ToBytes, bytesToBase64, randomBytes } from "../../security/encoding";
 
@@ -6,6 +7,7 @@ export type BitwardenKdfConfig =
   | { type: 1; iterations: number; memoryMb: number; parallelism: number };
 
 export interface BitwardenSymmetricKey {
+  modern?: { algorithm: number; id: Uint8Array; operations: number[] };
   encKey: Uint8Array;
   macKey: Uint8Array;
 }
@@ -22,6 +24,7 @@ interface ImportedBitwardenKeys {
 const importedKeys = new WeakMap<BitwardenSymmetricKey, ImportedBitwardenKeys>();
 
 export function reuseBitwardenCryptoKey(key: BitwardenSymmetricKey): BitwardenSymmetricKey {
+  if (key.modern) return key;
   validateSymmetricKey(key);
   if (!validImportedKeys(key)) importedKeys.set(key, { encBytes: key.encKey.slice(), macBytes: key.macKey.slice() });
   return key;
@@ -120,6 +123,7 @@ export function parseBitwardenCipherString(value: string): ParsedBitwardenCipher
 }
 
 export async function decryptBitwardenBytes(value: string, key: BitwardenSymmetricKey): Promise<Uint8Array> {
+  if (value.startsWith("7.")) return (await open(value, key, 42)).bytes;
   validateSymmetricKey(key);
   const parsed = parseBitwardenCipherString(value);
   if (parsed.type === 2) {
@@ -136,14 +140,16 @@ export async function decryptBitwardenBytes(value: string, key: BitwardenSymmetr
 
 export async function decryptBitwardenString(value: string | null | undefined, key: BitwardenSymmetricKey): Promise<string> {
   if (!value) return "";
-  return decoder.decode(await decryptBitwardenBytes(value, key));
+  const bytes = value.startsWith("7.") ? (await open(value, key, TEXT)).bytes : await decryptBitwardenBytes(value, key);
+  try { return decoder.decode(bytes); } finally { bytes.fill(0); }
 }
 
 export async function decryptBitwardenSymmetricKey(value: string, wrappingKey: BitwardenSymmetricKey): Promise<BitwardenSymmetricKey> {
-  const bytes = await decryptBitwardenBytes(value, wrappingKey);
+  const opened = value.startsWith('7.') ? await open(value, wrappingKey, 101, LEGACY_KEY) : undefined;
+  const bytes = opened?.bytes ?? await decryptBitwardenBytes(value, wrappingKey);
   try {
-    if (bytes.length !== 64) throw new Error(`Bitwarden 对称密钥长度无效：${bytes.length}`);
-    return { encKey: bytes.slice(0, 32), macKey: bytes.slice(32) };
+    if (!opened && bytes.length !== 64 && !value.startsWith('2.')) throw new Error('Bitwarden 对称密钥长度无效。');
+    return decodeKey(bytes, opened?.format === 101);
   } finally {
     bytes.fill(0);
   }
@@ -220,6 +226,7 @@ export async function encryptBitwardenBytes(
   key: BitwardenSymmetricKey,
   randomness: (length: number) => Uint8Array = randomBytes
 ): Promise<string> {
+  if (key.modern) return seal(plaintext, key, 42);
   validateSymmetricKey(key);
   const iv = randomness(IV_BYTES);
   if (iv.length !== IV_BYTES) throw new Error("Bitwarden IV 长度无效。");
@@ -230,6 +237,7 @@ export async function encryptBitwardenBytes(
 }
 
 export function encryptBitwardenString(plaintext: string, key: BitwardenSymmetricKey, randomness?: (length: number) => Uint8Array): Promise<string> {
+  if (key.modern) return seal(encoder.encode(plaintext), key, TEXT);
   return encryptBitwardenBytes(encoder.encode(plaintext), key, randomness);
 }
 

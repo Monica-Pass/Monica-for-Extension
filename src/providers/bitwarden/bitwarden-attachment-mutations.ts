@@ -1,3 +1,4 @@
+import { LEGACY_KEY, seal } from './bitwarden-cose';
 import { createSHA256 } from "hash-wasm";
 import { randomBytes } from "../../security/encoding";
 import {
@@ -509,7 +510,8 @@ export class BitwardenAttachmentMutationService {
     };
     try {
       const encryptedFileName = await encryptBitwardenString(input.fileName, cipherKey, this.randomness);
-      const wrappedKey = await encryptBitwardenBytes(rawAttachmentKey, cipherKey, this.randomness);
+      const wrappedKey = cipherKey.modern ? await seal(rawAttachmentKey, cipherKey, LEGACY_KEY)
+        : await encryptBitwardenBytes(rawAttachmentKey, cipherKey, this.randomness);
       const encryptedBytes = await encryptAttachmentPayload(input.bytes, attachmentKey, this.randomness, this.limits.maxPlaintextBytes);
       return { material: { encryptedFileName, wrappedKey, encryptedBytes } };
     } finally {
@@ -966,6 +968,7 @@ function isTransientVerificationFailure(cause: unknown): boolean {
 }
 
 function cloneKey(key: BitwardenSymmetricKey): BitwardenSymmetricKey {
+  if (key.modern) return { ...key, encKey: key.encKey.slice(), macKey: key.macKey.slice() };
   if (key.encKey.length !== 32 || key.macKey.length !== 32) throw mutationError("bitwarden-attachment-key-invalid", "Bitwarden 附件密钥长度无效。");
   return { encKey: key.encKey.slice(), macKey: key.macKey.slice() };
 }

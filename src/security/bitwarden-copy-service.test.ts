@@ -4,7 +4,8 @@ import { createLoginItem, type ProviderAccount } from '../core/model';
 import { readBitwardenCipherCopies, bitwardenCopySourceHash, type BitwardenCipherCopyRecord } from '../core/bitwarden-transfer-journal';
 import { prepareBitwardenTransferCipher } from '../providers/bitwarden/bitwarden-transfer-cipher';
 import { encodeBitwardenCipher } from '../providers/bitwarden/bitwarden-cipher-codec';
-import { encryptBitwardenString } from '../providers/bitwarden/bitwarden-crypto';
+import { freshKey } from '../providers/bitwarden/bitwarden-cose';
+import { encryptBitwardenString, type BitwardenSymmetricKey } from '../providers/bitwarden/bitwarden-crypto';
 import { executeBitwardenCipherCopy, type BitwardenCopyRemote } from '../providers/bitwarden/bitwarden-transfer-execution';
 import { SecureVaultService } from './secure-vault-service';
 import { MemoryVaultStorage } from './vault-storage';
@@ -18,7 +19,7 @@ const sourceKey = key(9), targetKey = key(24), stamp = '2026-10-12T00:00:00.000Z
 const target: ProviderAccount = { id: 'target', kind: 'bitwarden', name: 'Synthetic only', enabled: true, isDefaultSaveTarget: false,
   config: { apiUrl: 'https://example.invalid', email: 'synthetic@example.invalid', deviceId: 'synthetic' } };
 
-async function fixture(count = 2) {
+async function fixture(count = 2, destination: BitwardenSymmetricKey = targetKey) {
   const source = createLoginItem({ title: 'Journal synthetic source', password: 'Private password', username: 'synthetic' });
   const storage = new MemoryVaultStorage(), sessions = new MemoryVaultSessionStore(), keys = new MemoryVaultDeviceKeyStore();
   let vault = new SecureVaultService(storage, sessions, Date.now, keys);
@@ -30,7 +31,7 @@ async function fixture(count = 2) {
   });
   const native = { ...await encodeBitwardenCipher(source, sourceKey), id: 'native-source', revisionDate: stamp,
     attachments: await Promise.all(files.map(async file => ({ id: file.attachmentId, fileName: await encryptBitwardenString(file.fileName, sourceKey) }))) };
-  const prepared = await prepareBitwardenTransferCipher({ source: native, sourceOwnerKey: sourceKey, targetOwnerKey: targetKey,
+  const prepared = await prepareBitwardenTransferCipher({ source: native, sourceOwnerKey: sourceKey, targetOwnerKey: destination,
     operationId: crypto.randomUUID(), copyId: crypto.randomUUID(), targetProviderId: target.id });
   const candidate: BitwardenCipherCopyRecord = { version: 1, revision: 0, stage: 'prepared', target, prepared,
     sourceItemIds: [source.id], sourceSnapshotSha256: await bitwardenCopySourceHash(await vault.readState(), [source.id]), files, attachmentReceipts: [] };
@@ -54,7 +55,7 @@ async function fixture(count = 2) {
   return { source, storage, sessions, candidate, files, remote, ciphers, uploaded, operations,
     get vault() { return vault; },
     restart: () => { vault = new SecureVaultService(storage, sessions, Date.now, keys); },
-    run: async () => executeBitwardenCipherCopy(prepared.copyId, await vault.openBitwardenCipherCopyStore(), remote, targetKey),
+    run: async () => executeBitwardenCipherCopy(prepared.copyId, await vault.openBitwardenCipherCopyStore(), remote, destination),
     saved: async () => (await vault.openBitwardenCipherCopyStore()).read(prepared.copyId) };
 }
 
@@ -70,11 +71,15 @@ it('persists private recovery data only in the encrypted vault and replays verif
   for (const mock of Object.values(f.remote)) expect(mock).not.toHaveBeenCalled();
 });
 
-it('recovers a committed Cipher after response loss and process restart without another POST', async () => {
-  const f = await fixture(), create = f.remote.create.getMockImplementation()!;
+it.each([false, true])('recovers a committed Cipher after response loss and process restart without another POST (v2=%s)', async modern => {
+  const f = await fixture(2, modern ? freshKey() : targetKey), create = f.remote.create.getMockImplementation()!;
   f.remote.create.mockImplementationOnce(async payload => { await create(payload); throw new Error('response lost'); });
   await expect(f.run()).rejects.toThrow('response lost'); expect((await f.saved()).stage).toBe('attempted');
-  f.restart(); expect((await f.run()).stage).toBe('verified'); expect(f.remote.create).toHaveBeenCalledTimes(1);
+  f.restart();
+  const done = await f.run();
+  expect(done.stage).toBe('verified'); expect(f.remote.create).toHaveBeenCalledTimes(1);
+  expect(done.verifiedItems?.[0]).toMatchObject({ password: f.source.password });
+  expect((await f.vault.readState()).items).toEqual([f.source]);
   expect(f.ciphers.size).toBe(1); expect(f.uploaded.size).toBe(2);
 });
 

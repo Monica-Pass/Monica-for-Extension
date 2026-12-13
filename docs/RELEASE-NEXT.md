@@ -6,6 +6,9 @@
 
 ## 待发布 / Unreleased
 
+- 支持登录和同步新版 Bitwarden 账号，验证账号安全状态和公钥。新版个人库新建和跨库复制的条目使用独立密钥。复制回执丢失后可识别已保存的条目，避免重复创建。其他客户端修改主密码或切换 PBKDF2、Argon2id 后，可用新设置重新连接。修复部分服务器返回重复字段时文件夹移动失败的问题。
+- Sign in and sync with Bitwarden v2 accounts, verify the account security state and public key, and use a separate key for each new or copied personal vault item. Recover copies after a lost response without creating duplicates. Reconnect after a password or KDF change in another client. Folder moves now accept identical fields echoed with different casing.
+
 - 弹窗打开时可直接使用预先算好的形状和加载动画路径，减少反复打开时的等待。
 - The popup now uses precomputed shapes and loading indicator paths to open faster on repeat visits.
 

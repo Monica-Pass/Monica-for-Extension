@@ -5,7 +5,9 @@ import { parseLosslessJson } from '../../core/lossless-json';
 import type { LoginItem, PasskeyItem } from '../../core/model';
 import { encodeBitwardenCipher, encodeBitwardenPasskeyCipher, resolveBitwardenCipherKey } from './bitwarden-cipher-codec';
 import { decryptBitwardenBytes, decryptBitwardenString, encryptBitwardenBytes, encryptBitwardenString, type BitwardenSymmetricKey } from './bitwarden-crypto';
-import { BITWARDEN_TRANSFER_MARKER, prepareBitwardenTransferCipher, verifyBitwardenTransferCipher, hasBitwardenTransferMarker, bitwardenTransferSourceSha256 } from './bitwarden-transfer-cipher';
+import { freshKey, keyHex } from './bitwarden-cose';
+import { readDocument, writeDocument } from './bitwarden-sealed';
+import { bindBitwardenTransferSso, BITWARDEN_TRANSFER_MARKER, prepareBitwardenTransferCipher, verifyBitwardenTransferCipher, hasBitwardenTransferMarker, bitwardenTransferSourceSha256 } from './bitwarden-transfer-cipher';
 
 const key = (seed: number): BitwardenSymmetricKey => ({ encKey: new Uint8Array(32).fill(seed), macKey: new Uint8Array(32).fill(seed + 1) });
 const sourceOwnerKey = key(12), targetOwnerKey = key(42), stamp = '2026-10-12T00:00:00.000Z';
@@ -159,4 +161,42 @@ it.each([2, 3, 4, 5])('re-encrypts complete native type %s without reinterpretin
   const key = await resolveBitwardenCipherKey(returned, targetOwnerKey);
   try { expect(await decryptBitwardenString(String(returned.UnknownPrivateExtension), key)).toBe('Preserve all bytes'); }
   finally { key.encKey.fill(0); key.macKey.fill(0); }
+});
+
+it('copies legacy to sealed and back with both passkeys, OTP, history and a new project identity', async () => {
+  const f = await fixture(true), owner = freshKey();
+  const input = { ...f.input, targetOwnerKey: owner };
+  await expect(prepareBitwardenTransferCipher(input)).rejects.toThrow(); // Unknown legacy ciphertext.
+  delete f.raw.FutureNativeField;
+  const plan = await prepareBitwardenTransferCipher(input);
+  const raw = { ...JSON.parse(plan.payloadJson), id: 'modern', revisionDate: stamp };
+  expect(raw).toMatchObject({ key: expect.stringMatching(/^7\./), encryptedByKeyId: await keyHex(owner), data: expect.any(String) });
+  for (const name of ['login', 'fields', 'passwordHistory', 'name']) expect(raw[name]).toBeUndefined();
+  await expect(hasBitwardenTransferMarker(plan, raw, freshKey())).rejects.toThrow();
+  await expect(hasBitwardenTransferMarker(plan, { ...raw, partialData: 'incomplete' }, owner)).rejects.toThrow();
+  const rows = await verifyBitwardenTransferCipher(plan, raw, owner);
+  expect(rows.map(r => r.kind)).toEqual(['login', 'totp', 'passkey', 'passkey']);
+  const back = { ...f.input, source: raw, sourceOwnerKey: owner, targetProjectId: crypto.randomUUID(), copyId: crypto.randomUUID() };
+  const again = await prepareBitwardenTransferCipher(back);
+  const returned = { ...JSON.parse(again.payloadJson), id: 'legacy', revisionDate: stamp };
+  expect(returned.encryptedByKeyId).toBeUndefined();
+  const items = await verifyBitwardenTransferCipher(again, returned, targetOwnerKey);
+  expect(items[0]).toMatchObject({ password: 'private password', passwordHistory: [{ password: 'old password' }], passwordGroupId: back.targetProjectId });
+  expect(items[1]).toMatchObject({ counter: 17 });
+  expect(items.slice(2).map(r => r.kind === 'passkey' && r.privateKeyPkcs8)).toEqual(f.passkeys.map(r => r.item.privateKeyPkcs8));
+  const itemKey = await resolveBitwardenCipherKey(raw, owner);
+  const document = await readDocument(raw.data, itemKey);
+  raw.data = await writeDocument({ ...document, future: true }, itemKey);
+  await expect(prepareBitwardenTransferCipher(back)).rejects.toThrow();
+});
+
+it('binds a sealed SSO dependency without losing the transfer marker', async () => {
+  const f = await fixture(false), owner = freshKey();
+  delete f.raw.FutureNativeField;
+  (f.raw.fields as unknown[]).push({ type: 1, name: await encryptBitwardenString('monica_sso_ref_logical_id', sourceOwnerKey),
+    value: await encryptBitwardenString('password:source-only-identity', sourceOwnerKey) });
+  const template = await prepareBitwardenTransferCipher({ ...f.input, deferSsoBinding: true, targetOwnerKey: owner });
+  const bound = await bindBitwardenTransferSso(template, 'new-provider', owner);
+  const raw = { ...JSON.parse(bound.payloadJson), id: 'new-child', revisionDate: stamp };
+  expect((await verifyBitwardenTransferCipher(bound, raw, owner))[0]).toMatchObject({ ssoRefLogicalId: 'password:bitwarden:new-provider' });
 });

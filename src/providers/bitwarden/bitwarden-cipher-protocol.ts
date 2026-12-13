@@ -40,9 +40,11 @@ export async function resolveBitwardenUserId<TSession extends Record<string, unk
   } = {}
 ): Promise<{ session: TSession; userId: string }> {
   const existing = extractBitwardenUserId(options.syncPayload, options.accountConfig ?? session);
-  if (existing) return { session, userId: existing };
+  if (existing && session.vaultKeyMac !== 'cose') return { session, userId: existing };
+  // Only a signed profile can supply the recipient of a modern write.
+  if (session.vaultKeyMac === 'cose' && existing && extractBitwardenUserId(options.syncPayload)) return { session, userId: existing };
   const profile = await client.getProfile(session, options.signal);
-  if (!isValidBitwardenUserId(profile.userId)) {
+  if (!isValidBitwardenUserId(profile.userId) || (existing && existing !== profile.userId)) {
     throw new Error("Bitwarden 账户身份不可用，请先重新同步或重新登录账户。");
   }
   return { session: profile.session, userId: profile.userId };

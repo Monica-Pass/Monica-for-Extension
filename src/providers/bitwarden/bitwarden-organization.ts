@@ -1,3 +1,5 @@
+import { privateEnvelope } from './bitwarden-account-keys';
+import { open } from './bitwarden-cose';
 import { base64ToBytes } from "../../security/encoding";
 import { decryptBitwardenRsaBytes, decryptBitwardenString, type BitwardenSymmetricKey } from "./bitwarden-crypto";
 
@@ -36,14 +38,14 @@ export async function resolveBitwardenOrganizationKeys(
   const organizations = bitwardenOrganizationRecords(syncPayload);
   if (!organizations.length) return { keys: new Map(), warnings: [] };
 
-  const protectedPrivateKey = stringValue(profile, "PrivateKey", "privateKey") || stringValue(syncPayload, "PrivateKey", "privateKey");
+  const protectedPrivateKey = privateEnvelope(profile) || stringValue(syncPayload, "PrivateKey", "privateKey");
   if (!protectedPrivateKey) {
     return { keys: new Map(), warnings: ["Bitwarden 同步资料缺少用户 RSA 私钥，组织项目保持本地缓存且不会被覆盖。"] };
   }
 
   let privateKeyPkcs8: Uint8Array;
   try {
-    privateKeyPkcs8 = base64ToBytes(await decryptBitwardenString(protectedPrivateKey, userVaultKey));
+    privateKeyPkcs8 = protectedPrivateKey.startsWith('7.') ? (await open(protectedPrivateKey, userVaultKey, 284)).bytes : base64ToBytes(await decryptBitwardenString(protectedPrivateKey, userVaultKey));
   } catch {
     return { keys: new Map(), warnings: ["Bitwarden 用户 RSA 私钥无法解密，组织项目保持本地缓存且不会被覆盖。"] };
   }

@@ -1,12 +1,13 @@
+import { field, storedKey, verifyAccount } from './bitwarden-account-keys';
+import { check, decodeKey, encodeKey, keyHex, XAES } from './bitwarden-cose';
 import { bitwardenRevision } from './bitwarden-revision';
 import { base64ToBytes, bytesToBase64 } from "../../security/encoding";
 import { ProviderTransportError, providerHttpError, resilientFetch, type ProviderResponseConsumer, type ProviderTransportPolicy } from "../provider-transport";
 import { readBoundedResponseText } from "../bounded-body";
 import { parseLosslessJson } from "../../core/lossless-json";
-import { isValidBitwardenUserId } from "./bitwarden-cipher-protocol";
+import { extractBitwardenUserId, isValidBitwardenUserId } from "./bitwarden-cipher-protocol";
 import {
   decryptBitwardenSymmetricKey,
-  deriveBitwardenMasterKey,
   deriveBitwardenMasterKeyWithSalt,
   deriveBitwardenMasterPasswordHash,
   encryptBitwardenBytes,
@@ -132,7 +133,7 @@ export class BitwardenClient {
     private readonly limitOverrides: Partial<BitwardenClientLimits> = {}
   ) {}
 
-  async prelogin(vaultUrl: string, email: string, signal?: AbortSignal): Promise<{ urls: BitwardenServerUrls; email: string; kdf: BitwardenKdfConfig }> {
+  async prelogin(vaultUrl: string, email: string, signal?: AbortSignal): Promise<{ urls: BitwardenServerUrls; email: string; salt?: string; kdf: BitwardenKdfConfig }> {
     const urls = inferBitwardenServerUrls(vaultUrl);
     const normalizedEmail = normalizeBitwardenEmail(email);
     const requestPrelogin = (path: string) => this.request(`${urls.identity}${path}`, {
@@ -156,76 +157,73 @@ export class BitwardenClient {
         throw bitwardenPreloginTransportError(fallbackError, urls.identity);
       }
     }
-    return { urls, email: normalizedEmail, kdf: parseKdf(body) };
+    const salt = field(body, 'salt');
+    check(salt == null || (typeof salt === 'string' && salt.length > 0 && salt.length <= 256));
+    return { urls, email: normalizedEmail, ...(salt ? { salt } : {}), kdf: parseKdf(body) };
   }
 
   async login(input: BitwardenLoginInput, signal?: AbortSignal): Promise<BitwardenLoginResult> {
     const twoFactorCode = normalizeBitwardenLoginCode(input.twoFactorCode, "两步验证码");
     const newDeviceOtp = normalizeBitwardenLoginCode(input.newDeviceOtp, "新设备验证码");
-    const { urls, email, kdf } = await this.prelogin(input.vaultUrl, input.email, signal);
-    const masterKey = await deriveBitwardenMasterKey(input.masterPassword, email, kdf);
-    const passwordHash = await deriveBitwardenMasterPasswordHash(masterKey, input.masterPassword);
-    const stretchedKey = await stretchBitwardenMasterKey(masterKey);
-    const form = new URLSearchParams({
-      grant_type: "password",
-      username: email,
-      password: passwordHash,
-      scope: "api offline_access",
-      client_id: "browser",
-      deviceIdentifier: input.deviceId,
-      deviceType: DEVICE_TYPE,
-      deviceName: "Monica Browser Extension"
-    });
-    if (twoFactorCode && input.twoFactorProvider !== undefined) {
-      form.set("twoFactorToken", twoFactorCode);
-      form.set("twoFactorProvider", String(input.twoFactorProvider));
-      form.set("twoFactorRemember", input.rememberTwoFactor ? "1" : "0");
+    const { urls, email, kdf, salt = email } = await this.prelogin(input.vaultUrl, input.email, signal);
+    const masterKey = await deriveBitwardenMasterKeyWithSalt(input.masterPassword, salt, kdf);
+    let stretchedKey: BitwardenSymmetricKey | undefined;
+    try {
+      const passwordHash = await deriveBitwardenMasterPasswordHash(masterKey, input.masterPassword);
+      stretchedKey = await stretchBitwardenMasterKey(masterKey);
+      const form = new URLSearchParams({
+        grant_type: "password",
+        username: email,
+        password: passwordHash,
+        scope: "api offline_access",
+        client_id: "browser",
+        deviceIdentifier: input.deviceId,
+        deviceType: DEVICE_TYPE,
+        deviceName: "Monica Browser Extension"
+      });
+      if (twoFactorCode && input.twoFactorProvider !== undefined) {
+        form.set("twoFactorToken", twoFactorCode);
+        form.set("twoFactorProvider", String(input.twoFactorProvider));
+        form.set("twoFactorRemember", input.rememberTwoFactor ? "1" : "0");
+      }
+      if (newDeviceOtp) form.set("newDeviceOtp", newDeviceOtp);
+      const body = await this.request(`${urls.identity}/connect/token`, {
+        method: "POST",
+        headers: tokenHeaders(email),
+        body: form,
+        signal
+      }, "Bitwarden 登录", false, async (response, requestSignal) => {
+        const body = await this.responseJson(response, this.limits().maxAuthResponseBytes, "Bitwarden 登录响应", requestSignal);
+        if (!response.ok) {
+          const providers = parseTwoFactorProviders(body);
+          if (providers.length) return { status: "two-factor-required", providers, providerData: recordValue(body, "twoFactorProviders2", "TwoFactorProviders2") } as const;
+          if (isBitwardenDeviceVerificationRequired(body)) return { status: "device-verification-required" } as const;
+          const ssoOrganizationIdentifier = stringValue(body, "SsoOrganizationIdentifier", "ssoOrganizationIdentifier");
+          if (ssoOrganizationIdentifier) return { status: "sso-required", organizationIdentifier: ssoOrganizationIdentifier } as const;
+          if (stringValue(body, "HCaptcha_SiteKey", "hCaptcha_SiteKey")) throw new Error("Bitwarden 要求完成 CAPTCHA；请先在官方客户端登录此设备后重试。");
+          throw bitwardenHttpError("Bitwarden 登录失败", response, body);
+        }
+        return { status: "ok", body } as const;
+      });
+      if (body.status !== "ok") return body;
+      const tokenBody = body.body;
+      const accessToken = stringValue(tokenBody, "access_token");
+      const unlock = masterPasswordUnlock(tokenBody);
+      const protectedKey = unlock?.protectedKey ?? stringValue(tokenBody, "Key", "key");
+      if (!accessToken || !protectedKey) throw new Error("Bitwarden 登录响应缺少访问令牌或受保护密钥。");
+      const vaultKey = unlock && (unlock.salt !== salt || !sameKdf(unlock.kdf, kdf))
+        ? await decryptMasterPasswordUnlock(input.masterPassword, unlock)
+        : await decryptBitwardenSymmetricKey(protectedKey, stretchedKey);
+      return this.authenticatedSession(tokenBody, vaultKey, unlock, salt, {
+        vaultUrl: urls.vault, apiUrl: urls.api, identityUrl: urls.identity, email, deviceId: input.deviceId,
+        accessToken, refreshToken: stringValue(tokenBody, 'refresh_token') || undefined,
+        expiresAt: Date.now() + (numberValue(tokenBody, 'expires_in') || 3600) * 1000, kdf
+      }, signal);
+    } finally {
+      masterKey.fill(0);
+      stretchedKey?.encKey.fill(0);
+      stretchedKey?.macKey.fill(0);
     }
-    if (newDeviceOtp) form.set("newDeviceOtp", newDeviceOtp);
-    const body = await this.request(`${urls.identity}/connect/token`, {
-      method: "POST",
-      headers: tokenHeaders(email),
-      body: form,
-      signal
-    }, "Bitwarden 登录", false, async (response, requestSignal) => {
-      const body = await this.responseJson(response, this.limits().maxAuthResponseBytes, "Bitwarden 登录响应", requestSignal);
-      if (!response.ok) {
-        const providers = parseTwoFactorProviders(body);
-        if (providers.length) return { status: "two-factor-required", providers, providerData: recordValue(body, "twoFactorProviders2", "TwoFactorProviders2") } as const;
-        if (isBitwardenDeviceVerificationRequired(body)) return { status: "device-verification-required" } as const;
-        const ssoOrganizationIdentifier = stringValue(body, "SsoOrganizationIdentifier", "ssoOrganizationIdentifier");
-        if (ssoOrganizationIdentifier) return { status: "sso-required", organizationIdentifier: ssoOrganizationIdentifier } as const;
-        if (stringValue(body, "HCaptcha_SiteKey", "hCaptcha_SiteKey")) throw new Error("Bitwarden 要求完成 CAPTCHA；请先在官方客户端登录此设备后重试。");
-        throw bitwardenHttpError("Bitwarden 登录失败", response, body);
-      }
-      return { status: "ok", body } as const;
-    });
-    if (body.status !== "ok") return body;
-    const tokenBody = body.body;
-    const accessToken = stringValue(tokenBody, "access_token");
-    const unlock = masterPasswordUnlock(tokenBody);
-    const protectedKey = unlock?.protectedKey ?? stringValue(tokenBody, "Key", "key");
-    if (!accessToken || !protectedKey) throw new Error("Bitwarden 登录响应缺少访问令牌或受保护密钥。");
-    const vaultKey = unlock && (unlock.salt !== email || !sameKdf(unlock.kdf, kdf))
-      ? await decryptMasterPasswordUnlock(input.masterPassword, unlock)
-      : await decryptBitwardenSymmetricKey(protectedKey, stretchedKey);
-    const expiresIn = numberValue(tokenBody, "expires_in") || 3600;
-    return {
-      status: "authenticated",
-      session: {
-        vaultUrl: urls.vault,
-        apiUrl: urls.api,
-        identityUrl: urls.identity,
-        email,
-        deviceId: input.deviceId,
-        accessToken,
-        refreshToken: stringValue(tokenBody, "refresh_token") || undefined,
-        expiresAt: Date.now() + expiresIn * 1000,
-        kdf,
-        vaultKeyEnc: bytesToBase64(vaultKey.encKey),
-        vaultKeyMac: bytesToBase64(vaultKey.macKey)
-      }
-    };
   }
 
   async refresh(session: BitwardenSessionConfig, signal?: AbortSignal): Promise<BitwardenSessionConfig> {
@@ -247,9 +245,9 @@ export class BitwardenClient {
   }
 
   async sendTwoFactorEmailCode(input: Pick<BitwardenLoginInput, "vaultUrl" | "email" | "masterPassword" | "deviceId">, signal?: AbortSignal): Promise<void> {
-    const { urls, email, kdf } = await this.prelogin(input.vaultUrl, input.email, signal);
-    const masterKey = await deriveBitwardenMasterKey(input.masterPassword, email, kdf);
-    const masterPasswordHash = await deriveBitwardenMasterPasswordHash(masterKey, input.masterPassword);
+    const { urls, email, kdf, salt = email } = await this.prelogin(input.vaultUrl, input.email, signal);
+    const masterKey = await deriveBitwardenMasterKeyWithSalt(input.masterPassword, salt, kdf);
+    const masterPasswordHash = await deriveBitwardenMasterPasswordHash(masterKey, input.masterPassword).finally(() => masterKey.fill(0));
     await this.request(`${urls.api}/two-factor/send-email-login`, {
       method: "POST",
       headers: jsonHeaders(),
@@ -260,13 +258,55 @@ export class BitwardenClient {
     });
   }
 
+  private async authenticatedSession(body: Record<string, unknown>, key: BitwardenSymmetricKey, unlock: MasterPasswordUnlock | undefined,
+    salt: string, config: Pick<BitwardenSessionConfig, 'vaultUrl' | 'apiUrl' | 'identityUrl' | 'email' | 'deviceId' | 'accessToken' | 'refreshToken' | 'expiresAt' | 'kdf'>, signal?: AbortSignal): Promise<BitwardenLoginResult> {
+    try {
+      if (unlock?.containedKeyId != null) check(typeof unlock.containedKeyId === 'string' && unlock.containedKeyId.toLowerCase() === await keyHex(key));
+      const kdf = config.kdf;
+      if (key.modern?.algorithm === XAES) {
+        check(unlock && unlock.salt === salt && sameKdf(unlock.kdf, kdf));
+        const wrapper = field(body, 'key');
+        check(wrapper == null || wrapper === unlock.protectedKey);
+        for (const [name, expected] of Object.entries({ kdf: kdf.type, kdfIterations: kdf.iterations,
+          kdfMemory: kdf.type === 1 ? kdf.memoryMb : undefined, kdfParallelism: kdf.type === 1 ? kdf.parallelism : undefined })) {
+          const actual = field(body, name);
+          check(actual == null || actual === expected);
+        }
+      }
+      const session = { ...config, ...storedKey(key) };
+      if (field(body, 'accountKeys') != null) await verifyAccount(body, key);
+      else if (key.modern?.algorithm === XAES) return { status: 'authenticated', session: (await this.getProfile(session, signal)).session };
+      return { status: 'authenticated', session };
+    } finally { key.encKey.fill(0); key.macKey.fill(0); }
+  }
+
   async sync(session: BitwardenSessionConfig, signal?: AbortSignal): Promise<{ session: BitwardenSessionConfig; payload: Record<string, unknown> }> {
-    return this.authorizedJson(session, "/sync?excludeDomains=true", { method: "GET", signal }, "同步 Bitwarden 密码库失败");
+    const result = await this.authorizedJson(session, "/sync?excludeDomains=true", { method: "GET", signal }, "同步 Bitwarden 密码库失败");
+    const profile = field(result.payload, 'profile');
+    if (session.vaultKeyMac === 'cose' || profile != null) {
+      check(profile && typeof profile === 'object' && !Array.isArray(profile));
+      await this.verifyProfile(session, profile as Record<string, unknown>);
+    }
+    return result;
+  }
+
+  private async verifyProfile(session: BitwardenSessionConfig, profile: Record<string, unknown>) {
+    if (session.vaultKeyMac !== 'cose' && field(profile, 'accountKeys') == null) return;
+    if (session.vaultKeyMac === 'cose') {
+      const id = field(profile, 'id');
+      const previous = extractBitwardenUserId(undefined, session);
+      check(isValidBitwardenUserId(id) && (!previous || previous === id));
+    }
+    const email = field(profile, 'email');
+    check(email == null || (typeof email === 'string' && normalizeBitwardenEmail(email) === session.email));
+    const key = this.vaultKey(session);
+    try { await verifyAccount(profile, key); } finally { key.encKey.fill(0); key.macKey.fill(0); }
   }
 
   /** Fetch the authenticated account profile when a write runs before the first /sync. */
   async getProfile(session: BitwardenSessionConfig, signal?: AbortSignal): Promise<{ session: BitwardenSessionConfig; userId: string; payload: Record<string, unknown> }> {
     const result = await this.authorizedJson(session, "/accounts/profile", { method: "GET", signal }, "读取 Bitwarden 账户资料失败");
+    await this.verifyProfile(session, result.payload);
     const email = stringValue(result.payload, "Email", "email").trim();
     if (email && email.toLowerCase() !== session.email.trim().toLowerCase()) {
       throw new Error("Bitwarden 账户已变化，请重新登录。");
@@ -339,7 +379,7 @@ export class BitwardenClient {
     const verifier = normalizeSsoValue(input.codeVerifier, "SSO code verifier");
     const redirectUri = normalizeSsoValue(input.redirectUri, "SSO 回调地址");
     normalizeSsoIdentifier(input.organizationIdentifier);
-    const { urls, email, kdf } = await this.prelogin(input.vaultUrl, input.email, signal);
+    const { urls, email, kdf, salt = email } = await this.prelogin(input.vaultUrl, input.email, signal);
     const form = new URLSearchParams({
       grant_type: "authorization_code",
       client_id: "browser",
@@ -372,24 +412,12 @@ export class BitwardenClient {
     const unlock = masterPasswordUnlock(tokenBody);
     const protectedKey = unlock?.protectedKey ?? stringValue(tokenBody, "Key", "key");
     if (!accessToken || !protectedKey) throw new Error("Bitwarden SSO 登录响应缺少访问令牌或受保护密钥。");
-    const vaultKey = await decryptMasterPasswordUnlock(input.masterPassword, unlock ?? { salt: email, kdf, protectedKey });
-    const expiresIn = numberValue(tokenBody, "expires_in") || 3600;
-    return {
-      status: "authenticated",
-      session: {
-        vaultUrl: urls.vault,
-        apiUrl: urls.api,
-        identityUrl: urls.identity,
-        email,
-        deviceId: input.deviceId,
-        accessToken,
-        refreshToken: stringValue(tokenBody, "refresh_token") || undefined,
-        expiresAt: Date.now() + expiresIn * 1000,
-        kdf,
-        vaultKeyEnc: bytesToBase64(vaultKey.encKey),
-        vaultKeyMac: bytesToBase64(vaultKey.macKey)
-      }
-    };
+    const vaultKey = await decryptMasterPasswordUnlock(input.masterPassword, unlock ?? { salt, kdf, protectedKey });
+    return this.authenticatedSession(tokenBody, vaultKey, unlock, salt, {
+      vaultUrl: urls.vault, apiUrl: urls.api, identityUrl: urls.identity, email, deviceId: input.deviceId,
+      accessToken, refreshToken: stringValue(tokenBody, 'refresh_token') || undefined,
+      expiresAt: Date.now() + (numberValue(tokenBody, 'expires_in') || 3600) * 1000, kdf
+    }, signal);
   }
 
   listFolders(session: BitwardenSessionConfig, signal?: AbortSignal): Promise<{ session: BitwardenSessionConfig; payload: Record<string, unknown> }> {
@@ -878,15 +906,17 @@ export class BitwardenClient {
   }
 
   vaultKey(session: BitwardenSessionConfig): BitwardenSymmetricKey {
+    if (session.vaultKeyMac === 'cose') {
+      const raw = base64ToBytes(session.vaultKeyEnc);
+      try { const key = decodeKey(raw); check(key.modern); return key; } finally { raw.fill(0); }
+    }
     return { encKey: base64ToBytes(session.vaultKeyEnc), macKey: base64ToBytes(session.vaultKeyMac) };
   }
 
   // Exposed for compatibility fixtures that need a protected user key.
   protectVaultKey(vaultKey: BitwardenSymmetricKey, stretchedKey: BitwardenSymmetricKey, iv: Uint8Array): Promise<string> {
-    const raw = new Uint8Array(64);
-    raw.set(vaultKey.encKey);
-    raw.set(vaultKey.macKey, 32);
-    return encryptBitwardenBytes(raw, stretchedKey, () => iv);
+    const raw = encodeKey(vaultKey);
+    return encryptBitwardenBytes(raw, stretchedKey, () => iv).finally(() => raw.fill(0));
   }
 
   private request<T>(url: string, init: RequestInit, operation: string, idempotent: boolean | undefined, consume: ProviderResponseConsumer<T>): Promise<T> {
@@ -927,6 +957,7 @@ export function inferBitwardenServerUrls(rawVaultUrl: string): BitwardenServerUr
 }
 
 interface MasterPasswordUnlock {
+  containedKeyId?: unknown;
   salt: string;
   kdf: BitwardenKdfConfig;
   protectedKey: string;
@@ -938,29 +969,30 @@ function sameKdf(left: BitwardenKdfConfig, right: BitwardenKdfConfig): boolean {
 }
 
 function masterPasswordUnlock(body: Record<string, unknown>): MasterPasswordUnlock | undefined {
-  const options = recordValue(body, "UserDecryptionOptions", "userDecryptionOptions");
-  const raw = options?.MasterPasswordUnlock ?? options?.masterPasswordUnlock;
+  const options = field(body, 'userDecryptionOptions');
+  check(options == null || (typeof options === 'object' && !Array.isArray(options)));
+  const raw = options && field(options as Record<string, unknown>, 'masterPasswordUnlock');
   // Older servers and non-password unlock options may omit this object.
   if (raw === undefined || raw === null) return undefined;
   const invalid = () => new Error("Bitwarden 会话配置不完整。");
   if (typeof raw !== "object" || Array.isArray(raw)) throw invalid();
   const data = raw as Record<string, unknown>;
-  const salt = stringValue(data, "Salt", "salt");
-  const protectedKey = stringValue(data, "MasterKeyEncryptedUserKey", "masterKeyEncryptedUserKey");
-  const config = recordValue(data, "Kdf", "kdf");
-  if (!salt || salt.length > 256 || !protectedKey || !config) throw invalid();
-  const integer = (upper: string, lower: string): number => {
-    const value = config[upper] ?? config[lower];
+  const salt = field(data, "salt");
+  const protectedKey = field(data, "masterKeyEncryptedUserKey");
+  const config = field(data, "kdf");
+  if (typeof salt !== "string" || !salt || salt.length > 256 || typeof protectedKey !== "string" || !protectedKey || !config || typeof config !== "object" || Array.isArray(config)) throw invalid();
+  const integer = (name: string): number => {
+    const value = field(config as Record<string, unknown>, name);
     if (typeof value !== "number" || !Number.isSafeInteger(value)) throw invalid();
     return value;
   };
-  const type = integer("KdfType", "kdfType");
-  const iterations = integer("Iterations", "iterations");
+  const type = integer("kdfType");
+  const iterations = integer("iterations");
   if (type !== 0 && type !== 1) throw invalid();
   const kdf: BitwardenKdfConfig = type === 0 ? { type, iterations } : {
-    type, iterations, memoryMb: integer("Memory", "memory"), parallelism: integer("Parallelism", "parallelism")
+    type, iterations, memoryMb: integer("memory"), parallelism: integer("parallelism")
   };
-  return { salt, protectedKey, kdf };
+  return { salt, protectedKey, kdf, containedKeyId: field(data, 'containedKeyId') };
 }
 
 async function decryptMasterPasswordUnlock(password: string, unlock: MasterPasswordUnlock): Promise<BitwardenSymmetricKey> {

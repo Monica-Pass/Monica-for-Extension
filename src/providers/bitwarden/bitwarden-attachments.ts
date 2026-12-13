@@ -1,3 +1,4 @@
+import { resolveBitwardenCipherKey } from './bitwarden-cipher-codec';
 import { createHMAC, createSHA256 } from "hash-wasm";
 import { ProviderBodyReadNetworkError } from "../bounded-body";
 import {
@@ -176,6 +177,7 @@ export class BitwardenAttachmentDownloadService {
       attachmentKey = reconciled.key
         ? await decryptBitwardenSymmetricKey(reconciled.key, cipherKey)
         : cloneKey(cipherKey);
+      if (attachmentKey.modern) throw attachmentError("bitwarden-attachment-key-invalid", "Bitwarden 附件密钥长度无效。");
       const signedUrl = validateSignedDownloadUrl(download.info.url, download.session.apiUrl);
       let lastError: unknown;
       for (const candidateUrl of attachmentDownloadCandidates(signedUrl, download.session.apiUrl)) {
@@ -310,8 +312,8 @@ export class BitwardenAttachmentDownloadService {
       clearKey(personalKey);
     }
     try {
-      const protectedCipherKey = optionalString(input.rawCipher, "Key", "key");
-      return protectedCipherKey ? await decryptBitwardenSymmetricKey(protectedCipherKey, ownerCopy) : cloneKey(ownerCopy);
+      const resolved = await resolveBitwardenCipherKey(input.rawCipher, ownerCopy);
+      return resolved === ownerCopy ? cloneKey(ownerCopy) : resolved;
     } finally {
       clearKey(ownerCopy);
     }
@@ -781,6 +783,7 @@ function cipherIdOf(raw: Record<string, unknown>): string {
 }
 
 function cloneKey(key: BitwardenSymmetricKey): BitwardenSymmetricKey {
+  if (key.modern) return { ...key, encKey: key.encKey.slice(), macKey: key.macKey.slice() };
   if (key.encKey.length !== 32 || key.macKey.length !== 32) {
     throw attachmentError("bitwarden-attachment-key-invalid", "Bitwarden 附件密钥长度无效。");
   }

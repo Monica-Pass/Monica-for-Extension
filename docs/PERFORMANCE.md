@@ -182,3 +182,9 @@ CPU 采样显示，每次打开页面，形状和加载指示器都会重新采�
 用上面的 Chrome 设置和按钮检测方法，按旧、新、新、旧顺序各启一个独立配置，每组首次打开后再重开 20 次。旧版为 `0a43e976bc8ed2e4c7d3`。合并每版的两组重开样本后，80 次全部成功，P50 从 146.4 降至 125.3 毫秒（减少 14.4%），P95 从 190.8 降至 185.1 毫秒。
 
 另一次运行 `node scripts/benchmark-popup-startup.mjs ./references/previous-monica ./references/proton`，按新版、旧版、Proton Pass 顺序测得首次 P50 分别为 457.1、466.5、1182.4 毫秒，重开 P50 为 111.6、128.9、181.7 毫秒。两次新旧对照的改善方向一致。Proton Pass 的跨轮波动较大，这些数据不足以判断各款扩展日常操作的整体快慢。
+
+## 2026-12-13 · 10,000 local logins
+
+A headless Chromium 149.0.7827.55 profile ran build `f7d0265f2b2a8aaa6774` offline with reduced motion at 1366 × 900. After importing 10,000 synthetic logins, 20 exact searches in the manager took **16.6 ms P50 and 20.9 ms P95** from the input event to the single correct visible result (nearest rank). This measures a populated local index.
+
+Single observations were 3,560.9 ms for the bulk import, 1,114.7 ms for reloading the manager and showing the first 50 rows, 27.6 ms to read the final item, 69.4 ms to save an edit with a revision check and 1,873 ms to unlock again. The count, edit and original password were checked after unlocking. These measurements precede the cross-vault transfer changes and exclude cloud latency and other products.

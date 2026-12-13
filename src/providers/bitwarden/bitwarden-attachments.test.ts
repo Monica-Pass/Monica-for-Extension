@@ -1,3 +1,5 @@
+import { storedKey } from './bitwarden-account-keys';
+import { encodeKey, freshKey, keyHex, LEGACY_KEY, seal } from './bitwarden-cose';
 import { describe, expect, it, vi } from "vitest";
 import { bytesToBase64 } from "../../security/encoding";
 import { encryptBitwardenBytes, encryptBitwardenString, type BitwardenSymmetricKey } from "./bitwarden-crypto";
@@ -10,6 +12,21 @@ const PROVIDER_ID = "provider-1";
 const ITEM_ID = "item-1";
 
 describe("Bitwarden authenticated attachment download", () => {
+  it('opens a classic attachment wrapped by a v2 account and independent item key', async () => {
+    const fixture = await attachmentFixture({ independentAttachmentKey: true });
+    const owner = freshKey(), item = freshKey();
+    const request = context(fixture);
+    Object.assign(request.session, storedKey(owner));
+    request.rawCipher.Key = await seal(encodeKey(item, true), owner, 101);
+    request.rawCipher.EncryptedByKeyId = await keyHex(owner);
+    const attachment = (request.rawCipher.Attachments as Record<string, unknown>[])[0];
+    attachment.FileName = await encryptBitwardenString('fixture.txt', item);
+    attachment.Key = await seal(encodeKey(fixture.attachmentKey), item, LEGACY_KEY);
+    const service = new BitwardenAttachmentDownloadService({ fetcher: attachmentFetcher(fixture.body), transportPolicy: fastTransport() });
+    const begun = await service.beginDownload(request);
+    await expect(readAll(service, begun.readHandle, 64 * 1024)).resolves.toEqual(fixture.plaintext);
+  });
+
   it.each([1, 7, 64 * 1024])('reads standard format with fragmented %s-byte network chunks', async chunkSize => {
     const fixture = await attachmentFixture({ plaintext: new Uint8Array(chunkSize === 1 ? 71 : 130_013).fill(7), independentAttachmentKey: true });
     const body = concat(Uint8Array.of(2), fixture.body.slice(0, 16), fixture.body.slice(-32), fixture.body.slice(16, -32));

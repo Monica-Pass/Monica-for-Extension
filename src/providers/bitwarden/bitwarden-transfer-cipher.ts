@@ -1,3 +1,5 @@
+import { project, sealProjected } from './bitwarden-sealed';
+import { open, TEXT } from './bitwarden-cose';
 import { parseLosslessJson } from '../../core/lossless-json';
 import { bytesToBase64, randomBytes } from '../../security/encoding';
 import { mdbx2TransferOperationScope as hash, assertMdbx2TransferOperationId } from '../mdbx2/mdbx2-transfer-identity';
@@ -14,10 +16,10 @@ const MAX_JSON_BYTES = 8 * 1024 * 1024;
 const MAX_NODES = 50_000;
 const serverFields = new Set(['id', 'object', 'creationDate', 'revisionDate', 'lastKnownRevisionDate', 'encryptedFor', 'edit', 'viewPassword', 'organizationUseTotp']);
 const known: Record<string, Set<string>> = Object.fromEntries(Object.entries({
-  root: ['id', 'object', 'type', 'name', 'notes', 'favorite', 'reprompt', 'key', 'organizationId', 'collectionIds', 'folderId', 'fields',
+  root: ['data', 'partialData', 'encryptedByKeyId', 'id', 'object', 'type', 'name', 'notes', 'favorite', 'reprompt', 'key', 'organizationId', 'collectionIds', 'folderId', 'fields',
     'login', 'card', 'identity', 'secureNote', 'sshKey', 'attachments', 'passwordHistory', 'archivedDate', 'deletedDate',
     'creationDate', 'revisionDate', 'lastKnownRevisionDate', 'encryptedFor', 'edit', 'viewPassword', 'organizationUseTotp'],
-  login: ['username', 'password', 'totp', 'uris', 'fido2Credentials', 'passwordRevisionDate', 'autofillOnPageLoad'],
+  login: ['username', 'password', 'totp', 'uris', 'fido2Credentials', 'passwordRevisionDate', 'autofillOnPageLoad', 'httpAuthenticationEnabled'],
   fields: ['name', 'value', 'type', 'linkedId'], uris: ['uri', 'match', 'uriChecksum'],
   fido2Credentials: ['credentialId', 'keyType', 'keyAlgorithm', 'keyCurve', 'keyValue', 'rpId', 'rpName', 'counter', 'userHandle', 'userName', 'userDisplayName', 'discoverable', 'creationDate'],
   card: ['cardholderName', 'brand', 'number', 'expMonth', 'expYear', 'code'],
@@ -67,6 +69,11 @@ async function rewrite(value: unknown, sourceKey: BitwardenSymmetricKey, targetK
     for (const name of Object.keys(value).sort()) rows[name] = await rewrite((value as Record<string, unknown>)[name], sourceKey, targetKey);
     return targetKey ? rows : ['object', rows];
   }
+  if (typeof value === 'string' && value.startsWith('7.')) {
+    const { bytes } = await open(value, sourceKey, TEXT, 42);
+    try { return targetKey ? await encryptBitwardenBytes(bytes, targetKey) : ['encrypted-bytes', bytesToBase64(bytes)]; }
+    finally { bytes.fill(0); }
+  }
   if (typeof value === 'string' && /^(?:(?:\d+)?\.)?[A-Za-z0-9+/=_-]+\|/.test(value)) {
     // Integrity is required before exporting unknown field contents to a new account.
     if (!value.startsWith('2.') || value.split('|').length !== 3) throw invalid();
@@ -75,6 +82,20 @@ async function rewrite(value: unknown, sourceKey: BitwardenSymmetricKey, targetK
     finally { bytes.fill(0); }
   }
   return targetKey ? value : [typeof value, value];
+}
+
+// A sealed target has no place to store opaque legacy ciphertext. Never
+// discard unknown siblings or send fields encrypted with a temporary key.
+function assertConvertible(value: unknown, shape = 'root') {
+  if (Array.isArray(value)) { for (const row of value) assertConvertible(row, shape); return; }
+  if (!value || typeof value !== 'object') return;
+  for (const [name, child] of Object.entries(value)) {
+    if (!known[shape]?.has(name)) throw invalid();
+    if (child != null && shape === 'root' && ['login', 'secureNote', 'card', 'identity', 'sshKey'].includes(name)
+      && name !== ['', 'login', 'secureNote', 'card', 'identity', 'sshKey'][Number(object(value).type)]) throw invalid();
+    if (shape === 'login' && ['autofillOnPageLoad', 'httpAuthenticationEnabled'].includes(name) && child != null && child !== false) throw invalid();
+    assertConvertible(child, name);
+  }
 }
 
 function content(raw: Record<string, unknown>): Record<string, unknown> {
@@ -156,13 +177,20 @@ export async function prepareBitwardenTransferCipher(input: {
   const sourceKey = await resolveBitwardenCipherKey(source, input.sourceOwnerKey);
   const material = randomBytes(64), targetKey = { encKey: material.slice(0, 32), macKey: material.slice(32) };
   try {
-    const nativeCredentials = source.login && object(source.login).fido2Credentials;
+    const projected = (await project(source, sourceKey, targetKey)).raw;
+    const fieldKey = source.data == null ? sourceKey : targetKey;
+    const body = content(projected);
+    delete body.encryptedByKeyId;
+    delete body.partialData;
+    delete body.data;
+    if (source.data != null || input.targetOwnerKey.modern) assertConvertible(body);
+    const nativeCredentials = projected.login && object(projected.login).fido2Credentials;
     if (nativeCredentials != null && (!Array.isArray(nativeCredentials) || nativeCredentials.length !== credentials.length)) throw invalid();
     for (const value of (nativeCredentials || []) as unknown[]) {
       const credential = object(value), rawCounter = credential.counter;
       if (rawCounter != null) {
         if (typeof rawCounter !== 'string') throw invalid();
-        const counter = rawCounter.startsWith('2.') ? await decryptBitwardenString(rawCounter, sourceKey) : rawCounter;
+        const counter = /^[27]\./.test(rawCounter) ? await decryptBitwardenString(rawCounter, fieldKey) : rawCounter;
         if (!/^\d+$/.test(counter) || !Number.isSafeInteger(Number(counter)) || Number(counter) > 0xffffffff) throw invalid();
       }
     }
@@ -176,7 +204,7 @@ export async function prepareBitwardenTransferCipher(input: {
       if (!fileName || fileName.length > 1024) throw invalid();
       ids.add(raw.id); attachments.push({ sourceAttachmentId: raw.id, fileName });
     }
-    const payload = object(await rewrite(content(source), sourceKey, targetKey));
+    const payload = object(await rewrite(body, fieldKey, targetKey));
     // Every new copy has a per-Cipher key, which enables URI checksum validation
     // in official clients, including copies of legacy account-key Ciphers.
     // Do this before hashing/persisting the plan; attempted plans stay immutable.
@@ -203,13 +231,14 @@ export async function prepareBitwardenTransferCipher(input: {
       }
       if (replaced !== 1) throw invalid();
     }
-    payload.key = await encryptBitwardenBytes(material, input.targetOwnerKey);
     payload.organizationId = null; payload.collectionIds = null; payload.folderId = input.targetFolderId || null;
     const sourceSha256 = await bitwardenTransferSourceSha256(source);
     const marker = { version: 1, operationId: input.operationId, copyId: input.copyId, sourceSha256, targetProviderId: input.targetProviderId };
     if (payload.fields != null && !Array.isArray(payload.fields)) throw invalid();
     payload.fields = [...((payload.fields || []) as unknown[]), { type: 1,
       name: await encryptBitwardenString(BITWARDEN_TRANSFER_MARKER, targetKey), value: await encryptBitwardenString(JSON.stringify(marker), targetKey) }];
+    if (input.targetOwnerKey.modern) await sealProjected(payload, targetKey, input.targetOwnerKey);
+    else payload.key = await encryptBitwardenBytes(material, input.targetOwnerKey);
     const payloadJson = JSON.stringify(payload);
     if (new TextEncoder().encode(payloadJson).length > MAX_JSON_BYTES) throw invalid();
     return { version: 1, operationId: input.operationId, copyId: input.copyId, sourceCipherId: source.id, sourceSha256,
@@ -233,7 +262,7 @@ export async function verifyBitwardenTransferCipher(plan: BitwardenTransferCiphe
     if (typeof expected.key !== 'string' || expected.organizationId !== null || expected.collectionIds !== null
       || await hash(await rewrite(content(expected), expectedKey)) !== plan.contentSha256
       || !await hasBitwardenTransferMarker(plan, expected, targetOwnerKey)) throw invalid();
-    const fields = expected.fields;
+    const fields = (await project(expected, expectedKey)).raw.fields;
     if (!Array.isArray(fields)) throw invalid();
     let sourceBound = false;
     for (const field of fields) {
@@ -275,7 +304,8 @@ export async function bindBitwardenTransferSso(template: BitwardenTransferCipher
   const key = await resolveBitwardenCipherKey(raw, targetOwnerKey);
   try {
     let logical = 0, numeric = 0;
-    for (const field of raw.fields as unknown[]) {
+    const projection = await project(raw, key);
+    for (const field of projection.raw.fields as unknown[]) {
       const row = object(field), name = await decryptBitwardenString(String(row.name), key);
       if (name === 'monica_sso_ref_logical_id') {
         logical++; row.value = await encryptBitwardenString(`password:bitwarden:${targetCipherId}`, key);
@@ -284,6 +314,7 @@ export async function bindBitwardenTransferSso(template: BitwardenTransferCipher
       }
     }
     if (logical !== 1 || numeric > 1) throw invalid();
+    if (projection.document) raw.data = (await sealProjected(projection.raw, key, key, projection.document)).data;
     plan.payloadJson = JSON.stringify(raw); plan.contentSha256 = await hash(await rewrite(content(raw), key));
     plan.boundSso = { sourceLogicalId: pending.sourceLogicalId, targetCipherId };
     await verifyBitwardenTransferCipher(plan, { ...raw, id: `template-${plan.copyId}`, revisionDate: '1970-01-01T00:00:00.000Z' }, targetOwnerKey);
@@ -308,11 +339,14 @@ export async function bindBitwardenTransferFolder(template: BitwardenTransferCip
  * it again. Unreadable markers stop recovery instead of looking like absence. */
 export async function hasBitwardenTransferMarker(plan: Pick<BitwardenTransferCipher, 'operationId' | 'copyId' | 'targetProviderId'>,
   raw: Record<string, unknown>, targetOwnerKey: BitwardenSymmetricKey): Promise<boolean> {
-  const candidate = object(canonical(raw)), fields = candidate.fields;
-  if (fields == null) return false;
-  if (!Array.isArray(fields) || fields.length > 10_000) throw invalid();
+  const candidate = object(canonical(raw));
+  if (candidate.partialData != null) throw invalid();
+  if (candidate.data == null && candidate.fields == null) return false;
   const key = await resolveBitwardenCipherKey(candidate, targetOwnerKey);
   try {
+    const fields = (await project(candidate, key)).raw.fields;
+    if (fields == null) return false;
+    if (!Array.isArray(fields) || fields.length > 10_000) throw invalid();
     let found = false;
     for (const field of fields) {
       const row = object(field);

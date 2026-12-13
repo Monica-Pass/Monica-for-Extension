@@ -21,8 +21,9 @@ import { vaultItemToAndroidRecord } from '../../src/providers/webdav/android-bac
 
 const stamp = '2026-10-12T00:00:00.000Z', password = 'Synthetic portable password', email = 'portable@example.invalid';
 const origin = 'https://portable.example.test', challenge = Buffer.alloc(32, 41).toString('base64url');
+const extension = path.resolve(process.env.MONICA_UX_EXTENSION || 'dist');
 const options = { locale: 'zh-CN', colorScheme: 'dark' as const, viewport: { width: 1180, height: 950 },
-  args: [`--disable-extensions-except=${path.resolve('dist')}`, `--load-extension=${path.resolve('dist')}`] };
+  args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`] };
 async function send(page: Page, request: object): Promise<any> { const response = await page.evaluate(input => chrome.runtime.sendMessage(input), request);
   expect(response.ok, response.error).toBe(true); return response.data; }
 
@@ -177,7 +178,7 @@ for (const sourceKind of ['local', 'local-move', 'local-keep-both', 'mdbx', 'mdb
       expect(evidence.status).toBe('passed'); expect(createHash('sha256').update(await readFile(fixture)).digest('hex')).toBe(evidence.exportSha256);
       nativeHost = await temporaryNativeHost(new URL(page.url()).host, info.outputPath('native'));
       await page.reload(); await page.getByRole('button', { name: '密码源', exact: true }).click();
-      await page.locator('m3e-list-action').filter({ hasText: '连接 MDBX2 保险库' }).click();
+      await page.getByRole('button', { name: /连接 MDBX2 保险库/ }).click();
       const connect = page.locator('.mdbx2-dialog[role="dialog"]');
       await connect.getByLabel('显示名称', { exact: true }).fill('Synthetic MDBX source');
       await chooseOption(connect.locator('m3e-select').first(), 'local');
@@ -201,7 +202,7 @@ for (const sourceKind of ['local', 'local-move', 'local-keep-both', 'mdbx', 'mdb
         sourceProviderId = opened.account.id;
       } else {
       await page.reload(); await page.getByRole('button', { name: '密码源', exact: true }).click();
-      await page.locator('m3e-list-action').filter({ hasText: '连接 KeePass' }).click();
+      await page.getByRole('button', { name: /连接 KeePass/ }).click();
       const connect = dialogContent(page, { name: /KeePass/ });
       await connect.getByLabel('显示名称', { exact: true }).fill('Synthetic KeePass source');
       await connect.getByLabel('KeePass 数据库文件', { exact: true }).setInputFiles({ name: 'synthetic.kdbx', mimeType: 'application/octet-stream', buffer: Buffer.from(bytes) });
@@ -214,8 +215,8 @@ for (const sourceKind of ['local', 'local-move', 'local-keep-both', 'mdbx', 'mdb
     }
     if (sourceKind === 'webdav') {
       await page.reload(); await page.getByRole('button', { name: '密码源', exact: true }).click();
-      await page.locator('m3e-list-action').filter({ hasText: '连接 Monica Android WebDAV' }).click();
-      const connect = page.getByRole('dialog', { name: '连接 Monica Android WebDAV', exact: true });
+      await page.getByRole('button', { name: /连接 Monica Android WebDAV/ }).click();
+      const connect = dialogContent(page, { name: '连接 Monica Android WebDAV' });
       await connect.getByLabel('显示名称', { exact: true }).fill('Synthetic WebDAV source');
       await connect.getByLabel('WebDAV 地址 *', { exact: true }).fill(`${host}/dav`);
       await connect.getByLabel('用户名', { exact: true }).fill('synthetic');

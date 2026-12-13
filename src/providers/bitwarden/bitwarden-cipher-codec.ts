@@ -1,3 +1,6 @@
+import { field as uniqueField } from './bitwarden-account-keys';
+import { encodeProjected, project } from './bitwarden-sealed';
+import { check, keyHex } from './bitwarden-cose';
 import { bitwardenRevision } from './bitwarden-revision';
 import type { CardItem, IdentityItem, LoginItem, LoginUriMatchType, LoginUriRule, PasskeyItem, ProviderReference, SecureCustomField, SecureNoteItem, TotpItem, VaultItem } from "../../core/model";
 import { hasAndroidUrlRules, readAndroidUrlRules, writeAndroidUrlRules } from '../../core/url-rules';
@@ -68,6 +71,7 @@ export async function decodeBitwardenCipher(raw: Record<string, unknown>, provid
   const cipherId = stringValue(raw, "Id", "id");
   if (!cipherId) return { items: [], warning: "Bitwarden Cipher 缺少 ID，已跳过。" };
   const key = await resolveBitwardenCipherKey(raw, vaultKey);
+  raw = (await project(raw, key)).raw;
   const type = numberValue(raw, "Type", "type");
   // Offline/imported Ciphers can lack a server revision altogether.
   const wireRevision = value(raw, "RevisionDate", "revisionDate");
@@ -304,11 +308,18 @@ export async function decodeBitwardenCipher(raw: Record<string, unknown>, provid
 }
 
 export async function resolveBitwardenCipherKey(raw: Record<string, unknown>, vaultKey: BitwardenSymmetricKey): Promise<BitwardenSymmetricKey> {
-  const keyCipher = stringValue(raw, "Key", "key");
+  const ownerId = uniqueField(raw, 'encryptedByKeyId');
+  if (ownerId != null) check(typeof ownerId === 'string' && ownerId === await keyHex(vaultKey));
+  const keyCipher = uniqueField(raw, 'key');
+  check(keyCipher == null || (typeof keyCipher === 'string' && keyCipher.length > 0));
   return reuseBitwardenCryptoKey(keyCipher ? await decryptBitwardenSymmetricKey(keyCipher, vaultKey) : vaultKey);
 }
 
 export async function encodeBitwardenCipher(item: VaultItem, encryptionKey: BitwardenSymmetricKey, preservedRaw?: Record<string, unknown>): Promise<Record<string, unknown>> {
+  return encodeProjected(encryptionKey, preservedRaw, raw => encodeBitwardenCipherFields(item, encryptionKey, raw));
+}
+
+async function encodeBitwardenCipherFields(item: VaultItem, encryptionKey: BitwardenSymmetricKey, preservedRaw?: Record<string, unknown>): Promise<Record<string, unknown>> {
   if (item.kind === 'login' && !hasAndroidUrlRules(item.customFields) && item.uriRules?.some(rule => rule.matchType === 'host'))
     item = { ...item, customFields: writeAndroidUrlRules(item.customFields, effectiveLoginUriRules(item)) };
   if (item.kind === 'login') assertWritableSshKeyData(item.sshKeyData);
@@ -477,6 +488,20 @@ export function mergeBitwardenCipherProjection(
   patch: { folderId?: string; collectionIds?: string[] } = {}
 ): Record<string, unknown> {
   const merged: Record<string, unknown> = { ...original, ...response };
+  // Some servers echo the request alongside the PascalCase response. Only
+  // collapse aliases when the echoed JSON values are identical.
+  for (const name of ['key', 'encryptedByKeyId', 'data', 'partialData', 'type', 'name', 'notes', 'fields', 'passwordHistory', 'login', 'card', 'identity', 'secureNote', 'sshKey']) {
+    const aliases = Object.keys(response).filter(k => k.toLowerCase() === name.toLowerCase());
+    const reply = aliases.length ? response[aliases[0]] : undefined;
+    if (aliases.length > 1) {
+      const wire = JSON.stringify(reply);
+      check(aliases.every(k => JSON.stringify(response[k]) === wire));
+    }
+    const prior = uniqueField(original, name);
+    if (reply === undefined && prior === undefined) continue;
+    for (const alias of Object.keys(merged)) if (alias.toLowerCase() === name.toLowerCase()) delete merged[alias];
+    merged[name] = reply === undefined ? prior : reply;
+  }
   const cipherId = stringValue(response, "Id", "id") || stringValue(original, "Id", "id");
   const hasResponseRevision = Object.prototype.hasOwnProperty.call(response, "RevisionDate") || Object.prototype.hasOwnProperty.call(response, "revisionDate");
   const revision = stringValue(response, "RevisionDate", "revisionDate");
@@ -1005,6 +1030,15 @@ export async function encodeBitwardenPasskeyCipher(
   preservedRaw?: Record<string, unknown>,
   operation: "upsert" | "delete" = "upsert"
 ): Promise<Record<string, unknown>> {
+  return encodeProjected(encryptionKey, preservedRaw, raw => encodeBitwardenPasskeyCipherFields(item, encryptionKey, raw, operation));
+}
+
+async function encodeBitwardenPasskeyCipherFields(
+  item: PasskeyItem,
+  encryptionKey: BitwardenSymmetricKey,
+  preservedRaw?: Record<string, unknown>,
+  operation: "upsert" | "delete" = "upsert"
+): Promise<Record<string, unknown>> {
   if (operation === 'upsert') assertWritableBitwardenPasskey(item);
   if (preservedRaw && numberValue(preservedRaw, "Type", "type") !== 1) throw new Error("Bitwarden Passkey 的父项目不是登录 Cipher。");
 
@@ -1409,7 +1443,7 @@ async function decryptFidoRecordFields(raw: Record<string, unknown>, key: Bitwar
 }
 
 function looksLikeCipherString(value: string): boolean {
-  return /^(?:0|2)\.[^|]+\|[^|]+(?:\|[^|]+)?$/.test(value) || /^\.[^|]+\|[^|]+$/.test(value);
+  return value.startsWith('7.') || /^(?:0|2)\.[^|]+\|[^|]+(?:\|[^|]+)?$/.test(value) || /^\.[^|]+\|[^|]+$/.test(value);
 }
 
 function stringArrayValue(raw: Record<string, unknown>, ...names: string[]): string[] | undefined {
