@@ -262,6 +262,7 @@ const formErrorMessage = computed(() => formError.value === missingLoginName ? t
 const notice = ref("");
 const webDavBusy = ref<"" | "test" | "save" | "sync" | "remove" | "logout">("");
 const activeSyncProviderId = ref("");
+let syncSequence = 0;
 const syncingAllBitwarden = ref(false);
 const diagnosticBusy = ref(false);
 const webDavError = ref("");
@@ -920,6 +921,11 @@ function clearVaultView() {
   mdbxExportAbort?.abort();
   editingCredentialFormSnapshot = "";
   vaultViewRevision++;
+  notice.value = webDavError.value = webDavBusy.value = activeSyncProviderId.value = "";
+  syncingAllBitwarden.value = false;
+  keePassBusy.value = mdbx2Busy.value = "";
+  activeKeePassProviderId.value = activeMdbx2ProviderId.value = "";
+  mdbx2HostStatuses.value = {};
   unifiedBackupIntent.value = undefined;
   vaultItems.value = [];
   archivedItems.value = [];
@@ -1183,8 +1189,10 @@ async function refreshMdbx2Statuses(accounts = providers.value) {
   const entries = await Promise.all(mdbx2Accounts.map(async (provider) => {
     const host = await vaultClient.mdbx2HostStatus(provider.id).catch(() => undefined);
     if (!host || host.availability !== "ready") return { providerId: provider.id, host };
-    const runtime = await vaultClient.mdbx2VaultStatus(provider.id).catch(() => undefined);
-    const sync = await vaultClient.mdbx2SyncStatus(provider.id).catch(() => undefined);
+    const [runtime, sync] = await Promise.all([
+      vaultClient.mdbx2VaultStatus(provider.id).catch(() => undefined),
+      vaultClient.mdbx2SyncStatus(provider.id).catch(() => undefined)
+    ]);
     return { providerId: provider.id, runtime, sync, host };
   }));
   if (revision !== vaultViewRevision || request !== mdbxRefreshRevision) return;
@@ -2285,10 +2293,12 @@ function mdbx2StateLabel(provider: ProviderAccount): string {
   const sync = mdbx2SyncFor(provider.id);
   if (provider.lastError || conflictsFor(provider.id).length || sync?.blockedStreamCount) return tr('需要处理');
   if (mdbx2HostStatuses.value[provider.id]?.availability !== "ready") return tr('数据库暂不可用');
-  if (!runtime?.available) return tr('本机副本缺失');
+  if (!runtime) return tr('数据库暂不可用');
+  if (!runtime.available) return tr('本机副本缺失');
   if (!runtime.open) return tr('已锁定');
   if (queueFor(provider.id)?.pending) return tr('待同步');
-  if (!sync?.initialized) return sync?.configured ? tr('待发布') : tr('仅本机');
+  if (!sync) return tr('需要处理');
+  if (!sync.initialized) return sync.configured ? tr('待发布') : tr('仅本机');
   if (sync.hasLocalChanges || sync.pendingSegment || sync.pendingRemoteAcknowledgement) return tr('待同步');
   return provider.lastSyncAt ? tr('已同步') : tr('已连接');
 }
@@ -2321,10 +2331,10 @@ async function exportMdbx2(provider: ProviderAccount) {
   mdbx2Busy.value = "export";
   activeMdbx2ProviderId.value = provider.id;
   const abort = new AbortController(); mdbxExportAbort = abort;
+  const revision = vaultViewRevision;
   try {
     // Flush the existing mutation queue through its normal CAS/retry path first.
     const synced = await syncProvider(provider);
-    if (!synced && !abort.signal.aborted) showNotice(webDavError.value || tr('操作失败，请重试。'));
     if (!synced || abort.signal.aborted) return;
     const exported = await readVerifiedMdbxExport(vaultClient, provider.id, abort.signal);
     if (abort.signal.aborted || lifecycle.value !== "unlocked") return;
@@ -2339,22 +2349,24 @@ async function exportMdbx2(provider: ProviderAccount) {
     if (!abort.signal.aborted) showNotice(errorMessage(error));
   } finally {
     if (mdbxExportAbort === abort) mdbxExportAbort = undefined;
-    mdbx2Busy.value = ""; activeMdbx2ProviderId.value = "";
+    if (revision === vaultViewRevision) { mdbx2Busy.value = ""; activeMdbx2ProviderId.value = ""; }
   }
 }
 
 async function lockMdbx2(provider: ProviderAccount) {
   mdbx2Busy.value = "lock";
   activeMdbx2ProviderId.value = provider.id;
+  const revision = vaultViewRevision;
   try {
     await vaultClient.lockMdbx2Vault(provider.id);
+    if (revision !== vaultViewRevision) return;
     await refreshMdbx2Statuses();
+    if (revision !== vaultViewRevision) return;
     showNotice(tr('{0} 已锁定；本机工作副本仍保持 MDBX2 加密。', { 0: provider.name }));
   } catch (error) {
-    showNotice(errorMessage(error));
+    if (revision === vaultViewRevision) showNotice(errorMessage(error));
   } finally {
-    mdbx2Busy.value = "";
-    activeMdbx2ProviderId.value = "";
+    if (revision === vaultViewRevision) { mdbx2Busy.value = ""; activeMdbx2ProviderId.value = ""; }
   }
 }
 
@@ -2415,56 +2427,75 @@ async function saveWebDav() {
   });
 }
 
+// A completed write and a subsequent view read have independent outcomes.
+// Retry only the read through the existing coalesced refresh path.
+async function refreshAfterSync(revision: number, message: string) {
+  if (revision !== vaultViewRevision) return;
+  showNotice(message);
+  try {
+    await Promise.all([refreshProviders(), refreshItems()]);
+  } catch (error) {
+    if (revision !== vaultViewRevision) return;
+    if (errorCode(error) === 'VAULT_LOCKED') return clearVaultView();
+    showNotice(`${message} ${errorMessage(error)}`);
+    liveVault?.invalidate();
+  }
+}
+
 async function syncProvider(provider: ProviderAccount, allowEmptyRemote = false): Promise<boolean> {
+  if (webDavBusy.value || (provider.kind === "bitwarden" && syncingAllBitwarden.value) || lifecycle.value !== 'unlocked') return false;
+  const revision = vaultViewRevision;
+  syncSequence++;
   activeSyncProviderId.value = provider.id;
   try {
     return await runWebDavAction("sync", async () => {
       let result: Awaited<ReturnType<typeof vaultClient.syncProvider>>;
       try {
         result = await vaultClient.syncProvider(provider.id, allowEmptyRemote);
-        if (provider.kind === "keepass") {
-          const nextErrors = { ...keePassCardErrors.value };
-          delete nextErrors[provider.id];
-          keePassCardErrors.value = nextErrors;
-        }
       } catch (error) {
-        if (provider.kind === "keepass") {
+        if (revision !== vaultViewRevision) return;
+        if (errorCode(error) === 'VAULT_LOCKED') return clearVaultView();
+        if (provider.kind === "keepass" && errorCode(error) !== 'cancelled') {
           keePassCardErrors.value = {
             ...keePassCardErrors.value,
             [provider.id]: { message: errorMessage(error), code: errorCode(error) }
           };
         }
+        liveVault?.invalidate();
         throw error;
-      } finally {
-        await refreshProviders();
       }
-      await refreshItems();
+      if (revision !== vaultViewRevision) return;
+      if (provider.kind === "keepass") delete keePassCardErrors.value[provider.id];
       const details = result.conflicts ? tr('发现 {0} 个冲突，未覆盖远端数据。', { 0: result.conflicts }) : result.warnings[0] || tr('同步完成。');
-      showNotice(details);
+      await refreshAfterSync(revision, details);
     });
   } finally {
-    activeSyncProviderId.value = "";
+    if (revision === vaultViewRevision) activeSyncProviderId.value = "";
   }
 }
 
 async function syncAllBitwarden(): Promise<void> {
-  if (syncingAllBitwarden.value || syncableBitwardenProviders.value.length < 2) return;
+  if (webDavBusy.value || syncingAllBitwarden.value || syncableBitwardenProviders.value.length < 2) return;
+  const revision = vaultViewRevision;
   syncingAllBitwarden.value = true;
   webDavError.value = "";
   try {
     const results = await vaultClient.syncAllBitwarden();
-    await Promise.all([refreshProviders(), refreshItems()]);
     const succeeded = results.filter((result) => result.ok).length;
     const failed = results.length - succeeded;
     const conflicts = results.reduce((total, result) => total + result.conflicts, 0);
     const parts = [tr('{0} 个账户已同步', { 0: succeeded })];
     if (failed) parts.push(tr('{0} 个失败', { 0: failed }));
     if (conflicts) parts.push(tr('{0} 个冲突', { 0: conflicts }));
-    showNotice(parts.join(" · "));
+    if (results.some(result => result.warnings)) parts.push(tr('需要处理'));
+    await refreshAfterSync(revision, parts.join(" · "));
   } catch (error) {
+    if (revision !== vaultViewRevision) return;
+    if (errorCode(error) === 'VAULT_LOCKED') return clearVaultView();
     showNotice(errorMessage(error));
+    liveVault?.invalidate();
   } finally {
-    syncingAllBitwarden.value = false;
+    if (revision === vaultViewRevision) syncingAllBitwarden.value = false;
   }
 }
 
@@ -2483,8 +2514,15 @@ function confirmBitwardenEmptyRemote(provider: ProviderAccount) {
 }
 
 async function cancelProviderSync(provider: ProviderAccount) {
-  const result = await vaultClient.cancelProviderSync(provider.id);
-  if (result.cancelled) showNotice(tr('正在取消 {0} 同步…', { 0: provider.name }));
+  const sequence = syncSequence;
+  const current = () => sequence === syncSequence && activeSyncProviderId.value === provider.id;
+  if (!current()) return;
+  try {
+    const result = await vaultClient.cancelProviderSync(provider.id);
+    if (result.cancelled && current()) showNotice(tr('正在取消 {0} 同步…', { 0: provider.name }));
+  } catch (error) {
+    if (current()) showNotice(errorMessage(error));
+  }
 }
 
 function resolveProviderConflict(conflict: ProviderConflictSummary, resolution: ProviderConflictResolution) {
@@ -2558,6 +2596,7 @@ function closeConfirmationDialog() {
 
 async function submitConfirmationAction() {
   const action = confirmationDialog.value;
+  const revision = vaultViewRevision;
   if (!action || confirmationBusy.value) return;
   confirmationBusy.value = true;
   confirmationError.value = "";
@@ -2586,11 +2625,11 @@ async function submitConfirmationAction() {
     } else {
       await applyWindowsHelloRevocation();
     }
-    confirmationDialog.value = null;
+    if (revision === vaultViewRevision) confirmationDialog.value = null;
   } catch (error) {
-    confirmationError.value = errorMessage(error);
+    if (revision === vaultViewRevision) confirmationError.value = errorMessage(error);
   } finally {
-    confirmationBusy.value = false;
+    if (revision === vaultViewRevision) confirmationBusy.value = false;
   }
 }
 
@@ -2675,15 +2714,18 @@ async function applyProviderRemoval(provider: ProviderAccount) {
 
 async function runWebDavAction(kind: typeof webDavBusy.value, action: () => Promise<void>): Promise<boolean> {
   webDavError.value = "";
+  const revision = vaultViewRevision;
   webDavBusy.value = kind;
   try {
     await action();
-    return true;
+    return revision === vaultViewRevision;
   } catch (error) {
+    if (revision !== vaultViewRevision) return false;
     webDavError.value = errorMessage(error);
+    if (kind === 'sync') showNotice(webDavError.value);
     return false;
   } finally {
-    webDavBusy.value = "";
+    if (revision === vaultViewRevision) webDavBusy.value = "";
   }
 }
 
@@ -2771,11 +2813,13 @@ async function connectKeePass() {
   keePassBusy.value = "open";
   activeKeePassProviderId.value = editingKeePassId.value || "new";
   keePassError.value = "";
+  const revision = vaultViewRevision;
   try {
     const [file, keyFile] = await Promise.all([
       fileAsBase64(databaseFile),
       keePassKeyFile.value ? fileAsBase64(keePassKeyFile.value) : Promise.resolve(undefined)
     ]);
+    if (revision !== vaultViewRevision) return;
     const opened = await vaultClient.openKeePass({
       providerId: editingKeePassId.value,
       name: keePassForm.name,
@@ -2785,17 +2829,19 @@ async function connectKeePass() {
       keyFile,
       isDefaultSaveTarget: keePassForm.isDefaultSaveTarget
     });
+    if (revision !== vaultViewRevision) return;
     keePassSessions.value = { ...keePassSessions.value, [opened.account.id]: opened.session };
     await refreshProviders();
+    if (revision !== vaultViewRevision) return;
     keePassBusy.value = "";
     activeKeePassProviderId.value = "";
     closeKeePassDialog();
     showNotice(tr('已解锁 {0}（{1} 个项目）；点击“立即同步”导入或写回修改。', { 0: opened.session.databaseName, 1: opened.session.itemCount }));
   } catch (error) {
+    if (revision !== vaultViewRevision) return;
     keePassError.value = errorMessage(error);
   } finally {
-    keePassBusy.value = "";
-    activeKeePassProviderId.value = "";
+    if (revision === vaultViewRevision) { keePassBusy.value = ""; activeKeePassProviderId.value = ""; }
   }
 }
 
@@ -2805,6 +2851,7 @@ async function testKeePassWebDav() {
   keePassBusy.value = "test";
   keePassError.value = "";
   keePassDialogNotice.value = "";
+  const revision = vaultViewRevision;
   try {
     const result = await vaultClient.testKeePassWebDav({
       providerId: editingKeePassId.value,
@@ -2813,13 +2860,15 @@ async function testKeePassWebDav() {
       webDavPassword: keePassForm.webDavPassword,
       remotePath: keePassForm.remotePath
     });
+    if (revision !== vaultViewRevision) return;
     keePassDialogNotice.value = result.file
       ? tr('连接成功，远端文件可读取。')
       : tr('连接成功，但远端位置没有可读取的 KDBX 文件。');
   } catch (error) {
+    if (revision !== vaultViewRevision) return;
     keePassError.value = errorMessage(error);
   } finally {
-    keePassBusy.value = "";
+    if (revision === vaultViewRevision) keePassBusy.value = "";
   }
 }
 
@@ -2833,8 +2882,10 @@ async function connectKeePassWebDav() {
   activeKeePassProviderId.value = editingKeePassId.value || "new";
   keePassError.value = "";
   keePassDialogNotice.value = "";
+  const revision = vaultViewRevision;
   try {
     const keyFile = keePassKeyFile.value ? await fileAsBase64(keePassKeyFile.value) : undefined;
+    if (revision !== vaultViewRevision) return;
     const opened = await vaultClient.openKeePassWebDav({
       providerId: editingKeePassId.value,
       name: keePassForm.name,
@@ -2846,18 +2897,20 @@ async function connectKeePassWebDav() {
       keyFile,
       isDefaultSaveTarget: keePassForm.isDefaultSaveTarget
     });
+    if (revision !== vaultViewRevision) return;
     keePassSessions.value = { ...keePassSessions.value, [opened.account.id]: opened.session };
     delete keePassCardErrors.value[opened.account.id];
     await refreshProviders();
+    if (revision !== vaultViewRevision) return;
     keePassBusy.value = "";
     activeKeePassProviderId.value = "";
     closeKeePassDialog();
     showNotice(tr('已连接 {0}；加密工作副本可在浏览器后台重启后恢复。', { 0: opened.session.databaseName }));
   } catch (error) {
+    if (revision !== vaultViewRevision) return;
     keePassError.value = errorMessage(error);
   } finally {
-    keePassBusy.value = "";
-    activeKeePassProviderId.value = "";
+    if (revision === vaultViewRevision) { keePassBusy.value = ""; activeKeePassProviderId.value = ""; }
   }
 }
 
@@ -2906,7 +2959,7 @@ function keePassRemoteErrorPresentationFor(provider: ProviderAccount): KeePassRe
 }
 
 function keePassStateLabel(provider: ProviderAccount): string {
-  if (provider.lastError || conflictsFor(provider.id).length || keePassRemoteErrorPresentationFor(provider)) return tr('需要处理');
+  if (provider.lastError || conflictsFor(provider.id).length || keePassCardErrors.value[provider.id] || keePassRemoteErrorPresentationFor(provider)) return tr('需要处理');
   if (isRemoteKeePass(provider)) {
     const status = keePassRemoteStatusFor(provider.id);
     if (!status) return tr('正在检查');
@@ -2922,7 +2975,7 @@ function keePassStateLabel(provider: ProviderAccount): string {
 }
 
 function keePassStateClass(provider: ProviderAccount): string {
-  if (provider.lastError || conflictsFor(provider.id).length || keePassRemoteErrorPresentationFor(provider) || keePassSessionFor(provider.id)?.dirty) return "state-attention";
+  if (provider.lastError || conflictsFor(provider.id).length || keePassCardErrors.value[provider.id] || keePassRemoteErrorPresentationFor(provider) || keePassSessionFor(provider.id)?.dirty) return "state-attention";
   if (isRemoteKeePass(provider)) {
     const status = keePassRemoteStatusFor(provider.id);
     if (!status || status.publicationState !== "clean") return "state-attention";
@@ -2943,41 +2996,45 @@ function keePassProtectionLabel(provider: ProviderAccount): string {
 async function exportKeePass(provider: ProviderAccount) {
   keePassBusy.value = "export";
   activeKeePassProviderId.value = provider.id;
+  const revision = vaultViewRevision;
   try {
     const exported = await vaultClient.exportKeePassFile(provider.id);
+    if (revision !== vaultViewRevision) return;
     downloadBase64File(exported.fileName, exported.file, "application/octet-stream");
     await refreshKeePassSessions();
+    if (revision !== vaultViewRevision) return;
     showNotice(isRemoteKeePass(provider)
       ? provider.config.sourceMode === 'onedrive' ? tr('KDBX 加密副本已导出；OneDrive 同步状态保持不变。') : tr('KDBX 加密副本已导出；WebDAV 发布状态保持不变。')
       : tr('KDBX 已导出。请确认下载完成后手动覆盖原文件；浏览器不会直接改写所选文件。'));
   } catch (error) {
-    showNotice(errorMessage(error));
+    if (revision === vaultViewRevision) showNotice(errorMessage(error));
   } finally {
-    keePassBusy.value = "";
-    activeKeePassProviderId.value = "";
+    if (revision === vaultViewRevision) { keePassBusy.value = ""; activeKeePassProviderId.value = ""; }
   }
 }
 
 async function lockKeePass(provider: ProviderAccount) {
+  const revision = vaultViewRevision;
   const session = keePassSessionFor(provider.id);
   if (!isRemoteKeePass(provider) && !hasLocalKeePassWorkingCopy(provider.config) && session?.dirty && !window.confirm(tr('此 KeePass 数据库还有未导出的修改。锁定后这些内存修改会丢失，仍要继续吗？'))) return;
   keePassBusy.value = "lock";
   activeKeePassProviderId.value = provider.id;
   try {
     await vaultClient.lockKeePass(provider.id);
+    if (revision !== vaultViewRevision) return;
     const next = { ...keePassSessions.value };
     delete next[provider.id];
     keePassSessions.value = next;
-    if (isRemoteKeePass(provider)) await refreshKeePassSessions();
+    await refreshKeePassSessions();
+    if (revision !== vaultViewRevision) return;
     if (keePassHistoryProviders.value.some((candidate) => candidate.id === provider.id)) closeKeePassHistory();
     showNotice(isRemoteKeePass(provider)
       ? tr('{0} 已锁定；解锁对象已清除，加密工作副本仍可恢复。', { 0: provider.name })
       : tr('{0} 已锁定；密码、密钥文件和解锁后的数据库对象均已从后台会话中清除。', { 0: provider.name }));
   } catch (error) {
-    showNotice(errorMessage(error));
+    if (revision === vaultViewRevision) showNotice(errorMessage(error));
   } finally {
-    keePassBusy.value = "";
-    activeKeePassProviderId.value = "";
+    if (revision === vaultViewRevision) { keePassBusy.value = ""; activeKeePassProviderId.value = ""; }
   }
 }
 
@@ -2987,19 +3044,22 @@ async function restoreKeePassRemoteSession(provider: ProviderAccount) {
   const nextErrors = { ...keePassCardErrors.value };
   delete nextErrors[provider.id];
   keePassCardErrors.value = nextErrors;
+  const revision = vaultViewRevision;
   try {
     const session = await vaultClient.restoreKeePassRemote(provider.id);
+    if (revision !== vaultViewRevision) return;
     keePassSessions.value = { ...keePassSessions.value, [provider.id]: session };
     await refreshProviders();
+    if (revision !== vaultViewRevision) return;
     showNotice(tr('{0} 已从本机加密工作副本恢复，无需重新下载 WebDAV 文件。', { 0: provider.name }));
   } catch (error) {
+    if (revision !== vaultViewRevision) return;
     keePassCardErrors.value = {
       ...keePassCardErrors.value,
       [provider.id]: { message: errorMessage(error), code: errorCode(error) }
     };
   } finally {
-    keePassBusy.value = "";
-    activeKeePassProviderId.value = "";
+    if (revision === vaultViewRevision) { keePassBusy.value = ""; activeKeePassProviderId.value = ""; }
   }
 }
 
@@ -3417,7 +3477,7 @@ function errorCode(error: unknown): string | undefined {
           <div v-if="activeSection !== 'settings'" class="appbar-trailing">
             <m3e-search-bar v-if="searchableSection" class="appbar-search" clearable :clear-label="tr('清除搜索')" @clear="query = ''"><m3e-icon slot="leading" name="search"></m3e-icon><input slot="input" v-model="query" type="search" autocomplete="off" :spellcheck="false" :aria-label="tr('搜索密码库')" :placeholder="tr('搜索')" /></m3e-search-bar>
             <div class="appbar-actions">
-              <m3e-button v-if="activeSection === 'providers' && syncableBitwardenProviders.length > 1" variant="tonal" :disabled="syncingAllBitwarden || Boolean(activeSyncProviderId)" @click="syncAllBitwarden"><m3e-icon slot="icon" name="sync"></m3e-icon>{{ syncingAllBitwarden ? tr('正在同步') : tr('同步全部') }}</m3e-button>
+              <m3e-button v-if="activeSection === 'providers' && syncableBitwardenProviders.length > 1" variant="tonal" :disabled="syncingAllBitwarden || Boolean(webDavBusy)" @click="syncAllBitwarden"><m3e-icon slot="icon" name="sync"></m3e-icon>{{ syncingAllBitwarden ? tr('正在同步') : tr('同步全部') }}</m3e-button>
               <m3e-button v-if="filterableSection" class="appbar-filter" variant="tonal" :title="managerFilterSummary || tr('筛选')" :aria-label="tr('筛选')" @click="filterDialogOpen = true"><m3e-icon slot="icon" name="tune"></m3e-icon><span class="appbar-action-label">{{ tr('筛选') }}</span><span v-if="hasActiveManagerFilter" class="filter-count">{{ (databaseSourceFilter !== 'all' ? 1 : 0) + (folderFilter !== 'all' ? 1 : 0) + activeQuickFilters.length + (kindFilter ? 1 : 0) }}</span></m3e-button>
               <m3e-button v-if="activeSection === 'passkeys'" variant="filled" @click="passkeyGuideOpen = true"><m3e-icon slot="icon" name="help" />{{ tr('如何添加通行密钥') }}</m3e-button>
               <CreateSplitButton v-else-if="filterableSection" :context="activeSection" :current-type="currentCreateType" :label="createButtonLabel" @primary="selectCreateType(currentCreateType ?? 'PASSWORD')" @browse="openCreateDialog" @select="selectCreateType" />
@@ -3511,16 +3571,16 @@ function errorCode(error: unknown): string | undefined {
               <span class="state" :class="mdbx2StateClass(provider)">{{ mdbx2StateLabel(provider) }}</span></div>
               <p v-if="provider.lastError" class="form-error">{{ provider.lastError }}</p>
               <div class="mdbx2-card-facts" :aria-label="tr('MDBX2 状态摘要')">
-                <span><strong>{{ mdbx2RuntimeFor(provider.id)?.open ? tr('已解锁') : tr('已锁定') }}</strong><small>{{ tr('本机副本') }}</small></span>
+                <span><strong>{{ !mdbx2RuntimeFor(provider.id) ? '—' : mdbx2RuntimeFor(provider.id)?.open ? tr('已解锁') : tr('已锁定') }}</strong><small>{{ tr('本机副本') }}</small></span>
                 <span><strong>Schema {{ String(provider.config.schemaVersion ?? '—') }}</strong><small>MDBX-2</small></span>
-                <span><strong>{{ mdbx2SyncFor(provider.id)?.remoteStreamCount || 0 }}</strong><small>{{ tr('远端 stream') }}</small></span>
-                <span><strong>{{ mdbx2SyncFor(provider.id)?.blockedStreamCount || 0 }}</strong><small>{{ tr('受阻 stream') }}</small></span>
+                <span><strong>{{ mdbx2SyncFor(provider.id)?.remoteStreamCount ?? '—' }}</strong><small>{{ tr('远端 stream') }}</small></span>
+                <span><strong>{{ mdbx2SyncFor(provider.id)?.blockedStreamCount ?? '—' }}</strong><small>{{ tr('受阻 stream') }}</small></span>
               </div>
               <p v-if="mdbx2SyncFor(provider.id)?.hasLocalChanges" class="supporting">{{ tr('本机存在尚未发布的 Commit 或 state delta。') }}</p>
               <p v-if="queueFor(provider.id)?.pending" class="supporting">{{ tr('同步队列：{0} 项', { 0: queueFor(provider.id)?.pending ?? 0 }) }}</p>
               <div v-if="mdbx2SyncFor(provider.id)?.blockedStreamCount" class="provider-conflict"><strong>{{ tr('远端 stream 已受阻') }}</strong><p>{{ tr('检测到序号缺口、摘要碰撞、缺失父 Commit 或 Blob 未完成。同步不会跳过该位置，也不会静默覆盖。') }}</p></div>
               <div v-for="conflict in conflictsFor(provider.id)" :key="conflict.id" class="provider-conflict"><strong>{{ conflictTitle(conflict) }}</strong><p>{{ tr(conflict.reason) }}</p><small><time :datetime="conflict.detectedAt">{{ new Date(conflict.detectedAt).toLocaleString(locale) }}</time></small><NativeRecoveryActions v-if="conflict.nativeReview" :conflict="conflict" :busy="Boolean(webDavBusy)" @inspect="inspectNativeDraft(conflict)" @resolve="resolveProviderConflict(conflict, $event)" /><div v-else-if="conflict.local || conflict.remote" class="conflict-actions"><m3e-button v-if="conflict.local" variant="tonal" :disabled="Boolean(webDavBusy)" @click="resolveProviderConflict(conflict, 'keep-local')">{{ tr('保留浏览器版本') }}</m3e-button><m3e-button variant="text" :disabled="Boolean(webDavBusy)" @click="resolveProviderConflict(conflict, 'use-remote')">{{ conflict.remote ? tr('采用 MDBX2 版本') : tr('接受远端删除') }}</m3e-button></div></div>
-              <p class="supporting">{{ provider.lastSyncAt ? tr('上次同步：{0}', { 0: new Date(provider.lastSyncAt).toLocaleString(locale) }) : mdbx2SyncFor(provider.id)?.initialized ? tr('增量同步已注册，尚未执行首次同步。') : tr('尚未发布或注册 WebDAV bootstrap。') }}</p>
+              <p v-if="provider.lastSyncAt || mdbx2SyncFor(provider.id)" class="supporting">{{ provider.lastSyncAt ? tr('上次同步：{0}', { 0: new Date(provider.lastSyncAt).toLocaleString(locale) }) : mdbx2SyncFor(provider.id)?.initialized ? tr('增量同步已注册，尚未执行首次同步。') : tr('尚未发布或注册 WebDAV bootstrap。') }}</p>
               <div class="source-actions">
                 <m3e-button v-if="activeSyncProviderId === provider.id" variant="text" @click="cancelProviderSync(provider)"><m3e-icon slot="icon" name="cancel"></m3e-icon>{{ tr('取消同步') }}</m3e-button>
                 <m3e-button v-else-if="mdbx2CanSync(provider)" variant="filled" :disabled="Boolean(webDavBusy) || Boolean(mdbx2Busy)" @click="syncProvider(provider)"><m3e-icon slot="icon" name="sync"></m3e-icon>{{ queueFor(provider.id)?.failed ? tr('重试同步') : tr('立即同步') }}</m3e-button>
@@ -3603,7 +3663,7 @@ function errorCode(error: unknown): string | undefined {
               :queue="queueFor(provider.id)"
               :conflicts="conflictsFor(provider.id)"
               :active-sync="activeSyncProviderId === provider.id"
-              :busy="Boolean(webDavBusy)"
+              :busy="Boolean(webDavBusy) || syncingAllBitwarden"
               @sync="syncProvider"
               @cancel="cancelProviderSync"
               @empty-remote="confirmBitwardenEmptyRemote"

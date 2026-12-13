@@ -53,7 +53,8 @@ test('production UI creates and reopens MDBX in the browser without an installed
     await page.getByRole('button', { name: '密码源', exact: true }).click();
     await page.getByRole('button', { name: /^连接 MDBX2 保险库/ }).click();
     let dialog = page.locator('.mdbx2-dialog[role="dialog"]');
-    await expect(dialog.getByText('已内置，无需安装组件。数据保存在此浏览器。', { exact: true })).toBeVisible();
+    await expect(dialog.getByRole('heading', { name: '新建 MDBX 数据库' })).toBeVisible();
+    await expect(dialog.getByRole('button', { name: '创建数据库', exact: true })).toBeEnabled();
     await dialog.getByLabel('显示名称', { exact: true }).fill('内置 MDBX 验收');
     await dialog.getByLabel('数据库密码', { exact: true }).fill(password);
     await dialog.getByLabel('确认数据库密码', { exact: true }).fill(password);

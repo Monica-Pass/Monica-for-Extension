@@ -186,6 +186,9 @@ export function createProviderSyncRuntime(dependencies: ProviderSyncDependencies
       }
       await recordProviderDiagnosticIfUnlocked(diagnostic);
       publishVaultChanged();
+      if (diagnostic.outcome === "cancelled") {
+        throw new ProviderTransportError("cancelled", "同步已取消。", { operation: "sync", attempts: diagnostic.attempts ?? 1, retryable: false });
+      }
       if (remoteFailure && remoteFailure.code !== "unknown") throw error;
       throw Object.assign(new Error(diagnostic.message), {
         retryable: diagnostic.retryable,

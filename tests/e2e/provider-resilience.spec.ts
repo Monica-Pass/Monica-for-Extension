@@ -25,6 +25,67 @@ async function launchExtension(testInfo: TestInfo): Promise<{ context: BrowserCo
   return { context, extensionId, manager };
 }
 
+test('manual sync keeps its outcome across refresh errors and revokes late results on lock', async ({}, testInfo) => {
+  const { context, manager } = await launchExtension(testInfo);
+  try {
+    await manager.evaluate(() => {
+      const send = chrome.runtime.sendMessage.bind(chrome.runtime);
+      const state = { writes: 0, reads: 0, release: () => {} };
+      (window as any).syncTest = state;
+      chrome.runtime.sendMessage = (async (request: { type: string }) => {
+        if (request.type === 'PROVIDER_LIST') {
+          if (state.writes === 1 && ++state.reads === 1) return { ok: false, error: 'Synthetic refresh failure' };
+          return { ok: true, data: [
+            { id: 'mock-sync', kind: 'monica-webdav', name: 'Synthetic source', enabled: true, config: {} },
+            { id: 'mock-mdbx', kind: 'mdbx2', name: 'Synthetic MDBX', enabled: true, config: {} }
+          ] };
+        }
+        if (request.type === 'MDBX2_HOST_STATUS') return { ok: true, data: { availability: 'ready' } };
+        if (['MDBX2_VAULT_STATUS', 'MDBX2_SYNC_STATUS'].includes(request.type)) return { ok: false, error: 'Unavailable' };
+        if (request.type === 'PROVIDER_SYNC') {
+          state.writes++;
+          if (state.writes === 2) return { ok: false, error: 'Synthetic sync failure' };
+          if (state.writes === 3) {
+            await new Promise<void>(resolve => { state.release = resolve; });
+            return { ok: true, data: { conflicts: 0, warnings: ['Previous session result'] } };
+          }
+          return { ok: true, data: { conflicts: 0, warnings: ['Synthetic sync confirmed'] } };
+        }
+        return send(request);
+      }) as typeof chrome.runtime.sendMessage;
+    });
+    await manager.getByRole('button', { name: '密码源', exact: true }).click();
+    const mdbx = manager.locator('[data-home-provider-id="mock-mdbx"]');
+    await expect(mdbx).toContainText('数据库暂不可用');
+    await expect(mdbx).not.toContainText('本机副本缺失');
+    const sync = manager.locator('[data-home-provider-id="mock-sync"]').getByRole('button', { name: '立即同步' });
+    await sync.click();
+    await expect(manager.locator('.sr-status')).toContainText('Synthetic sync confirmed');
+    await expect.poll(() => manager.evaluate(() => (window as any).syncTest.reads)).toBeGreaterThan(1);
+    expect(await manager.evaluate(() => (window as any).syncTest.writes)).toBe(1);
+    await sync.click();
+    await expect(manager.locator('.sr-status')).toContainText('Synthetic sync failure');
+    await sync.click();
+    await expect(manager.getByRole('button', { name: '取消同步' })).toBeVisible();
+    expect(await manager.evaluate(() => chrome.runtime.sendMessage({ type: 'VAULT_LOCK' }))).toMatchObject({ ok: true });
+    await expect(manager.locator('.shell')).toHaveCount(0);
+    await expect(manager.locator('body')).not.toContainText('Synthetic sync confirmed');
+    await manager.getByLabel('主密码', { exact: true }).fill('provider resilience e2e password');
+    await manager.getByRole('button', { name: '解锁', exact: true }).click();
+    await manager.getByRole('button', { name: '密码源', exact: true }).click();
+    await expect(sync).toBeEnabled();
+    await sync.click();
+    await expect(manager.locator('.sr-status')).toContainText('Synthetic sync confirmed');
+    await manager.evaluate(async () => {
+      (window as any).syncTest.release();
+      await new Promise(requestAnimationFrame);
+    });
+    await expect(manager.locator('.sr-status')).toContainText('Synthetic sync confirmed');
+    await expect(manager.locator('body')).not.toContainText('Previous session result');
+    expect(await manager.evaluate(() => (window as any).syncTest.writes)).toBe(4);
+  } finally { await context.close(); }
+});
+
 test("WebDAV conflicts resolve explicitly, sync cancels promptly, and exported diagnostics stay redacted", async ({}, testInfo) => {
   let context: BrowserContext | undefined;
   let remotePassword = "initial-remote-secret";
