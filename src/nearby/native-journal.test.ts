@@ -169,6 +169,8 @@ describe('native nearby encrypted intent recovery', () => {
     await expect(f.service.stageNearbyNativeIntent(other, f.preferences.epoch, f.sessionId, () => {})).rejects.toThrow();
     const local = (await f.service.readState()).providers.find(p => p.kind === 'local')!;
     await expect(f.service.updateNearbyPreferences({ kind: 'source', providerId: local.id }, f.preferences.epoch, f.sessionId)).rejects.toThrow('recovery-required');
+    await expect(f.service.updateNearbyPreferences({ kind: 'preferences', categories: ['notes'] }, f.preferences.epoch, f.sessionId)).rejects.toThrow('selection-recovery');
+    expect((await f.service.nearbySessionPreferences(f.sessionId)).categories).toBeUndefined();
     expect((await f.service.readNearbyNativeJournal(f.sessionId))?.intent).toEqual(f.intent);
   });
   it('only discards the intent on a proven stale rejection; it records no acknowledgement', async () => {

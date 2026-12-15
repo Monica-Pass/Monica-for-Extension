@@ -14,6 +14,9 @@ export function nearbyErrorMessage(code: string): NearbyMessage {
       return { message: tr('本机助手未授权当前 Monica 扩展。'), hint: tr('请重新运行本机助手安装脚本，以登记当前扩展 ID。') };
     case 'native-host-disconnected': case 'closed':
       return { message: tr('与本机助手的连接已断开。'), hint: tr('请重试；如果持续出现，请重新安装或更新本机助手。') };
+    case 'empty-selection': return { message: tr('请至少选择一个项目类别。'), hint: '' };
+    case 'selection-pending': return { message: tr('上次未完成的接收包含未选类别。请恢复原选择后单独审阅。'), hint: '' };
+    case 'selection-linked': return { message: tr('所选项目关联了范围外的项目。请同时勾选关联类别，或取消选择该项目类别后重试。') };
     case 'host-update-required': case 'native-host-incompatible':
       return { message: tr('本机助手版本过旧，不支持附近设备同步。'), hint: tr('请更新本机助手后重试。') };
     case 'vault-locked': case 'session-closed': case 'session-expired': case 'session-changed': case 'stale-session':

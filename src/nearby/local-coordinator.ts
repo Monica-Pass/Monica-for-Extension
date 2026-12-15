@@ -1,3 +1,4 @@
+import { selectedWireTypes } from '../core/transfer-categories';
 import { localNearbySource, type NearbySourceAdapter, type NearbySourceSnapshot } from './source-adapter';
 import type { NearbyAcknowledgement } from './native-journal';
 import { nearbyReceiveRecordProof, type NearbyReceiveState } from './receive-state';
@@ -282,6 +283,8 @@ export class NearbyLocalCoordinator {
       if (!this.replica) this.replica = token((await this.call('replica_open', {
         storage_id: this.preferences!.replicaStorageId, device_id: this.preferences!.deviceId, key: this.preferences!.replicaKey
       })).handle);
+      const types = this.selectedTypes();
+      if (types && !this.transport!.supportsContentSelection) failure('host-update-required');
       await this.source!.recover(); await this.guard();
       let pending = await collectNearbyPending(this.transport!, this.replica, this.abort.signal, this.source!.scope);
       let consent = await this.store.nearbyReceiveState(this.sessionId!, undefined, this.transactionGuard());
@@ -312,6 +315,7 @@ export class NearbyLocalCoordinator {
         } else if (consent.applied.length !== consent.count || consent.phase !== 'approved') failure('review-stale');
         await this.saveReceiveState();
       }
+      this.checkPendingScope(pending);
       this.view.recoveryOnly = pending.length > 0;
       if (pending.length || this.preferences!.mode === 'receive_only') {
         this.sourceHash = await this.source!.snapshotHash();
@@ -319,11 +323,12 @@ export class NearbyLocalCoordinator {
         this.snapshot = token(empty.handle); this.revision = string(empty.revision); this.view.phase = 'ready';
       } else {
         const source = await this.source!.capture(); this.sourceHash = source.sourceHash;
-        source.records = await this.prepareScanRecords(source);
-        const review = await this.consent.review(source.records.map(row => ({ localId: row.local_id, deleted: row.deleted, data: row.data as NearbyWireData })),
+        const scanned = await this.prepareScanRecords(source);
+        const reviewRows = types ? source.records.filter(row => !row.deleted && row.data.trashed !== true && types.includes(String(row.data.entry_type))) : scanned;
+        const review = await this.consent.review(reviewRows.map(row => ({ localId: row.local_id, deleted: row.deleted, data: row.data as NearbyWireData })),
           [peerId], `${this.sessionId}:${this.preferences!.epoch}:${source.sourceHash}:${this.view.operationId}`);
         await this.guard(true);
-        await this.scan(source);
+        await this.scan(source, scanned);
         this.view.phase = review || this.view.deletionReview ? 'review' : 'ready'; this.view.review = review;
       }
       return this.status();
@@ -384,20 +389,38 @@ export class NearbyLocalCoordinator {
     await this.applyScan(source.records);
     return source;
   }
-  private async captureNativeBindings(): Promise<NearbySourceSnapshot> {
+  private async captureCurrentSource(): Promise<NearbySourceSnapshot> {
     await this.guard(true);
     const source = await this.source!.capture();
     if (source.sourceHash !== this.sourceHash) failure('source-changed');
     return source;
   }
-  private async scan(source: NearbySourceSnapshot): Promise<void> {
-    await this.applyScan(source.records);
+  private async scan(source: NearbySourceSnapshot, scanned: NearbySourceSnapshot['records']): Promise<void> {
+    await this.applyScan(scanned);
     const count = await this.exportSource(source, this.preferences!.incrementalOnly ? 'omit' : undefined);
     if (count > 0 && this.preferences!.incrementalOnly) this.view.deletionReview = { id: crypto.randomUUID(), count };
   }
+  private selectedTypes(): string[] | undefined {
+    const types = selectedWireTypes(this.preferences!.categories);
+    if (types && !types.length) failure('empty-selection');
+    return types;
+  }
+  private scopeParams(): { entry_types?: string[] } {
+    const types = this.selectedTypes();
+    return types ? { entry_types: types } : {};
+  }
+  private checkPendingScope(pending: readonly NearbyIncomingRecord[]) {
+    const types = this.selectedTypes();
+    if (types && pending.some(row => {
+      const data = wireObject(parseLosslessJson(row.dataJson));
+      return row.deleted || data.trashed === true || !types.includes(String(data.entry_type));
+    })) failure('selection-pending');
+  }
   private async exportSource(source: NearbySourceSnapshot, policy?: 'omit' | 'include'): Promise<number> {
     let exported: Record<string, unknown>;
-    try { exported = await this.call('replica_export', { handle: this.replica, ...(policy ? { deletion_policy: policy } : {}) }); }
+    const types = this.selectedTypes();
+    const scope = types ? { entry_types: types, live_local_ids: source.records.filter(row => !row.deleted && row.data.trashed !== true && types.includes(String(row.data.entry_type))).map(row => row.local_id) } : {};
+    try { exported = await this.call('replica_export', { handle: this.replica, ...scope, ...(policy ? { deletion_policy: policy } : {}) }); }
     catch (error) {
       if (policy && nearbyErrorCode(error) === 'nearby-invalid-request') failure('host-update-required');
       throw error;
@@ -464,6 +487,7 @@ export class NearbyLocalCoordinator {
     let records = await collectNearbyPending(this.transport!, this.replica!, this.abort.signal, this.source!.scope);
     // Review and adopt retained pending BEFORE merging a new peer snapshot. A
     // newer record must not silently replace previously cancelled staging.
+    this.checkPendingScope(records);
     const mergeAfter = records.length > 0;
     if (previous?.records.length) {
       const proofs = new Map((await Promise.all(records.map(nearbyReceiveRecordProof))).map(row => [row.id, row.digest]));
@@ -479,10 +503,11 @@ export class NearbyLocalCoordinator {
     await this.saveReceiveState(marker);
     // Stage into the encrypted transport replica, never the application vault.
     // Pending records survive cancellation and must be reviewed again on retry.
-    if (!mergeAfter) await this.call('replica_merge', { handle: this.replica, session: this.transfer,
+    if (!mergeAfter) await this.call('replica_merge', { handle: this.replica, session: this.transfer, ...this.scopeParams(),
       ...(this.transport?.supportsIncrementalSync ? { deletion_policy: policy, ...(revision ? { review_revision: revision } : {}) } : {}) });
     records = await collectNearbyPending(this.transport!, this.replica!, this.abort.signal, this.source!.scope);
     await this.guard(true);
+    this.checkPendingScope(records);
     if (!records.length) {
       if (previous?.records.length || marker.records.length) failure('review-stale');
       await this.saveReceiveState();
@@ -552,7 +577,7 @@ export class NearbyLocalCoordinator {
           // Applying retained rows changes replica bindings. Re-evaluate the
           // current immutable transfer against that new revision; new deletions
           // still require their own explicit decision.
-          const preview = await this.call('replica_merge_preview', { handle: this.replica, session: this.transfer });
+          const preview = await this.call('replica_merge_preview', { handle: this.replica, session: this.transfer, ...this.scopeParams() });
           const count = Number(wireInteger(preview.deletions, 100_000n));
           revision = string(preview.review_revision, 64);
           if (!/^[a-f0-9]{64}$/.test(revision)) failure('invalid-response');
@@ -669,7 +694,7 @@ export class NearbyLocalCoordinator {
         if (!this.enrolling && remote.receive_content) {
           let revision: string | undefined;
           if (this.transport?.supportsIncrementalSync) {
-            const preview = await this.call('replica_merge_preview', { handle: this.replica, session: this.transfer });
+            const preview = await this.call('replica_merge_preview', { handle: this.replica, session: this.transfer, ...this.scopeParams() });
             const count = Number(wireInteger(preview.deletions, 100_000n));
             revision = string(preview.review_revision, 64);
             if (!/^[a-f0-9]{64}$/.test(revision)) failure('invalid-response');
@@ -735,8 +760,22 @@ export class NearbyLocalCoordinator {
     let rounds = 0;
     do {
     if (++rounds > 20_000) failure('pending-adoption-limit');
-    const nativeSnapshot = this.source!.native ? await this.captureNativeBindings() : undefined;
+    const nativeSnapshot = this.source!.native ? await this.captureCurrentSource() : undefined;
     const pending = await collectNearbyPending(this.transport!, this.replica!, this.abort.signal, this.source!.scope);
+    this.checkPendingScope(pending);
+    const types = this.selectedTypes();
+    if (types && pending.length) {
+      // An incoming row can keep the same identity while changing its type.
+      // Check both ends of a binding before replacing any application item.
+      const source = nativeSnapshot ?? await this.captureCurrentSource();
+      const byLocal = new Map(source.records.map(row => [row.local_id, row]));
+      const byGlobal = new Map(source.records.map(row => [row.global_id, row]));
+      for (const row of pending) {
+        const targets = [byGlobal.get(row.id), row.localId && byLocal.get(row.localId)];
+        if (targets.some(target => target && (target.deleted || target.data.trashed === true ||
+          !types.includes(String(target.data.entry_type))))) failure('selection-pending');
+      }
+    }
     if (reviewedById && pending.some(row => {
       const approved = reviewedById.get(row.id);
       return !approved || approved.dataJson !== row.dataJson || approved.clockJson !== row.clockJson ||

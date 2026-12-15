@@ -3,6 +3,7 @@ import { strToU8, zipSync } from 'fflate';
 import { createLoginItem, type TotpItem, type VaultItem } from '../core/model';
 import { createTransferExport, independentItems, previewImport, MAX_IMPORT_BYTES, type ExportFormat } from './file-transfer';
 import { generateOtpWithParameters } from '../core/totp';
+import { selectedFileItems } from '../core/transfer-categories';
 import { getAndroidBackupEncryptionFormat } from '../providers/webdav/android-backup-crypto';
 
 const login = { ...createLoginItem({ title: '迁移登录', username: '  用户@example.invalid  ', password: '  pass,"word\r\n🔑  ',
@@ -13,6 +14,14 @@ const note: VaultItem = { id: 'synthetic-note', kind: 'secure-note', title: '笔
 const input = (text: unknown, name = 'test.json') => ({ name, bytes: strToU8(typeof text === 'string' ? text : JSON.stringify(text)) });
 
 describe('manual file migration', () => {
+  it('keeps embedded fields and links among chosen file copies without importing an excluded linked item', () => {
+    const copies = independentItems([{...login, boundTotpItemId:totp.id, boundNoteEntryId:note.id},totp,note]);
+    const selected = selectedFileItems(copies, ['logins','otp']);
+    expect(selected.map(item=>item.kind)).toEqual(['login','totp']);
+    expect(selected[0]).toMatchObject({notes:login.notes,totpSecret:login.totpSecret,boundTotpItemId:selected[1].id});
+    expect(selected[0]).not.toHaveProperty('boundNoteEntryId');
+    expect(copies[0]).toMatchObject({boundNoteEntryId:copies[2].id});
+  });
   it.each(['auto', 'zip'] as const)('imports a V2 encrypted ZIP using %s detection and preserves sensitive values', async format => {
     const password = '  中文🔑e\u0301 backup  ';
     const output = await createTransferExport([login, note, totp], 'zip', password, 'v2');

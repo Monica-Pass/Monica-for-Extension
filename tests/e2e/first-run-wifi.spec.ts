@@ -4,6 +4,7 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { launchEdgeContext } from './fixtures/edge';
 import { temporaryNativeHost } from './fixtures/native-host';
 import { createLoginItem } from '../../src/core/model';
+import { normalizeImportedVaultItem } from '../../src/manager/import-items';
 
 const password = 'Synthetic first Wi-Fi password';
 let cleanupAfterTest: (() => Promise<void>) | undefined;
@@ -85,7 +86,7 @@ test('first Wi-Fi import preserves protection and drafts when the helper is abse
   } finally { await context.close(); }
 });
 
-for (const interruption of ['none', 'cancel-reload', 'cancel-send', 'cancel-cold-send', 'empty', 'saved-before-ack'] as const) test(`first Wi-Fi screen pairs and durably receives synthetic data through the real helper (${interruption})`, async ({}, info) => {
+for (const interruption of ['none', 'selected-types', 'cancel-reload', 'cancel-send', 'cancel-cold-send', 'empty', 'saved-before-ack'] as const) test(`first Wi-Fi screen pairs and durably receives synthetic data through the real helper (${interruption})`, async ({}, info) => {
   test.setTimeout(150_000);
   const extension = path.resolve('dist'), run = info.outputPath('isolated');
   const contexts: Awaited<ReturnType<typeof launchEdgeContext>>[] = [];
@@ -129,10 +130,23 @@ for (const interruption of ['none', 'cancel-reload', 'cancel-send', 'cancel-cold
     const sender = await open('sender');
     await send(sender, { type: 'VAULT_SETUP', masterPassword: password });
     const item = createLoginItem({ title: 'Synthetic Wi-Fi import', username: 'alice', password: 'synthetic received password' });
-    if (interruption !== 'empty') await send(sender, { type: 'VAULT_IMPORT_ITEMS', items: [item] });
+    const selected = interruption === 'selected-types';
+    const privateItems = selected ? [
+      normalizeImportedVaultItem({ title: 'Private note', kind: 'secure-note', content: 'Not saved by receiver' })!,
+      normalizeImportedVaultItem({ title: 'Private card', kind: 'card', cardNumber: '4111111111111111' })!
+    ] : [];
+    if (interruption !== 'empty') await send(sender, { type: 'VAULT_IMPORT_ITEMS', items: [item, ...privateItems] });
     await sender.reload();
     await sender.getByRole('button', { name: '设置与备份', exact: true }).first().click();
     await sender.locator('[data-settings-entry="wifi-sync"]').click();
+    if (selected) {
+      for (const page of [sender, receiver]) await page.locator('[data-nearby-preferences] [slot="header"]').click();
+      await sender.locator('[data-transfer-category="wallet"]').uncheck();
+      await receiver.locator('[data-transfer-category="notes"]').uncheck();
+      await expect(sender.locator('[data-transfer-category="wallet"]')).not.toBeChecked();
+      await expect(receiver.locator('[data-transfer-category="notes"]')).not.toBeChecked();
+      await receiver.getByRole('group',{name:'选择保存到扩展的项目类别'}).screenshot({path:info.outputPath('selected-receive.png')});
+    }
     await receiver.getByRole('button', { name: '显示本机邀请', exact: true }).click();
     const invitation = receiver.locator('.nearby-settings textarea[readonly]');
     await expect(invitation).toHaveValue(/^monica-lan:2:/);
@@ -213,7 +227,7 @@ for (const interruption of ['none', 'cancel-reload', 'cancel-send', 'cancel-cold
     expect(before[0]).toMatchObject({ username: item.username, password: item.password });
     await receiver.reload();
     expect(await send(receiver, { type: 'VAULT_LIST_ITEMS' })).toEqual(before);
-    expect(await send(sender, { type: 'VAULT_LIST_ITEMS' })).toHaveLength(1);
+    expect(await send(sender, { type: 'VAULT_LIST_ITEMS' })).toHaveLength(selected ? 3 : 1);
     // Only-send recovery was verified above. Sending back to the original sender
     // is a different operation and is covered by ordinary Nearby suites.
     if (interruption === 'cancel-send' || interruption === 'cancel-cold-send') return;
@@ -224,5 +238,18 @@ for (const interruption of ['none', 'cancel-reload', 'cancel-send', 'cancel-cold
     await expect(receiver.locator('[data-nearby-receive-review]')).toHaveCount(0);
     expect(await send(receiver, { type: 'VAULT_LIST_ITEMS' })).toEqual(before);
     await receiver.screenshot({ path: info.outputPath('first-wifi-received.png'), fullPage: true });
+    if (selected) {
+      // Allow notes on the receiver only. No source edit or re-pairing should
+      // be needed; the sender still excludes its card.
+      for (const page of [receiver, sender]) await page.locator('.nearby-result-dialog').getByRole('button', { name: '知道了', exact:true }).click();
+      await receiver.locator('[data-nearby-preferences] [slot="header"]').click();
+      await expect(receiver.locator('[data-transfer-category="notes"]')).not.toBeChecked();
+      await receiver.locator('[data-transfer-category="notes"]').check();
+      await Promise.all([receiver, sender].map(page => page.locator('.peer-row').getByRole('button', { name:'同步', exact:true }).click()));
+      const review = receiver.locator('[data-nearby-receive-review]');
+      await review.getByRole('button', {name:'确认接收', exact:true}).click({timeout:40_000});
+      await expect.poll(async () => (await send(receiver, {type:'VAULT_LIST_ITEMS'})).map((row:{title:string})=>row.title).sort()).toEqual(['Private note',item.title].sort());
+      expect(await send(sender, {type:'VAULT_LIST_ITEMS'})).toHaveLength(3);
+    }
   } finally { await cleanup(); }
 });

@@ -1,3 +1,4 @@
+import { validCategories, type TransferCategory } from '../core/transfer-categories';
 import { jsonNumber, jsonScalarText } from '../core/lossless-json';
 import type { ProviderAccount } from '../core/model';
 import { bytesToBase64 } from '../security/encoding';
@@ -18,17 +19,18 @@ export interface NearbyPreferences {
   enabled: boolean; mode: NearbySyncMode; intervalSeconds: number;
   /** Local deletions are never sent while this is on (the default). */
   incrementalOnly: boolean;
+  categories?: TransferCategory[];
   settingsVersion: string; settingsWriter: string; syncRequest: string;
   /** Selected sync source. Field name retained for existing encrypted settings. */
   localProviderId: string;
   peers: NearbySavedPeer[];
 }
 export interface NearbyPreferencesView {
-  epoch: string; name: string; enabled: boolean; mode: NearbySyncMode; intervalSeconds: number; incrementalOnly: boolean; localProviderId: string;
+  epoch: string; name: string; enabled: boolean; mode: NearbySyncMode; intervalSeconds: number; incrementalOnly: boolean; categories?: TransferCategory[]; localProviderId: string;
   peers: Array<Pick<NearbySavedPeer, 'deviceId' | 'name' | 'lastSyncedAt'>>;
 }
 export type NearbyPreferencesChange =
-  | { kind: 'preferences'; name?: string; enabled?: boolean; mode?: NearbySyncMode; intervalSeconds?: number; incrementalOnly?: boolean }
+  | { kind: 'preferences'; name?: string; enabled?: boolean; mode?: NearbySyncMode; intervalSeconds?: number; incrementalOnly?: boolean; categories?: TransferCategory[] }
   | { kind: 'source'; providerId: string }
   | { kind: 'forget'; deviceId: string }
   | { kind: 'request-sync' }
@@ -91,12 +93,13 @@ function peer(value: unknown): NearbySavedPeer {
 export function readNearbyPreferences(value: unknown): NearbyPreferences | undefined {
   if (value === undefined) return undefined;
   const p = object(value);
-  fields(p, ['version', 'epoch', 'deviceId', 'name', 'replicaStorageId', 'replicaKey', 'enabled', 'mode', 'intervalSeconds', 'incrementalOnly',
+  fields(p, ['version', 'epoch', 'deviceId', 'name', 'replicaStorageId', 'replicaKey', 'enabled', 'mode', 'intervalSeconds', 'categories', 'incrementalOnly',
     'settingsVersion', 'settingsWriter', 'syncRequest', 'localProviderId', 'peers']);
   if (p.version !== 1 || typeof p.epoch !== 'string' || !uuid.test(p.epoch) || typeof p.replicaStorageId !== 'string' || !uuid.test(p.replicaStorageId)) fail('unsupported-state');
   id(p.deviceId); name(p.name); secret(p.replicaKey); id(p.settingsWriter, true); interval(p.intervalSeconds);
   long(p.settingsVersion); long(p.syncRequest);
   // Encrypted settings written before this switch existed keep local deletions local.
+  if (p.categories !== undefined && !validCategories(p.categories)) fail('invalid-state');
   const incrementalOnly = p.incrementalOnly === undefined ? true : p.incrementalOnly;
   if (typeof p.enabled !== 'boolean' || typeof incrementalOnly !== 'boolean' || !['bidirectional', 'send_only', 'receive_only'].includes(p.mode as string)
     || typeof p.localProviderId !== 'string' || !p.localProviderId || p.localProviderId.length > 256 || !Array.isArray(p.peers) || p.peers.length > 8) fail('invalid-state');
@@ -127,7 +130,7 @@ export function createNearbyPreferences(provider: ProviderAccount): NearbyPrefer
 export function nearbyPreferencesView(p: NearbyPreferences): NearbyPreferencesView {
   const value = readNearbyPreferences(p)!;
   return { epoch: value.epoch, name: value.name, enabled: value.enabled, mode: value.mode, intervalSeconds: value.intervalSeconds,
-    incrementalOnly: value.incrementalOnly, localProviderId: value.localProviderId,
+    ...(value.categories ? { categories: [...value.categories] } : {}), incrementalOnly: value.incrementalOnly, localProviderId: value.localProviderId,
     peers: value.peers.map(({ deviceId, name, lastSyncedAt }) => ({ deviceId, name, lastSyncedAt })) };
 }
 
@@ -137,7 +140,11 @@ export function changeNearbyPreferences(saved: NearbyPreferences, change: Nearby
   const input = object(change);
   switch (change.kind) {
     case 'preferences':
-      fields(input, ['kind', 'name', 'enabled', 'mode', 'intervalSeconds', 'incrementalOnly']);
+      fields(input, ['kind', 'name', 'enabled', 'mode', 'intervalSeconds', 'incrementalOnly', 'categories']);
+      if (change.categories !== undefined) {
+        if (!validCategories(change.categories)) fail('invalid-state');
+        p.categories = [...change.categories]; p.syncRequest = increment(p.syncRequest);
+      }
       if (change.name !== undefined) p.name = change.name;
       if (change.enabled !== undefined) p.enabled = change.enabled;
       if (change.incrementalOnly !== undefined) p.incrementalOnly = change.incrementalOnly;

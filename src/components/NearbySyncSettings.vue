@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+import TransferCategoryPicker from './TransferCategoryPicker.vue';
+import { TRANSFER_CATEGORIES } from '../core/transfer-categories';
 import QRCode from 'qrcode';
 import { parseNearbyHotspotInvitation } from '../nearby/hotspot-invitation';
 import { nativeInstallerBrowser } from '../runtime/browser-platform';
@@ -63,10 +65,17 @@ async function toggleLinkEntry() {
 let client: NearbyManagerClient | undefined, disposed = false, generation = 0, timer: ReturnType<typeof setTimeout> | undefined;
 let nextAutomatic = 0, automaticCursor = 0, searchStarted = 0, waitingStarted = 0, pendingEndpoint: NearbyEndpoint | undefined;
 const active = computed(() => ['pairing', 'preparing', 'review', 'ready', 'transferring', 'saving', 'confirming'].includes(view.value.phase));
+const categoryRefresh = ref(0);
+const emptyCategories = computed(() => preferences.value?.categories?.length === 0);
+const limitedCategories = computed(() => (preferences.value?.categories?.length ?? TRANSFER_CATEGORIES.length) < TRANSFER_CATEGORIES.length);
 const editable = computed(() => connected.value && !busy.value && !active.value && !searching.value);
 const phaseText = computed(() => view.value.phase === 'transferring' && view.value.transport ? nearbyStageLabel(view.value.transport.stage) : tr(view.value.receiveReview ? '确认接收' : view.value.deletionReview && !view.value.review ? '请确认历史删除的处理方式' : view.value.phase==='completed' && view.value.kind==='pairing' ? '配对成功，尚未同步数据' : ({ idle: '准备同步', pairing: '等待配对设备', preparing: '正在准备同步', review: '请检查 Passkey 兼容性', ready: '准备完成', transferring: '正在连接或传输', saving: '正在安全保存', confirming:'等待对方确认保存', completed: '同步完成', failed: '同步未完成', cancelled: '同步已取消' })[view.value.phase]));
 function errorText(code: string): string {
   const messages: Record<string, string> = {
+    'empty-selection': '请至少选择一个项目类别。',
+    'selection-pending': '上次未完成的接收包含未选类别。请恢复原选择后单独审阅。',
+    'selection-linked': '所选项目关联了范围外的项目。请同时勾选关联类别，或取消选择该项目类别后重试。',
+    'selection-recovery': '上次保存的结果尚未确认。可以检查并继续接收，插件会核对原来的保存操作。',
     'host-update-required': '请更新 Monica 本机通信组件后重试。',
     'native-host-not-installed': '请安装 Monica 本机通信组件，再使用 Wi-Fi 同步。',
     'native-host-forbidden': '浏览器阻止了 Monica 本机通信组件，请检查安装配置。',
@@ -161,7 +170,8 @@ async function connect() {
 async function change(change: NearbyManagerChange) {
   if (!preferences.value || !editable.value) return;
   await run(async () => {
-    preferences.value = await request<NearbyPreferencesView>({ type: 'update', epoch: preferences.value!.epoch, change });
+    try { preferences.value = await request<NearbyPreferencesView>({ type: 'update', epoch: preferences.value!.epoch, change }); }
+    catch (cause) { if (change.kind === 'preferences' && change.categories) categoryRefresh.value++; throw cause; }
     name.value = preferences.value.name; view.value = { phase: 'idle' }; discovered.value = []; forgetId.value = ''; await loadRecovery(); deferAutomatic();
   });
 }
@@ -233,7 +243,7 @@ async function tick() {
         if (state.phase === 'completed') { await loadPreferences(); await loadRecovery(); deferAutomatic(); if(state.kind==='sync' && state.result) syncResult.value={result:state.result,peerName:state.peerName}; }
         else if (Date.now() - waitingStarted > 180_000) { cancel(); error.value = tr('同步等待超时，请重新连接。'); }
       });
-      else if (!props.receiveOnly && !active.value && !recovery.value && preferences.value?.enabled && preferences.value.intervalSeconds > 0 && preferences.value.peers.length && Date.now() >= nextAutomatic) {
+      else if (!props.receiveOnly && !emptyCategories.value && !active.value && !recovery.value && preferences.value?.enabled && preferences.value.intervalSeconds > 0 && preferences.value.peers.length && Date.now() >= nextAutomatic) {
         deferAutomatic();
         // No automatic consent: a Passkey review remains visible until approved.
         const peers = preferences.value.peers, peer = peers[automaticCursor++ % peers.length];
@@ -360,7 +370,7 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); window.removeEventList
             </div>
           </div>
           <div slot="trailing" class="nearby-peer-actions">
-            <m3e-icon-button variant="tonal" :disabled="!editable" :data-nearby-sync="peer.deviceId" :aria-label="tr('同步')" :title="tr('同步')" @click="sync(peer.deviceId)"><m3e-icon name="sync" aria-hidden="true" /></m3e-icon-button>
+            <m3e-icon-button variant="tonal" :disabled="!editable || emptyCategories" :data-nearby-sync="peer.deviceId" :aria-label="tr('同步')" :title="tr('同步')" @click="sync(peer.deviceId)"><m3e-icon name="sync" aria-hidden="true" /></m3e-icon-button>
             <m3e-icon-button :disabled="!editable" :aria-label="tr('移除设备 {0}',{0:peer.name})" :title="tr('移除设备 {0}',{0:peer.name})" @click="forgetId = peer.deviceId"><m3e-icon name="link_off" aria-hidden="true" /></m3e-icon-button>
           </div>
         </m3e-list-item>
@@ -402,7 +412,14 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); window.removeEventList
           <m3e-form-field v-if="preferences.enabled && !props.receiveOnly" v-field-label variant="filled" hide-subscript="always" class="nearby-filled-field"><label slot="label">{{ tr('同步间隔') }}</label><component :is="materialSelectTag" :disabled="!editable" :aria-label="tr('同步间隔')" @change="change({kind:'preferences',intervalSeconds:Number(value($event))})"><component v-for="seconds in [0,60,300,900,3600]" :key="seconds" :is="materialOptionTag" :value="String(seconds)" :selected.prop="preferences.intervalSeconds === seconds">{{ seconds ? tr('{0} 分钟',{0:seconds/60}) : tr('手动') }}</component><component v-if="![0,60,300,900,3600].includes(preferences.intervalSeconds)" :is="materialOptionTag" :value="String(preferences.intervalSeconds)" :selected.prop="true">{{ tr('{0} 秒',{0:preferences.intervalSeconds}) }}</component></component></m3e-form-field>
         </div>
         <div class="nearby-rows nearby-preference-switches">
-          <div class="nearby-row toggle-row"><div><strong id="nearby-incremental-label">{{ tr('只同步新增和修改') }}</strong><small>{{ tr('开启后，本机的删除和清空回收站只保留在本机，不会发送到另一端；另一端删除的内容仍会正常应用。') }}</small></div><m3e-switch :checked.prop="preferences.incrementalOnly" :disabled="!editable" aria-labelledby="nearby-incremental-label" @beforeinput.prevent="change({kind:'preferences',incrementalOnly:!preferences.incrementalOnly})" /></div>
+          <TransferCategoryPicker :key="categoryRefresh" :model-value="preferences.categories ?? TRANSFER_CATEGORIES" :disabled="!editable || !!recovery"
+            :legend="tr(props.receiveOnly || preferences.mode === 'receive_only' ? '选择保存到扩展的项目类别' : '选择互传的项目类别')"
+            @update:model-value="categories => change({kind:'preferences', categories})" />
+          <p v-if="emptyCategories" role="status" class="nearby-row supporting">{{ tr('请至少选择一个项目类别。') }}</p>
+          <p class="nearby-row supporting">{{ tr('按完整项目选择，登录项自带的备注和验证码随登录项保留。') }}
+            {{ tr('选择会用于手动和自动同步。未选类别不会从扩展发送或写入密码库；手机仍可能把它们传到电脑。') }}
+            <template v-if="limitedCategories">{{ tr('按类别同步时跳过删除和回收站记录。') }}</template></p>
+          <div v-if="!limitedCategories" class="nearby-row toggle-row"><div><strong id="nearby-incremental-label">{{ tr('只同步新增和修改') }}</strong><small>{{ tr('开启后，本机的删除和清空回收站只保留在本机，不会发送到另一端；另一端删除的内容仍会正常应用。') }}</small></div><m3e-switch :checked.prop="preferences.incrementalOnly" :disabled="!editable" aria-labelledby="nearby-incremental-label" @beforeinput.prevent="change({kind:'preferences',incrementalOnly:!preferences.incrementalOnly})" /></div>
           <div v-if="!props.receiveOnly" class="nearby-row toggle-row"><div><strong id="nearby-auto-label">{{ tr('页面打开时自动同步') }}</strong><small id="nearby-auto-description">{{ tr('锁定密码库或离开此页面后停止。') }}</small></div><m3e-switch :checked.prop="preferences.enabled" :disabled="!editable" aria-labelledby="nearby-auto-label" aria-describedby="nearby-auto-description" @beforeinput.prevent="change({kind:'preferences',enabled:!preferences.enabled,intervalSeconds:preferences.intervalSeconds || 300})" /></div>
         </div>
       </div>

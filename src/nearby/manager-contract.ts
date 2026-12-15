@@ -1,3 +1,4 @@
+import { validCategories } from '../core/transfer-categories';
 import type { NearbyEndpoint } from './local-coordinator';
 import type { NearbyPreferencesChange } from './preferences';
 
@@ -69,7 +70,8 @@ export function readNearbyManagerRequest(value: unknown): NearbyManagerRequest {
       const c = object(p.change);
       switch (c.kind) {
         case 'preferences':
-          fields(c, ['kind', 'name', 'enabled', 'mode', 'intervalSeconds', 'incrementalOnly']);
+          fields(c, ['kind', 'name', 'enabled', 'mode', 'intervalSeconds', 'incrementalOnly', 'categories']);
+          if (c.categories !== undefined && !validCategories(c.categories)) invalid();
           if (c.name !== undefined && (typeof c.name !== 'string' || !c.name.trim() || [...c.name].length > 64 || /[\u0000-\u001f\u007f-\u009f]/.test(c.name))) invalid();
           if (c.enabled !== undefined && typeof c.enabled !== 'boolean') invalid();
           if (c.incrementalOnly !== undefined && typeof c.incrementalOnly !== 'boolean') invalid();

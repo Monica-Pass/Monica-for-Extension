@@ -76,11 +76,13 @@ export class NearbyNativeTransport {
   private closed = false;
   private ready = false;
   private incremental = false;
+  private contentSelection = false;
   private tail: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly client: Pick<Mdbx2NativeClient, "request" | "close">) {}
 
   close(): void { this.closed = true; this.client.close(); }
+  get supportsContentSelection(): boolean { return this.contentSelection; }
   get supportsIncrementalSync(): boolean { return this.incremental; }
 
   call(operation: NearbyOperation, params: Record<string, unknown> = {}, signal?: AbortSignal): Promise<unknown> {
@@ -93,6 +95,7 @@ export class NearbyNativeTransport {
           const hello = nearbyObject(await this.client.request("host.hello", {}));
           this.check(signal);
           if (hello.nearbyTransportVersion !== 2) throw new NearbyTransportError("host-update-required");
+          this.contentSelection = hello.nearbyContentSelection === 1;
           this.incremental = hello.nearbyIncrementalSync === 1;
           this.ready = true;
         }

@@ -71,6 +71,9 @@
 - 解锁与保护默认显示当前方式，按需展开修改表单。加密备份分为创建和恢复两个入口。改善窄窗大字号下的底栏、编辑器和工具栏解锁页，精简 KeePass、Bitwarden 和 MDBX 弹窗的说明。
 - Unlock and protection opens on the current method and reveals the change form on demand. Encrypted backup has separate create and restore actions. Improve the bottom bar, editor and toolbar unlock for narrow windows with large text, and simplify KeePass, Bitwarden and MDBX dialog copy.
 
+- 文件导入预览可按类别和数量选择；Wi-Fi 可选择从扩展发送及在扩展保存的项目类别。手机仍可能传来其他类别。按类别同步跳过删除和回收站，需更新 Windows 通信组件。
+- Choose item types in the file import preview and in Wi-Fi sync. The extension filters outgoing items before transfer and incoming items before saving; the phone may still send other types. Partial sync skips deletions and trash and requires the updated Windows helper.
+
 - Bitwarden 同步跳过无法解密、缺组织密钥或未知类型的远端项目时，保留未确认修改及持久回执；恢复可读后继续同步，受回读阻塞的已提交回执也继续保留。备用账号资料接口取得的有效 ID 写入加密缓存，缺失或无效的同步 ID 不再清掉有效缓存。
 - Bitwarden sync retains unacknowledged mutations and durable receipts when remote records cannot be decrypted, lack organization keys or use unsupported types. Retries resume when readable; committed receipts blocked by readback also remain pending. Valid fallback profile IDs are cached in the encrypted vault and survive missing or invalid sync IDs.
 - Bitwarden 创建、更新、移动文件夹、迁移及 Passkey 保留副本的请求补齐 `encryptedFor`；普通登录／Passkey 编码和新迁移计划为登录 URI 生成加密 `uriChecksum`。沿用原密钥的原始移动／保留副本不承诺补写缺失校验值。

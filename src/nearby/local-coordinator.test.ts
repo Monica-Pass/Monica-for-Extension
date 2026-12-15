@@ -329,7 +329,7 @@ async function fixture(items: VaultItem[] = [createLoginItem({ title: 'Original'
   const preferences = await service.nearbySessionPreferences(sessionId);
   await service.updateNearbyPreferences({ kind: 'remember', peer: saved, enrollment: true }, preferences.epoch, sessionId);
   const operations: string[] = [], params: Record<string, unknown>[] = [];
-  const transport = { supportsIncrementalSync: false, close: vi.fn(), call: vi.fn(async (operation: NearbyOperation, input: Record<string, unknown> = {}): Promise<Record<string, unknown>> => {
+  const transport = { supportsContentSelection: true, supportsIncrementalSync: false, close: vi.fn(), call: vi.fn(async (operation: NearbyOperation, input: Record<string, unknown> = {}): Promise<Record<string, unknown>> => {
     operations.push(operation); params.push(input);
     switch (operation) {
       case 'snapshot_pairing': return { handle, revision: 'pairing-only-v1', asset_ids: [], pending: false };
@@ -350,6 +350,53 @@ async function fixture(items: VaultItem[] = [createLoginItem({ title: 'Original'
 }
 
 describe('nearby coordinator authorization and cancellation', () => {
+  it.each([['empty-selection', []], ['host-update-required', ['logins']]] as const)('rejects %s before starting a transfer', async (code, categories) => {
+    const f = await fixture(), p = await f.service.nearbySessionPreferences(f.sessionId);
+    await f.service.updateNearbyPreferences({ kind: 'preferences', categories: [...categories] }, p.epoch, f.sessionId);
+    f.transport.supportsContentSelection = false;
+    await expect(f.coordinator.prepare(peer.deviceId)).rejects.toMatchObject({ code });
+    expect(f.operations).not.toContain('replica_scan_begin');
+    expect(f.operations).not.toContain('connect');
+  });
+  it('does not scan a hidden local category as missing or adopt old pending outside the new selection', async () => {
+    const f = await fixture(), p = await f.service.nearbySessionPreferences(f.sessionId);
+    await f.service.updateNearbyPreferences({ kind: 'preferences', categories: ['notes'] }, p.epoch, f.sessionId);
+    await f.coordinator.prepare(peer.deviceId);
+    const scan = f.params[f.operations.indexOf('replica_scan_batch')];
+    expect((scan.entries as Array<{data:{entry_type:string}}>).some(row => row.data.entry_type === 'login')).toBe(true);
+    expect(f.params[f.operations.indexOf('replica_export')].entry_types).toEqual(['note']);
+    expect(f.params[f.operations.indexOf('replica_export')].live_local_ids).toEqual([]);
+    f.coordinator.close();
+    const other = await fixture(), pref = await other.service.nearbySessionPreferences(other.sessionId);
+    await other.service.updateNearbyPreferences({kind:'preferences',categories:['logins']}, pref.epoch, other.sessionId);
+    const call = other.transport.call.getMockImplementation()!;
+    other.transport.call.mockImplementation(async (op, params) => op === 'replica_pending' ? {
+      items:[{record:{id:'old-note',clock:{phone:1},deleted:false,data:{entry_type:'note',title:'old',folder:'',payload:{item_data:'synthetic'}}}}],
+      total:1,next_cursor:null } : call(op,params));
+    await expect(other.coordinator.prepare(peer.deviceId)).rejects.toMatchObject({code:'selection-pending'});
+    expect(other.operations).not.toContain('replica_applied_batch');
+  });
+  it('keeps an excluded local login when a selected incoming note claims its existing binding', async () => {
+    const f = await fixture(), p = await f.service.nearbySessionPreferences(f.sessionId);
+    const [local] = (await f.service.captureNearbyLocalRecords()).records;
+    const before = await f.service.listItems();
+    await f.service.updateNearbyPreferences({ kind:'preferences', categories:['notes'], mode:'receive_only' },p.epoch,f.sessionId);
+    const call = f.transport.call.getMockImplementation()!; let staged = false;
+    f.transport.call.mockImplementation(async (op, params) => {
+      if (op === 'progress') return {phase:'received', peer:{device_id:peer.deviceId, name:peer.name, revision:'remote', content_type:'vault', vault_content_version:2,
+        receive_content:true, send_content:false, pairing:{}, sync_request:0, interval_seconds:0, settings_version:0, settings_writer:''}};
+      if (op === 'replica_merge') { staged=true; return {}; }
+      if (op === 'replica_pending') return {items:staged ? [{local_id:local.local_id,scope:'local',expected_guard:local.guard,
+        record:{id:local.global_id,deleted:false,clock:{phone:1},data:{entry_type:'note',title:'New type',folder:'',payload:{item_data:'synthetic'}}}}] : [],
+        total:staged ? 1 : 0,next_cursor:null};
+      return call(op,params);
+    });
+    await f.coordinator.prepare(peer.deviceId,true); await f.coordinator.start();
+    const review = await f.coordinator.poll();
+    await expect(f.coordinator.confirmReceive(review.receiveReview!.id)).rejects.toMatchObject({code:'selection-pending'});
+    expect(await f.service.listItems()).toEqual(before);
+    expect(f.operations).not.toContain('replica_applied_batch');
+  });
   async function deletionFixture(items?: VaultItem[]) {
     const f = await fixture(items), original = f.transport.call.getMockImplementation()!;
     f.transport.call.mockImplementation(async (op, input = {}) => {
@@ -430,8 +477,12 @@ describe('nearby coordinator authorization and cancellation', () => {
     f.coordinator.close(); expect(f.transport.close).toHaveBeenCalled();
   });
 
-  it('resends the live replica record instead of local deletions while incremental-only sync is on', async () => {
+  it.each([false,true])('retains cached live records for the scan but excludes local trash from a restricted export (restricted: %s)', async restricted => {
     const f = await fixture([createLoginItem({ title: 'Purged', password: 'purged secret' })]);
+    if (restricted) {
+      const p = await f.service.nearbySessionPreferences(f.sessionId);
+      await f.service.updateNearbyPreferences({kind:'preferences',categories:['logins']},p.epoch,f.sessionId);
+    }
     const [purged] = (await f.service.readState(false)).items;
     await f.service.deleteItem(purged.id);
     await f.service.emptyLocalTrash();
@@ -450,6 +501,7 @@ describe('nearby coordinator authorization and cancellation', () => {
     const scan = f.params.filter((_, index) => f.operations[index] === 'replica_scan_batch').flatMap(row => row.entries as any[]);
     expect(scan.map(row => [row.local_id, row.deleted]).sort()).toEqual([[`local:${trashed.id}`, false], [`local:${purged.id}`, false]].sort());
     expect(scan.find(row => row.local_id === `local:${purged.id}`)?.data).toEqual(live.get(purged.id));
+    expect(f.params[f.operations.indexOf('replica_export')].live_local_ids).toEqual(restricted ? [] : undefined);
     expect(f.params.filter((_, index) => f.operations[index] === 'replica_local').every(row => row.include_data === true)).toBe(true);
   });
 

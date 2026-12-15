@@ -603,7 +603,11 @@ impl Nearby {
     }
 
     fn export(&mut self, params: Value) -> Result<Value> {
-        let mut p = args(params, &["handle", "deletion_policy"])?;
+        let mut p = args(
+            params,
+            &["handle", "deletion_policy", "entry_types", "live_local_ids"],
+        )?;
+        let types = export_policy::entry_types(p.remove("entry_types"))?;
         let policy = match p.remove("deletion_policy") {
             None => None,
             Some(Value::String(value)) if value == "omit" || value == "include" => Some(value),
@@ -614,6 +618,38 @@ impl Nearby {
         if self.replicas[&opaque].scan != ScanState::Ready {
             return Err(failure("nearby-scan-active"));
         }
+        // Resolve the authorized local rows after the complete scan, so a
+        // cached live shadow for a trashed/purged item cannot leave this device.
+        let live_ids = match (types.is_some(), p.remove("live_local_ids")) {
+            (false, None) => None,
+            (true, Some(Value::Array(ids))) if ids.len() <= 100_000 => {
+                let mut live = HashSet::new();
+                for batch in ids.chunks(256) {
+                    if batch.iter().any(|id| {
+                        !id.as_str()
+                            .is_some_and(|id| !id.is_empty() && id.len() <= 256)
+                    }) {
+                        return Err(failure("nearby-invalid-request"));
+                    }
+                    let resolved = engine(
+                        json!({"operation":"replica_local", "handle":handle, "local_ids":batch}),
+                    )?;
+                    let rows = resolved["items"]
+                        .as_array()
+                        .ok_or_else(|| failure("nearby-engine-invalid"))?;
+                    for row in rows {
+                        live.insert(
+                            row["global_id"]
+                                .as_str()
+                                .ok_or_else(|| failure("nearby-engine-invalid"))?
+                                .to_owned(),
+                        );
+                    }
+                }
+                Some(live)
+            }
+            _ => return Err(failure("nearby-invalid-request")),
+        };
         if self.snapshots.len() >= MAX_SNAPSHOTS {
             return Err(failure("nearby-snapshot-limit"));
         }
@@ -627,11 +663,15 @@ impl Nearby {
             .as_str()
             .ok_or_else(|| failure("nearby-engine-invalid"))?
             .to_owned();
-        if let Some(policy) = &policy {
+        if policy.is_some() || types.is_some() {
+            let file = directory.path().join("changes.mdbxsync");
             export_policy::apply(
-                &directory.path().join("changes.mdbxsync"),
+                &file,
+                &file,
                 &content_key,
-                policy == "omit",
+                policy.as_deref() == Some("omit"),
+                types.as_ref(),
+                live_ids.as_ref(),
                 &mut result.0,
             )?;
         }
@@ -946,7 +986,12 @@ impl Nearby {
             engine(json!({"operation":"resume_clear","root":self.resume.path().join("resume")}))?;
             self.transfers.get_mut(&handle).unwrap().discard_resume = true;
         }
-        if operation == "release" && self.transfers.remove(&handle).is_some_and(|transfer| transfer.discard_resume) {
+        if operation == "release"
+            && self
+                .transfers
+                .remove(&handle)
+                .is_some_and(|transfer| transfer.discard_resume)
+        {
             engine(json!({"operation":"resume_clear","root":self.resume.path().join("resume")}))?;
         }
         if operation == "progress" {
@@ -995,7 +1040,13 @@ impl Nearby {
     fn merge(&mut self, operation: &str, params: Value) -> Result<Value> {
         let mut p = args(
             params,
-            &["handle", "session", "deletion_policy", "review_revision"],
+            &[
+                "handle",
+                "session",
+                "deletion_policy",
+                "review_revision",
+                "entry_types",
+            ],
         )?;
         let handle = token(&mut p, "handle")?;
         let session = token(&mut p, "session")?;
@@ -1003,6 +1054,7 @@ impl Nearby {
         if self.replicas[&handle].scan != ScanState::Ready {
             return Err(failure("nearby-scan-active"));
         }
+        let types = export_policy::entry_types(p.remove("entry_types"))?;
         let (_, directory, key) = self.received(&session)?;
         if self
             .transfer(&session)?
@@ -1014,7 +1066,25 @@ impl Nearby {
         }
         p.insert("operation".into(), json!(operation));
         p.insert("handle".into(), json!(native));
-        p.insert("path".into(), json!(directory.join("changes.mdbxsync")));
+        let original = directory.join("changes.mdbxsync");
+        // Keep the received authenticated snapshot immutable for review/retry.
+        let scratch = types.as_ref().map(|_| self.scratch()).transpose()?;
+        let input = if let (Some(types), Some(scratch)) = (&types, &scratch) {
+            let filtered = scratch.path().join("selected.mdbxsync");
+            export_policy::apply(
+                &original,
+                &filtered,
+                &key,
+                true,
+                Some(types),
+                None,
+                &mut json!({}),
+            )?;
+            filtered
+        } else {
+            original
+        };
+        p.insert("path".into(), json!(input));
         p.insert("content_key".into(), json!(*key));
         let result = engine(Value::Object(p))?;
         if operation == "replica_merge" {

@@ -765,6 +765,7 @@ impl HostRuntime {
             "supportsLosslessJson": true,
             "nearbyTransportVersion": 2,
             "nearbyIncrementalSync": 1,
+            "nearbyContentSelection": 1,
             "nearbyResumeSync": 1,
             "nearbyHotspotAutoConnect": false,
             "supportsCompleteBackup": true,

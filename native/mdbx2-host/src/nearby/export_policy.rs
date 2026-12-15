@@ -1,4 +1,4 @@
-//! Extension-only outgoing policy. Inspect the engine's encrypted wire copy;
+//! Extension-only transfer policy. Inspect the engine's encrypted wire copy;
 //! never edit replica storage, clocks, bindings, or the shared Android engine.
 use super::*;
 use chacha20poly1305::{
@@ -9,7 +9,54 @@ use chacha20poly1305::{
 const MAGIC: &[u8] = b"MONICA-DEVICE-REPLICA-1\0";
 const MAX_WIRE: usize = 64 * 1024 * 1024;
 
-pub(super) fn apply(path: &Path, content_key: &str, omit: bool, result: &mut Value) -> Result<()> {
+// Only record types understood by this helper can be requested. Absence means the
+// existing full-sync protocol; an empty/invalid request must never widen it.
+pub(super) fn entry_types(value: Option<Value>) -> Result<Option<HashSet<String>>> {
+    let Some(value) = value else {
+        return Ok(None);
+    };
+    let values: Vec<String> =
+        serde_json::from_value(value).map_err(|_| failure("nearby-invalid-request"))?;
+    let allowed = [
+        "login",
+        "ssh-key",
+        "totp",
+        "steam-mafile",
+        "passkey",
+        "card",
+        "identity",
+        "document-ref",
+        "billing-address",
+        "payment-account",
+        "note",
+        "api-token",
+        "folder",
+        "vault-metadata",
+    ];
+    let count = values.len();
+    let types: HashSet<_> = values.into_iter().collect();
+    if count == 0 || count != types.len() || types.iter().any(|t| !allowed.contains(&t.as_str())) {
+        return Err(failure("nearby-invalid-request"));
+    }
+    Ok(Some(types))
+}
+
+pub(super) fn apply(
+    path: &Path,
+    output: &Path,
+    content_key: &str,
+    omit: bool,
+    types: Option<&HashSet<String>>,
+    live_ids: Option<&HashSet<String>>,
+    result: &mut Value,
+) -> Result<()> {
+    if fs::metadata(path)
+        .map_err(|_| failure("nearby-export-read"))?
+        .len()
+        > (MAX_WIRE + 1024) as u64
+    {
+        return Err(failure("nearby-engine-invalid"));
+    }
     let bytes = fs::read(path).map_err(|_| failure("nearby-export-read"))?;
     if bytes.len() < MAGIC.len() + 28 || bytes.len() > MAX_WIRE + 1024 || !bytes.starts_with(MAGIC)
     {
@@ -53,13 +100,54 @@ pub(super) fn apply(path: &Path, content_key: &str, omit: bool, result: &mut Val
             None => return Err(failure("nearby-engine-invalid")),
         }
     }
-    result["deletion_count"] = json!(deleted.len());
+    result["deletion_count"] = json!(if types.is_some() { 0 } else { deleted.len() });
     result["deletion_policy"] = json!(if omit { "omit" } else { "include" });
-    if !omit || deleted.is_empty() {
+    if types.is_none() && (!omit || deleted.is_empty()) {
         return Ok(());
     }
+    let included_record = |id: &str, record: &Value| {
+        !deleted.contains(id)
+            && live_ids.is_none_or(|ids| ids.contains(id))
+            && types.is_none_or(|types| {
+                record["data"]["trashed"] != true
+                    && record["data"]["entry_type"]
+                        .as_str()
+                        .is_some_and(|t| types.contains(t))
+            })
+    };
+    if let Some(types) = types {
+        // Keep whole records and their clocks intact. A link into an excluded
+        // category cannot be removed from just this copy of the same revision.
+        for (_, record) in records.iter().filter(|(id, r)| included_record(id, r)) {
+            let data = &record["data"];
+            let excluded = |target: &str| {
+                records
+                    .get(target)
+                    .is_some_and(|r| !included_record(target, r))
+            };
+            for node in [data, &data["extensions"], &data["payload"]] {
+                for (key, kind) in [
+                    ("bound_note_entry_id", "note"),
+                    ("bound_password_entry_id", "login"),
+                    ("sso_ref_entry_id", "login"),
+                ] {
+                    if let Some(target) = node[key].as_str().filter(|t| !t.is_empty()) {
+                        if !types.contains(kind) || excluded(target) {
+                            return Err(failure("selection-linked"));
+                        }
+                    }
+                }
+            }
+            if data["relations"]
+                .as_array()
+                .is_some_and(|rs| rs.iter().filter_map(|r| r["target"].as_str()).any(excluded))
+            {
+                return Err(failure("selection-linked"));
+            }
+        }
+    }
     records.retain(|id, record| {
-        if deleted.contains(id) {
+        if !included_record(id, record) {
             wipe(record);
             false
         } else {
@@ -72,6 +160,11 @@ pub(super) fn apply(path: &Path, content_key: &str, omit: bool, result: &mut Val
     let aliases = wire.0["aliases"]
         .as_object_mut()
         .ok_or_else(|| failure("nearby-engine-invalid"))?;
+    // An alias in a partial delta can refer to an existing item whose type
+    // is not in this snapshot. Never rebind that item on partial authority.
+    if types.is_some() {
+        aliases.clear();
+    }
     let mut included: HashMap<String, bool> = HashMap::new();
     for id in aliases.keys() {
         let mut current = id.as_str();
@@ -128,7 +221,7 @@ pub(super) fn apply(path: &Path, content_key: &str, omit: bool, result: &mut Val
     bytes.extend_from_slice(MAGIC);
     bytes.extend_from_slice(&nonce);
     bytes.extend_from_slice(&encrypted);
-    fs::write(path, bytes).map_err(|_| failure("nearby-export-write"))?;
+    fs::write(output, bytes).map_err(|_| failure("nearby-export-write"))?;
     result["revision"] = json!(format!("incremental-{}", digest(&plain)));
     result["asset_ids"] = json!(assets);
     Ok(())
@@ -161,7 +254,16 @@ mod tests {
         );
         fs::write(&file, sealed).unwrap();
         let mut result = json!({});
-        apply(&file, &URL_SAFE_NO_PAD.encode(key), true, &mut result).unwrap();
+        apply(
+            &file,
+            &file,
+            &URL_SAFE_NO_PAD.encode(key),
+            true,
+            None,
+            None,
+            &mut result,
+        )
+        .unwrap();
         assert_eq!(result["deletion_count"], 1);
         assert_eq!(result["asset_ids"], json!(["live-asset"]));
         let bytes = fs::read(&file).unwrap();
@@ -185,6 +287,15 @@ mod tests {
             output["records"]["live"]["data"],
             monica_lan_sync::json::from_slice(plain).unwrap()["records"]["live"]["data"]
         );
-        assert!(apply(&file, &URL_SAFE_NO_PAD.encode([32; 32]), true, &mut result).is_err());
+        assert!(apply(
+            &file,
+            &file,
+            &URL_SAFE_NO_PAD.encode([32; 32]),
+            true,
+            None,
+            None,
+            &mut result
+        )
+        .is_err());
     }
 }

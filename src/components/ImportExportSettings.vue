@@ -5,6 +5,8 @@ import type { VaultItem } from '../core/model';
 import { vaultClient } from '../runtime/client';
 import { createTransferExport, exportableItems, hasExportablePrfPasskey, MAX_IMPORT_BYTES, PRF_EXPORT_REQUIRES_ENCRYPTION, previewImport, type ExportFormat, type FileImportPreview, type TransferFormat } from '../manager/file-transfer';
 import type { VaultExportResult } from '../security/authenticated-export';
+import { importCategory, selectedFileItems, TRANSFER_CATEGORIES, type TransferCategory } from '../core/transfer-categories';
+import TransferCategoryPicker from './TransferCategoryPicker.vue';
 import AuthenticatedExportDialog from './AuthenticatedExportDialog.vue';
 import EditorIcon from './EditorIcon.vue';
 import M3eIconBadge from './M3eIconBadge.vue';
@@ -18,6 +20,13 @@ const sourceFormat = ref<TransferFormat>('auto'), destinationFormat = ref<Export
 const password = ref(''), exportPassword = ref(''), exportConfirmation = ref('');
 const backupEncryptionFormat = ref<AndroidBackupEncryptionFormat>('v1');
 const preview = shallowRef<FileImportPreview>();
+const categories = ref<TransferCategory[]>([...TRANSFER_CATEGORIES]);
+const counts = computed(() => {
+  const result: Partial<Record<TransferCategory, number>> = {};
+  for (const item of preview.value?.items ?? []) { const key = importCategory(item); result[key] = (result[key] ?? 0) + 1; }
+  return result;
+});
+const selectedItems = computed(() => selectedFileItems(preview.value?.items ?? [], categories.value));
 const busy = ref(false), error = ref(''), status = ref(''), authenticating = ref(false);
 let active = true;
 const formats: { value: ExportFormat; label: string; hint: string }[] = [
@@ -72,16 +81,17 @@ async function read() {
     if (keyFile.value && keyFile.value.size > 1024 * 1024) throw new Error('密钥文件超过 1 MB。');
     const result = await previewImport({ name: file.value.name, bytes: new Uint8Array(await file.value.arrayBuffer()), format: sourceFormat.value,
       password: password.value, keyFile: keyFile.value ? new Uint8Array(await keyFile.value.arrayBuffer()) : undefined });
-    if (active) { password.value = ''; keyFile.value = undefined; preview.value = result; }
+    if (active) { password.value = ''; keyFile.value = undefined; categories.value = [...TRANSFER_CATEGORIES]; preview.value = result; }
   } catch (cause) { if (active) error.value = cause instanceof Error ? tr(cause.message) : tr('读取失败，请检查文件格式和密码。'); }
   finally { busy.value = false; }
 }
 async function commit() {
-  if (busy.value || !preview.value) return;
+  if (busy.value || !preview.value || !selectedItems.value.length) return;
   busy.value = true; error.value = '';
   try {
-    const count = preview.value.items.length;
-    await vaultClient.importItems(preview.value.items);
+    const items = selectedItems.value;
+    const count = items.length;
+    await vaultClient.importItems(items);
     if (active) { preview.value = undefined; file.value = undefined; status.value = tr('已加密导入 {0} 个密码库项目。', { 0: count }); emit('imported'); }
   } catch { if (active) error.value = tr('导入失败，当前密码库未完成写入，请重新解锁后重试。'); }
   finally { busy.value = false; }
@@ -141,12 +151,14 @@ async function finishExport(result: VaultExportResult) {
           <m3e-button variant="tonal" :disabled="busy" @click="read">{{ busy ? tr('正在处理…') : tr('读取并预览') }}</m3e-button>
         </template>
       </fieldset>
-      <div v-if="preview" class="transfer-preview" data-transfer-preview role="status">
+      <div v-if="preview" class="transfer-preview" data-transfer-preview>
         <strong>{{ tr('可导入 {0} 个项目', { 0: preview.items.length }) }}</strong>
         <p>{{ tr('导入到 Monica 本地库，新增独立副本。') }}</p>
+        <TransferCategoryPicker v-model="categories" :counts="counts" :disabled="busy" :legend="tr('选择导入的项目类别')" />
+        <p>{{ tr('按完整项目选择，登录项自带的备注和验证码随登录项保留。') }}</p>
         <p v-if="preview.skipped">{{ tr('跳过 {0} 个不支持、已归档或已删除的项目。', { 0: preview.skipped }) }}</p>
         <p v-for="warning in preview.warnings" :key="warning">{{ tr(warning) }}</p>
-        <m3e-button variant="filled" :disabled="busy" @click="commit">{{ tr('导入 {0} 个项目', { 0: preview.items.length }) }}</m3e-button>
+        <m3e-button variant="filled" :disabled="busy || !selectedItems.length" @click="commit">{{ tr('导入 {0} 个项目', { 0: selectedItems.length }) }}</m3e-button>
       </div>
       <m3e-expansion-panel class="format-guide-disclosure">
         <span slot="header" class="format-guide-header">

@@ -94,12 +94,30 @@ fn export_policy_omits_historical_deletions_without_rewriting_replica() {
     let _serial = SERIAL.lock().unwrap();
     let mut host = Host::new();
     let replica = host.open("deletion-review");
-    host.scan(&replica, json!([local("removed", json!({"entry_type":"totp","payload":{"secret":"synthetic"}})), local("kept", json!({"entry_type":"note","title":"kept"}))]));
-    host.scan(&replica, json!([local("kept", json!({"entry_type":"note","title":"kept"}))]));
-    let before = host.call("replica_local", json!({"handle":replica,"local_ids":["removed"],"include_data":true}));
+    host.scan(
+        &replica,
+        json!([
+            local(
+                "removed",
+                json!({"entry_type":"totp","payload":{"secret":"synthetic"}})
+            ),
+            local("kept", json!({"entry_type":"note","title":"kept"}))
+        ]),
+    );
+    host.scan(
+        &replica,
+        json!([local("kept", json!({"entry_type":"note","title":"kept"}))]),
+    );
+    let before = host.call(
+        "replica_local",
+        json!({"handle":replica,"local_ids":["removed"],"include_data":true}),
+    );
     assert_eq!(before["items"][0]["deleted"], true);
     let revision = host.call("replica_revision", json!({"handle":replica}));
-    let omitted = host.call("replica_export", json!({"handle":replica,"deletion_policy":"omit"}));
+    let omitted = host.call(
+        "replica_export",
+        json!({"handle":replica,"deletion_policy":"omit"}),
+    );
     assert_eq!(omitted["deletion_count"], 1);
     assert_eq!(omitted["deletion_policy"], "omit");
     let target = host.open("target");
@@ -110,11 +128,20 @@ fn export_policy_omits_historical_deletions_without_rewriting_replica() {
     let pending = host.call("replica_pending", json!({"handle":target}));
     assert_eq!(pending["items"].as_array().unwrap().len(), 1);
     assert_eq!(pending["items"][0]["record"]["deleted"], false);
-    let included = host.call("replica_export", json!({"handle":replica,"deletion_policy":"include"}));
+    let included = host.call(
+        "replica_export",
+        json!({"handle":replica,"deletion_policy":"include"}),
+    );
     assert_eq!(included["deletion_count"], 1);
     assert_eq!(included["revision"], revision["revision"]);
     assert_ne!(omitted["revision"], included["revision"]);
-    assert_eq!(host.call("replica_local", json!({"handle":replica,"local_ids":["removed"],"include_data":true})), before);
+    assert_eq!(
+        host.call(
+            "replica_local",
+            json!({"handle":replica,"local_ids":["removed"],"include_data":true})
+        ),
+        before
+    );
 }
 
 #[test]
@@ -716,4 +743,103 @@ fn trusted_listener_advertises_android_compatible_revision_parts() {
     assert_eq!(offer["revision"], format!("{revision}:7:phone-writer:3"));
     // Dropping the host cancels the listener and retires its scratch storage.
     a.call("cancel", json!({"handle":handle(&started)}));
+}
+
+#[test]
+fn selective_snapshot_and_merge_keep_the_originals_for_later_full_sync() {
+    let _serial = SERIAL.lock().unwrap();
+    let (mut a, mut b) = (Host::new(), Host::new());
+    let (ar, br) = (a.open("browser"), b.open("phone"));
+    let login = |name: &str| json!({"entry_type":"login","title":name,"username":name});
+    let note = |name: &str| json!({"entry_type":"note","title":name,"payload":{"item_data":name}});
+    a.scan(
+        &ar,
+        json!([
+            local("pa", login("A")),
+            local("na", note("private A")),
+            local("old", login("Purged locally"))
+        ]),
+    );
+    b.scan(
+        &br,
+        json!([local("pb", login("B")), local("nb", note("private B"))]),
+    );
+    for partial in [true, false] {
+        let ax = if partial {
+            handle(&a.call(
+                "replica_export",
+                json!({"handle":ar,"entry_types":["login"],"live_local_ids":["pa","na"]}),
+            ))
+        } else {
+            a.snapshot(&ar)
+        };
+        let bx = b.snapshot(&br);
+        let started=a.call("start",json!({"snapshot":ax,"device":device("browser","bidirectional"),"listen_address":"127.0.0.1"}));
+        let sa = handle(&started);
+        let sb=handle(&b.call("connect",json!({"snapshot":bx,"device":device("phone","bidirectional"),"invitation":link(&started)})));
+        a.await_phase(&sa, "received");
+        b.await_phase(&sb, "received");
+        let mut params = json!({"handle":ar,"session":sa});
+        if partial {
+            params["entry_types"] = json!(["login"]);
+        }
+        let review = a.call("replica_merge_preview", params.clone());
+        params["review_revision"] = review["review_revision"].clone();
+        a.call("replica_merge", params);
+        b.call("replica_merge", json!({"handle":br,"session":sb}));
+        for (host, replica, title) in [
+            (&mut a, &ar, if partial { "B" } else { "private B" }),
+            (&mut b, &br, if partial { "A" } else { "private A" }),
+        ] {
+            let rows = host.call("replica_pending", json!({"handle":replica}));
+            let items = rows["items"].as_array().unwrap();
+            let mut expected = vec![title];
+            if !partial && replica == &br {
+                expected.push("Purged locally");
+            }
+            let mut actual: Vec<_> = items
+                .iter()
+                .map(|i| i["record"]["data"]["title"].as_str().unwrap())
+                .collect();
+            actual.sort_unstable();
+            expected.sort_unstable();
+            assert_eq!(actual, expected);
+            assert!(items.iter().all(|i| i["record"]["deleted"] == false));
+            applied(host, replica);
+        }
+        a.call("acknowledge", json!({"handle":sa,"success":true}));
+        b.call("acknowledge", json!({"handle":sb,"success":true}));
+        a.await_phase(&sa, "completed");
+        b.await_phase(&sb, "completed");
+        a.call("release", json!({"handle":sa}));
+        b.call("release", json!({"handle":sb}));
+        a.call("snapshot_release", json!({"handle":ax}));
+        b.call("snapshot_release", json!({"handle":bx}));
+    }
+}
+
+#[test]
+fn partial_export_preserves_linked_records_until_their_categories_are_selected() {
+    let _serial = SERIAL.lock().unwrap();
+    let mut host = Host::new();
+    let replica = host.open("linked");
+    let mut note = local("n", json!({"entry_type":"note","title":"Synthetic"}));
+    note["global_id"] = json!("note-ref");
+    host.scan(
+        &replica,
+        json!([
+            local(
+                "a",
+                json!({"entry_type":"login","extensions":{"bound_note_entry_id":"note-ref"}})
+            ),
+            note
+        ]),
+    );
+    let denied = host.nearby.call(json!({"operation":"replica_export","params":{"handle":replica,"entry_types":["login"],"live_local_ids":["a"]}}));
+    assert_eq!(denied.unwrap_err().code, "selection-linked");
+    assert!(host.nearby.snapshots.is_empty());
+    host.call(
+        "replica_export",
+        json!({"handle":replica,"entry_types":["login","note"],"live_local_ids":["a","n"]}),
+    );
 }

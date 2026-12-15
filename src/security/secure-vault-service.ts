@@ -824,6 +824,10 @@ export class SecureVaultService {
       const previous = readNearbyPreferences(state.nearbyPreferences);
       if (!previous) throw new NearbyPreferencesError('not-initialized');
       if (!state.providers.some(provider => provider.id === previous.localProviderId && ['local', 'mdbx2'].includes(provider.kind) && provider.enabled)) throw new NearbyPreferencesError('local-provider-required');
+      // A native write intent may already be applying under its original selection.
+      // Complete that explicit recovery before accepting a different policy.
+      if (input.kind === 'preferences' && input.categories !== undefined && state.nearbyNativeJournal?.intent)
+        throw new NearbyPreferencesError('selection-recovery');
       if (input.kind === 'source') {
         if (state.nearbyReceiveStates?.some(row => row.replicaStorageId === previous.replicaStorageId)) throw new NearbyPreferencesError('recovery-required');
         if (state.nearbyNativeJournal?.intent) throw new NearbyPreferencesError('recovery-required');
