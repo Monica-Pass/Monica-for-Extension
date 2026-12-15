@@ -21,6 +21,10 @@ npm run release:check
 
 提交内容不得依赖远程可执行代码。修改 Manifest 权限、CSP、运行时消息、密码库、Passkey、WebDAV、Bitwarden、导入解析或发布脚本时，必须同步增加对应的负向测试和安全文档。
 
+## 解压扩展注册
+
+手动“加载已解压”的扩展按扩展 ID 注册，ID 由 manifest `key`（优先）或目录路径决定。对已注册目录修改 `key` 或移动目录会改变 ID，同一路径上会残留旧 ID 记录；Chromium 启动时发现任一记录的 ID 与磁盘 manifest 不一致，会把整个路径判为无效，同路径的新记录也不再加载，扩展在管理页整体消失（数据仍在）。必须变更时，先在扩展管理页移除旧条目，再修改并重新加载。诊断与修复记录见 [unpacked-duplicate-registration-20261215.md](docs/verification/unpacked-duplicate-registration-20261215.md)。
+
 ## 提交构建标识
 
 任何 `src/`、`public/`、依赖锁文件或相关构建配置改动后，在本次要提交的源码上运行 `node scripts/build-identity.mjs`，把生成的 `src/runtime/build-id.json` 一并提交。只提交部分工作区时，须在隔离检出中计算，避免混入其他未提交源码的标识。`npm run verify:build-identity` 是只读检查，CI 两个平台及 `release:check` 均提前执行；过期时不会自动改写源文件。正式打包仍要求受版本控制的工作树干净。
