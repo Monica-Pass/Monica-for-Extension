@@ -43,7 +43,8 @@ import { bitwardenRemovalSnapshotSha256 } from '../providers/bitwarden/bitwarden
 import { parseLosslessJson } from '../core/lossless-json';
 import { adoptBitwardenPasskeyCopies } from '../providers/bitwarden/bitwarden-passkey-preservation-adoption';
 import { createProviderDiagnostic, redactProviderDiagnostic, redactProviderMessage } from "../providers/provider-diagnostics";
-import { normalizeLoginSummaryQuery, selectLoginSummaries, type LoginSummaryQuery } from '../autofill/login-summaries';
+import { createLoginIndex, normalizeLoginSummaryQuery, type LoginSummaryQuery } from '../autofill/login-summaries';
+import { createSnapshotReader, type ItemSnapshot } from '../core/item-snapshot';
 import { validateExportInput, type VaultExportInput, type VaultExportResult } from './authenticated-export';
 import { recoveryOverview, type VaultStorageOverview } from './vault-recovery';
 import { createDeviceVaultKey, decryptVaultState, deriveVaultKey, encryptVaultState, exportVaultKey, importVaultKey, vaultKdfNeedsUpgrade, type DeviceVaultKdfParameters, type VaultEnvelope, type VaultKdfParameters } from "./vault-crypto";
@@ -55,7 +56,7 @@ import { decryptVaultPayload, validateVaultPayload } from './vault-crypto';
 import type { VaultEnvelopeStorage } from "./vault-storage";
 import { MemoryVaultDeviceKeyStore, type VaultDeviceKeyStore } from "./vault-device-key";
 import { LockedAutofillCache, supportsLockedAutofill } from "./locked-autofill";
-import { autofillCredentialIdentities, type AutofillCredentialIdentity } from "../autofill/credential-identity";
+import type { AutofillCredentialIdentity } from "../autofill/credential-identity";
 import { isAutofillBlocked, normalizeSitePolicy, type AutofillSitePolicy } from "../autofill/site-policy";
 import { addBlockedFieldSignature, normalizeBlockedFieldSignature, type BlockedFieldSignatureRecord } from "../autofill/field-policy";
 import { normalizeHomePreferences, type HomePreferences } from "../core/home-preferences";
@@ -150,6 +151,8 @@ export class SecureVaultService {
   private operationTail: Promise<void> = Promise.resolve();
   private mutationBase = new WeakMap<CryptoKey, { head: StoredHead; session: VaultSessionRecord; epoch: number }>();
   private recordIndex?: RecordIndex;
+  private loginIndex?: ReturnType<typeof createLoginIndex>;
+  private snapshotReader?: ReturnType<typeof createSnapshotReader>;
   private mdbx2LocalWriter?: Mdbx2LocalWriteCoordinator;
   private mdbx2AckDrain?: Promise<void>;
   private mdbx2AckCursor = 0;
@@ -173,6 +176,8 @@ export class SecureVaultService {
     this.unifiedBackupLeases.clear();
     this.decodedSnapshot = undefined;
     this.recordIndex = undefined;
+    this.loginIndex = undefined;
+    this.snapshotReader = undefined;
     if (this.snapshotTimer !== undefined) clearTimeout(this.snapshotTimer);
     this.snapshotTimer = undefined;
   }
@@ -1237,8 +1242,16 @@ export class SecureVaultService {
     });
   }
 
-  async itemSnapshot() {
-    return this.readProjection(state => ({ items: state.items, lockedAutofillIds: state.settings.lockedAutofillItemIds || [] }));
+  async itemSnapshot(since?: string): Promise<ItemSnapshot> {
+    return this.readProjection(state => {
+      const lockedIds = state.settings.lockedAutofillItemIds || [];
+      const leaves = this.recordIndex?.fields.find(field => field.name === 'items' && field.array)?.leaves;
+      if (typeof since !== 'string' || !leaves || leaves.length !== state.items.length) {
+        return { items: state.items, lockedAutofillIds: lockedIds };
+      }
+      this.snapshotReader ??= createSnapshotReader();
+      return this.snapshotReader(state.items, leaves, since, lockedIds);
+    });
   }
 
   async listItems(): Promise<VaultItem[]> {
@@ -1247,7 +1260,7 @@ export class SecureVaultService {
 
   async listLoginSummaries(query?: LoginSummaryQuery) {
     const normalized = query === undefined ? undefined : normalizeLoginSummaryQuery(query);
-    return this.readProjection(state => selectLoginSummaries(state.items,
+    return this.readProjection(state => (this.loginIndex ??= createLoginIndex(state.items)).select(
       normalized?.excludeMatchingUrl && isAutofillBlocked(normalized.excludeMatchingUrl, {
         blockedHosts: state.settings.autofillBlockedHosts, saveBlockedHosts: state.settings.saveBlockedHosts
       }) ? { ...normalized, excludeMatchingUrl: undefined } : normalized));
@@ -1287,9 +1300,13 @@ export class SecureVaultService {
     const session = await this.sessions.read();
     if (session && session.expiresAt > this.now()) {
       const state = await this.readDecodedSnapshot(envelope, await importVaultKey(session.rawKey), session);
+      const index = selectedItemId === undefined ? (this.loginIndex ??= createLoginIndex(state.items)) : undefined;
+      const items = index && pageUrl !== undefined ? index.site(pageUrl) : selectItems(state.items);
+      const identities = index?.identities ?? {};
       return {
-        locked: false, envelopeVersion, sessionId: session.id, selectedItemId, items: structuredClone(selectItems(state.items)),
-        credentialIdentities: selectedItemId === undefined ? autofillCredentialIdentities(state.items) : {},
+        locked: false, envelopeVersion, sessionId: session.id, selectedItemId, items: structuredClone(items),
+        credentialIdentities: structuredClone(pageUrl === undefined ? identities : Object.fromEntries(
+          items.filter(item => Object.prototype.hasOwnProperty.call(identities, item.id)).map(item => [item.id, identities[item.id]]))),
         allowedIds: [...(state.settings.lockedAutofillItemIds || [])], blockedHosts: [...state.settings.autofillBlockedHosts],
         blockedFieldSignatures: state.settings.autofillBlockedFieldSignatures.map((record) => record.signature)
       };
@@ -4629,6 +4646,7 @@ export class SecureVaultService {
       if (base.epoch === this.snapshotEpoch && this.decodedSnapshot && base.session.expiresAt > this.now()) {
         this.snapshotEpoch++;
         this.recordIndex = { head: plan.head, fields: plan.fields };
+        this.loginIndex = undefined;
         this.decodedSnapshot = { ...this.decodedSnapshot, envelope: plan.head, state: next };
       } else this.clearDecryptedState();
     } else {

@@ -163,7 +163,7 @@ export const vaultClient = {
     send<VaultItem[]>({ type: "VAULT_RESTORE_ENCRYPTED", backup, backupPassword, replaceExisting, currentPassword }),
   importItems: (items: VaultItem[]) => send<VaultItem[]>({ type: "VAULT_IMPORT_ITEMS", items }),
   listItems: () => send<VaultItem[]>({ type: "VAULT_LIST_ITEMS" }),
-  itemSnapshot: () => send<{ items: VaultItem[]; lockedAutofillIds: string[] }>({ type: "VAULT_ITEM_SNAPSHOT" }),
+  itemSnapshot: (since?: string) => send<import('../core/item-snapshot').ItemSnapshot>({ type: "VAULT_ITEM_SNAPSHOT", since }),
   getHomePreferences: () => send<import("../core/home-preferences").HomePreferences>({ type: "VAULT_HOME_GET" }),
   setHomePreferences: (preferences: Partial<import("../core/home-preferences").HomePreferences>) => send<import("../core/home-preferences").HomePreferences>({ type: "VAULT_HOME_SET", preferences }),
   listArchivedItems: () => send<VaultItem[]>({ type: "VAULT_LIST_ARCHIVED_ITEMS" }),

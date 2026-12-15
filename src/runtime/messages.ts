@@ -315,7 +315,7 @@ export type ExtensionRequest =
   | { type: "VAULT_RESTORE_ENCRYPTED"; independent?: boolean; backup: EncryptedVaultBackup; backupPassword: string; replaceExisting?: boolean; currentPassword?: string }
   | { type: "VAULT_IMPORT_ITEMS"; items: VaultItem[] }
   | { type: "VAULT_LIST_ITEMS" }
-  | { type: "VAULT_ITEM_SNAPSHOT" }
+  | { type: "VAULT_ITEM_SNAPSHOT"; since?: string }
   | { type: "VAULT_HOME_GET" }
   | { type: "VAULT_HOME_SET"; preferences: Partial<import("../core/home-preferences").HomePreferences> }
   | { type: "VAULT_LIST_ARCHIVED_ITEMS" }

@@ -2,7 +2,9 @@
 import { materialSelectTag, materialOptionTag } from "./lib/material-controls";
 import { containTab, tabStops } from "./lib/material-dialog";
 import { tr, locale } from './i18n';
-import { createTextMatcher } from './autofill/login-search';
+import { normalizedTextMatcher } from './autofill/login-search';
+import { createItemSearchText, createSectionSearch } from './manager/item-search';
+import { applyItemSnapshot } from './core/item-snapshot';
 import { useDraftClose } from './manager/draft-close';
 import DiscardChangesDialog from './components/DiscardChangesDialog.vue';
 import PasskeyGuide from './components/PasskeyGuide.vue';
@@ -121,7 +123,7 @@ import { activeScheme, paletteId, themeColor, themeVariant } from "./lib/theme";
 import { useMaterialThemePreferences } from "./lib/material-theme";
 import M3eIconBadge from "./components/M3eIconBadge.vue";
 import { emptyStateTone, providerTone, settingsEntryTone, vaultItemTone } from "./lib/m3e-icon-tones";
-import { homeItemSummary, itemCarriesAuthenticator, itemIcon, itemKindLabel, itemMatchesManagerSection, itemSearchText, itemSection, type VaultManagerSection } from "./manager/item-metadata";
+import { homeItemSummary, itemCarriesAuthenticator, itemIcon, itemKindLabel, itemMatchesManagerSection, itemSection, type VaultManagerSection } from "./manager/item-metadata";
 import { homeSourceIds } from "./manager/home-catalog";
 import { managerFolders, matchesManagerFolder, readManagerScope, type ManagerScope } from './manager/folder-scope';
 import FolderScopeList from './components/FolderScopeList.vue';
@@ -195,7 +197,12 @@ const vReleaseSearch = {
     input.remove();
   }
 };
-const managerSearch = vaultDerived(() => createTextMatcher(query.value));
+const managerSearch = vaultDerived(() => normalizedTextMatcher(query.value));
+const searchText = vaultDerived(() => {
+  void locale.value;
+  void lifecycle.value;
+  return createItemSearchText();
+});
 type AndroidQuickFilter = "favorite" | "two-fa" | "notes" | "passkey" | "uncategorized" | "local-only" | "attachments";
 const activeQuickFilters = ref<AndroidQuickFilter[]>([]);
 const managerScopes = ref<Record<string,ManagerScope>>({});
@@ -474,7 +481,7 @@ const keePassForm = reactive<KeePassFormState>({
 useMaterialThemePreferences();
 
 const credentials = vaultDerived(() => vaultItems.value.filter(isLoginItem));
-const allCredentialGroups = computed(() => groupedPasswords(credentials.value));
+const allCredentialGroups = vaultDerived(() => groupedPasswords(credentials.value));
 const credentialGroupSizes = computed(() => new Map(allCredentialGroups.value.flatMap(group => group.map(item => [item.id, group.length] as const))));
 const credentialGroupSize = (item: LoginItem) => credentialGroupSizes.value.get(item.id) || 0;
 const walletItems = vaultDerived(() => vaultItems.value.filter((item) => itemSection(item) === "wallet"));
@@ -500,7 +507,7 @@ watch([databaseSourceFilter,folderFilter], ([source,folder]) => {
 });
 const databaseSources = vaultDerived(() => providers.value.filter((provider) => provider.kind !== "local"));
 const filterableSection = computed(() => ["vault", "passwords", "wallet", "notes", "totp", "api-tokens", "steam", "passkeys", "archive", "trash"].includes(activeSection.value));
-const filteredSteamItems = vaultDerived(() => steamItems.value.filter(matchesManagerFilters));
+const filteredSteamItems = vaultDerived(() => filterManagerItems(steamItems.value));
 const archivedCredentials = vaultDerived(() => archivedItems.value.filter(isLoginItem));
 const credentialById = vaultDerived(() => new Map([...credentials.value, ...archivedCredentials.value].map((item) => [item.id, item])));
 const filteredArchiveItems = vaultDerived(() => filterManagerItems(archivedItems.value));
@@ -516,14 +523,15 @@ const restoreCohortLeaders = vaultDerived(() => {
   }
   return result;
 });
+const sectionSearch = vaultDerived(() => {
+  const section = activeSection.value;
+  if (!["vault", "passwords", "wallet", "notes", "totp", "api-tokens", "passkeys"].includes(section)) return undefined;
+  const groups = section === 'vault' || section === 'passwords' ? allCredentialGroups.value : undefined;
+  return createSectionSearch(vaultItems.value, item => itemMatchesManagerSection(item, section) && matchesManagerFilters(item), groups, searchText.value);
+});
 const filteredSectionItems = vaultDerived(() => {
-  if (!["vault", "passwords", "wallet", "notes", "totp", "api-tokens", "passkeys"].includes(activeSection.value)) return [];
-  const matching = vaultItems.value.filter((item) => itemMatchesManagerSection(item, activeSection.value) && matchesManagerFilters(item));
-  if (activeSection.value === 'totp') return selectAuthenticatorItems(matching, providers.value);
-  if (activeSection.value !== "vault" && activeSection.value !== "passwords") return matching;
-  const ids = new Set(matching.map(item => item.id));
-  const representatives = new Map(allCredentialGroups.value.filter(group => group.some(item => ids.has(item.id))).map(group => [group[0].id, group[0]]));
-  return vaultItems.value.filter(item => item.kind === "login" ? representatives.has(item.id) : ids.has(item.id));
+  const matching = sectionSearch.value?.(query.value) ?? [];
+  return activeSection.value === 'totp' ? selectAuthenticatorItems(matching, providers.value) : matching;
 });
 const webDavProviders = vaultDerived(() => providers.value.filter((provider) => provider.kind === "monica-webdav"));
 const bitwardenProviders = vaultDerived(() => providers.value.filter((provider) => provider.kind === "bitwarden"));
@@ -926,6 +934,9 @@ async function lockVault() {
 }
 
 function clearVaultView() {
+  snapshotRevision = '';
+  snapshotOrder = [];
+  pendingSavedItems = false;
   retryItemRefresh = false;
   inheritedDraftChanges.value = false;
   managerScopesRestored = false; managerScopes.value = {};
@@ -1097,29 +1108,43 @@ async function applyWindowsHelloRevocation() {
 }
 
 let itemRefreshRevision = 0;
-async function refreshItems() {
+let snapshotRevision = '';
+let snapshotOrder: string[] = [];
+let pendingSavedItems = false;
+async function refreshItems(): Promise<void> {
   const revision = vaultViewRevision;
   const requestRevision = ++itemRefreshRevision;
-  const [snapshot, displayPreferences] = await Promise.all([vaultClient.itemSnapshot(), managerScopesRestored ? undefined : vaultClient.getHomePreferences()]);
+  const [snapshot, displayPreferences] = await Promise.all([vaultClient.itemSnapshot(snapshotRevision), managerScopesRestored ? undefined : vaultClient.getHomePreferences()]);
   if (revision !== vaultViewRevision || requestRevision !== itemRefreshRevision) return;
-  const active = snapshot.items.filter(item => !item.deletedAt && !item.archivedAt);
-  const archived = snapshot.items.filter(item => !item.deletedAt && Boolean(item.archivedAt));
-  const deleted = snapshot.items.filter(item => Boolean(item.deletedAt));
-  vaultItems.value = active;
+  if (!snapshot.delta || snapshot.items.length || snapshot.order || pendingSavedItems) {
+    const lists = applyItemSnapshot(snapshot, snapshotOrder, {
+      active: vaultItems.value, archived: archivedItems.value, deleted: deletedItems.value
+    });
+    if (!lists) {
+      snapshotRevision = '';
+      return refreshItems();
+    }
+    snapshotOrder = snapshot.delta ? snapshot.order ?? snapshotOrder : snapshot.items.map(item => item.id);
+    pendingSavedItems = false;
+    vaultItems.value = lists.active;
+    archivedItems.value = lists.archived;
+    deletedItems.value = lists.deleted;
+    const detailId = vaultDetailItem.value?.id;
+    if (detailId) vaultDetailItem.value = lists.active.find(item => item.id === detailId)
+      || lists.archived.find(item => item.id === detailId) || lists.deleted.find(item => item.id === detailId);
+  }
+  snapshotRevision = snapshot.revision ?? '';
   if (!managerScopesRestored && displayPreferences) {
     managerScopes.value = displayPreferences.managerScopes || {};
     const scope = readManagerScope(managerScopes.value,activeSection.value);
     databaseSourceFilter.value = scope.source; folderFilter.value = scope.folder;
     managerScopesRestored = true;
   }
-  archivedItems.value = archived;
-  deletedItems.value = deleted;
   lockedAutofillIds.value = snapshot.lockedAutofillIds;
-  const detailId = vaultDetailItem.value?.id;
-  if (detailId) vaultDetailItem.value = active.find(item => item.id === detailId) || archived.find(item => item.id === detailId) || deleted.find(item => item.id === detailId);
 }
 
 function reflectSavedItems(saved: VaultItem[], allowLockedAutofill?: boolean) {
+  pendingSavedItems = true;
   itemRefreshRevision++;
   retryItemRefresh = true;
   liveVault?.invalidate();
@@ -1259,8 +1284,9 @@ const sectionLead = computed(() => {
   }
 });
 
-function filterManagerItems(items: VaultItem[]): VaultItem[] {
-  return items.filter(matchesManagerFilters);
+function filterManagerItems<T extends VaultItem>(items: T[]): T[] {
+  const matches = managerSearch.value;
+  return items.filter(item => matchesManagerFilters(item) && (!matches || matches(searchText.value(item))));
 }
 
 function isLocalItem(item: VaultItem): boolean {
@@ -1314,7 +1340,6 @@ const managerFilterSummary = computed(() => activeFilterChips.value.map((chip) =
 
 function matchesManagerFilters(item: VaultItem): boolean {
   if (kindFilter.value && item.kind !== kindFilter.value) return false;
-  if (managerSearch.value && !managerSearch.value(itemSearchText(item))) return false;
   if (!matchesManagerFolder(item, folderFilter.value, databaseSourceFilter.value, providers.value)) return false;
   if (hasAndroidFilter("favorite") && !item.favorite) return false;
   if (hasAndroidFilter("two-fa") && !itemCarriesAuthenticator(item)) return false;

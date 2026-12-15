@@ -1,8 +1,29 @@
 import { describe, expect, it } from "vitest";
 import { createLoginItem, type LoginUriRule } from "./model";
-import { loginMatchScore, matchingLogins, normalizeHost } from "./matching";
+import { createSiteMatcher, loginMatchScore, matchingLogins, normalizeHost } from "./matching";
 
 describe("login URL matching", () => {
+  it("keeps indexed candidates and ordering equivalent across rule types and private suffixes", () => {
+    const android = login('Android', [{ uri: 'other.test', matchType: 'host' }]);
+    android.customFields = [{ name: 'monica.autofill.url_rules', protected: false,
+      value: JSON.stringify({ version: 1, urls: [{ url: 'example.com', mode: 'HOST' }] }) }];
+    const items = [
+      login('example.com', []), login('192.0.2.1', []), android,
+      login('Tie', [{ uri: 'github.io', matchType: 'domain' }]),
+      login('Tie', [{ uri: 'alice.github.io', matchType: 'default' }]),
+      login('Tie', [{ uri: 'example.com', matchType: 'base-domain' }, { uri: 'https://example.com/login', matchType: 'exact' }]),
+      login('Tie', [{ uri: 'https://example.com/', matchType: 'starts-with' }]),
+      login('Tie', [{ uri: '^https://example[.]com/', matchType: 'regex' }]),
+      login('example.com', [{ uri: 'example.com', matchType: 'never' }]),
+      login('Tie', [{ uri: 'www.example.com', matchType: 'host' }])
+    ];
+    const match = createSiteMatcher(items);
+    for (const url of ['https://example.com/login', 'https://www.example.com', 'https://other.test',
+      'https://x.alice.github.io', 'https://bob.github.io', 'http://192.0.2.1', 'invalid']) {
+      expect(match(url)).toEqual(matchingLogins(items, url));
+    }
+  });
+
   it("normalizes full URLs and www prefixes", () => {
     expect(normalizeHost("https://www.Example.com/login?q=1")).toBe("example.com");
     expect(normalizeHost("accounts.example.com/path")).toBe("accounts.example.com");

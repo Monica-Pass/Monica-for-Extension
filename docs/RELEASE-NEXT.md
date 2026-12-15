@@ -6,6 +6,9 @@
 
 ## 待发布 / Unreleased
 
+- 管理页连续搜索时会复用已有结果，保存后只读取有变化的项目。弹窗翻页复用搜索和排序结果，自动填充按域名筛选候选，减少大库的重复计算。
+- The manager reuses results as you type and fetches changed items after saves. Popup pages reuse search results and sorting, and autofill narrows candidates by domain for larger vaults.
+
 - 网页用普通文本框代替密码框时，填充菜单会提示手动输入密码。网页在重新聚焦时清空刚填好的账号，菜单会提醒重新选择。
 - Inline suggestions flag text-only password fields and prompt you to choose again if a site clears a filled username on refocus.
 

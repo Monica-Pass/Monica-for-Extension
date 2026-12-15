@@ -1,9 +1,9 @@
 import { isLoginItem, type LoginItem, type VaultItem } from '../core/model';
 import { customIconProjection } from '../core/custom-icon';
 import { loginWebsiteOrigin } from '../core/website-icon';
-import { loginMatchScore } from '../core/matching';
+import { createSiteMatcher } from '../core/matching';
 import { autofillCredentialIdentities } from './credential-identity';
-import { createLoginSummaryMatcher } from './login-search';
+import { loginSummaryText, normalizedTextMatcher, normalizeSearchText } from './login-search';
 import type { LoginMatchSummary } from '../runtime/messages';
 
 export interface LoginSummaryQuery {
@@ -37,17 +37,50 @@ export function toMatchSummary(item: LoginItem, credentialIdentity?: LoginMatchS
 }
 
 /** Runs inside the authenticated read projection. Only the result leaves the vault cache. */
-export function selectLoginSummaries(items: VaultItem[], query?: LoginSummaryQuery): LoginMatchSummary[] | LoginSummaryPage {
+export function createLoginIndex(items: VaultItem[]) {
   const identities = autofillCredentialIdentities(items);
-  const excluded = new Set(query?.excludeIds || []);
-  const matches = createLoginSummaryMatcher(query?.text || '', query?.passwordLabel);
-  const logins = items.filter((item): item is LoginItem => isLoginItem(item) && !item.deletedAt && !item.archivedAt)
-    .filter(item => !excluded.has(item.id))
-    .filter(item => !query?.excludeMatchingUrl || loginMatchScore(item, query.excludeMatchingUrl) === 0)
-    .filter(item => !query?.text || matches({ title: item.title, username: item.username, uris: item.uris, credentialIdentity: identities[item.id] }))
-    .sort((left, right) => Number(right.favorite) - Number(left.favorite) || right.updatedAt.localeCompare(left.updatedAt));
-  if (!query) return logins.map(item => toMatchSummary(item, identities[item.id]));
-  const page = Math.min(query.page || 1, Math.max(1, Math.ceil(logins.length / LOGIN_SUMMARY_PAGE_SIZE)));
-  return { page, total: logins.length, items: logins.slice((page - 1) * LOGIN_SUMMARY_PAGE_SIZE, page * LOGIN_SUMMARY_PAGE_SIZE)
-    .map(item => toMatchSummary(item, identities[item.id])) };
+  const active = items.filter((item): item is LoginItem => isLoginItem(item) && !item.deletedAt && !item.archivedAt);
+  let match: ReturnType<typeof createSiteMatcher> | undefined;
+  let sorted: LoginItem[] | undefined;
+  let last: { key: string; rows: LoginItem[] } | undefined;
+  const texts = new Map<LoginItem, string>();
+  let label = '{0}';
+
+  function site(url: string) {
+    match ??= createSiteMatcher(active);
+    return match(url);
+  }
+  function searchText(item: LoginItem) {
+    let text = texts.get(item);
+    if (text === undefined) {
+      text = normalizeSearchText(loginSummaryText({ title: item.title, username: item.username,
+        uris: item.uris, credentialIdentity: identities[item.id] }, label));
+      texts.set(item, text);
+    }
+    return text;
+  }
+  function summary(item: LoginItem) { return toMatchSummary(item, identities[item.id]); }
+  function select(query?: LoginSummaryQuery): LoginMatchSummary[] | LoginSummaryPage {
+    sorted ??= [...active].sort((left, right) => Number(right.favorite) - Number(left.favorite) || right.updatedAt.localeCompare(left.updatedAt));
+    if (!query) return sorted.map(summary);
+    const { text = '', passwordLabel = '{0}', excludeMatchingUrl, excludeIds } = query;
+    const key = JSON.stringify([text, passwordLabel, excludeMatchingUrl, excludeIds]);
+    if (last?.key !== key) {
+      if (label !== passwordLabel) { texts.clear(); label = passwordLabel; }
+      const excluded = new Set(excludeIds);
+      const siteMatches = excludeMatchingUrl ? new Set(site(excludeMatchingUrl)) : undefined;
+      const matches = normalizedTextMatcher(text);
+      const rows = !excluded.size && !siteMatches && !matches ? sorted : sorted.filter(item =>
+        !excluded.has(item.id) && !siteMatches?.has(item) && (!matches || matches(searchText(item))));
+      last = { key, rows };
+    }
+    const total = last.rows.length;
+    const page = Math.min(query.page || 1, Math.max(1, Math.ceil(total / LOGIN_SUMMARY_PAGE_SIZE)));
+    return { page, total, items: last.rows.slice((page - 1) * LOGIN_SUMMARY_PAGE_SIZE, page * LOGIN_SUMMARY_PAGE_SIZE).map(summary) };
+  }
+  return { identities, site, select };
+}
+
+export function selectLoginSummaries(items: VaultItem[], query?: LoginSummaryQuery) {
+  return createLoginIndex(items).select(query);
 }

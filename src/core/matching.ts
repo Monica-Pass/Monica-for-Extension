@@ -29,6 +29,43 @@ function scoreForPage(item: LoginItem, page: URL): number {
   return uriRuleMatchScore({ uri: hostnameTitle(item.title), matchType: "base-domain" }, page, false);
 }
 
+/** Candidate selection only. Keep scoring and tie order identical to a full scan. */
+export function createSiteMatcher(items: LoginItem[]) {
+  const buckets = new Map<string, number[]>();
+  const fallback: number[] = [];
+  function add(key: string, index: number) {
+    const bucket = buckets.get(key);
+    if (bucket) bucket.push(index);
+    else buckets.set(key, [index]);
+  }
+  items.forEach((item, index) => {
+    const rules = effectiveLoginUriRules(item);
+    if (!rules.some(rule => rule.uri.trim()) && !hasAndroidUrlRules(item.customFields)) {
+      const host = hostnameTitle(item.title);
+      if (host) add(registrableDomain(normalizeHost(host)), index);
+    }
+    for (const rule of rules) {
+      if (!rule.uri.trim() || rule.matchType === 'never') continue;
+      if (rule.matchType === 'domain') add(`suffix:${normalizeHost(rule.uri)}`, index);
+      else if (['host', 'default', 'base-domain'].includes(rule.matchType)) add(registrableDomain(normalizeHost(rule.uri)), index);
+      else { fallback.push(index); break; }
+    }
+  });
+  return (pageUrl: string) => {
+    const page = parsePageUrl(pageUrl);
+    if (!page) return [];
+    const host = normalizeHostname(page.hostname);
+    const candidates = new Set(fallback);
+    const collect = (key: string) => { for (const index of buckets.get(key) || []) candidates.add(index); };
+    collect(registrableDomain(host));
+    for (let suffix = host; suffix; suffix = suffix.slice(suffix.indexOf('.') + 1)) {
+      collect(`suffix:${suffix}`);
+      if (!suffix.includes('.')) break;
+    }
+    return matchingLogins([...candidates].sort((a, b) => a - b).map(index => items[index]), pageUrl);
+  };
+}
+
 export function matchingLogins(items: LoginItem[], pageUrl: string): LoginItem[] {
   const page = parsePageUrl(pageUrl);
   if (!page) return [];

@@ -32,8 +32,11 @@ test('a rejected save keeps the draft, a rejected refresh never repeats the writ
           return response;
         }
         if (counts.writes && request.type === 'VAULT_HOME_GET') counts.preferences++;
-        if (counts.writes && request.type === 'VAULT_ITEM_SNAPSHOT' && ++counts.snapshots === 1) {
-          return { ok: false, error: 'Synthetic failed read' };
+        if (counts.writes && request.type === 'VAULT_ITEM_SNAPSHOT') {
+          if (++counts.snapshots === 1) return { ok: false, error: 'Synthetic failed read' };
+          const response = await send(request);
+          (window as any).__savedDelta = { delta: response.data?.delta, count: response.data?.items.length };
+          return response;
         }
         return send(request);
       }) as typeof chrome.runtime.sendMessage;
@@ -46,6 +49,7 @@ test('a rejected save keeps the draft, a rejected refresh never repeats the writ
     await expect(save).toBeHidden();
     await expect(manager.locator('[data-item-id]')).toHaveCount(1);
     await expect.poll(() => manager.evaluate(() => (window as any).__saveCounts)).toEqual({ attempts: 2, writes: 1, snapshots: 2, preferences: 0 });
+    await expect.poll(() => manager.evaluate(() => (window as any).__savedDelta)).toEqual({ delta: true, count: 1 });
     const stored = await manager.evaluate(async () => (await chrome.runtime.sendMessage({ type: 'VAULT_LIST_ITEMS' })).data.map((item: { id: string }) => item.id));
     expect(stored).toHaveLength(1);
     const popup = await context.newPage();

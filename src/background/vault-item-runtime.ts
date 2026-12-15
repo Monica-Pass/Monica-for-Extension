@@ -22,7 +22,7 @@ export function createVaultItemRuntime(deps: Dependencies) {
         },
         "VAULT_ITEM_SNAPSHOT": async (request, sender) => {
             assertManagerPage(sender);
-            return deps.service.itemSnapshot();
+            return deps.service.itemSnapshot(request.since);
         },
         "VAULT_LIST_ARCHIVED_ITEMS": async (request, sender) => {
             assertManagerPage(sender);
