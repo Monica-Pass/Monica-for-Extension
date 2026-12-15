@@ -4,8 +4,11 @@ export const normalizeSearchText = (value: string) => /[^\u0000-\u007f·\u4e00-\
   ? value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
   : value.toLowerCase();
 
-export function normalizedTextMatcher(query: string) {
-  const terms = normalizeSearchText(query.trim()).split(/\s+/).filter(Boolean);
+export const normalizeSearchQuery = (query: string) => normalizeSearchText(query.trim());
+
+/** Both the query and candidate text are already normalized. */
+export function normalizedTextMatcher(normalizedQuery: string) {
+  const terms = normalizedQuery.split(/\s+/).filter(Boolean);
   if (!terms.length) return undefined;
   return (text: string) => {
     for (const term of terms) if (!text.includes(term)) return false;
@@ -14,7 +17,7 @@ export function normalizedTextMatcher(query: string) {
 }
 
 export function createTextMatcher(query: string) {
-  const matches = normalizedTextMatcher(query);
+  const matches = normalizedTextMatcher(normalizeSearchQuery(query));
   return matches && ((value: string) => matches(normalizeSearchText(value)));
 }
 

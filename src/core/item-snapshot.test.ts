@@ -37,6 +37,25 @@ it('patches same-list edits and moves in original vault order without changing t
   expect(patch(moved, [c, a])!.lists).toEqual(first);
 });
 
+it('reuses confirmed saves but applies concurrent changes even with the same timestamp', () => {
+  const a = createLoginItem({ title: 'A' }), b = createLoginItem({ title: 'B' });
+  const lists = { active: [a, b], archived: [], deleted: [] };
+  const patch = indexItemLists(lists, [a.id, b.id])!;
+  const saved = { ...a, providerRefs: [{ providerId: 'source', revision: '1' }] };
+  const current = patch(lists, [saved])!.lists;
+  const confirmed = patch(current, [structuredClone(saved)])!;
+  expect(confirmed.edits).toEqual([]);
+  expect(confirmed.lists.active).toBe(current.active);
+  const changed = { ...b, archivedAt: b.updatedAt };
+  const mixed = patch(current, [structuredClone(saved), changed])!;
+  expect(mixed.edits).toEqual([{ before: b, after: changed }]);
+  expect(mixed.lists.active[0]).toBe(saved);
+  expect(mixed.lists.archived).toEqual([changed]);
+  const newer = structuredClone(saved);
+  newer.providerRefs[0].revision = '2';
+  expect(patch(mixed.lists, [newer])!.lists.active[0]).toBe(newer);
+});
+
 it('reuses unchanged rows across edits, reordering, insertions, removals and lifecycle moves', () => {
   const read = createSnapshotReader();
   const a = createLoginItem({ title: 'A' }), b = createLoginItem({ title: 'B' });

@@ -6,6 +6,9 @@
 
 ## 待发布 / Unreleased
 
+- 批量选择密码组时只需扫描一次成员。管理页减少了编辑和保存确认时的重复刷新，管理页和弹窗也减少了重复的搜索处理。
+- Selecting multiple password groups now finds their members in one pass. The manager avoids redundant updates when confirming edits, and both the manager and popup do less work on repeated searches.
+
 - 编辑单个登录项时，管理页和自动填充会更新受影响的记录与密码组。弹窗连续输入时会缩小搜索范围，回收站也能更快地找出可整组恢复的密码。
 - Editing a login updates the affected records and password groups in the manager and autofill. Popup searches narrow as you type, and the trash finds groups eligible for restore in one pass.
 

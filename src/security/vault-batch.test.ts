@@ -109,6 +109,21 @@ describe('atomic multi-item actions', () => {
     await expect(service.batchMutateItems(request)).rejects.toThrow();
   });
 
+  it('expands each selected group once in selection order and still validates every anchor', () => {
+    const rows = Array.from({ length: 100 }, (_, i) => login({
+      id: String(i), title: 'Entry', passwordGroupId: String(Math.floor(i / 2)), sortOrder: -i
+    }));
+    const unrelated = vi.fn(() => []);
+    Object.defineProperty(rows[99], 'providerRefs', { get: unrelated });
+    const single = login({ id: 'single', title: 'Single' });
+    const items = [...rows, single];
+    expect(vaultSelectionMembers(['4', 'single', '2', '5', '0'], items).map(item => item.id))
+      .toEqual(['5', '4', 'single', '3', '2', '1', '0']);
+    expect(unrelated).toHaveBeenCalledTimes(1);
+    expect(() => vaultSelectionMembers(['4', '5'], [rows[4], { ...rows[5], archivedAt: rows[5].updatedAt }]))
+      .toThrow('所选项目已变化');
+  });
+
   it('includes archived members but never crosses a provider or database scope', () => {
     const first = login({ id: 'first', title: 'Project', passwordGroupId: 'same', mdbxDatabaseId: 1, providerRefs: [{ providerId: 'p1' }] });
     const archived = { ...first, id: 'archived', archivedAt: first.updatedAt };

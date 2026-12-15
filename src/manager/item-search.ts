@@ -1,5 +1,5 @@
 import type { LoginItem, VaultItem } from '../core/model';
-import { normalizedTextMatcher, normalizeSearchText } from '../autofill/login-search';
+import { normalizedTextMatcher, normalizeSearchQuery, normalizeSearchText } from '../autofill/login-search';
 import { itemSearchText } from './item-metadata';
 
 /** Rows are immutable within a manager view. Only memoize ordinary logins without notes. */
@@ -34,8 +34,9 @@ export function createSectionSearch(items: VaultItem[], eligible: (item: VaultIt
   let previous = '';
   let results = rows;
   return (query: string) => {
-    const next = normalizeSearchText(query.trim());
-    const matches = normalizedTextMatcher(query);
+    const next = normalizeSearchQuery(query);
+    if (next === previous) return results;
+    const matches = normalizedTextMatcher(next);
     const candidates = next.startsWith(previous) ? results : rows;
     results = matches ? candidates.filter(item => {
       const group = item.kind === 'login' && members.get(item);

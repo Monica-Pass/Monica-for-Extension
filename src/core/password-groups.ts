@@ -2,6 +2,7 @@ import type { LoginItem, VaultItem } from "./model";
 import { readProjectCredential } from "./project-credentials";
 
 function orderMembers(items: LoginItem[]): LoginItem[] {
+  if (items.length < 2) return items;
   const metadata = items.map(item => readProjectCredential(item.customFields));
   // Keep legacy/unknown/mixed groups stable. Metadata never establishes membership.
   const known = metadata.every(value => value !== undefined)
@@ -22,40 +23,54 @@ export function passwordGroupKey(item: LoginItem): string {
   const scope = item.providerRefs.map(ref => ref.providerId).sort().join("\u0000") || "local";
   return JSON.stringify([scope, item.mdbxDatabaseId ?? null, item.keepassDatabaseId ?? null, item.passwordGroupId]);
 }
-export function groupedPasswords(items: LoginItem[]): LoginItem[][] {
+export function passwordGroupsByKey(items: LoginItem[], selected?: ReadonlySet<string>) {
   const groups = new Map<string, LoginItem[]>();
   for (const item of items) {
-    const key = passwordGroupKey(item); const group = groups.get(key) || [];
+    const key = passwordGroupKey(item);
+    if (selected && !selected.has(key)) continue;
+    const group = groups.get(key) || [];
     group.push(item); groups.set(key, group);
   }
-  return [...groups.values()].map(orderMembers);
+  for (const [key, members] of groups) groups.set(key, orderMembers(members));
+  return groups;
+}
+export function groupedPasswords(items: LoginItem[]): LoginItem[][] {
+  return [...passwordGroupsByKey(items).values()];
 }
 
 /** A manager view holds one ordered member list per active password group. */
 export function indexPasswordGroups(items: LoginItem[]) {
-  const groups = new Map<string, LoginItem[]>();
+  const groups = passwordGroupsByKey(items);
   const byId = new Map<string, LoginItem[]>();
+  for (const members of groups.values()) for (const item of members) byId.set(item.id, members);
   function put(key: string, members: LoginItem[]) {
     if (!members.length) { groups.delete(key); return; }
     groups.set(key, members);
     for (const item of members) byId.set(item.id, members);
   }
-  for (const group of groupedPasswords(items)) put(passwordGroupKey(group[0]), group);
   function replace(before: VaultItem, after: VaultItem) {
+    const next = after.kind === 'login' && !after.deletedAt && !after.archivedAt ? after : undefined;
+    const nextKey = next && passwordGroupKey(next);
     if (before.kind === 'login' && !before.deletedAt && !before.archivedAt) {
-      const old = byId.get(before.id) ?? [];
+      const key = passwordGroupKey(before);
+      const remaining = (byId.get(before.id) ?? []).filter(item => item.id !== before.id);
       byId.delete(before.id);
-      put(passwordGroupKey(before), orderMembers(old.filter(item => item.id !== before.id)));
+      if (next && key === nextKey) {
+        remaining.push(next);
+        put(key, orderMembers(remaining));
+        return;
+      }
+      put(key, orderMembers(remaining));
     }
-    if (after.kind === 'login' && !after.deletedAt && !after.archivedAt) {
-      const key = passwordGroupKey(after);
-      put(key, orderMembers([...(groups.get(key) ?? []), after]));
+    if (next && nextKey) {
+      put(nextKey, orderMembers([...(groups.get(nextKey) ?? []), next]));
     }
   }
   return { groups, byId, replace };
 }
-export function passwordGroupMembers(item: LoginItem, items: VaultItem[]): LoginItem[] {
-  return orderMembers(items.filter((candidate): candidate is LoginItem => candidate.kind === "login" && !candidate.deletedAt && passwordGroupKey(candidate) === passwordGroupKey(item)));
+export function passwordGroupMembers(item: LoginItem, items: readonly VaultItem[]): LoginItem[] {
+  const key = passwordGroupKey(item);
+  return orderMembers(items.filter((candidate): candidate is LoginItem => candidate.kind === "login" && !candidate.deletedAt && passwordGroupKey(candidate) === key));
 }
 export function expandPasswordGroupSelection(ids: string[], items: VaultItem[]): string[] {
   const selected = new Set(ids); const keys = new Set(items.filter((item): item is LoginItem => selected.has(item.id) && item.kind === "login").map(passwordGroupKey));

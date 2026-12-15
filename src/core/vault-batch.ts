@@ -1,5 +1,5 @@
-import type { VaultItem } from './model';
-import { passwordGroupMembers } from './password-groups';
+import { isLoginItem, type VaultItem } from './model';
+import { passwordGroupKey, passwordGroupsByKey } from './password-groups';
 
 export const VAULT_SELECTION_LIMIT = 200;
 export type VaultBatchAction = 'favorite' | 'unfavorite' | 'trash';
@@ -13,13 +13,28 @@ export interface VaultBatchRequest {
 /** The display representative always stands for its complete credential project. */
 export function vaultSelectionMembers(anchorIds: readonly string[], items: readonly VaultItem[]): VaultItem[] {
   const byId = new Map(items.map(item => [item.id, item]));
-  const members = new Map<string, VaultItem>();
+  const keys = new Set<string>();
+  const anchors = new Set<VaultItem | string>();
   for (const id of anchorIds) {
     const item = byId.get(id);
     if (!item || item.deletedAt || item.archivedAt || item.kind === 'opaque') throw new Error('所选项目已变化，请重新选择。');
-    for (const member of item.kind === 'login' ? passwordGroupMembers(item, [...items]) : [item]) members.set(member.id, member);
+    if (item.kind === 'login' && item.passwordGroupId) {
+      const key = passwordGroupKey(item);
+      keys.add(key);
+      anchors.add(key);
+    } else anchors.add(item);
   }
-  return [...members.values()];
+  const groups = keys.size ? passwordGroupsByKey(items.filter(isLoginItem), keys) : undefined;
+  const members: VaultItem[] = [];
+  for (const anchor of anchors) {
+    if (typeof anchor !== 'string') members.push(anchor);
+    else {
+      const group = groups?.get(anchor);
+      if (!group) throw new Error('所选项目已变化，请重新选择。');
+      for (const member of group) members.push(member);
+    }
+  }
+  return members;
 }
 
 export function validateVaultBatch(request: VaultBatchRequest, items: readonly VaultItem[]): VaultItem[] {

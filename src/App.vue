@@ -2,7 +2,7 @@
 import { materialSelectTag, materialOptionTag } from "./lib/material-controls";
 import { containTab, tabStops } from "./lib/material-dialog";
 import { tr, locale } from './i18n';
-import { normalizedTextMatcher } from './autofill/login-search';
+import { normalizedTextMatcher, normalizeSearchQuery } from './autofill/login-search';
 import { createItemSearchText, createSectionSearch } from './manager/item-search';
 import { applyItemSnapshot, indexItemLists, type ItemLists } from './core/item-snapshot';
 import { useDraftClose } from './manager/draft-close';
@@ -197,7 +197,7 @@ const vReleaseSearch = {
     input.remove();
   }
 };
-const managerSearch = vaultDerived(() => normalizedTextMatcher(query.value));
+const managerSearch = vaultDerived(() => normalizedTextMatcher(normalizeSearchQuery(query.value)));
 const searchText = vaultDerived(() => {
   void locale.value;
   void lifecycle.value;
@@ -621,9 +621,11 @@ onMounted(() => {
   liveVault = connectLiveVault(async () => {
     if (lifecycle.value !== "unlocked" || loading.value) return;
     const revision = vaultViewRevision;
-    await Promise.all([refreshItems().then(() => { if (revision === vaultViewRevision) retryItemRefresh = false; }).catch(error => {
+    const refreshing = refreshItems();
+    const request = itemRefreshRevision;
+    await Promise.all([refreshing.catch(error => {
       if (revision !== vaultViewRevision) return;
-      if (retryItemRefresh && !(error instanceof ExtensionRuntimeError && error.code)) {
+      if (request === itemRefreshRevision && retryItemRefresh && !(error instanceof ExtensionRuntimeError && error.code)) {
         retryItemRefresh = false;
         liveVault?.invalidate();
       }
@@ -946,7 +948,6 @@ function clearVaultView() {
   snapshotRevision = '';
   snapshotOrder = [];
   updateLists = undefined;
-  pendingSavedItems = false;
   retryItemRefresh = false;
   inheritedDraftChanges.value = false;
   managerScopesRestored = false; managerScopes.value = {};
@@ -1121,7 +1122,6 @@ let itemRefreshRevision = 0;
 let snapshotRevision = '';
 let snapshotOrder: string[] = [];
 let updateLists: ReturnType<typeof indexItemLists>;
-let pendingSavedItems = false;
 function currentLists(): ItemLists {
   return { active: vaultItems.value, archived: archivedItems.value, deleted: deletedItems.value };
 }
@@ -1136,13 +1136,14 @@ function patchLists(items: VaultItem[]) {
     updateLists = undefined;
     return false;
   }
+  if (!patch.edits.length) return true;
   if (groupSource === vaultItems.value) {
     for (const { before, after } of patch.edits) indexedGroups.replace(before, after);
     groupSource = patch.lists.active;
   }
   publishLists(patch.lists);
   const detail = vaultDetailItem.value;
-  if (detail) vaultDetailItem.value = items.find(item => item.id === detail.id) ?? detail;
+  if (detail) vaultDetailItem.value = patch.edits.find(edit => edit.after.id === detail.id)?.after ?? detail;
   return true;
 }
 async function refreshItems(): Promise<void> {
@@ -1152,7 +1153,7 @@ async function refreshItems(): Promise<void> {
   if (revision !== vaultViewRevision || requestRevision !== itemRefreshRevision) return;
   const patched = snapshot.delta && !snapshot.order && snapshot.items.length > 0
     && snapshot.items.length <= 50 && patchLists(snapshot.items);
-  if (!patched && (!snapshot.delta || snapshot.items.length || snapshot.order || pendingSavedItems)) {
+  if (!patched && (!snapshot.delta || snapshot.items.length || snapshot.order || !updateLists)) {
     const lists = applyItemSnapshot(snapshot, snapshotOrder, currentLists());
     if (!lists) {
       snapshotRevision = '';
@@ -1165,7 +1166,7 @@ async function refreshItems(): Promise<void> {
     if (detailId) vaultDetailItem.value = lists.active.find(item => item.id === detailId)
       || lists.archived.find(item => item.id === detailId) || lists.deleted.find(item => item.id === detailId);
   }
-  pendingSavedItems = false;
+  retryItemRefresh = false;
   snapshotRevision = snapshot.revision ?? '';
   if (!managerScopesRestored && displayPreferences) {
     managerScopes.value = displayPreferences.managerScopes || {};
@@ -1177,7 +1178,6 @@ async function refreshItems(): Promise<void> {
 }
 
 function reflectSavedItems(saved: VaultItem[], allowLockedAutofill?: boolean) {
-  pendingSavedItems = true;
   itemRefreshRevision++;
   retryItemRefresh = true;
   liveVault?.invalidate();

@@ -19,6 +19,21 @@ function listName(item: VaultItem): ListName {
   return item.deletedAt ? 'deleted' : item.archivedAt ? 'archived' : 'active';
 }
 
+// Save replies and snapshots are separate copies. Compare the entire plain
+// record without serializing secrets or treating a timestamp as a revision.
+function sameSnapshotValue(left: unknown, right: unknown): boolean {
+  if (Object.is(left, right)) return true;
+  if (!left || !right || typeof left !== 'object' || typeof right !== 'object') return false;
+  if (Array.isArray(left)) {
+    return Array.isArray(right) && left.length === right.length
+      && left.every((value, i) => sameSnapshotValue(value, right[i]));
+  }
+  if (Object.getPrototypeOf(left) !== Object.prototype || Object.getPrototypeOf(right) !== Object.prototype) return false;
+  const keys = Object.keys(left), other = Object.keys(right);
+  return keys.length === other.length && keys.every((key, i) => key === other[i]
+    && sameSnapshotValue((left as Record<string, unknown>)[key], (right as Record<string, unknown>)[key]));
+}
+
 /** Positions stay valid across same-list replacements. A move shifts only two lists. */
 export function indexItemLists(lists: ItemLists, order: string[]) {
   const positions = new Map<string, { list: ListName; index: number }>();
@@ -41,6 +56,7 @@ export function indexItemLists(lists: ItemLists, order: string[]) {
       const { list, index } = position;
       const before = next[list][index];
       if (before?.id !== after.id) return undefined;
+      if (before.updatedAt === after.updatedAt && sameSnapshotValue(before, after)) continue;
       const target = listName(after);
       if (target === list) writable(list)[index] = after;
       else {

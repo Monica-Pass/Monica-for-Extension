@@ -4,7 +4,7 @@ import { loginWebsiteOrigin } from '../core/website-icon';
 import { createSiteMatcher } from '../core/matching';
 import { passwordGroupKey } from '../core/password-groups';
 import { autofillCredentialIdentities } from './credential-identity';
-import { loginSummaryText, normalizedTextMatcher, normalizeSearchText } from './login-search';
+import { loginSummaryText, normalizedTextMatcher, normalizeSearchQuery, normalizeSearchText } from './login-search';
 import type { LoginMatchSummary } from '../runtime/messages';
 
 export interface LoginSummaryQuery {
@@ -126,13 +126,13 @@ export function createLoginIndex(items: VaultItem[]) {
     if (!query) return sorted.map(summary);
     const { text = '', passwordLabel = '{0}', excludeMatchingUrl, excludeIds } = query;
     const scope = JSON.stringify([passwordLabel, excludeMatchingUrl, excludeIds]);
-    const next = normalizeSearchText(text.trim());
+    const next = normalizeSearchQuery(text);
     if (last?.scope !== scope || last.text !== next) {
       if (label !== passwordLabel) { texts.clear(); label = passwordLabel; }
       const narrow = last?.scope === scope && next.startsWith(last.text) ? last.rows : undefined;
       const excluded = new Set(narrow ? undefined : excludeIds);
       const siteMatches = !narrow && excludeMatchingUrl ? new Set(site(excludeMatchingUrl)) : undefined;
-      const matches = normalizedTextMatcher(text);
+      const matches = normalizedTextMatcher(next);
       const candidates = narrow ?? sorted;
       const rows = !excluded.size && !siteMatches && !matches ? candidates : candidates.filter(item =>
         (!excluded.size || !excluded.has(item.id)) && !siteMatches?.has(item) && (!matches || matches(searchText(item))));

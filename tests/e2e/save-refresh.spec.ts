@@ -33,9 +33,11 @@ test('a rejected save keeps the draft, a rejected refresh never repeats the writ
         }
         if (counts.writes && request.type === 'VAULT_HOME_GET') counts.preferences++;
         if (counts.writes && request.type === 'VAULT_ITEM_SNAPSHOT') {
-          if (++counts.snapshots === 1) return { ok: false, error: 'Synthetic failed read' };
+          const read = ++counts.snapshots;
+          if (read === 1 || read === 3) return { ok: false, error: 'Synthetic failed read' };
           const response = await send(request);
           (window as any).__savedDelta = { delta: response.data?.delta, count: response.data?.items.length };
+          if (read === 2) await new Promise<void>(resolve => { (window as any).__releaseOldRead = resolve; });
           return response;
         }
         return send(request);
@@ -50,6 +52,18 @@ test('a rejected save keeps the draft, a rejected refresh never repeats the writ
     await expect(manager.locator('[data-item-id]')).toHaveCount(1);
     await expect.poll(() => manager.evaluate(() => (window as any).__saveCounts)).toEqual({ attempts: 2, writes: 1, snapshots: 2, preferences: 0 });
     await expect.poll(() => manager.evaluate(() => (window as any).__savedDelta)).toEqual({ delta: true, count: 1 });
+    // Let the first save's snapshot finish only after a second write. Its
+    // stale success must not consume the second write's single read retry.
+    await manager.getByRole('button', { name: '查看Café Nord Demo详情', exact: true }).click();
+    await manager.locator('.detail-dialog').getByRole('button', { name: '编辑', exact: true }).click();
+    await title.fill('Café Nord Updated');
+    await save.click();
+    await expect(save).toBeHidden();
+    const row = manager.locator('[data-item-id]');
+    await expect(row).toContainText('Café Nord Updated');
+    await manager.evaluate(() => (window as any).__releaseOldRead());
+    await expect.poll(() => manager.evaluate(() => (window as any).__saveCounts)).toEqual({ attempts: 3, writes: 2, snapshots: 4, preferences: 0 });
+    await expect(row).toContainText('Café Nord Updated');
     const stored = await manager.evaluate(async () => (await chrome.runtime.sendMessage({ type: 'VAULT_LIST_ITEMS' })).data.map((item: { id: string }) => item.id));
     expect(stored).toHaveLength(1);
     const popup = await context.newPage();
@@ -59,7 +73,7 @@ test('a rejected save keeps the draft, a rejected refresh never repeats the writ
       await popup.getByRole('searchbox').fill(query);
       const count = query === 'not-a-match' ? 0 : 1;
       await expect(manager.locator('[data-item-id]')).toHaveCount(count);
-      await expect(popup.getByText('Café Nord Demo', { exact: true })).toHaveCount(count);
+      await expect(popup.getByText('Café Nord Updated', { exact: true })).toHaveCount(count);
     }
   } finally { await context.close(); }
 });
