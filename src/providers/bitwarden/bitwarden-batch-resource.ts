@@ -97,6 +97,7 @@ export async function readBitwardenBatchResource(state: VaultState, items: Vault
 /** Explicit field-loss refusal. Error messages name the field, never its value. */
 export async function assertBitwardenPortableProjection(source: VaultItem, projected: VaultItem) {
   if (source.kind === 'passkey' && projected.kind === 'passkey') {
+    if (source.signCount || source.signCountHighWaterMark) throw new Error('无法无损复制带有正计数的 Passkey。');
     // Native FIDO2 carries PKCS#8, not SPKI. Prove that the saved private key
     // still authenticates against the source public key before accepting this omission.
     await assertBitwardenPasskeyPublicKey(source.publicKey, projected);
@@ -110,7 +111,8 @@ export async function assertBitwardenPortableProjection(source: VaultItem, proje
     if (source.kind === 'login' && projected.kind === 'login' && name === 'loginType' && value === 'PASSWORD' && actual === undefined) continue;
     if (source.kind === 'passkey' && projected.kind === 'passkey') {
       if (name === 'publicKey' && !actual) continue; // Proven above, not discarded blindly.
-      if ((name === 'backupEligible' || name === 'backupState') && value === true && actual === undefined) continue;
+      if (name === 'backupEligible' && value === true && actual === undefined) continue;
+      if (name === 'backupState' && value === false && actual === undefined) continue;
       if (name === 'transports' && canonical(value) === '["internal"]' && actual === undefined) continue;
     }
     if ((name !== 'boundTotpItemId' && value === '' || Array.isArray(value) && !value.length) && actual === undefined || canonical(value) === canonical(actual)) continue;

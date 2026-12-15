@@ -1412,7 +1412,7 @@ function localPasskey(credentialId: string): PasskeyItem {
     userName: "joy@example.com",
     userDisplayName: "Joy",
     algorithm: -7,
-    publicKey: "spki",
+    publicKey: "",
     privateKeyPkcs8: P256_PKCS8,
     signCount: 0,
     discoverable: true,

@@ -111,6 +111,9 @@ function readMonicaPasskeyPayload(fields: KeePassEntryFields): KeePassPasskeyPro
   }
 
   const privateKeyPkcs8 = pkcs8Base64Of(text(payload.privateKeyAlias));
+  const algorithm = payload.publicKeyAlgorithm === undefined
+    ? (privateKeyPkcs8 ? coseAlgorithmOfPkcs8(unpackPasskeyMaterial(privateKeyPkcs8).key) : -7)
+    : integer(payload.publicKeyAlgorithm) ?? 0;
   const credentialId = keePassFieldValue(fields, KEEPASS_PASSKEY_FIELDS.credentialId) || text(payload.credentialId);
   if (!credentialId) return undefined;
   const rpId = text(payload.rpId);
@@ -124,14 +127,14 @@ function readMonicaPasskeyPayload(fields: KeePassEntryFields): KeePassPasskeyPro
     userHandle: text(payload.userId),
     userName,
     userDisplayName: text(payload.userDisplayName) || userName,
-    algorithm: integer(payload.publicKeyAlgorithm) ?? -7,
+    algorithm,
     publicKey: text(payload.publicKey),
     privateKeyPkcs8,
     keyMaterialHint: privateKeyPkcs8 ? undefined : passkeyKeyMaterialHint(payload.privateKeyAlias),
     signCount: integer(payload.signCount) ?? 0,
     // Monica registrations set BE/BS; old versions did not serialize these in their payload.
     backupEligible: payload.backupEligible !== false,
-    backupState: payload.backupEligible !== false && payload.backupState !== false,
+    backupState: payload.backupEligible !== false && payload.backupState === true,
     discoverable: payload.isDiscoverable !== false,
     userVerificationRequired: payload.isUserVerificationRequired !== false,
     transports: splitTransports(text(payload.transports)),
@@ -248,7 +251,7 @@ export function buildKeePassPasskeyFields(input: KeePassPasskeyWriteInput): Map<
   const { item } = input;
   const existing = (name: string) => (input.existingFields ? keePassFieldValue(input.existingFields, name) : "");
   const backupEligible = item.backupEligible ?? (existing(KEEPASSDX_PASSKEY_FIELDS.flagBe) ? booleanField(existing(KEEPASSDX_PASSKEY_FIELDS.flagBe)) : true);
-  const backupState = backupEligible && (item.backupState ?? (existing(KEEPASSDX_PASSKEY_FIELDS.flagBs) ? booleanField(existing(KEEPASSDX_PASSKEY_FIELDS.flagBs)) : true));
+  const backupState = backupEligible && (item.backupState ?? (existing(KEEPASSDX_PASSKEY_FIELDS.flagBs) ? booleanField(existing(KEEPASSDX_PASSKEY_FIELDS.flagBs)) : false));
   const readableTitle = stripPasskeySuffix(item.title) || item.rpName || item.rpId || "Passkey";
   const fields = new Map<string, KeePassEntryFieldValue>();
 
@@ -319,7 +322,7 @@ function buildMonicaPasskeyPayload(item: PasskeyItem, existing = ""): string {
     aaguid: item.aaguid ?? "",
     signCount: item.signCount,
     backupEligible: item.backupEligible !== false,
-    backupState: item.backupEligible !== false && item.backupState !== false,
+    backupState: item.backupEligible !== false && item.backupState === true,
     notes: item.notes,
     passkeyMode: KEEPASS_COMPAT_MODE
   });
@@ -359,7 +362,9 @@ function pkcs8ToPem(pkcs8Base64: string): string {
  * The shared parser rejects malformed keys and EC curves other than P-256.
  */
 function coseAlgorithmOfPkcs8(pkcs8Base64: string): number {
-  return parsePortablePasskeyPrivateKey(pkcs8Base64)?.algorithm ?? 0;
+  const family = parsePortablePasskeyPrivateKey(pkcs8Base64)?.algorithm;
+  // KPEX alone cannot distinguish ES384 from ESP384.
+  return family === -35 ? 0 : family ?? 0;
 }
 
 function splitTransports(value: string): string[] {

@@ -205,7 +205,7 @@ test("early page requests wait for the content bridge and UV registration verifi
     await acceptVerification(createVerification);
     await expect(client.website.locator("#result")).toHaveText("registered");
     const registration = await client.website.evaluate(() => (window as any).registration);
-    expect(Buffer.from(registration.response.authenticatorData, "base64url")[32]).toBe(0x5d);
+    expect(Buffer.from(registration.response.authenticatorData, "base64url")[32]).toBe(0x4d);
     const items = await send(client.manager, { type: "VAULT_LIST_ITEMS" });
     expect(items).toHaveLength(2);
     expect(items.find((item: any) => item.credentialId === registration.id)).toMatchObject({ signCount: 0, userVerificationRequired: true });

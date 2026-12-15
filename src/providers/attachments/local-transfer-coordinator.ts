@@ -45,7 +45,9 @@ export class LocalTransferCoordinator {
           resourceBytes += size; resources.push(resource);
           paths.set(item.id, resource.folder?.label ? [resource.folder.label] : []);
         } else paths.set(item.id, sourceCategoryPath(item).segments);
-        if (item.kind === 'passkey' && (item.backupEligible === false || item.signCount > 0 || item.algorithm !== -7))
+        if (item.kind === 'passkey' && request.action === 'copy' && (item.signCount || item.signCountHighWaterMark))
+          throw new Error('无法无损复制带有正计数的 Passkey。');
+        if (item.kind === 'passkey' && (item.backupEligible === false || item.algorithm !== -7 && item.algorithm !== -35))
           warnings.push(`Passkey「${item.title}」跨端受限：注册标志、原始算法和计数保持不变，其他设备或网站可能无法使用。`);
       } catch (error) { blocked.set(item.id, error instanceof Error ? error.message : '来源无法读取。'); }
       if (generation !== this.generation) throw new Error('密码库已锁定，传输预览已取消。');

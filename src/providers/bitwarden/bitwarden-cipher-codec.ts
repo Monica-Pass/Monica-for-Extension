@@ -1,3 +1,5 @@
+import { bitwardenCurve } from '../../passkey/registration-policy';
+import { assertBitwardenPasskeyPublicKey, bitwardenAlgorithm, bitwardenPrivateKey } from './bitwarden-passkey-public-key';
 import { field as uniqueField } from './bitwarden-account-keys';
 import { encodeProjected, project } from './bitwarden-sealed';
 import { check, keyHex } from './bitwarden-cose';
@@ -1017,11 +1019,11 @@ function optionalPositiveOrZeroInteger(value: string): number | undefined {
 export function assertWritableBitwardenPasskey(item: PasskeyItem): void {
   if (item.privateKeyPkcs8?.startsWith('monica-passkey-blobs-v1:')) throw new Error('Bitwarden 无法保留此 Passkey 的 PRF、credBlob 或 largeBlob 材料，请保留在当前密码库。');
   if (item.backupEligible === false) throw new Error('此 Passkey 注册时不允许备份，Bitwarden 无法保留该注册标志；请保留在当前密码库。');
-  if (item.algorithm !== -7) throw new Error('当前只能把 ES256 Passkey 保存到 Bitwarden。');
+  if (!bitwardenCurve(item.algorithm)) throw new Error('Bitwarden 仅支持 ES256 和 ES384 Passkey。');
   if (!Number.isInteger(item.signCount) || item.signCount < 0 || item.signCount > 0xffffffff)
     throw new Error('Bitwarden Passkey 签名计数无效，原始数据已保留。');
-  if (parsePortablePasskeyPrivateKey(item.privateKeyPkcs8)?.algorithm !== -7)
-    throw new Error('Bitwarden Passkey 私钥不是有效的 ES256 PKCS#8。');
+  if (parsePortablePasskeyPrivateKey(item.privateKeyPkcs8)?.algorithm !== item.algorithm)
+    throw new Error('所选 Passkey 没有可用私钥或算法不受支持。');
 }
 
 export async function encodeBitwardenPasskeyCipher(
@@ -1155,14 +1157,21 @@ async function restoreUnchangedCipherScalars(output: Record<string, unknown>, or
 
 async function encodeFido2Credential(item: PasskeyItem, key: BitwardenSymmetricKey, preserved?: Record<string, unknown>): Promise<Record<string, unknown>> {
   const privateKey = parsePortablePasskeyPrivateKey(item.privateKeyPkcs8);
-  if (!privateKey || privateKey.algorithm !== -7) throw new Error("Bitwarden Passkey 私钥不是有效的 ES256 PKCS#8。");
+  if (!privateKey || privateKey.algorithm !== item.algorithm) throw new Error("所选 Passkey 没有可用私钥或算法不受支持。");
+  await assertBitwardenPasskeyPublicKey(item.publicKey, item);
+  if (preserved) {
+    const old = await decryptFidoRecordFields(preserved, key, ['KeyAlgorithm', 'KeyType', 'KeyCurve', 'KeyValue']);
+    const algorithm = bitwardenAlgorithm(old.KeyAlgorithm, old.KeyCurve);
+    if (algorithm !== item.algorithm || bitwardenPrivateKey(algorithm, old.KeyType, old.KeyCurve, old.KeyValue) !== privateKey.pkcs8Base64)
+      throw new Error('所选 Passkey 没有可用私钥或算法不受支持。');
+  }
   const unknown = Object.fromEntries(Object.entries(preserved || {}).filter(([name]) => !FIDO2_FIELD_NAMES.has(name.toLowerCase())));
   return {
     ...unknown,
     credentialId: await encryptBitwardenString(toBitwardenCredentialId(item.credentialId), key),
     keyType: await encryptBitwardenString("public-key", key),
     keyAlgorithm: await encryptBitwardenString("ECDSA", key),
-    keyCurve: await encryptBitwardenString("P-256", key),
+    keyCurve: await encryptBitwardenString(bitwardenCurve(item.algorithm)!, key),
     keyValue: await encryptBitwardenString(toBase64UrlText(privateKey.pkcs8Base64), key),
     rpId: await encryptBitwardenString(item.rpId, key),
     rpName: await encryptBitwardenString(item.rpName || item.title, key),
@@ -1201,13 +1210,12 @@ async function decodeFido2Credentials(
     const metadataCredential = metadata.get("credentialId") || "";
     const rawCredentialId = decrypted.CredentialId || metadataCredential || `${cipherReference.remoteId}#metadata-${index}`;
     const credentialId = decodeBitwardenCredentialId(rawCredentialId) || rawCredentialId;
-    const algorithm = normalizePasskeyAlgorithm(decrypted.KeyAlgorithm || metadata.get("publicKeyAlgorithm") || "");
-    const portableKey = parsePortablePasskeyPrivateKey(decrypted.KeyValue);
-    const keyMetadataSupported = (!decrypted.KeyType || decrypted.KeyType === "public-key")
-      && (!decrypted.KeyCurve || decrypted.KeyCurve.toUpperCase() === "P-256");
-    const privateKeyPkcs8 = algorithm === -7 && keyMetadataSupported && portableKey?.algorithm === -7
-      ? portableKey.pkcs8Base64
-      : undefined;
+    const algorithm = bitwardenAlgorithm(decrypted.KeyAlgorithm, decrypted.KeyCurve);
+    let privateKeyPkcs8 = bitwardenPrivateKey(algorithm, decrypted.KeyType, decrypted.KeyCurve, decrypted.KeyValue);
+    if (privateKeyPkcs8) {
+      try { await assertBitwardenPasskeyPublicKey('', { algorithm, privateKeyPkcs8 }); }
+      catch { privateKeyPkcs8 = undefined; }
+    }
     const rpId = decrypted.RpId || metadata.get("rpId") || "";
     const rpName = decrypted.RpName || metadata.get("rpName") || base.title.replace(/\s*\[Passkey\]\s*$/i, "");
     const userHandle = decrypted.UserHandle || metadata.get("userId") || "";
@@ -1228,7 +1236,7 @@ async function decodeFido2Credentials(
       keyAlgorithm: decrypted.KeyAlgorithm || undefined,
       publicKey: "",
       privateKeyPkcs8,
-      signCount: Number(decrypted.Counter || metadata.get("signCount")) || 0,
+      signCount: Number(decrypted.Counter || metadata.get("signCount") || 0),
       discoverable: decrypted.Discoverable.toLowerCase() !== "false",
       // Bitwarden has no per-credential UV preference. Match Monica Android's
       // native import policy so a fresh client cannot weaken a required check.
@@ -1251,18 +1259,6 @@ function decryptField(raw: Record<string, unknown>, key: BitwardenSymmetricKey, 
 
 function encryptOptional(value: string, key: BitwardenSymmetricKey): Promise<string | null> {
   return value ? encryptBitwardenString(value, key) : Promise.resolve(null);
-}
-
-function normalizePasskeyAlgorithm(value: string): PasskeyItem["algorithm"] {
-  const normalized = value.trim().toLowerCase();
-  if (normalized === "ecdsa" || normalized === "es256") return -7;
-  if (normalized === "rsa" || normalized === "rs256") return -257;
-  if (normalized === "ps256") return -37;
-  if (normalized === "eddsa" || normalized === "ed25519") return -8;
-  // Fail closed: unknown or empty algorithms must not masquerade as ES256.
-  // Use a non-ES256 COSE value so passkeyAvailability marks the item unsupported
-  // without claiming a concrete supported algorithm family.
-  return -257;
 }
 
 function dateValue(raw: unknown, fallback = new Date().toISOString()): string {

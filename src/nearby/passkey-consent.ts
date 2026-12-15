@@ -44,7 +44,7 @@ export async function inspectNearbyPasskeyIssues(records: readonly NearbyReviewR
     const count = maximum.get(identity) ?? 0n;
     const restriction: NearbyPasskeyRestriction | undefined = payload.key_status === 'reference' ? 'device-only'
       : payload.backup_eligible === false ? 'backup-restricted' : count > 0n ? 'counter-history'
-        : payload.public_key_algorithm !== -7 ? 'algorithm-restricted' : undefined;
+        : payload.public_key_algorithm !== -7 && payload.public_key_algorithm !== -35 ? 'algorithm-restricted' : undefined;
     if (!restriction) continue;
     // Bind consent to both key material and policy. Neither the original key nor
     // a reusable key hash is exposed in the review sent to the manager.

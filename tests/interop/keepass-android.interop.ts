@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import * as kdbxweb from "kdbxweb";
 import type { CardItem, IdentityItem, LoginItem, PasskeyItem, ProviderAccount } from "../../src/core/model";
 import { createAssertion } from "../../src/passkey/webauthn-core";
+import { nextPasskeyCounter } from "../../src/passkey/ownership-policy";
 import { readKeePassHeader } from "../../src/providers/keepass/keepass-format";
 import { keePassCredentials } from "../../src/providers/keepass/keepass-fixture";
 import { keePassFieldText } from "../../src/providers/keepass/keepass-login-codec";
@@ -46,7 +47,7 @@ const JVM_ANDROID_SOURCES = [
   "keepass/KeePassPasskeySyncCodec.kt", "utils/KeePassCodecSupport.kt",
   "keepass/KeePassXmlContentParser.kt", "keepass/KeePassKotpassXmlReader.java",
   "keepass/KeePassNativeKdf.kt", "keepass/KeePassNativeAesKdf.kt", "rustcore/RustKeePassKdfCore.kt",
-  "passkey/PasskeyPrivateKeySupport.kt", "passkey/PasskeyBlobMaterial.kt", "passkey/PasskeyPrf.kt",
+  "passkey/PasskeyAlgorithms.kt", "passkey/PasskeyPrivateKeySupport.kt", "passkey/PasskeyBlobMaterial.kt", "passkey/PasskeyPrf.kt",
   "credentialexchange/CxfCredentialCodec.kt", "credentialexchange/InvalidPasskeyField.kt",
   "credentialexchange/CxfTotpExport.kt", "credentialexchange/CxfPasskeyMaterial.kt",
   "passkey/PasskeyCredentialIdCodec.kt", "util/TotpDataResolver.kt", "data/model/SecureItemModels.kt",
@@ -143,7 +144,7 @@ describe("KeePass current Android and browser KDBX interoperability", () => {
         const passkey = synchronized.items.find((item): item is PasskeyItem => item.kind === "passkey" && item.credentialId === PASSKEY_CREDENTIAL_ID);
         expect(passkey).toMatchObject({
           rpId: "github.com", userName: "octocat", privateKeyPkcs8: PRIVATE_KEY_BASE64,
-          signCount: 4, useCount: 3, backupEligible: true, backupState: true
+          signCount: 4, useCount: 3, backupEligible: true, backupState: false
         });
         const card = synchronized.items.find((item): item is CardItem => item.kind === "card" && item.title === "Android Bank Card");
         expect(card).toBeDefined();
@@ -258,7 +259,7 @@ describe("KeePass current Android and browser KDBX interoperability", () => {
         });
 
         // Keep the unchanged-field fixture above separate from a real Passkey use.
-        // Android must still load and sign with the key after browser usage resets a legacy counter.
+        // Android must still load and sign after the browser advances a legacy counter.
         const challenge = Buffer.alloc(32, variant.id === "aes" ? 33 : 34).toString("base64url");
         const assertion = await signPortablePasskey(passkey!, challenge);
         await provider.update(target, {
@@ -350,7 +351,8 @@ describe("KeePass current Android and browser KDBX interoperability", () => {
           customIconValue: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a2ioAAAAASUVORK5CYII="
         });
         const passkey = returned.items.find((item): item is PasskeyItem => item.kind === "passkey");
-        expect(passkey).toMatchObject({ credentialId: PASSKEY_CREDENTIAL_ID, privateKeyPkcs8: PRIVATE_KEY_BASE64, signCount: 0, useCount: 5, backupEligible: true, backupState: true });
+        expect(passkey).toMatchObject({ credentialId: PASSKEY_CREDENTIAL_ID, signCount: 6, useCount: 5, backupEligible: true, backupState: false });
+        expect(passkey?.privateKeyPkcs8 === PRIVATE_KEY_BASE64).toBe(true);
         await signPortablePasskey(passkey!, request.challenge);
       }
       evidence = {
@@ -364,7 +366,7 @@ describe("KeePass current Android and browser KDBX interoperability", () => {
         passkeyPortability: {
           recognizedWithUsernameAndUrl: true,
           legacyStoredCounter: 4,
-          assertionCounter: 0,
+          assertionCounter: 5,
           verifiedAndroidSignatures: 4,
           androidHelpers: ["KeePassPasskeySyncCodec", "PasskeyPrivateKeySupport"],
           roundTrip: "Android KDBX → browser sign/export → Android decode/sign/export → browser sign",
@@ -437,14 +439,15 @@ async function signPortablePasskey(item: PasskeyItem, challenge: string) {
   const assertion = await createAssertion({
     origin: "https://github.com", challenge, rpId: item.rpId,
     credentialId: item.credentialId, userHandle: item.userHandle,
-    privateKeyPkcs8: item.privateKeyPkcs8!, signCount: 0,
+    privateKeyPkcs8: item.privateKeyPkcs8!, signCount: nextPasskeyCounter(item.signCount),
+    publicKey: fixturePublicKey().export({ type: "spki", format: "der" }).toString("base64"), algorithm: item.algorithm,
     backupEligible: item.backupEligible, backupState: item.backupState, userVerified: true
   });
   const authData = Buffer.from(assertion.response.authenticatorData, "base64url");
   const clientData = Buffer.from(assertion.response.clientDataJSON, "base64url");
-  expect(authData[32]).toBe(0x1d);
-  expect(authData.readUInt32BE(33)).toBe(0);
-  expect(assertion.signCount).toBe(0);
+  expect(authData[32]).toBe(0x0d);
+  expect(authData.readUInt32BE(33)).toBe(item.signCount + 1);
+  expect(assertion.signCount).toBe(item.signCount + 1);
   expect(verify("sha256", Buffer.concat([authData, createHash("sha256").update(clientData).digest()]), fixturePublicKey(), Buffer.from(assertion.response.signature, "base64url"))).toBe(true);
   return assertion;
 }

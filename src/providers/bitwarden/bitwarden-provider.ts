@@ -175,6 +175,8 @@ export class BitwardenProvider implements ProviderAdapter {
           synced.decoded.set(cipherId, { fingerprint, items: structuredClone(decoded.items), legacyIdentityFullName: decoded.legacyIdentityFullName });
         }
         remoteItems.push(...decoded.items.map(remote => {
+          // Only a decrypted remote credential is evidence of a backed-up copy.
+          if (remote.kind === "passkey" && remote.privateKeyPkcs8 && !remote.deletedAt) return { ...remote, backupState: true };
           if (remote.kind !== "identity" || !decoded.legacyIdentityFullName) return remote;
           const local = localScoped.find(item => item.kind === "identity" && baseCipherId(providerReference(item, account.id)?.remoteId) === cipherId);
           return local?.kind === "identity" ? { ...remote, fullName: local.fullName } : remote;
@@ -802,8 +804,11 @@ async function hydrateBitwardenSteamMaFile(
 function withCreatedReference(local: VaultItem, created: VaultItem, providerId: string): VaultItem {
   const reference = providerReference(created, providerId);
   if (!reference?.remoteId) throw new Error("Bitwarden 创建响应缺少远端 Cipher ID。");
+  if (local.kind === 'passkey' && (created.kind !== 'passkey' || !samePasskeyCredential(local, created) || local.signCount !== created.signCount))
+    throw new Error("Bitwarden 创建响应无法映射回 Monica 项目。");
   return {
     ...local,
+    ...(local.kind === 'passkey' ? { backupState: true } : {}),
     updatedAt: created.updatedAt,
     ...(local.kind === "login" && created.kind === "login"
       ? {
@@ -954,7 +959,7 @@ function rebaseRemoteItems(remotes: VaultItem[], locals: VaultItem[], providerId
         publicKey: remote.publicKey || local.publicKey,
         userVerificationRequired: local.userVerificationRequired ?? remote.userVerificationRequired,
         backupEligible: local.backupEligible,
-        backupState: local.backupState,
+        backupState: local.backupEligible === false ? false : remote.backupState ?? local.backupState,
         transports: local.transports,
         aaguid: local.aaguid,
         lastUsedAt: local.lastUsedAt,

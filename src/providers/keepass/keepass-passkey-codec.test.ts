@@ -411,7 +411,7 @@ describe("buildKeePassPasskeyFields", () => {
       aaguid: "aa-guid",
       signCount: 3,
       backupEligible: true,
-      backupState: true,
+      backupState: false,
       notes: "",
       passkeyMode: "KEEPASS_COMPAT"
     });
@@ -435,10 +435,6 @@ describe("buildKeePassPasskeyFields", () => {
     expect(keePassFieldText(written.get(KEEPASSDX_PASSKEY_FIELDS.privateKey))).toBe(pem(P256_PKCS8));
   });
 
-  /**
-   * Monica has no notion of credential backup, so neither flag may be invented: whatever KeePassDX
-   * recorded is carried through and only a fresh entry falls back to "false".
-   */
   it("carries the KeePassDX backup flags through an edit instead of resetting them", () => {
     const written = buildKeePassPasskeyFields({
       item: passkey(),
@@ -453,7 +449,7 @@ describe("buildKeePassPasskeyFields", () => {
     const written = buildKeePassPasskeyFields({ item: passkey() });
 
     expect(written.get(KEEPASSDX_PASSKEY_FIELDS.flagBe)).toBe("true");
-    expect(written.get(KEEPASSDX_PASSKEY_FIELDS.flagBs)).toBe("true");
+    expect(written.get(KEEPASSDX_PASSKEY_FIELDS.flagBs)).toBe("false");
   });
 
   it("preserves device key references and unknown payload fields when editing metadata", () => {

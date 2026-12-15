@@ -95,7 +95,7 @@ test("real Vaultwarden Edge registration and actual Android return", async ({}, 
       expect(JSON.parse(Buffer.from(registration.response.clientDataJSON, "base64url").toString())).toMatchObject({ type: "webauthn.create", challenge, origin: "https://" + rp, crossOrigin: false });
       const auth = Buffer.from(registration.response.authenticatorData, "base64url");
       expect(auth.subarray(0, 32)).toEqual(createHash("sha256").update(rp).digest());
-      expect(auth[32]).toBe(0x5d); expect(auth.readUInt32BE(33)).toBe(0);
+      expect(auth[32]).toBe(0x4d); expect(auth.readUInt32BE(33)).toBe(0);
       const length = auth.readUInt16BE(53), cose = auth.subarray(55 + length);
       expect(length).toBe(16);
       expect(auth.subarray(55, 55 + length).toString("base64url")).toBe(registration.id);

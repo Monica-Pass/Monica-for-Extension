@@ -296,12 +296,13 @@ test("Bitwarden Passkey creates, keeps zero-counter usage local, and deletes onl
     expect(deleteCount).toBe(0);
     expect((await decodeBitwardenCipher(remoteCipher!, providerId, vaultKey)).items.map((item) => item.kind)).toEqual(["login"]);
     expect((await listVaultItems(manager)).map((item) => item.kind)).toEqual(["login"]);
-    // A RSA-only RP must not be offered the ES256-only default Bitwarden target.
-    await page.evaluate(() => { (window as any).algorithms = [-257]; });
-    await page.locator("#register").click();
-    await completeUserVerification(context, vaultPassword, undefined, () => confirmPasskeyCreate(page));
-    await expect(page.locator("#result")).toContainText("registered:");
-    expect((await listVaultItems(manager)).find(item => item.kind === "passkey")).toMatchObject({ algorithm: -257, sourceMode: "browser-local", providerRefs: [] });
+    // An incompatible default must never silently redirect registration to another vault.
+    for (const algorithms of [[-257], [-48, -49, -50], [-51]]) {
+      await page.evaluate(value => { (window as any).algorithms = value; document.querySelector("#result")!.textContent = ""; }, algorithms);
+      await page.locator("#register").click();
+      await expect(page.locator("#result")).toContainText("error:NotAllowedError");
+      expect((await listVaultItems(manager)).some(item => item.kind === "passkey")).toBe(false);
+    }
     expect(postCount).toBe(1); expect(putCount).toBe(1);
   } finally { await context?.close(); }
 });

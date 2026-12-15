@@ -81,7 +81,8 @@ describe('Passkey capability matches browser signing and Android transfer limits
     const imported=readAndroidBackup(zipSync({'folders/_root/passkeys/passkey_test.json':strToU8(JSON.stringify(raw))}),'test',{allowPortablePasskeys:true}).items[0] as PasskeyItem;
     expect(imported).toMatchObject({keyMaterialHint:'device-reference',sourceMode:'android-metadata-only'});
     expect(imported.privateKeyPkcs8).toBeUndefined();
-    const native=encodeMdbx2Object({...base,privateKeyPkcs8:reference})!;
+    expect(() => encodeMdbx2Object({...base,privateKeyPkcs8:reference})).toThrow();
+    const native=encodeMdbx2Object({...base,privateKeyPkcs8:undefined,publicKey:''}, { private_key_alias: reference })!;
     const decoded=decodeMdbx2Object({objectId:'test',collectionId:'vault',objectTypeId:native.objectTypeId,title:'Synthetic',payloadSchemaVersion:1,deleted:false,payloadJson:native.payloadJson},{headCommitId:'head',updatedAt:base.updatedAt},'native').item as PasskeyItem;
     expect(decoded).toMatchObject({keyMaterialHint:'device-reference',sourceMode:'android-metadata-only'});
     const fields=buildKeePassPasskeyFields({item:{...base,privateKeyPkcs8:undefined,sourceMode:'android-metadata-only'},existingFields:new Map([['MonicaPasskey', 'true'],['MonicaPasskeyData',JSON.stringify(raw)]])});

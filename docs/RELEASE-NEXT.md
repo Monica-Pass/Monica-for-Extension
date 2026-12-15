@@ -6,6 +6,9 @@
 
 ## 待发布 / Unreleased
 
+- Passkey 新增 ML-DSA-44/65/87 和 P-384（ES384、ESP384）。按网站请求顺序与目标库能力选择算法，无法匹配时不会自动切库。Bitwarden 原生凭证和专用 JSON 导入导出支持 ES256、ES384。新凭证在确认备份前不再显示为已备份。
+- Passkeys now support ML-DSA-44/65/87 and P-384 (ES384 and ESP384). Registration respects the site's order and the selected vault, with no automatic switch when incompatible. Native Bitwarden credentials and dedicated JSON import/export support ES256 and ES384. New credentials no longer report a backup before it is confirmed.
+
 - 批量选择密码组时只需扫描一次成员。管理页减少了编辑和保存确认时的重复刷新，管理页和弹窗也减少了重复的搜索处理。
 - Selecting multiple password groups now finds their members in one pass. The manager avoids redundant updates when confirming edits, and both the manager and popup do less work on repeated searches.
 

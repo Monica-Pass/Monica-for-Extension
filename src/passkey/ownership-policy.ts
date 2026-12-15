@@ -1,6 +1,7 @@
 import type { PasskeyItem, ProviderAccount, ProviderReference } from "../core/model";
 import { normalizeCredentialId, passkeyRpIdsEqual } from "./source-policy";
 import { mergePasskeyBackupFlags } from './backup-flags';
+import { parsePortablePasskeyPrivateKey } from './private-key-portability';
 
 export type PasskeyOwnership =
   | { kind: "local" }
@@ -61,10 +62,18 @@ export function preservePasskeyCounterHistory(local: PasskeyItem, incoming: Pass
   return highest > 0 ? { ...incoming, signCountHighWaterMark: highest } : incoming;
 }
 
+function sameKey(left?: string, right?: string): boolean {
+  if (left === right) return true;
+  // A native Bitwarden readback canonicalizes Base64URL/PEM to standard Base64.
+  // Extension bundles and device references must still match byte for byte.
+  const key = parsePortablePasskeyPrivateKey(left);
+  return !!key && key.pkcs8Base64 === parsePortablePasskeyPrivateKey(right)?.pkcs8Base64;
+}
+
 export function samePasskeyCredential(left: PasskeyItem, right: PasskeyItem): boolean {
   return normalizeCredentialId(left.credentialId) === normalizeCredentialId(right.credentialId)
     && passkeyRpIdsEqual(left.rpId, right.rpId)
-    && left.privateKeyPkcs8 === right.privateKeyPkcs8
+    && sameKey(left.privateKeyPkcs8, right.privateKeyPkcs8)
     && left.algorithm === right.algorithm
     && left.userHandle === right.userHandle;
 }
@@ -74,7 +83,7 @@ export function samePasskeySigningIdentity(left: PasskeyItem, right: PasskeyItem
     && samePasskeyCredential(left, right)
     && left.userVerificationRequired === right.userVerificationRequired
     && (left.backupEligible !== false) === (right.backupEligible !== false)
-    && (left.backupState !== false) === (right.backupState !== false)
+    && (left.backupState === true) === (right.backupState === true)
     && JSON.stringify(left.providerRefs.map(reference => [reference.providerId, reference.remoteId || ""]).sort())
       === JSON.stringify(right.providerRefs.map(reference => [reference.providerId, reference.remoteId || ""]).sort());
 }

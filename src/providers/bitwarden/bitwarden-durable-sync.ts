@@ -1,3 +1,4 @@
+import { bitwardenCurve } from '../../passkey/registration-policy';
 import { createSHA256 } from "hash-wasm";
 import type { PendingMutation, ProviderAccount, ProviderMutationReceipt, VaultItem, VaultState } from "../../core/model";
 import type { ProviderAcknowledgedMutation, ProviderSyncContext, ProviderSyncGuard, ProviderSyncResult } from "../../core/provider";
@@ -61,7 +62,7 @@ export function bitwardenComparablePayload(item: VaultItem, version: 1 | 2 = 2):
       userName: item.userName,
       userDisplayName: item.userDisplayName,
       algorithm: item.algorithm,
-      keyAlgorithm: version === 2 && item.algorithm === -7 ? 'ECDSA' : item.keyAlgorithm || (item.algorithm === -7 ? "ECDSA" : undefined),
+      keyAlgorithm: version === 2 && bitwardenCurve(item.algorithm) ? 'ECDSA' : item.keyAlgorithm || (bitwardenCurve(item.algorithm) ? "ECDSA" : undefined),
       privateKeyPkcs8: version === 1 ? item.privateKeyPkcs8 : parsePortablePasskeyPrivateKey(item.privateKeyPkcs8)?.pkcs8Base64 || item.privateKeyPkcs8,
       ...(version === 2 ? { backupEligible: item.backupEligible !== false } : {}),
       signCount: Math.max(0, Math.floor(item.signCount)),

@@ -168,6 +168,7 @@ export async function prepareBitwardenTransferCipher(input: {
   } else if (input.targetProjectId) throw invalid();
   const credentials: string[] = [];
   for (const item of decoded.items) if (item.kind === 'passkey') {
+    if (item.signCount || item.signCountHighWaterMark) throw new Error('无法无损复制带有正计数的 Passkey。');
     assertWritableBitwardenPasskey(item);
     if (await inspectPasskeyKey(item.privateKeyPkcs8, item.algorithm) !== 'usable') throw invalid();
     const id = normalizeCredentialId(item.credentialId);

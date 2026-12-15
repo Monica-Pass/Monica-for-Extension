@@ -1,3 +1,4 @@
+import { bitwardenCurve } from '../../passkey/registration-policy';
 import type { PasskeyItem } from '../../core/model';
 import { bitwardenProjectLocalSha256 } from '../../core/bitwarden-project-removal-local';
 import { cloneLosslessJson, parseLosslessJson } from '../../core/lossless-json';
@@ -84,7 +85,7 @@ export async function planBitwardenPasskeyPreservation(operationId: string, sour
     const ids = new Set<string>();
     for (let index = 0; index < passkeys.length; index++) {
       const passkey = passkeys[index], credentialId = normalizeCredentialId(passkey.credentialId);
-      if (!identifier(credentialId) || ids.has(credentialId) || passkey.algorithm !== -7 || !passkey.privateKeyPkcs8 || !passkey.rpId || !passkey.userHandle) throw invalid();
+      if (!identifier(credentialId) || ids.has(credentialId) || !bitwardenCurve(passkey.algorithm) || !passkey.privateKeyPkcs8 || !passkey.rpId || !passkey.userHandle) throw invalid();
       assertPasskeyCounter(passkey.signCount); ids.add(credentialId);
       const credential = canonicalFido(object((native as unknown[])[index]));
       const counter = field(credential, 'counter');

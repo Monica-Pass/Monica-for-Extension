@@ -106,7 +106,7 @@ describe("Bitwarden Cipher codec", () => {
     })).resolves.toMatchObject({ response: { signature: expect.any(String) } });
   });
 
-  it("keeps malformed or non-P256 FIDO2 keys visible but never marks them usable", async () => {
+  it("keeps malformed or mismatched FIDO2 keys visible but never marks them usable", async () => {
     const enc = (value: string) => encryptBitwardenString(value, KEY);
     const decoded = await decodeBitwardenCipher({
       Id: "invalid-passkey", Type: 1, Name: await enc("Invalid"), RevisionDate: REVISION, CreationDate: REVISION,
@@ -117,7 +117,7 @@ describe("Bitwarden Cipher codec", () => {
       }] }
     }, "provider-1", KEY);
     const passkey = decoded.items.find((item): item is PasskeyItem => item.kind === "passkey")!;
-    expect(passkey).toMatchObject({ sourceMode: "bitwarden", algorithm: -7 });
+    expect(passkey).toMatchObject({ sourceMode: "bitwarden", algorithm: -35 });
     expect(passkey.privateKeyPkcs8).toBeUndefined();
   });
 
@@ -218,8 +218,8 @@ describe("Bitwarden Cipher codec", () => {
       ...base, Id: "cipher-unknown-alg",
       Login: { Fido2Credentials: [{ CredentialId: await enc("unknown"), KeyAlgorithm: await enc("FUTURE-ALG"), ...fields }] }
     }, "provider-1", KEY);
-    expect(empty.items.find((item) => item.kind === "passkey")).toMatchObject({ algorithm: -257 });
-    expect(unknown.items.find((item) => item.kind === "passkey")).toMatchObject({ algorithm: -257 });
+    expect(empty.items.find((item) => item.kind === "passkey")).toMatchObject({ algorithm: 0 });
+    expect(unknown.items.find((item) => item.kind === "passkey")).toMatchObject({ algorithm: 0 });
   });
 
   it("round-trips supported personal and organization Cipher types", async () => {
@@ -908,7 +908,7 @@ describe("Bitwarden Cipher codec", () => {
       }] }
     };
     const decoded = await decodeBitwardenCipher(raw, "provider-1", KEY);
-    expect(decoded.items.find((item) => item.kind === "passkey")).toMatchObject({ algorithm: -257, keyAlgorithm: "FUTURE-999" });
+    expect(decoded.items.find((item) => item.kind === "passkey")).toMatchObject({ algorithm: 0, keyAlgorithm: "FUTURE-999" });
     await expect(encodeBitwardenPasskeyCipher(decoded.items.find((item): item is PasskeyItem => item.kind === "passkey")!, KEY, raw)).rejects.toThrow("ES256");
   });
 
@@ -997,7 +997,7 @@ function passkey(credentialId: string, signCount: number): PasskeyItem {
     userName: "joy@example.com",
     userDisplayName: "Joy",
     algorithm: -7,
-    publicKey: "spki-material",
+    publicKey: "",
     privateKeyPkcs8: P256_PKCS8,
     signCount,
     discoverable: true,

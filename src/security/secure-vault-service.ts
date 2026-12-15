@@ -94,7 +94,7 @@ import { bitwardenBatchKeptBoth } from '../core/bitwarden-batch-transfer';
 import { readKeePassSourceRemoval, type KeePassSourceRemovalRequest, type KeePassSourceRemovalResult } from '../providers/keepass/keepass-source-removal';
 import type { Mdbx2ObjectBatchResult } from '../providers/mdbx2/native-contract';
 import { passkeyRegistrationTargetSupportsPrf } from "../passkey/registration-policy";
-import { assertPasskeyCounterNotRegressed, nextBitwardenPasskeyCounter, nextPasskeyCounter, passkeyCounterHighWaterMark, preserveLocalPasskeyUsage, preservePasskeyCounterHistory, resolvePasskeyOwnership, samePasskeySigningIdentity } from "../passkey/ownership-policy";
+import { assertPasskeyCounterNotRegressed, nextBitwardenPasskeyCounter, nextPasskeyCounter, passkeyCounterHighWaterMark, preserveLocalPasskeyUsage, preservePasskeyCounterHistory, resolvePasskeyOwnership, samePasskeyCredential, samePasskeySigningIdentity } from "../passkey/ownership-policy";
 
 export type VaultLifecycleStatus = "uninitialized" | "locked" | "unlocked";
 
@@ -5162,6 +5162,8 @@ function withProviderReference(local: VaultItem, incoming: VaultItem, providerId
     ...local,
     // Native create ACKs establish routing as well as a provider reference.
     // Keep explicit local routing edits made during the request in flight.
+    ...(local.kind === 'passkey' && incoming.kind === 'passkey' && local.backupEligible !== false
+      && incoming.backupState === true && incoming.privateKeyPkcs8 && samePasskeyCredential(local, incoming) ? { backupState: true } : {}),
     ...(local.replicaGroupId === undefined && incoming.replicaGroupId !== undefined ? { replicaGroupId: incoming.replicaGroupId } : {}),
     ...(local.mdbxFolderId === undefined && incoming.mdbxFolderId !== undefined ? { mdbxFolderId: incoming.mdbxFolderId } : {}),
     ...(local.keepassEntryUuid === undefined && incoming.keepassEntryUuid !== undefined ? { keepassEntryUuid: incoming.keepassEntryUuid } : {}),

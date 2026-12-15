@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { createPublicKey } from "node:crypto";
 import type { LoginItem, PasskeyItem, ProviderAccount } from "../../core/model";
 import { bytesToBase64 } from "../../security/encoding";
 import { SecureVaultService } from "../../security/secure-vault-service";
@@ -84,7 +85,7 @@ describe("Bitwarden durable item synchronization", () => {
           ? P256_PKCS8.replace(/\+/g, '-').replace(/\//g, '_') : P256_PKCS8,
         publicKey: '', algorithm: -7, rpId: 'example.com', rpName: 'Example', userHandle: 'dXNlcg',
         userName: 'joy@example.com', userDisplayName: 'Joy', signCount: 0, discoverable: true,
-        backupEligible: true, backupState: true, sourceMode: 'browser-local'
+        backupEligible: true, backupState: false, sourceMode: 'browser-local'
       };
       await service.upsertItem(item);
       const remote: Record<string, unknown>[] = []; let posts = 0;
@@ -131,7 +132,7 @@ describe("Bitwarden durable item synchronization", () => {
       expect(posts).toBe(1);
       const final = await reopened.readState();
       expect(final.mutationQueue).toEqual([]); expect(final.providerMutationReceipts).toEqual([]);
-      expect(final.items.find(row => row.id === item.id)).toMatchObject({ kind: 'passkey', signCount: 0 });
+      expect(final.items.find(row => row.id === item.id)).toMatchObject({ kind: 'passkey', signCount: 0, backupState: true });
       const fresh = await new BitwardenProvider(fetcher).sync(account, { now: REVISION, localItems: [] });
       expect(fresh.items.find(row => row.kind === 'passkey')).toMatchObject({
         credentialId: 'AAECAwQFBgcICQoLDA0ODw', privateKeyPkcs8: P256_PKCS8, signCount: 0
@@ -513,7 +514,9 @@ describe("Bitwarden durable item synchronization", () => {
     const login = (await service.listItems()).find((item): item is LoginItem => item.kind === "login")!;
     const passkey = (await service.listItems()).find((item): item is PasskeyItem => item.kind === "passkey")!;
     await service.upsertItem({ ...login, password: "after" });
-    await service.upsertItem({ ...passkey, signCount: 2, publicKey: "local-public-key", transports: ["internal"], useCount: 7 });
+    const publicKey = createPublicKey(`-----BEGIN PRIVATE KEY-----\n${P256_PKCS8}\n-----END PRIVATE KEY-----`)
+      .export({ type: 'spki', format: 'der' }).toString('base64');
+    await service.upsertItem({ ...passkey, signCount: 2, publicKey, transports: ["internal"], useCount: 7 });
 
     await new BitwardenDurableSyncCoordinator(provider, service).synchronize(account);
     expect((await service.readState()).providerMutationReceipts).toHaveLength(2);
@@ -522,7 +525,7 @@ describe("Bitwarden durable item synchronization", () => {
     expect(final.mutationQueue).toEqual([]);
     expect(final.providerMutationReceipts).toEqual([]);
     expect(final.items.find((item): item is LoginItem => item.kind === "login")?.password).toBe("after");
-    expect(final.items.find((item): item is PasskeyItem => item.kind === "passkey")).toMatchObject({ signCount: 2, publicKey: "local-public-key", useCount: 7 });
+    expect(final.items.find((item): item is PasskeyItem => item.kind === "passkey")).toMatchObject({ signCount: 2, publicKey, useCount: 7 });
     expect(putCount).toBe(1);
   });
 

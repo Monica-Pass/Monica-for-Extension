@@ -1,3 +1,4 @@
+import { bitwardenCurve } from '../../passkey/registration-policy';
 import { parsePortablePasskeyMaterial, packPasskeyMaterial, unpackPasskeyMaterial } from '../../passkey/extension-material';
 import { passkeyKeyMaterialHint } from '../../passkey/private-key-portability';
 import { parseLosslessJson, jsonScalarText } from "../../core/lossless-json";
@@ -246,9 +247,11 @@ export function encodeMdbx2Object(
     payload.user_name = item.userName;
     payload.user_display_name = item.userDisplayName;
     payload.public_key_algorithm = item.algorithm;
-    payload.public_key = item.publicKey;
+    payload.public_key = item.publicKey ? btoa(atob(item.publicKey.replace(/-/g, '+').replace(/_/g, '/'))) : '';
     const material = item.privateKeyPkcs8 ? unpackPasskeyMaterial(item.privateKeyPkcs8) : undefined;
-    payload.private_key_alias = material?.key || originalPayload.private_key_alias || '';
+    const portable = parsePortablePasskeyMaterial(item.privateKeyPkcs8);
+    if (material && !portablePasskeyKeyMatchesAlgorithm(portable, item.algorithm)) throw new Error('所选 Passkey 没有可用私钥或算法不受支持。');
+    payload.private_key_alias = portable?.pkcs8Base64 || originalPayload.private_key_alias || '';
     if (material?.fields) payload.fido2_extensions = material.fields;
     else if (material && originalPayload.fido2_extensions !== undefined) throw new Error('不能移除 Passkey 扩展材料。');
     payload.transports = (item.transports || []).join(",");
@@ -265,7 +268,7 @@ export function encodeMdbx2Object(
     if (typeof item.backupEligible === "boolean") payload.backup_eligible = item.backupEligible;
     if (typeof item.backupState === "boolean") payload.backup_state = item.backupState;
     payload.passkey_mode = item.passkeyMode || "LEGACY";
-    payload.bitwarden_compatible = item.sourceMode === "bitwarden" || Boolean(item.keyAlgorithm);
+    payload.bitwarden_compatible = Boolean(bitwardenCurve(item.algorithm)) && !material?.fields && item.backupEligible !== false;
     payload.keepass_compatible = item.passkeyMode === "KEEPASS_COMPAT";
   } else {
     payload.item_data = raw.itemData ?? originalPayload.item_data ?? "";

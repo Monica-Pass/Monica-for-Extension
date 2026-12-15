@@ -1,4 +1,8 @@
 {
+  "Bitwarden JSON (Passkey)": "Bitwarden JSON (Passkey)",
+  "Bitwarden 仅支持 ES256 和 ES384 Passkey。": "Bitwarden chỉ hỗ trợ passkey ES256 và ES384.",
+  "仅导出 ES256 和 ES384 Passkey，文件包含明文私钥。": "Chỉ xuất passkey ES256 và ES384. Tệp chứa khóa riêng tư không mã hóa.",
+  "无法无损复制带有正计数的 Passkey。": "Không thể sao chép an toàn passkey có bộ đếm dương.",
   "网页清空了账号，请重新选择": "Trang đã xóa tên đăng nhập. Hãy chọn lại tài khoản.",
   "仅填账号，密码请手动输入": "Chỉ điền tên đăng nhập. Hãy nhập mật khẩu thủ công.",
   "注册账号": "Tạo tài khoản",

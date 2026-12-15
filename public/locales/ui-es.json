@@ -1,4 +1,8 @@
 {
+  "Bitwarden JSON (Passkey)": "Bitwarden JSON (Passkey)",
+  "Bitwarden 仅支持 ES256 和 ES384 Passkey。": "Bitwarden solo admite passkeys ES256 y ES384.",
+  "仅导出 ES256 和 ES384 Passkey，文件包含明文私钥。": "Solo se exportan passkeys ES256 y ES384. El archivo contiene claves privadas sin cifrar.",
+  "无法无损复制带有正计数的 Passkey。": "No se puede copiar de forma segura una passkey con contador positivo.",
   "网页清空了账号，请重新选择": "La página borró el usuario. Vuelve a elegir la cuenta.",
   "仅填账号，密码请手动输入": "Solo se rellenará el usuario. Introduce la contraseña manualmente.",
   "注册账号": "Crear cuenta",

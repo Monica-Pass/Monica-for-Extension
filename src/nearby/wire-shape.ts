@@ -42,7 +42,7 @@ export function validateNearbyPasskeyMetadata(payload: Record<string, unknown>):
   if ('fido2_extensions' in payload || typeof payload.private_key_alias === 'string' && payload.private_key_alias.startsWith('monica-passkey-blobs-v1:')) invalidNearby('passkey-extensions-unsupported');
   for (const field of ["credential_id", "rp_id", "user_id", "public_key", "private_key_alias", "key_status"]) wireText(payload[field]);
   for (const field of ["credential_id", "rp_id", "public_key"]) if (!(payload[field] as string).trim()) invalidNearby("passkey-identity-missing");
-  if (![-7, -257, -37, -8].includes(payload.public_key_algorithm as number)) invalidNearby("passkey-algorithm");
+  if (![-7, -257, -37, -8, -35, -51, -48, -49, -50].includes(payload.public_key_algorithm as number)) invalidNearby("passkey-algorithm");
   if (!["portable", "reference"].includes(payload.key_status as string)) invalidNearby("passkey-key-status");
   for (const field of ["backup_eligible", "backup_state"]) if (payload[field] != null && typeof payload[field] !== "boolean") invalidNearby("passkey-backup-flag");
   if (payload.backup_eligible === false && payload.backup_state === true) invalidNearby("passkey-backup-flag");

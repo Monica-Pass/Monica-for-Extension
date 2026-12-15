@@ -63,7 +63,8 @@ export class KeePassTransferCoordinator {
           if (request.action === 'copy' && item.kind === 'passkey') {
             if (passkeyAvailability(item) !== 'ready' || await inspectPasskeyKey(item.privateKeyPkcs8, item.algorithm) !== 'usable')
               throw new Error('此 Passkey 缺少可用私钥或仅原设备可用，来源已保留。');
-            if (item.backupEligible === false || item.signCount > 0 || item.algorithm !== -7)
+            if (item.signCount || item.signCountHighWaterMark) throw new Error('无法无损复制带有正计数的 Passkey。');
+            if (item.backupEligible === false || item.algorithm !== -7 && item.algorithm !== -35)
               warnings.push(`Passkey「${item.title}」跨端受限：原始算法、注册标志和计数保持不变。`);
           }
           const row = await this.dependencies.resource(state, item, request.preserveCategories);

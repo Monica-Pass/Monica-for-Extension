@@ -10,8 +10,8 @@ describe("portable Passkey private keys", () => {
     expect(parsePortablePasskeyPrivateKey(urlSafe)).toEqual({ pkcs8Base64: P256_PKCS8, algorithm: -7 });
   });
 
-  it("rejects EC keys whose curve is not P-256", () => {
-    expect(parsePortablePasskeyPrivateKey(P384_PKCS8)).toBeUndefined();
+  it("distinguishes P-384 keys from P-256", () => {
+    expect(parsePortablePasskeyPrivateKey(P384_PKCS8)?.algorithm).toBe(-35);
   });
 
   it.each(["", "not-a-private-key", "monica-passkey-key-ref-v1:device-only"])("rejects non-portable material %s", (value) => {

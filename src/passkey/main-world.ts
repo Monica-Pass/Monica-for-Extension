@@ -28,20 +28,21 @@ if (navigator.credentials && !(navigator.credentials as CredentialsContainer & {
     if (!options?.publicKey) return nativeCreate(options);
     const pk = options.publicKey;
     const selection = pk.authenticatorSelection;
+    const algorithms = pk.pubKeyCredParams.filter(param => param.type === "public-key").map(param => param.alg);
     const extensionNames = requestedPasskeyExtensionNames(pk.extensions);
     if (!shouldInterceptPasskeyCreate({
       topLevel: window.top === window,
       authenticatorAttachment: selection?.authenticatorAttachment,
       userVerification: selection?.userVerification,
       extensionNames,
-      algorithms: pk.pubKeyCredParams.map((param) => param.alg)
+      algorithms
     })) return nativeCreate(options);
     const prf = serializeRegistrationPrf(pk.extensions?.prf);
     try {
       const result = await bridge({
         operation: "create", challenge: encode(pk.challenge), rpId: pk.rp.id, rpName: pk.rp.name,
         userId: encode(pk.user.id), userName: pk.user.name, userDisplayName: pk.user.displayName,
-        algorithms: pk.pubKeyCredParams.map((param) => param.alg), excludeCredentialIds: (pk.excludeCredentials || []).map((item) => encode(item.id)),
+        algorithms, excludeCredentialIds: (pk.excludeCredentials || []).map((item) => encode(item.id)),
         discoverable: selection?.residentKey === "required" || selection?.residentKey === "preferred" || selection?.requireResidentKey === true,
         userVerificationRequired: selection?.userVerification !== "discouraged", credProps: Boolean(pk.extensions?.credProps), prf, timeoutMs: normalizeTimeout(pk.timeout)
       }, normalizeTimeout(pk.timeout), (options as CredentialCreationOptions & { signal?: AbortSignal }).signal);

@@ -94,7 +94,7 @@ export function passkeyCapability(item: PasskeyItem, key: KeyCapability, provide
   } catch { reasons.push('source-invalid'); browser = 'unavailable'; }
   if (item.backupEligible === false) reasons.push('backup-restricted');
   if (Math.max(item.signCount, item.signCountHighWaterMark ?? 0) > 0) reasons.push('counter-history');
-  if (item.algorithm !== -7 && supportsPasskeySigningAlgorithm(item.algorithm)) reasons.push('algorithm-restricted');
+  if (item.algorithm !== -7 && item.algorithm !== -35 && supportsPasskeySigningAlgorithm(item.algorithm)) reasons.push('algorithm-restricted');
   const transfer = key === 'device-reference' ? 'original-device' : key !== 'usable' || browser !== 'available' ? 'unknown'
     : reasons.length ? 'restricted' : 'portable';
   return { browser, transfer, reasons, localStorageOnly, extensions: passkeyExtensionCapabilities(item.privateKeyPkcs8) };
@@ -120,5 +120,5 @@ export const capabilityReasonText: Record<CapabilityReason, string> = {
   'source-disabled': '此凭据需要更新签名计数，但密码源已停用；请启用并同步后重试。',
   'backup-restricted': '注册时标记为不可备份。复制私钥也不能改变此属性；跨设备使用可能被网站拒绝。',
   'counter-history': '已有非零签名计数历史。Android 使用零计数，严格检查计数的网站可能拒绝跨端登录。',
-  'algorithm-restricted': '浏览器可签名，但当前 Bitwarden Passkey 写入仅支持 ES256；Android 的跨端兼容策略也将此算法标为受限。'
+  'algorithm-restricted': 'Bitwarden 仅支持 ES256 和 ES384 Passkey。'
 };

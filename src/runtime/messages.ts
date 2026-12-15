@@ -140,7 +140,7 @@ export interface PasskeyVerificationContext {
 }
 
 export type PasskeyResult =
-  | { operation: "create"; id: string; rawId: string; response: { clientDataJSON: string; attestationObject: string; authenticatorData: string; publicKey: string; publicKeyAlgorithm: -7 | -257 }; clientExtensionResults: { credProps?: { rk: boolean }; prf?: PasskeyRegistrationPrfResult } }
+  | { operation: "create"; id: string; rawId: string; response: { clientDataJSON: string; attestationObject: string; authenticatorData: string; publicKey: string; publicKeyAlgorithm: import("../passkey/registration-policy").PasskeyRegistrationAlgorithm }; clientExtensionResults: { credProps?: { rk: boolean }; prf?: PasskeyRegistrationPrfResult } }
   | { operation: "get"; id: string; rawId: string; clientExtensionResults?: PasskeyExtensionResults; response: { clientDataJSON: string; authenticatorData: string; signature: string; userHandle: string } };
 
 export type BitwardenConnectResult =

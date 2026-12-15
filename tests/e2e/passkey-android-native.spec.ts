@@ -123,7 +123,7 @@ test(`actual Android MDBX Passkeys authenticate in Edge through Native Host and 
       // Newly created keys can omit the default true flags in their native record.
       // Match the authenticator's effective defaults; explicit false still must survive.
       expect(item.backupEligible !== false).toBe(record.backupEligible);
-      expect(item.backupEligible !== false && item.backupState !== false).toBe(record.backupState);
+      expect(item.backupEligible !== false && item.backupState === true).toBe(record.backupState);
       expect(createHash("sha256").update(Buffer.from(item.privateKeyPkcs8!, "base64")).digest("base64")).toBe(record.keyMaterialSha256);
       expect(item.providerRefs.map(ref => ref.providerId)).toEqual([provider.id]);
     }
@@ -161,7 +161,7 @@ test(`actual Android MDBX Passkeys authenticate in Edge through Native Host and 
     const client = JSON.parse(Buffer.from(registration.response.clientDataJSON, "base64url").toString());
     expect(client).toMatchObject({ type: "webauthn.create", challenge, origin: `https://${rp}`, crossOrigin: false });
     const auth = Buffer.from(registration.response.authenticatorData, "base64url");
-    expect(auth.subarray(0, 32).toString("hex")).toBe(hash(rp)); expect(auth[32]).toBe(0x5d); expect(auth.readUInt32BE(33)).toBe(0);
+    expect(auth.subarray(0, 32).toString("hex")).toBe(hash(rp)); expect(auth[32]).toBe(0x4d); expect(auth.readUInt32BE(33)).toBe(0);
     const length = auth.readUInt16BE(53); expect(auth.subarray(55, 55 + length).toString("base64url")).toBe(registration.id);
     const cose = auth.subarray(55 + length);
     expect(cose.subarray(0, 11)).toEqual(Buffer.from("a401030339010020590100", "hex"));
@@ -171,7 +171,7 @@ test(`actual Android MDBX Passkeys authenticate in Edge through Native Host and 
     const saved = (await list()).find(row => row.credentialId === registration.id)!;
     expect(saved).toMatchObject({ algorithm: -257, keyAlgorithm: "RSA", passkeyMode: "BW_COMPAT", signCount: 0, discoverable: true });
     expect(saved.providerRefs.map(ref => ref.providerId)).toEqual([provider.id]);
-    created = { credentialId: saved.credentialId, algorithm: -257, spki: publicKey.export({ format: "der", type: "spki" }).toString("base64"), keyMaterialSha256: createHash("sha256").update(Buffer.from(saved.privateKeyPkcs8!, "base64")).digest("base64"), signCount: 0, backupEligible: true, backupState: true };
+    created = { credentialId: saved.credentialId, algorithm: -257, spki: publicKey.export({ format: "der", type: "spki" }).toString("base64"), keyMaterialSha256: createHash("sha256").update(Buffer.from(saved.privateKeyPkcs8!, "base64")).digest("base64"), signCount: 0, backupEligible: true, backupState: false };
     expected.push(created);
     await website.evaluate(() => { (window as any).discover = false; });
     await website.locator("#login").click(); await approve(context, website, "get");
@@ -225,7 +225,7 @@ test(`actual Android MDBX Passkeys authenticate in Edge through Native Host and 
       expect(decoded.signCount).toBe(record.signCount);
       expect(createHash("sha256").update(Buffer.from(decoded.privateKeyPkcs8!, "base64")).digest("base64")).toBe(record.keyMaterialSha256);
       expect(decoded.backupEligible ?? true).toBe(record.backupEligible);
-      expect(decoded.backupState ?? true).toBe(record.backupState);
+      expect(decoded.backupState ?? false).toBe(record.backupState);
     }
     const download = await send(manager, { type: "MDBX2_FILE_EXPORT_BEGIN", providerId: provider.id });
     const chunks: Buffer[] = [];

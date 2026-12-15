@@ -67,7 +67,8 @@ async function fixture(memberCount = 2, removePrimary = false, withFolder = fals
   const acknowledged: VaultItem[] = [], envelopes = [];
   for (const cipher of raw.values()) {
     for (const decoded of (await decodeBitwardenCipher(cipher, account.id, key, withFolder ? folderName : undefined)).items)
-      acknowledged.push({ ...decoded, id: ids.get(decoded.providerRefs[0].remoteId!)! } as VaultItem);
+      acknowledged.push({ ...decoded, id: ids.get(decoded.providerRefs[0].remoteId!)!,
+        ...(decoded.kind === 'passkey' && decoded.privateKeyPkcs8 ? { backupState: true } : {}) } as VaultItem);
     envelopes.push(await createSourceRecord({ providerId: account.id, remoteId: cipher.id as string, format: 'bitwarden-cipher', encoding: 'json', revision: date, payload: JSON.stringify(cipher) }));
   }
   await vault.applyProviderSync(account.id, acknowledged, undefined, [], envelopes, staged.items);

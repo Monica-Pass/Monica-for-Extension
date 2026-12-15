@@ -42,7 +42,7 @@ function verifyAssertion(value: any, key: any) {
   const client = Buffer.from(value.response.clientDataJSON, "base64url");
   expect(JSON.parse(client.toString())).toMatchObject({ type: "webauthn.get", challenge, origin: `https://${rp}`, crossOrigin: false });
   expect(auth.subarray(0, 32)).toEqual(createHash("sha256").update(rp).digest());
-  expect(auth[32]).toBe(0x1d); expect(auth.readUInt32BE(33)).toBe(0);
+  expect(auth[32]).toBe(key.backupState === true ? 0x1d : 0x0d); expect(auth.readUInt32BE(33)).toBe(0);
   expect(verify("sha256", Buffer.concat([auth, createHash("sha256").update(client).digest()]),
     createPublicKey({ format: "der", type: "spki", key: Buffer.from(key.spki, "base64") }), Buffer.from(value.response.signature, "base64url"))).toBe(true);
 }
@@ -98,7 +98,7 @@ test("real WebDAV Edge registration and actual Android return", async ({}, info)
       expect(client).toMatchObject({ type: "webauthn.create", challenge, origin: `https://${rp}`, crossOrigin: false });
       const auth = Buffer.from(registration.response.authenticatorData, "base64url");
       expect(auth.subarray(0, 32)).toEqual(createHash("sha256").update(rp).digest());
-      expect(auth[32]).toBe(0x5d); expect(auth.readUInt32BE(33)).toBe(0);
+      expect(auth[32]).toBe(0x4d); expect(auth.readUInt32BE(33)).toBe(0);
       const length = auth.readUInt16BE(53);
       expect(auth.subarray(55, 55 + length).toString("base64url")).toBe(registration.id);
       const cose = auth.subarray(55 + length);
@@ -119,7 +119,7 @@ test("real WebDAV Edge registration and actual Android return", async ({}, info)
       expect(readKeePassPasskeyFields(db.getDefaultGroup().entries[0].fields)).toMatchObject({ algorithm: -7, credentialId: item.credentialId, privateKeyPkcs8: item.privateKeyPkcs8 });
       expected = { synthetic: true, password, inputSha256: hash(remote.bytes), network: "real isolated Apache WebDAV", passkeys: [{
         credentialId: item.credentialId, algorithm: -7, rpId: rp, userHandle: item.userHandle, userName: item.userName,
-        userDisplayName: item.userDisplayName, signCount: 0, backupEligible: true, backupState: true,
+        userDisplayName: item.userDisplayName, signCount: 0, backupEligible: true, backupState: false,
         keyMaterialSha256: createHash("sha256").update(Buffer.from(item.privateKeyPkcs8!, "base64")).digest("base64"), spki: item.publicKey }] };
       await writeFile(path.join(directory, "extension-passkeys.kdbx"), remote.bytes);
       await writeFile(path.join(directory, "extension-passkeys-expected.json"), JSON.stringify(expected, null, 2));

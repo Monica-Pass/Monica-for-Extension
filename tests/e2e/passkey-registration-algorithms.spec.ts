@@ -1,3 +1,5 @@
+import { ml_dsa44, ml_dsa65, ml_dsa87 } from '@noble/post-quantum/ml-dsa.js';
+import { decode } from 'cborg';
 import { expect, test, type Page, type BrowserContext } from "@playwright/test";
 import { createHash, createPublicKey, verify } from "node:crypto";
 import path from "node:path";
@@ -48,21 +50,30 @@ function verifyRegistration(registration: any, expectedAlgorithm: number) {
   expect(client).toMatchObject({ type: "webauthn.create", challenge, origin: `https://${rp}`, crossOrigin: false });
   const auth = Buffer.from(registration.response.authenticatorData, "base64url");
   expect(auth.subarray(0, 32)).toEqual(createHash("sha256").update(rp).digest());
-  expect(auth[32]).toBe(0x5d); expect(auth.readUInt32BE(33)).toBe(0);
+  expect(auth[32]).toBe(0x4d); expect(auth.readUInt32BE(33)).toBe(0);
   const length = auth.readUInt16BE(53);
   expect(auth.subarray(55, 55 + length).toString("base64url")).toBe(registration.id);
   const cose = auth.subarray(55 + length);
+  const scheme = new Map([[-48, ml_dsa44], [-49, ml_dsa65], [-50, ml_dsa87]]).get(expectedAlgorithm);
+  if (scheme) {
+    const fields = decode(cose, { useMaps: true });
+    expect(fields.get(1)).toBe(7);
+    expect(fields.get(3)).toBe(expectedAlgorithm);
+    const raw = fields.get(-1);
+    expect(Buffer.from(registration.response.publicKey, 'base64url').subarray(-raw.length)).toEqual(Buffer.from(raw));
+    return (message: Buffer, signature: Buffer) => scheme.verify(signature, message, raw);
+  }
   const key = expectedAlgorithm === -257 ? (() => {
     expect(cose.subarray(0, 11)).toEqual(Buffer.from("a401030339010020590100", "hex"));
     expect(cose.subarray(267)).toEqual(Buffer.from("2143010001", "hex"));
     return createPublicKey({ format: "jwk", key: { kty: "RSA", n: cose.subarray(11, 267).toString("base64url"), e: "AQAB" } });
   })() : createPublicKey({ format: "der", type: "spki", key: Buffer.from(registration.response.publicKey, "base64url") });
   expect(key.export({ format: "der", type: "spki" })).toEqual(Buffer.from(registration.response.publicKey, "base64url"));
-  return key;
+  return (message: Buffer, signature: Buffer) => verify([-35, -51].includes(expectedAlgorithm) ? 'sha384' : 'sha256', message, key, signature);
 }
 
-for (const source of ["local", "keepass", "onedrive"] as const) {
-  test(`${source} RSA registration honors RP negotiation and preserves portable signing material`, async ({}, info) => {
+for (const source of ["local", "keepass", "onedrive", "post-quantum"] as const) {
+  test(`${source} registration honors RP negotiation and preserves portable signing material`, async ({}, info) => {
     test.setTimeout(120_000);
     const profile = info.outputPath("registration");
     const options = { locale: "zh-CN", args: [`--disable-extensions-except=${path.resolve("dist")}`, `--load-extension=${path.resolve("dist")}`] };
@@ -94,7 +105,7 @@ for (const source of ["local", "keepass", "onedrive"] as const) {
       await context.route(`https://${rp}/**`, route => route.fulfill({ contentType: "text/html", body: html }));
       let website = await context.newPage();
       await website.goto(`https://${rp}/`);
-      for (const algorithms of source === "local" ? [[-7, -257], [-257, -7], [-257]] : [[-257]]) {
+      for (const algorithms of source === "post-quantum" ? [[-35, -7], [-51], [-48], [-49], [-50]] : source === "local" ? [[-7, -257], [-257, -7], [-257]] : [[-257]]) {
         await website.evaluate(value => { (window as any).algorithms = value; }, algorithms);
         await website.locator("#create").click();
         await approve(context, website, "create");
@@ -104,13 +115,13 @@ for (const source of ["local", "keepass", "onedrive"] as const) {
         expect(await website.evaluate(() => (window as any).returnedAlgorithm)).toBe(algorithms[0]);
         const items = await send(manager, { type: "VAULT_LIST_ITEMS" }) as PasskeyItem[];
         const item = items.find(item => item.credentialId === registration.id)!;
-        expect(item).toMatchObject({ algorithm: algorithms[0], keyAlgorithm: algorithms[0] === -7 ? "ECDSA" : "RSA", passkeyMode: source !== "local" ? "KEEPASS_COMPAT" : "BW_COMPAT", signCount: 0 });
+        expect(item).toMatchObject({ algorithm: algorithms[0], passkeyMode: keepassId ? "KEEPASS_COMPAT" : "BW_COMPAT", signCount: 0, backupEligible: true, backupState: false });
         expect(item.providerRefs.map(ref => ref.providerId)).toEqual(keepassId ? [keepassId] : []);
         await website.locator("#login").click(); await approve(context, website, "get");
         await expect(website.locator("#result")).toHaveText("authenticated");
         const assertion = await website.evaluate(() => (window as any).assertion);
         const client = Buffer.from(assertion.response.clientDataJSON, "base64url");
-        expect(verify("sha256", Buffer.concat([Buffer.from(assertion.response.authenticatorData, "base64url"), createHash("sha256").update(client).digest()]), publicKey, Buffer.from(assertion.response.signature, "base64url"))).toBe(true);
+        expect(publicKey(Buffer.concat([Buffer.from(assertion.response.authenticatorData, "base64url"), createHash("sha256").update(client).digest()]), Buffer.from(assertion.response.signature, "base64url"))).toBe(true);
         const zip = writeAndroidBackup({ entries: {}, items: [], records: new Map(), warnings: [] }, [item], source, { allowPortablePasskeys: true });
         expect(readAndroidBackup(zip, "android-return", { allowPortablePasskeys: true }).items[0]).toMatchObject({ algorithm: item.algorithm, credentialId: item.credentialId, privateKeyPkcs8: item.privateKeyPkcs8 });
         lastItem = item; lastRegistration = registration;
@@ -118,7 +129,7 @@ for (const source of ["local", "keepass", "onedrive"] as const) {
       await website.evaluate(() => { (window as any).exclude = true; });
       await website.locator("#create").click();
       await expect(website.locator("#result")).toContainText("error:InvalidStateError");
-      expect((await send(manager, { type: "VAULT_LIST_ITEMS" })).length).toBe(source === "local" ? 3 : 1);
+      expect((await send(manager, { type: "VAULT_LIST_ITEMS" })).length).toBe(source === "post-quantum" ? 5 : source === "local" ? 3 : 1);
       if (keepassId) {
         await send(manager, { type: "PROVIDER_SYNC", providerId: keepassId });
         const exported = await send(manager, { type: "KEEPASS_EXPORT_FILE", providerId: keepassId });
@@ -135,7 +146,7 @@ for (const source of ["local", "keepass", "onedrive"] as const) {
             microsoftNetwork: "simulated; credential created by real Edge WebAuthn and saved by extension runtime",
             passkeys: [{ credentialId: lastItem!.credentialId, algorithm: lastItem!.algorithm, rpId: lastItem!.rpId,
               userHandle: lastItem!.userHandle, userName: lastItem!.userName, userDisplayName: lastItem!.userDisplayName,
-              signCount: lastItem!.signCount, backupEligible: lastItem!.backupEligible !== false, backupState: lastItem!.backupState !== false,
+              signCount: lastItem!.signCount, backupEligible: lastItem!.backupEligible !== false, backupState: lastItem!.backupState === true,
               keyMaterialSha256: createHash("sha256").update(Buffer.from(lastItem!.privateKeyPkcs8!, "base64")).digest("base64"),
               spki: lastItem!.publicKey }]
           }, null, 2));
@@ -152,7 +163,7 @@ for (const source of ["local", "keepass", "onedrive"] as const) {
       await expect(website.locator("#result")).toHaveText("authenticated");
       const assertion = await website.evaluate(() => (window as any).assertion);
       const publicKey = verifyRegistration(lastRegistration, lastItem!.algorithm);
-      expect(verify("sha256", Buffer.concat([Buffer.from(assertion.response.authenticatorData, "base64url"), createHash("sha256").update(Buffer.from(assertion.response.clientDataJSON, "base64url")).digest()]), publicKey, Buffer.from(assertion.response.signature, "base64url"))).toBe(true);
+      expect(publicKey(Buffer.concat([Buffer.from(assertion.response.authenticatorData, "base64url"), createHash("sha256").update(Buffer.from(assertion.response.clientDataJSON, "base64url")).digest()]), Buffer.from(assertion.response.signature, "base64url"))).toBe(true);
     } finally { await context.close(); }
   });
 }

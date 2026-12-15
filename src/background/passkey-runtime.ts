@@ -6,7 +6,7 @@ import type { PasskeyPromptContext, PasskeyRequest, PasskeyResult } from "../run
 import { createAssertion, createPasskey, validateRpId } from "../passkey/webauthn-core";
 import { validatePasskeyRequest } from "../passkey/request-policy";
 import { sameProviderBinding } from "../core/provider";
-import { passkeyRegistrationTargetSupportsPrf, selectPasskeyRegistrationAlgorithm } from "../passkey/registration-policy";
+import { passkeyAlgorithmName, passkeyRegistrationTargetSupportsPrf, selectPasskeyRegistrationAlgorithm } from "../passkey/registration-policy";
 import { duplicatePasskeyCredentialIds, hasExcludedUsablePasskey, normalizeCredentialId, passkeyAvailability, passkeyRpIdsEqual, selectPasskeyCandidates } from "../passkey/source-policy";
 import { assertPasskeyCounterNotRegressed, resolvePasskeyOwnership, samePasskeySigningIdentity } from "../passkey/ownership-policy";
 import { prepareBitwardenAssertion } from "../passkey/bitwarden-assertion";
@@ -188,13 +188,17 @@ export function createPasskeyRuntime(deps: Dependencies) {
                 passkeys = state.items.filter((item): item is PasskeyItem => item.kind === "passkey" && !item.deletedAt && passkeyRpIdsEqual(item.rpId, rpId));
             }
         }
-        const saveTargets = state.providers
+        const availableTargets = state.providers
             .filter((provider): provider is ProviderAccount & {
             kind: "local" | "bitwarden" | "mdbx2" | "keepass";
-        } => provider.enabled && (provider.kind === "local" || provider.kind === "bitwarden" || provider.kind === "mdbx2" || provider.kind === "keepass"))
+            } => provider.enabled && (provider.kind === "local" || provider.kind === "bitwarden" || provider.kind === "mdbx2" || provider.kind === "keepass"));
+        const saveTargets = availableTargets
             .filter(provider => request.operation !== "create" || selectPasskeyRegistrationAlgorithm(request.algorithms, provider.kind) !== undefined)
             .map((provider) => ({ providerId: provider.id, name: provider.name, kind: provider.kind }));
         const configuredTarget = saveTargets.find((provider) => provider.providerId === state.settings.defaultProviderId);
+        if (request.operation === "create" && !configuredTarget && availableTargets.some(provider => provider.id === state.settings.defaultProviderId)) {
+            throw new Error("不支持此 Passkey 签名算法。");
+        }
         const defaultSaveTarget = configuredTarget || saveTargets.find((provider) => provider.kind === "local") || saveTargets[0];
         let matches: PasskeyItem[] = [];
         if (request.operation === "create") {
@@ -394,7 +398,7 @@ export function createPasskeyRuntime(deps: Dependencies) {
                 }
                 const now = new Date().toISOString();
                 const bitwarden = target.kind === "bitwarden";
-                const item: PasskeyItem = { id: candidateId, kind: "passkey", title: activePending.request.rpName || activePending.rpId, favorite: false, notes: "", createdAt: now, updatedAt: now, providerRefs: target.kind === "local" ? [] : [{ providerId: target.providerId }], credentialId: created.credentialId, rpId: created.rpId, rpName: activePending.request.rpName, userHandle: activePending.request.userId, userName: activePending.request.userName, userDisplayName: activePending.request.userDisplayName, algorithm: created.response.publicKeyAlgorithm, keyAlgorithm: created.response.publicKeyAlgorithm === -7 ? "ECDSA" : "RSA", publicKey: created.publicKeySpki, privateKeyPkcs8: created.privateKeyPkcs8, signCount: 0, discoverable: activePending.request.discoverable === true, userVerificationRequired: activePending.request.userVerificationRequired === true, transports: ["internal"], aaguid: "", lastUsedAt: now, useCount: 0, passkeyMode: target.kind === "keepass" ? "KEEPASS_COMPAT" : "BW_COMPAT", sourceMode: bitwarden ? "bitwarden" : "browser-local" };
+                const item: PasskeyItem = { id: candidateId, kind: "passkey", title: activePending.request.rpName || activePending.rpId, favorite: false, notes: "", createdAt: now, updatedAt: now, providerRefs: target.kind === "local" ? [] : [{ providerId: target.providerId }], credentialId: created.credentialId, rpId: created.rpId, rpName: activePending.request.rpName, userHandle: activePending.request.userId, userName: activePending.request.userName, userDisplayName: activePending.request.userDisplayName, algorithm: created.response.publicKeyAlgorithm, keyAlgorithm: passkeyAlgorithmName(algorithm), backupEligible: true, backupState: false, publicKey: created.publicKeySpki, privateKeyPkcs8: created.privateKeyPkcs8, signCount: 0, discoverable: activePending.request.discoverable === true, userVerificationRequired: activePending.request.userVerificationRequired === true, transports: ["internal"], aaguid: "", lastUsedAt: now, useCount: 0, passkeyMode: target.kind === "keepass" ? "KEEPASS_COMPAT" : "BW_COMPAT", sourceMode: bitwarden ? "bitwarden" : "browser-local" };
                 const result: PasskeyResult = { operation: "create", id: created.credentialId, rawId: created.credentialId, response: created.response, clientExtensionResults: {
                     ...(activePending.request.credProps ? { credProps: { rk: item.discoverable } } : {}),
                     ...(created.prf ? { prf: created.prf } : {})
@@ -497,7 +501,7 @@ export function createPasskeyRuntime(deps: Dependencies) {
                 signatureCounter = item.signCount;
             }
             await assertPasskeyDocumentCurrent(activePending);
-            const assertion = await createAssertion({ origin: activePending.origin, challenge: activePending.request.challenge, rpId: activePending.rpId, credentialId: item.credentialId, userHandle: item.userHandle, privateKeyPkcs8: item.privateKeyPkcs8!, algorithm: item.algorithm, signCount: signatureCounter, backupEligible: item.backupEligible, backupState: item.backupState, userVerified, extensions: activePending.request.extensions, allowCredentialIds: activePending.request.allowCredentialIds });
+            const assertion = await createAssertion({ origin: activePending.origin, challenge: activePending.request.challenge, rpId: activePending.rpId, credentialId: item.credentialId, userHandle: item.userHandle, privateKeyPkcs8: item.privateKeyPkcs8!, publicKey: item.publicKey, algorithm: item.algorithm, signCount: signatureCounter, backupEligible: item.backupEligible, backupState: item.backupState, userVerified, extensions: activePending.request.extensions, allowCredentialIds: activePending.request.allowCredentialIds });
             if (cancelledPasskeyRequests.has(candidateId))
                 throw new PasskeyCancelledError("Passkey 请求已取消。");
             const id = normalizeCredentialId(item.credentialId);

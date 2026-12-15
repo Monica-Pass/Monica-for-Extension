@@ -34,15 +34,15 @@ describe("WebAuthn passkey core", () => {
     expect(fromBase64Url(created.credentialId)).toHaveLength(32);
     expect(fromBase64Url(created.response.attestationObject).length).toBeGreaterThan(100);
     const registrationAuthData = fromBase64Url(created.response.authenticatorData);
-    expect(registrationAuthData[32]).toBe(0x59);
+    expect(registrationAuthData[32]).toBe(0x49);
     expect(Array.from(registrationAuthData.slice(37, 53))).toEqual([0x6d, 0x6f, 0x6e, 0x69, 0x63, 0x61, 0x4d, 0x33, 0xa0, 0x01, 0x70, 0x61, 0x73, 0x73, 0x6b, 0x79]);
     const assertion = await createAssertion({ origin: "https://login.example.com", challenge, rpId: "example.com", credentialId: created.credentialId, userHandle: "dXNlcg", privateKeyPkcs8: created.privateKeyPkcs8, signCount: 0 });
     expect(assertion.signCount).toBe(0);
     expect(fromBase64Url(assertion.response.signature)[0]).toBe(0x30);
     expect(fromBase64Url(assertion.response.authenticatorData)).toHaveLength(37);
-    expect(fromBase64Url(assertion.response.authenticatorData)[32]).toBe(0x19);
+    expect(fromBase64Url(assertion.response.authenticatorData)[32]).toBe(0x09);
     const verified = await createAssertion({ origin: "https://login.example.com", challenge, rpId: "example.com", credentialId: created.credentialId, userHandle: "dXNlcg", privateKeyPkcs8: created.privateKeyPkcs8, signCount: 0, userVerified: true });
-    expect(fromBase64Url(verified.response.authenticatorData)[32]).toBe(0x1d);
+    expect(fromBase64Url(verified.response.authenticatorData)[32]).toBe(0x0d);
   });
 
   it("rejects unsupported algorithms and short challenges", async () => {
@@ -54,7 +54,7 @@ describe("WebAuthn passkey core", () => {
     const created = await createPasskey({ origin: "https://example.com", challenge, rpName: "Example", userId: "dXNlcg", userName: "synthetic", userDisplayName: "Synthetic", algorithms: [-257, -7], excludeCredentialIds: [], userVerified: true });
     expect(created.response.publicKeyAlgorithm).toBe(-257);
     const auth = Buffer.from(created.response.authenticatorData, "base64url");
-    expect(auth[32]).toBe(0x5d);
+    expect(auth[32]).toBe(0x4d);
     expect(auth.readUInt32BE(33)).toBe(0);
     const cose = auth.subarray(55 + auth.readUInt16BE(53));
     // RFC 9052 RSA: map(4), kty=3, alg=-257, n=256 bytes, e=010001.

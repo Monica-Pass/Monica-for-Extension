@@ -1,3 +1,4 @@
+import { passkeyAlgorithmName } from '../../passkey/registration-policy';
 import * as kdbxweb from "kdbxweb";
 import { applyKeePassSourceRemoval, readKeePassSourceRemoval, type KeePassSourceRemovalRequest, type KeePassSourceRemovalFileResult } from './keepass-source-removal';
 import { applyKeePassTransferFile, keePassTransferContentHash, type KeePassTransferDraft, type KeePassTransferFileResult, type KeePassTransferNativeSource } from './keepass-transfer-file';
@@ -432,7 +433,7 @@ export class KeePassProvider implements ProviderAdapter {
         const expectedFields = JSON.parse(baseline) as Record<string, unknown>, actualFields = actual ? JSON.parse(actual) as Record<string, unknown> : {};
         if (row.kind === 'passkey') for (const fields of [expectedFields, actualFields]) {
           if (fields.aaguid === '') delete fields.aaguid;
-          const derived = row.algorithm === -7 ? 'ECDSA' : row.algorithm === -257 ? 'RSA' : row.algorithm === -8 ? 'EdDSA' : undefined;
+          const derived = passkeyAlgorithmName(row.algorithm);
           if (derived && fields.keyAlgorithm === derived) delete fields.keyAlgorithm;
         }
         for (const fields of [expectedFields, actualFields]) if (Array.isArray(fields.customFields)) {

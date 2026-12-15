@@ -195,10 +195,10 @@ class ExtensionKeePassInteropFixtureTest {
         assertEquals(original.credentialId, updated.credentialId)
         assertEquals(original.privateKeyAlias, updated.privateKeyAlias)
         assertEquals(original.userId, updated.userId)
-        assertEquals(0L, updated.signCount)
+        assertEquals(5L, updated.signCount)
         assertEquals(4, updated.useCount)
         assertEquals("true", entry.fields.getValue("KPEX_PASSKEY_FLAG_BE").content)
-        assertEquals("true", entry.fields.getValue("KPEX_PASSKEY_FLAG_BS").content)
+        assertEquals("false", entry.fields.getValue("KPEX_PASSKEY_FLAG_BS").content)
         assertEquals("passkey plugin must stay", entry.fields.getValue("External Passkey Plugin Field").content)
 
         val request = Json.parseToJsonElement(Files.readString(output.resolve("extension-passkey-$variant.json"))).jsonObject
@@ -210,8 +210,8 @@ class ExtensionKeePassInteropFixtureTest {
         assertEquals("https://github.com", clientJson.getValue("origin").jsonPrimitive.content)
         assertEquals(request.getValue("challenge").jsonPrimitive.content, clientJson.getValue("challenge").jsonPrimitive.content)
         assertArrayEquals(MessageDigest.getInstance("SHA-256").digest(updated.rpId.toByteArray()), authData.copyOfRange(0, 32))
-        assertEquals(0x1d, authData[32].toInt())
-        assertArrayEquals(ByteArray(4), authData.copyOfRange(33, 37))
+        assertEquals(0x0d, authData[32].toInt())
+        assertArrayEquals(byteArrayOf(0, 0, 0, 5), authData.copyOfRange(33, 37))
         val signedData = authData + MessageDigest.getInstance("SHA-256").digest(clientData)
         val publicKey = KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(Base64.getDecoder().decode(request.getValue("publicKeySpki").jsonPrimitive.content)))
         val verifier = Signature.getInstance("SHA256withECDSA")
@@ -228,7 +228,7 @@ class ExtensionKeePassInteropFixtureTest {
         }
         Files.writeString(output.resolve("android-passkey-$variant.json"), JsonArray(signatures).toString())
 
-        val payload = KeePassPasskeySyncCodec.encode(updated.copy(signCount = 0L, useCount = 5))
+        val payload = KeePassPasskeySyncCodec.encode(updated.copy(signCount = 6L, useCount = 5))
         val updatedEntry = entry.copy(fields = EntryFields.of(*entry.fields.map { (name, value) ->
             name to if (name == "MonicaPasskeyData") EntryValue.Encrypted(EncryptedValue.fromString(payload)) else value
         }.toTypedArray()))

@@ -1,4 +1,9 @@
-import type { VaultItem } from "../core/model";
+import { assertWritableBitwardenPasskey } from '../providers/bitwarden/bitwarden-cipher-codec';
+import { bitwardenAlgorithm, bitwardenPrivateKey, assertBitwardenPasskeyPublicKey } from '../providers/bitwarden/bitwarden-passkey-public-key';
+import { bitwardenCurve } from '../passkey/registration-policy';
+import { decodeBitwardenCredentialId, toBitwardenCredentialId } from '../passkey/source-policy';
+import { parsePortablePasskeyPrivateKey } from '../passkey/private-key-portability';
+import type { PasskeyItem, VaultItem } from "../core/model";
 import { normalizeImportedVaultItem } from "./import-items";
 
 type JsonRecord = Record<string, unknown>;
@@ -28,7 +33,13 @@ export function importPlainBitwardenJson(value: JsonRecord): VaultItem[] {
     const raw = asRecord(entry);
     if (!isBitwardenCipher(raw)) return [];
     const normalized = normalizeImportedVaultItem(toMonicaItem(raw, folders));
-    return normalized && normalized.kind !== "opaque" ? [normalized] : [];
+    if (!normalized || normalized.kind === 'opaque') return [];
+    const fido = asRecord(raw.login).fido2Credentials;
+    if (fido == null) return [normalized];
+    if (normalized.kind !== 'login' || !Array.isArray(fido)) throw invalid();
+    const passkeys = fido.map(value => fromFido(asRecord(value), normalized));
+    return [...(passkeys.length && !normalized.username && !normalized.password && !normalized.notes && !normalized.totpSecret
+      && !normalized.customFields.length && !normalized.uris.length ? [] : [normalized]), ...passkeys];
   });
 }
 
@@ -201,3 +212,37 @@ function text(value: unknown): string { return value == null ? "" : typeof value
 function optional(value: unknown): string | undefined { const result = text(value); return result ? result : undefined; }
 function date(value: unknown, fallback: string): string { const parsed = Date.parse(text(value)); return Number.isNaN(parsed) ? fallback : new Date(parsed).toISOString(); }
 function optionalDate(value: unknown): string | undefined { const result = date(value, ""); return result || undefined; }
+
+const invalid = () => new Error('所选 Passkey 没有可用私钥或算法不受支持。');
+function fromFido(raw: JsonRecord, parent: VaultItem): PasskeyItem {
+  const curve = text(raw.keyCurve);
+  const algorithm = bitwardenAlgorithm(text(raw.keyAlgorithm), curve);
+  const privateKeyPkcs8 = bitwardenPrivateKey(algorithm, text(raw.keyType), curve, text(raw.keyValue));
+  const credentialId = decodeBitwardenCredentialId(text(raw.credentialId)), rpId = text(raw.rpId);
+  const signCount = Number(raw.counter ?? 0);
+  if (!curve || !credentialId || !rpId || !privateKeyPkcs8 || raw.extensions || raw.fido2_extensions || raw.fido2Extensions
+    || raw.backupEligible === false || !Number.isInteger(signCount) || signCount < 0 || signCount > 0xffffffff) throw invalid();
+  return { kind: 'passkey', id: crypto.randomUUID(), providerRefs: [], title: text(raw.rpName) || parent.title, notes: '',
+    favorite: parent.favorite, createdAt: date(raw.creationDate, parent.createdAt), updatedAt: parent.updatedAt, deletedAt: parent.deletedAt,
+    credentialId, rpId, rpName: text(raw.rpName), userName: text(raw.userName), userDisplayName: text(raw.userDisplayName),
+    userHandle: text(raw.userHandle), algorithm, keyAlgorithm: 'ECDSA', privateKeyPkcs8, publicKey: text(raw.publicKey),
+    signCount, backupEligible: true, backupState: false, discoverable: String(raw.discoverable) !== 'false',
+    userVerificationRequired: true, sourceMode: 'browser-local' };
+}
+
+export async function exportBitwardenPasskeys(items: VaultItem[]) {
+  const rows = [];
+  for (const item of items) {
+    if (item.kind !== 'passkey') throw invalid();
+    assertWritableBitwardenPasskey(item);
+    if (item.signCount || item.signCountHighWaterMark) throw new Error('无法无损复制带有正计数的 Passkey。');
+    await assertBitwardenPasskeyPublicKey(item.publicKey, item);
+    const keyValue = parsePortablePasskeyPrivateKey(item.privateKeyPkcs8)!.pkcs8Base64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    const credential = { credentialId: toBitwardenCredentialId(item.credentialId), keyType: 'public-key', keyAlgorithm: 'ECDSA',
+      keyCurve: bitwardenCurve(item.algorithm), keyValue, rpId: item.rpId, rpName: item.rpName, userHandle: item.userHandle,
+      userName: item.userName, userDisplayName: item.userDisplayName, discoverable: String(item.discoverable), counter: '0', creationDate: item.createdAt };
+    rows.push({ id: crypto.randomUUID(), type: 1, name: item.title, favorite: item.favorite, creationDate: item.createdAt,
+      revisionDate: item.updatedAt, login: { fido2Credentials: [credential] } });
+  }
+  return { encrypted: false, folders: [], items: rows };
+}

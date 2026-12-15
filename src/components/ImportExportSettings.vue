@@ -32,6 +32,7 @@ let active = true;
 const formats: { value: ExportFormat; label: string; hint: string }[] = [
   { value: 'zip', label: 'Monica ZIP', hint: '用于交换项目，不是完整备份；不含附件和连接配置。'  },
   { value: 'kdbx', label: 'KeePass KDBX', hint: '加密数据库，需要设置文件密码。' },
+  { value: 'bitwarden', label: 'Bitwarden JSON (Passkey)', hint: '仅导出 ES256 和 ES384 Passkey，文件包含明文私钥。' },
   { value: 'json', label: 'Monica JSON', hint: '全部项目，保留插件字段。' },
   { value: 'csv', label: '密码 CSV', hint: '仅登录项：标题、网址、账号、密码、备注、OTP 与分类。' },
   { value: 'aegis', label: 'Aegis JSON', hint: '仅 TOTP / HOTP 验证器，明文文件。' },

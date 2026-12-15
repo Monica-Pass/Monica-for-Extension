@@ -1,5 +1,18 @@
 # Passkey 跨客户端策略
 
+## 当前算法与存储边界
+
+注册只处理网站提供的 public-key 参数，按原顺序选择本地、MDBX2、KeePass 或 Bitwarden 能保留的算法。已配置的注册库不兼容时拒绝此次请求。已有凭证沿用原始密钥和算法，公钥与私钥不匹配时拒签。网站收到无填充 Base64URL；库存的 SPKI 或交换用 COSE 公钥均按算法校验。
+
+- 本地、MDBX2 和带 Monica 受保护字段的 KDBX 支持 ES256、RS256、ES384（-35）、ESP384（-51）和 ML-DSA-44/65/87（-48/-49/-50）。P-384 使用 SHA-384 与 DER 编码的 ECDSA 签名，不属于后量子算法。仅有 KPEX 的 P-384 私钥不能区分两个编号，不能直接签名。
+- [RFC 9964](https://www.rfc-editor.org/rfc/rfc9964.html) 的 ML-DSA 使用纯模式、空上下文，直接签名 authenticatorData 与 clientDataJSON 的 SHA-256 摘要拼接值。密钥保存为 [RFC 9881](https://www.rfc-editor.org/rfc/rfc9881.html) PKCS#8，支持种子、展开密钥及两者并存的 DER 表示。MDBX2 仍使用加密 payload 的标准 Base64 字段；设备引用不是可导出的私钥。
+- Bitwarden 原生 FIDO2 及专用明文 JSON 仅支持 ECDSA P-256（-7）、P-384（-35）。导出仅含 Passkey，包含私钥；不得用备注、普通字段或改写算法绕过限制。附近传输拒绝不能完整保存的扩展材料。Android CXF 组件互读不表示扩展提供独立 CXF 文件导入，也不表示其他厂商客户端支持这些算法。
+- 新凭证 BE=1、BS=0、signCount=0；登录仅累计本机 useCount。可靠的远端凭证回读才可确认备份，单纯选择密码源不算备份。保留原凭证的 BE 及已知计数历史。跨库批量复制和附近传输拒绝复制正计数密钥。历史正计数在签名前预留，达到 uint32 上限、检测到回退或无法确认写入时停止。没有跨设备协调时无法保证全局单调。
+
+## 历史策略与验证记录
+
+下方为各阶段的实现记录。旧版支持范围、计数策略及默认标志以本页开头的当前策略为准。
+
 2026-12-05：支持 Android 333 从 Google 凭据交换导入后的 PRF、credBlob 和 largeBlob 材料。Android 备份与 KeePass 的 `monica-passkey-blobs-v1:` 完整封装、MDBX 的 `fido2_extensions` 保留在原加密记录中。KeePass 同时保留受保护的 Monica 完整数据与 KPEX 签名私钥；仅支持 KPEX 的第三方客户端不会因此自动获得 PRF/blob 能力。
 
 认证支持 `prf.eval` / `evalByCredential`、`getCredBlob` 和 `largeBlob.read`；PRF 使用原 `credWithUV`，经当前网站/RP、所选凭据与用户验证检查后按 WebAuthn 域分隔计算。credBlob 写入带 ED 标志的签名 authenticatorData，浏览器客户端结果使用 ArrayBuffer，JSON 序列化使用 Base64URL。largeBlob 写入返回 `written:false`，不声称保存。注册支持标准 `extensions.prf`；注册 blob、条件式 UI、跨 frame 及其他不支持的扩展仍留给浏览器原生认证器。

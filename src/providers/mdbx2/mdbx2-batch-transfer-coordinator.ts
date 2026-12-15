@@ -768,6 +768,8 @@ export class Mdbx2BatchTransferCoordinator {
       }
       if (!row.blockedReason && item.kind === 'passkey') {
         const key = await inspectPasskeyKey(item.privateKeyPkcs8, item.algorithm);
+        if (row.effectiveAction === 'copy' && (item.signCount || item.signCountHighWaterMark))
+          row.blockedReason = '无法无损复制带有正计数的 Passkey。';
         if (key !== 'usable') row.blockedReason = '此 Passkey 的私钥不可导出或不可用，请保留原设备记录。';
         const credential = normalizeCredentialId(item.credentialId);
         const sourceRef = item.providerRefs.find(ref => ref.providerId === targetAccount.id);

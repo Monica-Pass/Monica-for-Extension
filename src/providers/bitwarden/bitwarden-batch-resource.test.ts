@@ -19,17 +19,24 @@ async function resource(item: VaultItem) {
   return readBitwardenBatchResource(state, [item], false, { context: async () => { throw new Error('Unexpected remote read'); }, files: async () => [] });
 }
 
-it.each([0, 19, 0xffffffff])('preserves generated local Passkey material and counter %s, proven by independent verification', async count => {
+it.each([{ signCount: 19 }, { signCount: 0xffffffff }, { signCountHighWaterMark: 1 }])('refuses to duplicate positive counter history %#', async history => {
+  const original = { ...await generated(), ...history }, snapshot = structuredClone(original);
+  await expect(resource(original)).rejects.toThrow('正计数');
+  expect(original).toEqual(snapshot);
+});
+
+it('preserves generated zero-counter Passkey material, proven by independent verification', async () => {
+  const count = 0;
   const original = await generated(count), snapshot = structuredClone(original);
   const result = await resource(original);
   try {
     const decoded = (await decodeBitwardenCipher(result.raw, 'target', result.ownerKey)).items.find(row => row.kind === 'passkey') as PasskeyItem;
     expect(decoded).toMatchObject({ credentialId: original.credentialId, signCount: count, userVerificationRequired: true });
-    expect(Buffer.from(decoded.privateKeyPkcs8!, 'base64')).toEqual(Buffer.from(original.privateKeyPkcs8!, 'base64'));
+    expect(decoded.privateKeyPkcs8 === original.privateKeyPkcs8).toBe(true);
     const assertion = await createAssertion({ origin: 'https://example.test', challenge: Buffer.alloc(32, 7).toString('base64url'),
       credentialId: decoded.credentialId, userHandle: decoded.userHandle, privateKeyPkcs8: decoded.privateKeyPkcs8!, signCount: decoded.signCount, userVerified: true });
     const auth = Buffer.from(assertion.response.authenticatorData, 'base64url'); expect(auth.readUInt32BE(33)).toBe(count);
-    expect(auth[32] & 0x1c).toBe(0x1c);
+    expect(auth[32] & 0x1c).toBe(0x0c);
     const signed = Buffer.concat([auth, createHash('sha256').update(Buffer.from(assertion.response.clientDataJSON, 'base64url')).digest()]);
     expect(verify('sha256', signed, createPublicKey({ key: Buffer.from(original.publicKey, 'base64'), format: 'der', type: 'spki' }),
       Buffer.from(assertion.response.signature, 'base64url'))).toBe(true);
@@ -39,7 +46,7 @@ it.each([0, 19, 0xffffffff])('preserves generated local Passkey material and cou
 });
 
 it('accepts explicit native backup flags and Base64URL encodings without rewriting the source', async () => {
-  const key = await generated(); key.backupEligible = key.backupState = true;
+  const key = await generated(); key.backupEligible = true; key.backupState = false;
   key.publicKey = Buffer.from(key.publicKey, 'base64').toString('base64url'); key.privateKeyPkcs8 = Buffer.from(key.privateKeyPkcs8!, 'base64').toString('base64url');
   const original = structuredClone(key), result = await resource(key); result.dispose(); expect(key).toEqual(original);
 });
@@ -56,7 +63,7 @@ it.each(['different', 'malformed'] as const)('refuses a %s source public key wit
 });
 
 it.each([
-  { backupEligible: false, backupState: false }, { backupState: false }, { userVerificationRequired: false },
+  { backupEligible: false, backupState: false }, { backupState: true }, { userVerificationRequired: false },
   { transports: ['usb'] }, { aaguid: 'custom-registered-aaguid' }, { iconUrl: 'https://example.test/icon' },
   { title: 'Separate custom title' }, { signCount: -1 }, { signCount: 0x100000000 }, { algorithm: -257 }
 ] as Partial<PasskeyItem>[])('refuses unrepresentable Passkey policy/metadata %# without changing the original', async change => {

@@ -22,7 +22,7 @@ it.each(['monica_sso_ref_entry_id', 'monica_sso_ref_logical_id'])('refuses unres
   await expect(prepareBitwardenTransferCipher(f.input)).rejects.toThrow('整组重建');
 });
 
-async function fixture(wrapped: boolean) {
+async function fixture(wrapped: boolean, secondCounter = 0) {
   const cipherKey = wrapped ? key(26) : sourceOwnerKey;
   const login: LoginItem = { id: 'source-local', kind: 'login', title: 'Complete project', username: 'synthetic', password: 'private password',
     favorite: true, notes: 'private notes', createdAt: stamp, updatedAt: stamp, providerRefs: [], uris: [origin],
@@ -38,7 +38,7 @@ async function fixture(wrapped: boolean) {
       userDisplayName: `User ${index}`, algorithms: [-7], excludeCredentialIds: [], credentialIdFormat: 'uuid' });
     const item: PasskeyItem = { ...login, id: `passkey-${index}`, kind: 'passkey', credentialId: created.credentialId,
       rpId: 'copy.example.test', rpName: 'Synthetic', userHandle: 'dXNlcg', userName: `user-${index}`, userDisplayName: `User ${index}`,
-      privateKeyPkcs8: created.privateKeyPkcs8, publicKey: created.publicKeySpki, algorithm: -7, signCount: index ? 19 : 0, discoverable: true,
+      privateKeyPkcs8: created.privateKeyPkcs8, publicKey: created.publicKeySpki, algorithm: -7, signCount: index ? secondCounter : 0, discoverable: true,
       sourceMode: 'bitwarden' };
     raw = await encodeBitwardenPasskeyCipher(item, cipherKey, raw); passkeys.push({ item, spki: created.publicKeySpki });
   }
@@ -51,6 +51,13 @@ async function fixture(wrapped: boolean) {
   return { raw, cipherKey, passkeys, input: { operationId, copyId, targetProjectId, targetProviderId: 'destination', targetFolderId: 'target-folder',
     source: raw, sourceOwnerKey, targetOwnerKey } };
 }
+
+it('refuses the entire native copy if a sibling has a positive counter', async () => {
+  const f = await fixture(true, 19);
+  const before = JSON.stringify(f.raw);
+  await expect(prepareBitwardenTransferCipher(f.input)).rejects.toThrow('正计数');
+  expect(JSON.stringify(f.raw) === before).toBe(true);
+});
 
 it.each([false, true])('copies a complete native Cipher across accounts without leaking the source key (wrapped=%s)', async wrapped => {
   const f = await fixture(wrapped), original = JSON.stringify(f.raw);

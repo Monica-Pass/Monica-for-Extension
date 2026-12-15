@@ -6,7 +6,8 @@ import { generateOtpUri, parseOtpUris } from '../core/totp';
 import { parseSteamMaFile, exportSteamMaFile } from '../core/steam-mafile';
 import { projectSteamItem } from '../core/steam-item';
 import { independentImportedPasskey, normalizeImportedVaultItem } from './import-items';
-import { isPlainBitwardenExport, importPlainBitwardenJson } from './bitwarden-json-import';
+import { assertBitwardenPasskeyPublicKey } from '../providers/bitwarden/bitwarden-passkey-public-key';
+import { isPlainBitwardenExport, exportBitwardenPasskeys, importPlainBitwardenJson } from './bitwarden-json-import';
 import { parseCsvToVaultItems } from './csv-import';
 import { decodeAegis, decodeStratum, otpItem, readAuthenticators, record } from './authenticator-import';
 import { readAndroidBackup, writeAndroidBackup, vaultItemToAndroidRecord } from '../providers/webdav/android-backup-codec';
@@ -19,7 +20,7 @@ import { safeUnzipSync } from '../providers/webdav/zip-safety';
 import { sniffMdbxImportFile } from '../providers/mdbx2/mdbx-import-detect';
 import { passkeyExtensionCapabilities } from '../passkey/extension-material';
 
-export type TransferFormat = 'auto' | 'json' | 'csv' | 'zip' | 'kdbx' | 'aegis' | 'stratum' | 'otp' | 'steam';
+export type TransferFormat = 'auto' | 'bitwarden' | 'json' | 'csv' | 'zip' | 'kdbx' | 'aegis' | 'stratum' | 'otp' | 'steam';
 export type ExportFormat = Exclude<TransferFormat, 'auto'>;
 export const MAX_IMPORT_BYTES = 64 * 1024 * 1024;
 export const PRF_EXPORT_REQUIRES_ENCRYPTION = '含 PRF 的 Passkey 只能导出为加密 ZIP 或 KeePass KDBX。';
@@ -92,7 +93,11 @@ export async function previewImport(input: TransferInput): Promise<FileImportPre
         steamLoginSecure: steam.steamLoginSecure, steamRawJson: steam.rawJson }];
     } else if (root.magic === 'MONICA_EXTENSION_BACKUP') throw new Error('这是插件加密整库备份，请在“加密备份与恢复”中恢复。');
     else if (root.encrypted === true) throw new Error('请先从 Bitwarden 导出未加密 JSON。');
-    else if (isPlainBitwardenExport(root)) { items = importPlainBitwardenJson(root); skipped = (root.items as unknown[]).length - items.length; }
+    else if (isPlainBitwardenExport(root)) {
+      items = importPlainBitwardenJson(root);
+      for (const item of items) if (item.kind === 'passkey') await assertBitwardenPasskeyPublicKey(item.publicKey, item);
+      skipped = Math.max(0, (root.items as unknown[]).length - items.length);
+    } else if (format === 'bitwarden') throw new Error('文件中没有可导入的项目，请检查文件格式。');
     else if (Array.isArray(root.items)) { items = root.items.flatMap(value => { const item = normalizeImportedVaultItem(value); return item ? [item] : []; }); skipped = root.items.length - items.length; }
     else if (Array.isArray(root.credentials)) {
       items = root.credentials.flatMap(value => { const row = record(value); return typeof row.password === 'string' && Array.isArray(row.urls)
@@ -129,6 +134,7 @@ export function independentItems(items: VaultItem[]): VaultItem[] {
 
 export function exportableItems(items: VaultItem[], format: ExportFormat): VaultItem[] {
   const active = items.filter(item => !item.deletedAt && !item.archivedAt);
+  if (format === 'bitwarden') return active.filter(item => item.kind === 'passkey');
   if (format === 'json') return active;
   if (format === 'csv') return active.filter(item => item.kind === 'login');
   if (format === 'steam') return active.flatMap(item => item.kind === 'login' || item.kind === 'totp' ? projectSteamItem(item) || [] : []);
@@ -148,7 +154,10 @@ export async function createTransferExport(items: VaultItem[], format: ExportFor
   const selected = structuredClone(exportableItems(items, format));
   if (!selected.length) throw new Error('当前没有可按此格式导出的项目。');
   let bytes: Uint8Array, extension: string = format;
-  if (format === 'json') bytes = strToU8(JSON.stringify({ version: 1, items: selected }, null, 2));
+  if (format === 'bitwarden') {
+    bytes = strToU8(JSON.stringify(await exportBitwardenPasskeys(selected)));
+    extension = 'json';
+  } else if (format === 'json') bytes = strToU8(JSON.stringify({ version: 1, items: selected }, null, 2));
   else if (format === 'zip') {
     bytes = writeAndroidBackup({ entries: {}, records: new Map(), warnings: [], items: [] }, selected, 'file-export', portable);
     if (password) bytes = await encryptAndroidBackup(bytes, password, undefined, undefined, backupEncryptionFormat);
