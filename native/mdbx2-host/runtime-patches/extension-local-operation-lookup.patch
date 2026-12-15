@@ -1,6 +1,8 @@
+diff --git a/crates/mdbx-ffi/src/history_facade.rs b/crates/mdbx-ffi/src/history_facade.rs
+index 91602fa..0c066a5 100644
 --- a/crates/mdbx-ffi/src/history_facade.rs
 +++ b/crates/mdbx-ffi/src/history_facade.rs
-@@ -56,6 +56,14 @@
+@@ -56,6 +56,14 @@ use super::{MdbxFfiError, MdbxVault};
  
  #[uniffi::export]
  impl MdbxVault {
@@ -8,16 +10,18 @@
 +    /// authenticate the commit and operation metadata through the history repo.
 +    /// This is a fact lookup, not permission to cancel an absent operation.
 +    pub fn find_write_operation_commit(&self, operation_id: String, operation_kind: String) -> Result<Option<String>, MdbxFfiError> {
-+        let conn = self.conn.lock().map_err(|_| MdbxFfiError::LockPoisoned)?;
++        let conn = self.conn.lock().map_err(MdbxFfiError::from)?;
 +        Ok(CommitHistoryRepo::find_operation(&conn, &operation_id, &operation_kind)?.map(|item| item.commit_id))
 +    }
 +
      pub fn list_branches(&self) -> Result<Vec<MdbxBranchInfo>, MdbxFfiError> {
-         let conn = self.conn.lock().map_err(|_| MdbxFfiError::LockPoisoned)?;
+         let conn = self.conn.lock().map_err(MdbxFfiError::from)?;
          Ok(BranchRepo::list(&conn)?
+diff --git a/crates/mdbx-storage/src/repo/commit_history.rs b/crates/mdbx-storage/src/repo/commit_history.rs
+index 40cad56..4b45359 100644
 --- a/crates/mdbx-storage/src/repo/commit_history.rs
 +++ b/crates/mdbx-storage/src/repo/commit_history.rs
-@@ -41,6 +41,20 @@
+@@ -41,6 +41,20 @@ struct HistoryCursor {
  pub struct CommitHistoryRepo;
  
  impl CommitHistoryRepo {

@@ -1,7 +1,40 @@
+diff --git a/crates/mdbx-ffi/src/object_facade.rs b/crates/mdbx-ffi/src/object_facade.rs
+index 93e51f2..812e0f1 100644
+--- a/crates/mdbx-ffi/src/object_facade.rs
++++ b/crates/mdbx-ffi/src/object_facade.rs
+@@ -715,6 +715,27 @@ impl MdbxVault {
+         )
+     }
+ 
++    /// Policy-authorized synchronization read including retained trash. Ordinary
++    /// reveal keeps its existing deleted-content rejection.
++    pub fn reveal_retained_object_for_sync_with_limits(
++        &self,
++        object_id: String,
++        limits: MdbxObjectDisclosureLimits,
++    ) -> Result<MdbxObjectDisclosureResult, MdbxFfiError> {
++        let limits = object_disclosure_limits(limits)?;
++        let device = self.default_device_context()?.into_core(&self.device_id);
++        let mut conn = self.conn.lock().map_err(MdbxFfiError::from)?;
++        object_disclosure_result(
++            ObjectDisclosureService::reveal_retained_with_active_session_and_limits(
++                &mut conn,
++                &object_id,
++                &device,
++                unix_now(),
++                limits,
++            ),
++        )
++    }
++
+     /// MDBX1-compatible complete-payload read. New clients should prefer
+     /// `get_object_summary` and an authorized disclosure method.
+     pub fn get_object(
 diff --git a/crates/mdbx-storage/src/object_disclosure.rs b/crates/mdbx-storage/src/object_disclosure.rs
+index f1fb208..2f6a626 100644
 --- a/crates/mdbx-storage/src/object_disclosure.rs
 +++ b/crates/mdbx-storage/src/object_disclosure.rs
-@@ -143,10 +143,51 @@ impl ObjectDisclosureService {
+@@ -168,10 +168,51 @@ impl ObjectDisclosureService {
          conn: &VaultConnection,
          object_id: &str,
          limits: ObjectDisclosureLimits,
@@ -54,7 +87,7 @@ diff --git a/crates/mdbx-storage/src/object_disclosure.rs b/crates/mdbx-storage/
              return Err(StorageError::ConstraintViolation(
                  "cannot reveal a deleted object".to_string(),
              ));
-@@ -170,7 +211,7 @@ impl ObjectDisclosureService {
+@@ -195,7 +236,7 @@ impl ObjectDisclosureService {
          }
          let object = EntryRepo::get_by_id(conn, object_id)?
              .ok_or_else(|| StorageError::NotFound(object_id.to_string()))?;
@@ -63,34 +96,3 @@ diff --git a/crates/mdbx-storage/src/object_disclosure.rs b/crates/mdbx-storage/
              return Err(StorageError::ConstraintViolation(
                  "cannot reveal a deleted object".to_string(),
              ));
-diff --git a/crates/mdbx-ffi/src/object_facade.rs b/crates/mdbx-ffi/src/object_facade.rs
---- a/crates/mdbx-ffi/src/object_facade.rs
-+++ b/crates/mdbx-ffi/src/object_facade.rs
-@@ -698,6 +698,27 @@ impl MdbxVault {
-         )
-     }
- 
-+    /// Policy-authorized synchronization read including retained trash. Ordinary
-+    /// reveal keeps its existing deleted-content rejection.
-+    pub fn reveal_retained_object_for_sync_with_limits(
-+        &self,
-+        object_id: String,
-+        limits: MdbxObjectDisclosureLimits,
-+    ) -> Result<MdbxObjectDisclosureResult, MdbxFfiError> {
-+        let limits = object_disclosure_limits(limits)?;
-+        let mut conn = self.conn.lock().map_err(|_| MdbxFfiError::LockPoisoned)?;
-+        let device = conservative_ffi_device_context().into_core(&self.device_id);
-+        object_disclosure_result(
-+            ObjectDisclosureService::reveal_retained_with_active_session_and_limits(
-+                &mut conn,
-+                &object_id,
-+                &device,
-+                unix_now(),
-+                limits,
-+            ),
-+        )
-+    }
-+
-     /// MDBX1-compatible complete-payload read. New clients should prefer
-     /// `get_object_summary` and an authorized disclosure method.
-     pub fn get_object(

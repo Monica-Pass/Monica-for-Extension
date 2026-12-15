@@ -74,7 +74,7 @@ test("first-run choices stay separate from password forms and ordinary unlock", 
     await expect(manager.getByRole('button', { name: '创建密码库', exact: true })).toBeFocused();
     await manager.getByRole("button", { name: "打开已有的密码库", exact: true }).click();
     await expect(manager.locator('.first-run-actions')).toHaveCount(0);
-    await expect(manager.getByText("将在独立工作副本上升级为 MDBX-2。原始文件不会被修改。").first()).toBeVisible();
+    await expect(manager.getByText("将在独立工作副本上升级为 MDBX-3。原始文件不会被修改。").first()).toBeVisible();
     await manager.getByRole('button', { name: '返回', exact: true }).click();
     await manager.getByRole("button", { name: "恢复备份", exact: true }).click();
     await expect(manager.locator('.first-run-actions')).toHaveCount(0);
@@ -135,6 +135,7 @@ test(`uninitialized manager imports ${container} with a plugin master password a
     expect(providers.ok).toBe(true);
     const account = providers.data.find((entry: { kind: string }) => entry.kind === "mdbx2");
     expect(account.config.runtimeBackend).toBe("browser");
+    expect(account.config.formatVersion).toBe("MDBX-3");
     await manager.reload();
     expect(await manager.evaluate(async () => chrome.runtime.sendMessage({ type: "VAULT_UNLOCK", masterPassword: "first-run-mdbx-master" }))).toMatchObject({ ok: true });
     await manager.reload();

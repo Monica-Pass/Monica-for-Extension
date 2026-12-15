@@ -1,10 +1,10 @@
 export const MDBX2_NATIVE_HOST_NAME = "com.monica_pass.mdbx2";
 export const MDBX2_NATIVE_PROTOCOL_VERSION = 2;
-export const MDBX2_CORE_REVISION = "90005c8c608c952093a4522ffa507a562e2e39a4";
+export const MDBX2_CORE_REVISION = "7a2f2eb979ab385fb61a5b2b98fcf0d8e9c6c28a";
 export const MDBX2_ENGINE_VERSION = "0.2.0";
-export const MDBX2_FORMAT_VERSION = "MDBX-2";
+export const MDBX2_FORMAT_VERSION = "MDBX-3";
 export const MDBX3_RUNTIME_NAME = "MDBX3";
-export const MDBX_IMPORTABLE_FORMAT_VERSIONS = ["MDBX-1", "MDBX-1-DRAFT", MDBX2_FORMAT_VERSION] as const;
+export const MDBX_IMPORTABLE_FORMAT_VERSIONS = ["MDBX-1", "MDBX-1-DRAFT", "MDBX-2", MDBX2_FORMAT_VERSION] as const;
 export type MdbxImportableFormatVersion = typeof MDBX_IMPORTABLE_FORMAT_VERSIONS[number];
 export type MdbxInspectedUnlockMethod = "pin" | "password" | "security-key" | "password-security-key";
 export const MDBX2_SYNC_PROTOCOL_VERSION = 2;
@@ -1155,8 +1155,8 @@ export function validateMdbx2HostCapabilities(input: unknown): Mdbx2HostCapabili
   if (value.protocolVersion !== MDBX2_NATIVE_PROTOCOL_VERSION) throw incompatible("Native Host 协议版本与插件不一致。");
   if (value.mdbxCoreRevision !== MDBX2_CORE_REVISION) throw incompatible("Native Host 使用了未经审核的 MDBX2 核心版本。");
   if (value.mdbxEngineVersion !== MDBX2_ENGINE_VERSION) throw incompatible("Native Host MDBX2 引擎版本与插件不一致。");
-  if (value.mdbxFormatVersion !== MDBX2_FORMAT_VERSION) throw incompatible("Native Host 未声明 MDBX-2 格式支持。");
-  // Runtime identity stays MDBX-2-only. Importable MDBX-1 / DRAFT files are a
+  if (value.mdbxFormatVersion !== MDBX2_FORMAT_VERSION) throw incompatible("Native Host 未声明 MDBX-3 格式支持。");
+  // Runtime identity stays MDBX-3-only. Importable MDBX-1 / DRAFT / MDBX-2 files are a
   // working-copy migration path, not a live writable format.
   if (value.supportsMdbx1 !== false) throw incompatible("Native Host 错误声明了 MDBX1 支持。");
   if (value.maxBinaryChunkBytes !== MDBX2_MAX_BINARY_CHUNK_BYTES) throw incompatible("Native Host 二进制分块限制与插件不一致。");

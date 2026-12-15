@@ -75,11 +75,16 @@ fn content_profile_write_atomic_binary_preserves_passkeys_and_replays_after_rest
         "attachments":[{"kind":"create","attachmentId":file,"collectionId":owner,"fileName":"synthetic-profile-copy.bin","assetId":file_asset}]});
     let before = profile_write_revision(&mut runtime, &handle);
     let op = fresh_uuid();
-    // Profile and snapshot serialization share the existing 16MiB native sync
-    // delta limit with attachments. An oversized combination must fully roll
-    // back, never disable that boundary to make the larger batch succeed.
+    // MDBX3 packs chunk ciphertext as binary. Use distinct attachment rows
+    // whose ciphertext alone exceeds the 16 MiB delta limit, without relying
+    // on the old JSON expansion factor.
     let mut large_plan = plan.clone();
     large_plan["attachments"][0]["assetId"] = json!(asset);
+    for _ in 0..16 {
+        let mut extra = large_plan["attachments"][0].clone();
+        extra["attachmentId"] = json!(fresh_uuid());
+        large_plan["attachments"].as_array_mut().unwrap().push(extra);
+    }
     let staged = stage_content_write(
         &mut runtime,
         &handle,

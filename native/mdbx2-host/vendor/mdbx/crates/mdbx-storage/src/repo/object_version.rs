@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use rusqlite::params;
 use rusqlite::OptionalExtension;
 
@@ -92,7 +94,51 @@ impl ObjectVersionRepo {
         project_id: &str,
     ) -> StorageResult<()> {
         let row = Self::current_project_row(conn, project_id)?;
-        Self::record_project_row(conn, commit_id, &row)
+        let tags = Self::current_tags(conn, project_id)?;
+        Self::record_project_with_tags(conn, commit_id, &row, Some(&tags))
+    }
+
+    pub(crate) fn current_tags(conn: &VaultConnection, id: &str) -> StorageResult<Vec<String>> {
+        let mut stmt = conn
+            .inner()
+            .prepare_cached("SELECT tag FROM project_tags WHERE project_id = ?1 ORDER BY tag")?;
+        let rows = stmt.query_map([id], |row| row.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub(crate) fn replace_tags(
+        conn: &VaultConnection,
+        id: &str,
+        values: &BTreeSet<String>,
+    ) -> StorageResult<()> {
+        let current = Self::current_tags(conn, id)?
+            .into_iter()
+            .collect::<BTreeSet<_>>();
+        for tag in current.difference(values) {
+            conn.inner().execute(
+                "DELETE FROM project_tags WHERE project_id=?1 AND tag=?2",
+                params![id, tag],
+            )?;
+        }
+        for tag in values.difference(&current) {
+            conn.inner().execute(
+                "INSERT INTO project_tags (project_id,tag) VALUES (?1,?2)",
+                params![id, tag],
+            )?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn project_version_tags(
+        conn: &VaultConnection,
+        id: &str,
+        commit: &str,
+    ) -> StorageResult<Option<Vec<String>>> {
+        #[derive(serde::Deserialize)]
+        struct Version {
+            tags: Option<Vec<String>>,
+        }
+        Ok(Self::get_serialized::<Version>(conn, "project", id, commit)?.and_then(|v| v.tags))
     }
 
     pub fn record_project_row(
@@ -100,17 +146,30 @@ impl ObjectVersionRepo {
         commit_id: &str,
         row: &ProjectRow,
     ) -> StorageResult<()> {
-        let snapshot_ct =
-            serde_json::to_vec(row).map_err(|e| StorageError::SchemaCreation(e.to_string()))?;
-        let now = chrono::Utc::now().to_rfc3339();
+        Self::record_project_with_tags(conn, commit_id, row, None)
+    }
 
-        conn.inner().execute(
-            "INSERT OR REPLACE INTO object_versions
-                (object_type, object_id, commit_id, snapshot_ct, created_at)
-             VALUES ('project', ?1, ?2, ?3, ?4)",
-            params![row.project_id, commit_id, snapshot_ct, now],
-        )?;
-        Ok(())
+    pub(crate) fn record_project_with_tags(
+        conn: &VaultConnection,
+        commit_id: &str,
+        row: &ProjectRow,
+        tags: Option<&[String]>,
+    ) -> StorageResult<()> {
+        // Optional local history field. The project wire representation stays compatible.
+        #[derive(serde::Serialize)]
+        struct Version<'a> {
+            #[serde(flatten)]
+            project: &'a ProjectRow,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            tags: Option<&'a [String]>,
+        }
+        Self::record_serialized(
+            conn,
+            "project",
+            &row.project_id,
+            commit_id,
+            &Version { project: row, tags },
+        )
     }
 
     pub fn record_attachment_current(

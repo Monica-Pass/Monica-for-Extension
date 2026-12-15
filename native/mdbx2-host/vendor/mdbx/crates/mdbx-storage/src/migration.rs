@@ -11,6 +11,9 @@ use crate::schema::{v10, v11, v12, v13, v14, v15, v16, v17, v2, v7, v8, v9};
 pub const FORMAT_V1: &str = "MDBX-1";
 pub const FORMAT_V1_DRAFT: &str = "MDBX-1-DRAFT";
 pub const FORMAT_V2: &str = "MDBX-2";
+pub const FORMAT_V3: &str = "MDBX-3";
+pub const MIGRATION_V1_TO_V3: &str = "mdbx-1-to-mdbx-3";
+pub const MIGRATION_V2_TO_V3: &str = "mdbx-2-to-mdbx-3";
 pub const CURRENT_SCHEMA_VERSION: u32 = 17;
 pub const MIGRATION_V1_TO_V2: &str = "mdbx-1-to-mdbx-2";
 pub const MIGRATION_TIGA2_POLICY: &str = "mdbx-2-tiga-policy-v2";
@@ -30,9 +33,11 @@ pub const MIGRATION_VAULT_HEADER_AUTH: &str = "mdbx-2-vault-header-auth-v1";
 pub const FIELD_KEY_EPOCHS_EXTENSION: &str = "field-key-epochs-v1";
 pub const SNAPSHOT_RECORD_AUTH_EXTENSION: &str = "snapshot-record-auth-v1";
 pub const AUTHENTICATED_STATE_ROOT_EXTENSION: &str = "authenticated-state-root-v1";
+pub const GLITTER_EXTENSION: &str = "tiga-glitter-v1";
 pub const MIGRATION_SNAPSHOT_LIFECYCLE: &str = "mdbx-2-snapshot-lifecycle-v1";
 
 const SUPPORTED_CRITICAL_EXTENSIONS: &[&str] = &[
+    GLITTER_EXTENSION,
     FIELD_KEY_EPOCHS_EXTENSION,
     SNAPSHOT_RECORD_AUTH_EXTENSION,
     AUTHENTICATED_STATE_ROOT_EXTENSION,
@@ -72,7 +77,7 @@ pub fn inspect_migration(conn: &Connection) -> StorageResult<MigrationInfo> {
             min_writer_version: None,
             requires_upgrade: false,
             unknown_critical_extensions: false,
-            target_format_version: FORMAT_V2.to_string(),
+            target_format_version: FORMAT_V3.to_string(),
             target_schema_version: CURRENT_SCHEMA_VERSION,
         });
     }
@@ -94,25 +99,33 @@ pub fn inspect_migration(conn: &Connection) -> StorageResult<MigrationInfo> {
             min_writer_version: None,
             requires_upgrade: false,
             unknown_critical_extensions: false,
-            target_format_version: FORMAT_V2.to_string(),
+            target_format_version: FORMAT_V3.to_string(),
             target_schema_version: CURRENT_SCHEMA_VERSION,
         });
     };
 
     let schema_version = if v2::column_exists(conn, "vault_meta", "schema_version")? {
         conn.query_row("SELECT schema_version FROM vault_meta LIMIT 1", [], |row| {
-            row.get::<_, i64>(0)
+            row.get::<_, u32>(0)
         })
         .optional()?
-        .map(|value| value as u32)
     } else {
         Some(1)
     };
     let min_reader_version = optional_meta_text(conn, "min_reader_version")?;
     let min_writer_version = optional_meta_text(conn, "min_writer_version")?;
     let requires_upgrade = match format_version.as_str() {
-        FORMAT_V1 | FORMAT_V1_DRAFT => true,
-        FORMAT_V2 => schema_version.unwrap_or(1) < CURRENT_SCHEMA_VERSION,
+        FORMAT_V1 | FORMAT_V1_DRAFT | FORMAT_V2 | FORMAT_V3 => {
+            let schema = schema_version.unwrap_or(1);
+            if !(1..=CURRENT_SCHEMA_VERSION).contains(&schema)
+                || (format_version == FORMAT_V3 && schema != CURRENT_SCHEMA_VERSION)
+            {
+                return Err(StorageError::Validation(format!(
+                    "unsupported {format_version} schema version {schema}"
+                )));
+            }
+            format_version != FORMAT_V3
+        }
         other => {
             return Err(StorageError::Validation(format!(
                 "unsupported MDBX format version: {other}"
@@ -128,7 +141,7 @@ pub fn inspect_migration(conn: &Connection) -> StorageResult<MigrationInfo> {
         min_writer_version,
         requires_upgrade,
         unknown_critical_extensions: has_unknown_critical_extensions(&critical_extensions),
-        target_format_version: FORMAT_V2.to_string(),
+        target_format_version: FORMAT_V3.to_string(),
         target_schema_version: CURRENT_SCHEMA_VERSION,
     })
 }
@@ -193,58 +206,115 @@ fn optional_meta_text(conn: &Connection, column: &str) -> StorageResult<Option<S
 /// The format marker is updated last inside one SQLite transaction. An empty
 /// database is left untouched so `VaultConnection::create` can initialize it.
 pub fn upgrade_to_latest(conn: &Connection) -> StorageResult<Option<FormatInfo>> {
-    if !table_exists(conn, "vault_meta")? {
+    prepare_for_open(conn, false)?;
+    if !inspect_migration(conn)?.initialized {
         return Ok(None);
     }
-
-    let meta: Option<(String, String)> = conn
-        .query_row(
-            "SELECT format_version, critical_extensions FROM vault_meta LIMIT 1",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .optional()
-        .map_err(StorageError::Database)?;
-    let Some((format_version, critical_extensions)) = meta else {
-        return Ok(None);
-    };
-
-    reject_unknown_critical_extensions(&critical_extensions)?;
-    let requires_upgrade = match format_version.as_str() {
-        FORMAT_V1 | FORMAT_V1_DRAFT => true,
-        FORMAT_V2 => {
-            let schema_version = if v2::column_exists(conn, "vault_meta", "schema_version")? {
-                conn.query_row("SELECT schema_version FROM vault_meta LIMIT 1", [], |row| {
-                    row.get::<_, i64>(0)
-                })
-                .optional()?
-                .unwrap_or(1) as u32
-            } else {
-                1
-            };
-            schema_version < CURRENT_SCHEMA_VERSION
-        }
-        other => {
-            return Err(StorageError::Validation(format!(
-                "unsupported MDBX format version: {other}"
-            )))
-        }
-    };
-    if requires_upgrade {
-        verify_pre_migration_integrity(conn)?;
-    }
-
-    match format_version.as_str() {
-        FORMAT_V1 | FORMAT_V1_DRAFT => migrate_v1_to_v2(conn, &format_version)?,
-        FORMAT_V2 => upgrade_mdbx2_schema(conn)?,
-        other => {
-            return Err(StorageError::Validation(format!(
-                "unsupported MDBX format version: {other}"
-            )))
-        }
-    }
-
     read_format_info(conn).map(Some)
+}
+
+/// A sealed MDBX-2 header cannot be changed until its original tag and any
+/// established state root have been verified using the vault's own key.
+pub(crate) fn prepare_for_open(conn: &Connection, allow_deferred: bool) -> StorageResult<()> {
+    let plan = inspect_migration(conn)?;
+    let Some(format) = plan.format_version.as_deref() else {
+        return Ok(());
+    };
+    if plan.unknown_critical_extensions {
+        return Err(StorageError::Validation(
+            "unsupported critical extensions".into(),
+        ));
+    }
+    if !plan.requires_upgrade {
+        return validate_current_schema(conn);
+    }
+    verify_pre_migration_integrity(conn)?;
+    let schema = plan.schema_version.unwrap_or(1);
+    if let Some(profile) = optional_meta_text(conn, "header_integrity_profile")? {
+        v16::validate_header_auth_schema(conn)?;
+        if profile != v16::HEADER_AUTH_PENDING_PROFILE {
+            if format != FORMAT_V2
+                || schema < 16
+                || profile != v16::HEADER_AUTH_HMAC_SHA256_V1_PROFILE
+            {
+                return Err(StorageError::Validation(
+                    "invalid legacy vault header authentication state".into(),
+                ));
+            }
+            if !allow_deferred {
+                return Err(StorageError::Validation(
+                    "authenticated MDBX-2 upgrade requires opening with the original unlock method"
+                        .into(),
+                ));
+            }
+            if schema == CURRENT_SCHEMA_VERSION {
+                validate_current_schema(conn)?;
+            }
+            return Ok(());
+        }
+    } else if schema >= 16 {
+        return Err(StorageError::Validation(
+            "missing vault header authentication state".into(),
+        ));
+    }
+    match format {
+        FORMAT_V1 | FORMAT_V1_DRAFT => migrate_v1_to_v3(conn, format, schema),
+        FORMAT_V2 => upgrade_mdbx2_schema(conn, schema),
+        _ => Err(StorageError::Validation(format!(
+            "unsupported MDBX format version: {format}"
+        ))),
+    }
+}
+
+fn mark_v3(conn: &Connection, now: &str) -> StorageResult<()> {
+    conn.execute(
+        "INSERT INTO schema_migrations (migration_id, from_format, to_format, applied_at)
+         VALUES (?1, ?2, ?3, ?4)",
+        params![MIGRATION_V2_TO_V3, FORMAT_V2, FORMAT_V3, now],
+    )?;
+    if conn.execute(
+        "UPDATE vault_meta SET format_version = ?1, min_reader_version = ?1,
+         min_writer_version = ?1, schema_version = ?2, updated_at = ?3 WHERE format_version = ?4",
+        params![FORMAT_V3, CURRENT_SCHEMA_VERSION, now, FORMAT_V2],
+    )? != 1
+    {
+        return Err(StorageError::Validation(
+            "unexpected vault generation during upgrade".into(),
+        ));
+    }
+    validate_current_schema(conn)
+}
+
+pub(crate) fn finish_authenticated_upgrade(
+    conn: &crate::connection::VaultConnection,
+) -> StorageResult<()> {
+    let db = conn.inner();
+    let format: String = db.query_row("SELECT format_version FROM vault_meta", [], |r| r.get(0))?;
+    if format == FORMAT_V3 {
+        return crate::integrity_root::verify_if_established(conn);
+    }
+    conn.with_immediate_transaction(|| {
+        // Recheck the authenticated source under the write lock.
+        if crate::vault_header_integrity::check(conn)? != crate::vault_header_integrity::VaultHeaderIntegrityStatus::Verified {
+            return Err(StorageError::Validation("expected a verified vault header".into()));
+        }
+        let plan = inspect_migration(db)?;
+        if plan.unknown_critical_extensions || plan.format_version.as_deref() != Some(FORMAT_V2) {
+            return Err(StorageError::Validation("legacy vault changed during upgrade".into()));
+        }
+        crate::integrity_root::verify_if_established(conn)?;
+        let now = chrono::Utc::now().to_rfc3339();
+        if plan.schema_version == Some(16) {
+            v17::create_extensions(db)?;
+            db.execute(
+                "INSERT OR IGNORE INTO schema_migrations (migration_id, from_format, to_format, applied_at)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![MIGRATION_SNAPSHOT_LIFECYCLE, FORMAT_V2, FORMAT_V3, now],
+            )?;
+        }
+        mark_v3(db, &now)?;
+        crate::vault_header_integrity::refresh(conn)
+    })
 }
 
 pub fn read_format_info(conn: &Connection) -> StorageResult<FormatInfo> {
@@ -265,11 +335,27 @@ pub fn read_format_info(conn: &Connection) -> StorageResult<FormatInfo> {
     .map_err(StorageError::Database)
 }
 
-fn migrate_v1_to_v2(conn: &Connection, from_format: &str) -> StorageResult<()> {
+fn check_unsealed_source(conn: &Connection, format: &str, schema: u32) -> StorageResult<()> {
+    let current = inspect_migration(conn)?;
+    if current.format_version.as_deref() != Some(format)
+        || current.schema_version != Some(schema)
+        || current.unknown_critical_extensions
+        || optional_meta_text(conn, "header_integrity_profile")?
+            .is_some_and(|profile| profile != v16::HEADER_AUTH_PENDING_PROFILE)
+    {
+        return Err(StorageError::Validation(
+            "vault changed during migration".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn migrate_v1_to_v3(conn: &Connection, from_format: &str, schema: u32) -> StorageResult<()> {
     conn.execute_batch("BEGIN IMMEDIATE TRANSACTION;")
         .map_err(StorageError::Database)?;
 
     let result = (|| -> StorageResult<()> {
+        check_unsealed_source(conn, from_format, schema)?;
         v2::add_column_if_missing(
             conn,
             "vault_meta",
@@ -310,46 +396,46 @@ fn migrate_v1_to_v2(conn: &Connection, from_format: &str) -> StorageResult<()> {
             "INSERT OR IGNORE INTO schema_migrations
              (migration_id, from_format, to_format, applied_at)
              VALUES (?1, ?2, ?3, ?4)",
-            params![MIGRATION_V1_TO_V2, from_format, FORMAT_V2, now],
+            params![MIGRATION_V1_TO_V3, from_format, FORMAT_V3, now],
         )
         .map_err(StorageError::Database)?;
         conn.execute(
             "INSERT OR IGNORE INTO schema_migrations
              (migration_id, from_format, to_format, applied_at)
              VALUES (?1, ?2, ?3, ?4)",
-            params![MIGRATION_SYNC_DELTA_BATCHES, from_format, FORMAT_V2, now],
+            params![MIGRATION_SYNC_DELTA_BATCHES, from_format, FORMAT_V3, now],
         )
         .map_err(StorageError::Database)?;
         conn.execute(
             "INSERT OR IGNORE INTO schema_migrations
              (migration_id, from_format, to_format, applied_at)
              VALUES (?1, ?2, ?3, ?4)",
-            params![MIGRATION_COMMIT_INVENTORY, from_format, FORMAT_V2, now],
+            params![MIGRATION_COMMIT_INVENTORY, from_format, FORMAT_V3, now],
         )
         .map_err(StorageError::Database)?;
         conn.execute(
             "INSERT OR IGNORE INTO schema_migrations
              (migration_id, from_format, to_format, applied_at)
              VALUES (?1, ?2, ?3, ?4)",
-            params![MIGRATION_SYNC_DELTA_CAPTURE, from_format, FORMAT_V2, now],
+            params![MIGRATION_SYNC_DELTA_CAPTURE, from_format, FORMAT_V3, now],
         )?;
         conn.execute(
             "INSERT OR IGNORE INTO schema_migrations
              (migration_id, from_format, to_format, applied_at)
              VALUES (?1, ?2, ?3, ?4)",
-            params![MIGRATION_SYNC_STATE_EXTENSIONS, from_format, FORMAT_V2, now],
+            params![MIGRATION_SYNC_STATE_EXTENSIONS, from_format, FORMAT_V3, now],
         )?;
         conn.execute(
             "INSERT OR IGNORE INTO schema_migrations
              (migration_id, from_format, to_format, applied_at)
              VALUES (?1, ?2, ?3, ?4)",
-            params![MIGRATION_VAULT_HEADER_AUTH, from_format, FORMAT_V2, now],
+            params![MIGRATION_VAULT_HEADER_AUTH, from_format, FORMAT_V3, now],
         )?;
         conn.execute(
             "INSERT OR IGNORE INTO schema_migrations
              (migration_id, from_format, to_format, applied_at)
              VALUES (?1, ?2, ?3, ?4)",
-            params![MIGRATION_SNAPSHOT_LIFECYCLE, from_format, FORMAT_V2, now],
+            params![MIGRATION_SNAPSHOT_LIFECYCLE, from_format, FORMAT_V3, now],
         )?;
         v14::discard_bootstrap_mutations(conn)?;
 
@@ -359,10 +445,10 @@ fn migrate_v1_to_v2(conn: &Connection, from_format: &str) -> StorageResult<()> {
              min_reader_version = ?3, min_writer_version = ?4, updated_at = ?5,
              tiga_policy_version = ?6, tiga_compliance_status = ?7",
             params![
-                FORMAT_V2,
+                FORMAT_V3,
                 CURRENT_SCHEMA_VERSION,
-                FORMAT_V1,
-                FORMAT_V2,
+                FORMAT_V3,
+                FORMAT_V3,
                 now,
                 TIGA_POLICY_VERSION,
                 if remediation_required {
@@ -388,22 +474,14 @@ fn migrate_v1_to_v2(conn: &Connection, from_format: &str) -> StorageResult<()> {
     }
 }
 
-fn upgrade_mdbx2_schema(conn: &Connection) -> StorageResult<()> {
-    let schema_version = if v2::column_exists(conn, "vault_meta", "schema_version")? {
-        conn.query_row("SELECT schema_version FROM vault_meta LIMIT 1", [], |row| {
-            row.get::<_, i64>(0)
-        })
-        .optional()?
-        .unwrap_or(1) as u32
-    } else {
-        1
-    };
-    if schema_version >= CURRENT_SCHEMA_VERSION {
-        return validate_current_schema(conn);
-    }
-
+fn upgrade_mdbx2_schema(conn: &Connection, schema_version: u32) -> StorageResult<()> {
     conn.execute_batch("BEGIN IMMEDIATE TRANSACTION;")?;
     let result = (|| -> StorageResult<()> {
+        check_unsealed_source(conn, FORMAT_V2, schema_version)?;
+        if schema_version == CURRENT_SCHEMA_VERSION {
+            validate_current_schema(conn)?;
+            return mark_v3(conn, &chrono::Utc::now().to_rfc3339());
+        }
         v2::create_extensions(conn)?;
         v7::create_extensions(conn)?;
         v8::create_extensions(conn)?;
@@ -512,7 +590,7 @@ fn upgrade_mdbx2_schema(conn: &Connection) -> StorageResult<()> {
         v14::discard_bootstrap_mutations(conn)?;
         conn.execute(
             "UPDATE vault_meta SET schema_version = ?1, tiga_policy_version = ?2,
-             tiga_compliance_status = ?3, min_writer_version = ?4, updated_at = ?5",
+             tiga_compliance_status = ?3",
             params![
                 CURRENT_SCHEMA_VERSION,
                 TIGA_POLICY_VERSION,
@@ -521,12 +599,9 @@ fn upgrade_mdbx2_schema(conn: &Connection) -> StorageResult<()> {
                 } else {
                     "compliant"
                 },
-                FORMAT_V2,
-                now,
             ],
         )?;
-        validate_current_schema(conn)?;
-        Ok(())
+        mark_v3(conn, &now)
     })();
 
     match result {
@@ -643,6 +718,11 @@ fn insert_legacy_policy_exception(
 }
 
 fn legacy_unlock_configuration_complies(conn: &Connection, mode: TigaMode) -> StorageResult<bool> {
+    // A legacy migration cannot install Glitter; do not read untrusted wrapper
+    // blobs at all for that unsupported target.
+    if mode == TigaMode::Glitter {
+        return Ok(false);
+    }
     let mut stmt = conn.prepare("SELECT method_type, kdf_params_ct FROM unlock_methods")?;
     let rows = stmt.query_map([], |row| {
         Ok((row.get::<_, String>(0)?, row.get::<_, Vec<u8>>(1)?))
@@ -659,7 +739,7 @@ fn legacy_unlock_configuration_complies(conn: &Connection, mode: TigaMode) -> St
         has_portable |= method_type.is_portable();
         if method_type.is_combined_password_security_key() {
             has_strong_combined |= KdfParams::from_json_bytes(&kdf_params)
-                .map(|params| params.infer_tiga_mode() >= mode)
+                .map(|params| params.meets_mode_strength(mode) && params.salt.len() >= 16)
                 .unwrap_or(false);
         }
     }
@@ -668,6 +748,7 @@ fn legacy_unlock_configuration_complies(conn: &Connection, mode: TigaMode) -> St
     }
     Ok(match mode {
         TigaMode::Power => has_strong_combined && !has_portable,
+        TigaMode::Glitter => false, // Glitter cannot be installed by legacy migration.
         TigaMode::Multi | TigaMode::Sky => has_portable,
     })
 }
@@ -762,23 +843,26 @@ fn validate_current_schema(conn: &Connection) -> StorageResult<()> {
             "unsupported MDBX-2 schema version {schema_version}; expected {CURRENT_SCHEMA_VERSION}"
         )));
     }
-    if policy_version != i64::from(TIGA_POLICY_VERSION) {
+    let glitter = has_critical_extension(&critical_extensions, GLITTER_EXTENSION)?;
+    let expected_policy_version = if glitter {
+        mdbx_core::tiga::GLITTER_POLICY_VERSION
+    } else {
+        TIGA_POLICY_VERSION
+    };
+    if policy_version != i64::from(expected_policy_version) {
         return Err(StorageError::Validation(format!(
-            "unsupported Tiga policy version {policy_version}; expected {TIGA_POLICY_VERSION}"
+            "unsupported Tiga policy version {policy_version}; expected {expected_policy_version}"
         )));
     }
-    Ok(())
-}
-
-fn reject_unknown_critical_extensions(value: &str) -> StorageResult<()> {
-    if !has_unknown_critical_extensions(value) {
-        return Ok(());
+    let mode: String = conn.query_row("SELECT default_tiga_mode FROM vault_meta", [], |row| {
+        row.get(0)
+    })?;
+    if glitter != (mode == "glitter") {
+        return Err(StorageError::Validation(
+            "Glitter profile and critical extension disagree".into(),
+        ));
     }
-
-    Err(StorageError::Validation(format!(
-        "vault requires unsupported critical extensions: {}",
-        value.trim()
-    )))
+    Ok(())
 }
 
 fn has_unknown_critical_extensions(value: &str) -> bool {
@@ -928,6 +1012,26 @@ fn is_legacy_fts_readonly_integrity_issue(result: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn glitter_critical_extension_is_unknown_to_previous_reader_allowlist() {
+        let encoded = merge_critical_extension("", GLITTER_EXTENSION).unwrap();
+        assert!(!has_unknown_critical_extensions(&encoded));
+        // Exact pre-Glitter allowlist and rejection predicate. Previous readers
+        // run this check before any schema upgrade or writable vault open.
+        let previous_supported = [
+            FIELD_KEY_EPOCHS_EXTENSION,
+            SNAPSHOT_RECORD_AUTH_EXTENSION,
+            AUTHENTICATED_STATE_ROOT_EXTENSION,
+        ];
+        assert!(parse_critical_extensions(&encoded)
+            .unwrap()
+            .iter()
+            .any(|extension| !previous_supported.contains(&extension.as_str())));
+        assert!(has_unknown_critical_extensions(
+            "[\"tiga-glitter-v1\",\"future-vault\"]"
+        ));
+    }
     use crate::connection::VaultConnection;
     use crate::schema;
 
@@ -970,7 +1074,7 @@ mod tests {
                      '2026-07-20T00:00:00Z', '2026-07-20T00:00:00Z',
                      'device-1', 'device-1');
              DROP TABLE collection_profiles;
-             UPDATE vault_meta SET schema_version = 10;",
+             UPDATE vault_meta SET format_version = 'MDBX-2', schema_version = 10;",
         )
         .unwrap();
 
@@ -1010,13 +1114,13 @@ mod tests {
     }
 
     #[test]
-    fn upgrades_v1_to_mdbx2_and_preserves_identity() {
+    fn upgrades_v1_to_mdbx3_and_preserves_identity() {
         let conn = v1_database();
         let info = upgrade_to_latest(&conn).unwrap().unwrap();
-        assert_eq!(info.format_version, FORMAT_V2);
+        assert_eq!(info.format_version, FORMAT_V3);
         assert_eq!(info.schema_version, CURRENT_SCHEMA_VERSION);
-        assert_eq!(info.min_reader_version, FORMAT_V1);
-        assert_eq!(info.min_writer_version, FORMAT_V2);
+        assert_eq!(info.min_reader_version, FORMAT_V3);
+        assert_eq!(info.min_writer_version, FORMAT_V3);
 
         let vault_id: String = conn
             .query_row("SELECT vault_id FROM vault_meta", [], |row| row.get(0))
@@ -1240,7 +1344,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             upgrade_to_latest(&conn).unwrap().unwrap().format_version,
-            FORMAT_V2
+            FORMAT_V3
         );
     }
 
@@ -1276,7 +1380,7 @@ mod tests {
         assert!(!inspection.unknown_critical_extensions);
         assert_eq!(
             upgrade_to_latest(&conn).unwrap().unwrap().format_version,
-            FORMAT_V2
+            FORMAT_V3
         );
     }
 
@@ -1333,12 +1437,91 @@ mod tests {
     }
 
     #[test]
+    fn sealed_mdbx2_upgrades_only_on_verified_unlock_and_reopens() {
+        use crate::init::{initialize_vault, VaultInitParams};
+        use crate::integrity_root::IntegrityRootService;
+        use crate::unlock::UnlockService;
+
+        for schema in [16, CURRENT_SCHEMA_VERSION] {
+            let path =
+                std::env::temp_dir().join(format!("mdbx-legacy-{}.mdbx", uuid::Uuid::new_v4()));
+            let password = "legacy-upgrade-test";
+            let mut conn = VaultConnection::create(&path).unwrap();
+            initialize_vault(&conn, &VaultInitParams::default()).unwrap();
+            UnlockService::setup_password(&mut conn, password).unwrap();
+            let id = conn.vault_id().unwrap();
+            conn.with_immediate_transaction(|| {
+                conn.inner().execute(
+                    "UPDATE vault_meta SET format_version = ?1, schema_version = ?2,
+                     min_reader_version = ?3, min_writer_version = ?1",
+                    params![FORMAT_V2, schema, FORMAT_V1],
+                )?;
+                crate::vault_header_integrity::refresh(&conn)
+            })
+            .unwrap();
+            if schema == 16 {
+                conn.inner()
+                    .execute_batch("DROP TABLE snapshot_lifecycle")
+                    .unwrap();
+            } else {
+                IntegrityRootService::enable(&conn).unwrap();
+            }
+            drop(conn);
+            let plan = inspect_migration_path(&path).unwrap();
+            assert!(plan.requires_upgrade);
+            assert_eq!(plan.target_format_version, FORMAT_V3);
+            assert!(upgrade_path(&path).is_err());
+            let mut reopened = VaultConnection::open(&path).unwrap();
+            assert!(UnlockService::unlock_with_password(&mut reopened, "wrong-fixture").is_err());
+            assert_eq!(inspect_migration_path(&path).unwrap(), plan);
+            reopened.inner().execute_batch(
+                "CREATE TEMP TRIGGER reject_seal BEFORE UPDATE OF header_integrity_tag ON vault_meta
+                 WHEN NEW.header_integrity_tag IS NOT NULL BEGIN SELECT RAISE(ABORT, 'reject seal'); END;"
+            ).unwrap();
+            let failure = UnlockService::unlock_with_password(&mut reopened, password).unwrap_err();
+            assert!(failure.to_string().contains("reject seal"));
+            assert!(reopened.keyring().is_none());
+            assert_eq!(inspect_migration_path(&path).unwrap(), plan);
+            assert_eq!(
+                reopened
+                    .inner()
+                    .query_row(
+                        "SELECT count(*) FROM schema_migrations WHERE migration_id = ?1",
+                        [MIGRATION_V2_TO_V3],
+                        |r| r.get::<_, i64>(0)
+                    )
+                    .unwrap(),
+                0
+            );
+            reopened
+                .inner()
+                .execute_batch("DROP TRIGGER reject_seal")
+                .unwrap();
+            UnlockService::unlock_with_password(&mut reopened, password).unwrap();
+            assert_eq!(reopened.vault_id().unwrap(), id);
+            let result = read_format_info(reopened.inner()).unwrap();
+            assert_eq!(result.format_version, FORMAT_V3);
+            assert_eq!(result.min_reader_version, FORMAT_V3);
+            assert_eq!(result.min_writer_version, FORMAT_V3);
+            drop(reopened);
+            let mut again = VaultConnection::open(&path).unwrap();
+            UnlockService::unlock_with_password(&mut again, password).unwrap();
+            if schema == CURRENT_SCHEMA_VERSION {
+                IntegrityRootService::verify(&again).unwrap();
+            }
+            assert!(!inspect_migration_path(&path).unwrap().requires_upgrade);
+            drop(again);
+            std::fs::remove_file(path).unwrap();
+        }
+    }
+
+    #[test]
     fn current_migration_inspection_reports_no_upgrade() {
         let conn = VaultConnection::open_in_memory().unwrap();
         crate::init::initialize_vault(&conn, &crate::init::VaultInitParams::default()).unwrap();
         let info = inspect_migration(conn.inner()).unwrap();
         assert!(info.initialized);
-        assert_eq!(info.format_version.as_deref(), Some(FORMAT_V2));
+        assert_eq!(info.format_version.as_deref(), Some(FORMAT_V3));
         assert_eq!(info.schema_version, Some(CURRENT_SCHEMA_VERSION));
         assert!(!info.requires_upgrade);
     }
@@ -1353,7 +1536,7 @@ mod tests {
                  DROP TABLE object_labels;
                  DROP TABLE object_relations;
                  DELETE FROM schema_migrations WHERE migration_id = 'mdbx-2-generic-metadata-v1';
-                 UPDATE vault_meta SET schema_version = 6;",
+                 UPDATE vault_meta SET format_version = 'MDBX-2', schema_version = 6;",
             )
             .unwrap();
 
@@ -1388,7 +1571,7 @@ mod tests {
                 "DROP TABLE purge_receipts;
                  DELETE FROM schema_migrations
                  WHERE migration_id = 'mdbx-2-purge-receipts-v1';
-                 UPDATE vault_meta SET schema_version = 8;",
+                 UPDATE vault_meta SET format_version = 'MDBX-2', schema_version = 8;",
             )
             .unwrap();
 
@@ -1446,7 +1629,7 @@ mod tests {
                  VALUES ('project', 'legacy-project', '{}', '2026-07-19T00:00:00Z', 'd1');
                  DELETE FROM schema_migrations
                  WHERE migration_id = 'mdbx-2-tiga-attachment-scope-v1';
-                 UPDATE vault_meta SET schema_version = 9;",
+                 UPDATE vault_meta SET format_version = 'MDBX-2', schema_version = 9;",
             )
             .unwrap();
 
@@ -1645,7 +1828,7 @@ mod tests {
         let plan = inspect_migration_path(&path).unwrap();
         assert!(plan.requires_upgrade);
         let upgraded = upgrade_path(&path).unwrap().unwrap();
-        assert_eq!(upgraded.format_version, FORMAT_V2);
+        assert_eq!(upgraded.format_version, FORMAT_V3);
         assert_eq!(upgraded.schema_version, CURRENT_SCHEMA_VERSION);
 
         drop(conn);
@@ -1795,7 +1978,7 @@ mod tests {
         );
 
         let info = upgrade_path(&path).unwrap().unwrap();
-        assert_eq!(info.format_version, FORMAT_V2);
+        assert_eq!(info.format_version, FORMAT_V3);
         assert_eq!(info.schema_version, CURRENT_SCHEMA_VERSION);
 
         let mut conn = VaultConnection::open(&path).unwrap();
@@ -2012,7 +2195,10 @@ mod tests {
             )
             .unwrap();
         conn.inner()
-            .execute("UPDATE vault_meta SET schema_version = 16", [])
+            .execute(
+                "UPDATE vault_meta SET format_version = 'MDBX-2', schema_version = 16",
+                [],
+            )
             .unwrap();
         let before_migrations: i64 = conn
             .inner()
@@ -2079,7 +2265,7 @@ mod tests {
                 "DROP TABLE sync_state_extensions;
                  DELETE FROM schema_migrations
                  WHERE migration_id = 'mdbx-2-sync-state-extensions-v1';
-                 UPDATE vault_meta SET schema_version = 14;",
+                 UPDATE vault_meta SET format_version = 'MDBX-2', schema_version = 14;",
             )
             .unwrap();
 
@@ -2597,7 +2783,7 @@ mod tests {
         let vault = VaultConnection::open(&path).unwrap();
         assert_eq!(
             read_format_info(vault.inner()).unwrap().format_version,
-            FORMAT_V2
+            FORMAT_V3
         );
         let title: Vec<u8> = vault
             .inner()

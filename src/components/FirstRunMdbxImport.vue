@@ -253,7 +253,7 @@ async function readKey(): Promise<string> {
     <div class="first-run-summary">
       <span class="first-run-summary-icon" aria-hidden="true"><EditorIcon :name="isKdbx ? 'vault-keepass' : 'vault-db'" /></span>
       <div class="first-run-summary-copy">
-        <p class="supporting">{{ isKdbx ? tr("将把 KeePass KDBX 作为密码源接入。原始文件不会被修改。") : tr("将在独立工作副本上升级为 MDBX-2。原始文件不会被修改。") }}</p>
+        <p class="supporting">{{ isKdbx ? tr("将把 KeePass KDBX 作为密码源接入。原始文件不会被修改。") : tr("将在独立工作副本上升级为 MDBX-3。原始文件不会被修改。") }}</p>
         <p class="supporting">{{ tr("主密码可选，也可使用设备密钥。此选项只保护插件，不用于解锁所选密码库。") }}</p>
       </div>
     </div>
@@ -268,7 +268,7 @@ async function readKey(): Promise<string> {
       <span><strong>{{ MDBX3_RUNTIME_NAME }}</strong><small>{{ tr("运行时") }}</small></span>
       <span><strong>{{ (inspection?.requiresUpgrade || sniff?.requiresMigration) ? tr("需要迁移") : tr("当前版本") }}</strong><small>{{ tr("打开前检查") }}</small></span>
     </div>
-    <p v-if="inspection?.requiresUpgrade || sniff?.requiresMigration" class="settings-safety-note first-run-advisory">{{ tr("将在独立工作副本上升级为 MDBX-2。原始文件不会被修改。") }}</p>
+    <p v-if="inspection?.requiresUpgrade || sniff?.requiresMigration" class="settings-safety-note first-run-advisory">{{ tr("将在独立工作副本上升级为 MDBX-3。原始文件不会被修改。") }}</p>
     <template v-if="canUnlock">
       <div v-if="!isKdbx && unlockChoices.length > 1" class="auth-action-picker first-run-unlock-picker" role="radiogroup" :aria-label="tr('解锁方式')">
         <button v-for="method in unlockChoices" :key="method" type="button" role="radio" :aria-checked="selectedUnlock === method" :class="{ selected: selectedUnlock === method }" @click="selectedUnlock = method">{{ method === "password" ? tr("密码") : method === "security-key" ? tr("安全密钥") : tr("密码 + 安全密钥") }}</button>

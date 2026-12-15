@@ -69,7 +69,7 @@ test("MDBX2 health repair reviews conflicts sequentially and safely recovers a l
       const unhealthy = {
         checkedAtUnixSeconds: 1785648000,
         fileSizeBytes: 8192,
-        formatVersion: "MDBX-2",
+        formatVersion: "MDBX-3",
         schemaVersion: 17,
         health: {
           healthy: false,
@@ -244,7 +244,7 @@ test("MDBX2 health repair presents blockers and fails closed for stale or unknow
       const report = {
         checkedAtUnixSeconds: 1785648000,
         fileSizeBytes: 8192,
-        formatVersion: "MDBX-2",
+        formatVersion: "MDBX-3",
         schemaVersion: 17,
         health: {
           healthy: false, issueCount: 2, infoCount: 0, warningCount: 0, errorCount: 2, criticalCount: 0,

@@ -62,7 +62,7 @@ test("MDBX2 diagnostics refresh safely and remain readable in narrow large-text 
       const warningReport = {
         checkedAtUnixSeconds: 1785648000,
         fileSizeBytes: 2097152,
-        formatVersion: "MDBX-2",
+        formatVersion: "MDBX-3",
         schemaVersion: 17,
         health: {
           healthy: true,
@@ -89,7 +89,7 @@ test("MDBX2 diagnostics refresh safely and remain readable in narrow large-text 
       const dangerReport = {
         checkedAtUnixSeconds: 1785648060,
         fileSizeBytes: 3145728,
-        formatVersion: "MDBX-2",
+        formatVersion: "MDBX-3",
         schemaVersion: 17,
         health: {
           healthy: false,

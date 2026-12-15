@@ -3,7 +3,8 @@ use rusqlite::{params, OptionalExtension};
 use crate::connection::VaultConnection;
 use crate::error::{StorageError, StorageResult};
 use crate::repo::{
-    CommitGraphRepo, PermanentPurgeReceipt, TombstoneAcknowledgementRepo, TombstoneRepo,
+    CommitContext, CommitGraphRepo, PermanentPurgeReceipt, TombstoneAcknowledgementRepo,
+    TombstoneRepo,
 };
 use crate::sync_delta::{DeletedSyncEntity, DeviceHeadRow, SyncDeltaBody};
 use crate::sync_state::{PurgeReceiptRow, TombstoneAcknowledgementRow, TombstoneRow};
@@ -47,32 +48,55 @@ pub(super) fn apply_purge_receipts(
 
 pub(super) fn apply_complete_tombstone_state(
     conn: &VaultConnection,
+    ctx: &CommitContext,
     tombstones: &[TombstoneRow],
 ) -> StorageResult<()> {
-    conn.inner().execute("DELETE FROM tombstones", [])?;
-    for row in tombstones {
-        if TombstoneRepo::is_permanently_purged(
-            conn,
-            &row.target_object_type,
-            &row.target_object_id,
-        )? {
+    // Only an active, causally newer object can retire a missing deletion.
+    // Replacing the table would cascade to every device's acknowledgement.
+    let received = tombstones
+        .iter()
+        .map(|r| r.tombstone_id.as_str())
+        .collect::<std::collections::HashSet<_>>();
+    for local in TombstoneRepo::list_all(conn)? {
+        if received.contains(local.tombstone_id.as_str()) {
             continue;
         }
-        let delete_commit_id = match row.delete_commit_id.as_deref() {
-            Some(commit_id) if CommitGraphRepo::commit_exists(conn, commit_id)? => Some(commit_id),
-            _ => None,
+        let Some(deletion) = local.delete_commit_id else {
+            continue;
         };
-        conn.inner().execute(
-            "INSERT INTO tombstones (tombstone_id, target_object_type, target_object_id, delete_clock, deleted_by_device_id, deleted_at, purge_eligible_at, delete_commit_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-            params![row.tombstone_id, row.target_object_type, row.target_object_id, row.delete_clock, row.deleted_by_device_id, row.deleted_at, row.purge_eligible_at, delete_commit_id],
-        )?;
+        let (table, key) = match local.target_object_type.to_string().as_str() {
+            "project" => ("projects", "project_id"),
+            "entry" => ("entries", "entry_id"),
+            "attachment" => ("attachments", "attachment_id"),
+            "object-relation" => ("object_relations", "relation_id"),
+            "object-label" => ("object_labels", "label_id"),
+            "object-label-assignment" => ("object_label_assignments", "assignment_id"),
+            _ => continue,
+        };
+        let head: Option<String> = conn
+            .inner()
+            .query_row(
+                &format!("SELECT head_commit_id FROM {table} WHERE {key}=?1 AND deleted=0"),
+                [local.target_object_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if let Some(head) = head {
+            if head != deletion && CommitGraphRepo::is_ancestor(conn, &deletion, &head)? {
+                conn.inner().execute(
+                    "DELETE FROM tombstones WHERE tombstone_id=?1",
+                    [local.tombstone_id],
+                )?;
+            }
+        }
     }
-    Ok(())
+    apply_tombstones(conn, tombstones, Some(ctx))
 }
 
-pub(super) fn apply_delta_tombstone_state(
+pub(super) fn apply_tombstones(
     conn: &VaultConnection,
     tombstones: &[TombstoneRow],
+    receiver: Option<&CommitContext>,
 ) -> StorageResult<()> {
     for row in tombstones {
         if TombstoneRepo::is_permanently_purged(
@@ -84,6 +108,7 @@ pub(super) fn apply_delta_tombstone_state(
         }
         let delete_commit_id = match row.delete_commit_id.as_deref() {
             Some(commit_id) if CommitGraphRepo::commit_exists(conn, commit_id)? => Some(commit_id),
+            Some(_) if receiver.is_some() => None,
             Some(commit_id) => {
                 return Err(StorageError::ConstraintViolation(format!(
                     "delta tombstone {} references unavailable commit {commit_id}",
@@ -105,9 +130,37 @@ pub(super) fn apply_delta_tombstone_state(
             )));
         }
         conn.inner().execute(
-            "INSERT INTO tombstones (tombstone_id, target_object_type, target_object_id, delete_clock, deleted_by_device_id, deleted_at, purge_eligible_at, delete_commit_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) ON CONFLICT(tombstone_id) DO UPDATE SET delete_clock = excluded.delete_clock, deleted_by_device_id = excluded.deleted_by_device_id, deleted_at = excluded.deleted_at, purge_eligible_at = excluded.purge_eligible_at, delete_commit_id = excluded.delete_commit_id",
-            params![row.tombstone_id, row.target_object_type, row.target_object_id, row.delete_clock, row.deleted_by_device_id, row.deleted_at, row.purge_eligible_at, delete_commit_id],
+            "INSERT INTO tombstones (tombstone_id, target_object_type, target_object_id,
+                delete_clock, deleted_by_device_id, deleted_at, purge_eligible_at, delete_commit_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+             ON CONFLICT(tombstone_id) DO UPDATE SET
+                delete_clock = excluded.delete_clock,
+                deleted_by_device_id = excluded.deleted_by_device_id,
+                deleted_at = excluded.deleted_at,
+                purge_eligible_at = excluded.purge_eligible_at,
+                delete_commit_id = COALESCE(excluded.delete_commit_id, tombstones.delete_commit_id)",
+            params![
+                row.tombstone_id, row.target_object_type, row.target_object_id, row.delete_clock,
+                row.deleted_by_device_id, row.deleted_at, row.purge_eligible_at, delete_commit_id,
+            ],
         )?;
+        if let (Some(ctx), Some(commit)) = (receiver, delete_commit_id) {
+            let known: bool = conn.inner().query_row(
+                "SELECT EXISTS(SELECT 1 FROM tombstone_acknowledgements
+                 WHERE tombstone_id = ?1 AND device_id = ?2)",
+                params![row.tombstone_id, ctx.device_id],
+                |r| r.get(0),
+            )?;
+            if !known {
+                TombstoneAcknowledgementRepo::merge(
+                    conn,
+                    &row.tombstone_id,
+                    &ctx.device_id,
+                    commit,
+                    &chrono::Utc::now().to_rfc3339(),
+                )?;
+            }
+        }
     }
     Ok(())
 }

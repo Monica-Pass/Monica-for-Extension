@@ -11,6 +11,8 @@ pub mod conflict;
 pub mod conflict_summary;
 pub mod entry;
 pub mod history_action;
+pub mod history_group;
+pub mod object_history;
 pub mod object_label;
 pub mod object_metadata_summary;
 pub mod object_relation;

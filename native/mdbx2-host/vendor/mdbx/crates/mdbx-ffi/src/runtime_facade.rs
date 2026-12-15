@@ -1,4 +1,4 @@
-use mdbx_storage::migration::{FORMAT_V1, FORMAT_V1_DRAFT, FORMAT_V2};
+use mdbx_storage::migration::{FORMAT_V1, FORMAT_V1_DRAFT, FORMAT_V2, FORMAT_V3};
 use mdbx_storage::schema::SCHEMA_VERSION;
 
 pub const MDBX_RUNTIME_MANIFEST_PROFILE_V1: &str = "mdbx-runtime-manifest-v1";
@@ -39,14 +39,15 @@ pub fn mdbx_runtime_manifest() -> MdbxRuntimeManifest {
         runtime_version: MDBX_RUNTIME_VERSION.to_string(),
         implementation_version: env!("CARGO_PKG_VERSION").to_string(),
         build_profile: MDBX_RUNTIME_BUILD_PROFILE_V1.to_string(),
-        storage_format: FORMAT_V2.to_string(),
+        storage_format: FORMAT_V3.to_string(),
         current_schema_version: SCHEMA_VERSION,
         readable_storage_formats: vec![
             FORMAT_V1.to_string(),
             FORMAT_V1_DRAFT.to_string(),
             FORMAT_V2.to_string(),
+            FORMAT_V3.to_string(),
         ],
-        writable_storage_format: FORMAT_V2.to_string(),
+        writable_storage_format: FORMAT_V3.to_string(),
         ffi_abi_profile: MDBX_FFI_ABI_PROFILE_V1.to_string(),
         ffi_namespace: MDBX_FFI_NAMESPACE.to_string(),
         native_library_name: MDBX_NATIVE_LIBRARY_NAME.to_string(),
@@ -60,7 +61,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn runtime_manifest_freezes_mdbx3_identity_and_mdbx2_storage() {
+    fn runtime_manifest_reports_mdbx3_storage_and_legacy_inputs() {
         let manifest = mdbx_runtime_manifest();
 
         assert_eq!(manifest.profile, MDBX_RUNTIME_MANIFEST_PROFILE_V1);
@@ -69,13 +70,13 @@ mod tests {
         assert!(manifest.runtime_version.starts_with("3."));
         assert_eq!(manifest.implementation_version, env!("CARGO_PKG_VERSION"));
         assert_eq!(manifest.build_profile, MDBX_RUNTIME_BUILD_PROFILE_V1);
-        assert_eq!(manifest.storage_format, FORMAT_V2);
+        assert_eq!(manifest.storage_format, FORMAT_V3);
         assert_eq!(manifest.current_schema_version, SCHEMA_VERSION);
         assert_eq!(
             manifest.readable_storage_formats,
-            vec![FORMAT_V1, FORMAT_V1_DRAFT, FORMAT_V2]
+            vec![FORMAT_V1, FORMAT_V1_DRAFT, FORMAT_V2, FORMAT_V3]
         );
-        assert_eq!(manifest.writable_storage_format, FORMAT_V2);
+        assert_eq!(manifest.writable_storage_format, FORMAT_V3);
         assert_eq!(manifest.ffi_abi_profile, MDBX_FFI_ABI_PROFILE_V1);
         assert_eq!(manifest.ffi_namespace, MDBX_FFI_NAMESPACE);
         assert_eq!(manifest.native_library_name, MDBX_NATIVE_LIBRARY_NAME);

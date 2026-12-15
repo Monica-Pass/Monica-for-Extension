@@ -159,9 +159,13 @@ fn merge_or_record_entry_conflict(
     {
         structural_conflicts.push("entry_type".to_string());
     }
-    if object_merge_apply::merge_value(&base_row.title_ct, &local_row.title_ct, &incoming.title_ct)
-        .is_none()
-    {
+    let title_ct = object_merge_apply::merge_ciphertext(
+        base_row.title_ct.as_deref(),
+        local_row.title_ct.as_deref(),
+        incoming.title_ct.as_deref(),
+        |value| EntryRepo::decrypt_metadata(conn, &incoming.entry_id, "title", value),
+    )?;
+    if title_ct.is_none() {
         structural_conflicts.push("title_ct".to_string());
     }
     if object_merge_apply::merge_value(
@@ -214,6 +218,7 @@ fn merge_or_record_entry_conflict(
             incoming,
             local_commit_id,
             incoming_commit_id,
+            title_ct: title_ct.flatten(),
             merged_payload: &merged_payload,
         },
     )?;
@@ -231,6 +236,7 @@ fn apply_merged_entry(
         incoming,
         local_commit_id,
         incoming_commit_id,
+        title_ct,
         merged_payload,
     } = input;
     let mut parents = vec![local_commit_id.to_string()];
@@ -254,9 +260,6 @@ fn apply_merged_entry(
     let entry_type =
         object_merge_apply::merge_value(&base.entry_type, &local.entry_type, &incoming.entry_type)
             .unwrap_or_else(|| local.entry_type.clone());
-    let title_ct =
-        object_merge_apply::merge_value(&base.title_ct, &local.title_ct, &incoming.title_ct)
-            .unwrap_or_else(|| local.title_ct.clone());
     let tiga_mode_override = object_merge_apply::merge_value(
         &base.tiga_mode_override,
         &local.tiga_mode_override,
@@ -336,5 +339,6 @@ struct EntryMergeInput<'a> {
     incoming: &'a EntryRow,
     local_commit_id: &'a str,
     incoming_commit_id: &'a str,
+    title_ct: Option<&'a [u8]>,
     merged_payload: &'a serde_json::Value,
 }

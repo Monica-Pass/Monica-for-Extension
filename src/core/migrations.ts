@@ -112,7 +112,8 @@ function migrateProvider(value: unknown): unknown {
     };
   }
   if (provider.kind === "mdbx2") {
-    return { ...provider, config: { ...config, mdbxGeneration: 2, formatVersion: "MDBX-2" } };
+    const current = config.formatVersion === "MDBX-3";
+    return { ...provider, config: { ...config, mdbxGeneration: current ? 3 : 2, formatVersion: current ? "MDBX-3" : "MDBX-2" } };
   }
   return provider;
 }

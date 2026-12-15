@@ -4,7 +4,7 @@
 
 `mdbx-ffi` 是面向非 Rust MDBX 客户端的通用 UniFFI 边界。它把 vault 创建、解锁、Collection、generic Object 和 attachment 操作暴露在安全的 storage/repository facade 上，同时把具体产品 payload 语义留给各客户端。
 
-这个 crate 不是低层 SQLite API。如果客户端需要通过 FFI 使用 tag、attachment、sync、conflict、snapshot 或 diagnostics，应该在这里新增明确的 facade 方法并补测试，而不是让客户端直接写 MDBX 底层表。
+已有操作复用下方 facade。新增跨端能力时扩展对应接口并补测试，客户端写入统一经过 storage 层。
 
 ## 当前范围
 
@@ -39,17 +39,17 @@
 - 应用经过验证的自定义 payload 或通用元数据冲突解决状态
 - 分页有界 snapshot 摘要、按 ID 读取快照元数据，并发现固定导航 limits 契约
 
-当前还没有暴露：
+### 按任务查找导出
 
-- project 更新、删除流程
-- 除 project container 之外的嵌套文件夹专用操作
-- tag
-- 除上述 attachment API 之外的 external Blob Provider 传输与维护操作
-- sync bundle/apply 操作
-- 完整 snapshot 创建、校验、导出和恢复流程
-- diagnostics / maintenance 数据
+| 任务 | 接口与源码 |
+| --- | --- |
+| 嵌套文件夹、改名、移动、软删除、恢复 | [MdbxWriteCommand](src/write_facade.rs) 的 `CreateProjectWithParent`、`RenameProject`、`MoveProject`、`DeleteProject`、`RestoreProject`，由 `execute_write_operation` 执行 |
+| 活动、比较与恢复 | [历史操作](src/history_action_facade.rs) 的 `list_history_activity`、`describe_commit`、`list_object_history`、`compare_entry_revisions`、`restore_entry_content` |
+| 同步与外部内容 | [同步接口](src/sync_facade.rs) 的 `export_manual_sync_bundle`、`apply_manual_sync_bundle`、`export_incremental_sync_segment`、`apply_incremental_sync_segment`，以及外部 Blob 分块和租约 |
+| 手动快照 | [管理接口](src/snapshot_management_facade.rs) 的 `create_manual_snapshot`、`list_managed_snapshots`、`get_snapshot_structure_preview`、`restore_snapshot` |
+| 诊断与修复 | [维护接口](src/lifecycle_facade.rs) 的 `diagnostics_summary`、`health_check`、`plan_health_repair`、`apply_health_repair` |
 
-这些能力应该视为“缺少 facade 方法”，不能因此绕过 storage 层直接写表。
+旧 `project_tags` 与通用对象标签使用不同数据模型。按[客户端指南](../../CLIENT_INTEGRATION_GUIDE.zh-CN.md)选择接口，按[应用对照表](../../docs/android/README.zh-CN.md)检查绑定版本。
 
 ## 数据模型
 
@@ -61,7 +61,7 @@
 vault critical extension、授予密钥访问或协商 peer 会话。
 
 顶层函数 `mdbx_runtime_manifest` 同样不需要打开 vault。它通过独立的
-`MdbxRuntimeManifest` 报告 MDBX3 Runtime 版本、`MDBX-2` 写入格式、当前 schema、可读旧格式、
+`MdbxRuntimeManifest` 报告 MDBX3 Runtime 版本、`MDBX-3` 写入格式、当前 schema、可读旧格式、
 `mdbx-ffi-abi-v1`、`mdbx_ffi` namespace 和 Android `libmdbx_ffi.so` 文件名。该函数采用附加
 接口，现有 MDBX2 bindings 和 `MdbxBuildCapabilityManifest` 保持原样。
 
@@ -155,9 +155,9 @@ Adapter 为每项生成 `MdbxPayloadMigrationOutput` 后，调用 `execute_paylo
 
 Power 整改通过 `setup_password_security_key_unlock`、`list_unlock_methods` 和 `remove_unlock_method` 完成。删除较弱的独立回退后，应使用 `open_vault_with_password_security_key` 重新打开，使活动 session 同时携带两个认证因素。
 
-需要升级确认、备份或进度 UI 的客户端，应在打开前调用 `inspect_vault_migration`，用户确认后再调用 `upgrade_vault`；确定性的字段转换始终由 `mdbx-storage` 完成。普通 `open_vault` 函数保留自动升级，供以兼容为优先的简单调用方使用。
+新建库只写 `MDBX-3`。只读检查、确认并核验原格式备份后，用原解锁方式调用对应的 `open_vault*`。MDBX1、草稿版和 MDBX2 均可直接升级。已认证的 MDBX2 必须验证解锁后才能重新认证文件头，仅传路径的 `upgrade_vault` 不能执行这一步。更早的未认证库可能在验证凭据前迁移。完成后复查格式、schema 和库 ID。
 
-客户端可控迁移应在 `inspect_vault_migration` 之后、`upgrade_vault` 之前调用顶层 `create_portable_backup(source_path, destination)`。该函数只读打开源文件，无需解锁凭据，保留 MDBX1 或 MDBX2 metadata，包含已经提交的 WAL 页面，并保持源主数据库与 WAL 的持久字节不变。
+客户端可控迁移应在 `inspect_vault_migration` 之后、可写打开或显式升级之前调用顶层 `create_portable_backup(source_path, destination)`。该函数只读打开源文件，无需解锁凭据，保留源格式，包含已经提交的 WAL 页面，并保持源主数据库与 WAL 的持久字节不变。
 
 已经打开的 vault 继续调用 `MdbxVault.create_backup(destination)`。两个接口都会验证完整性与 MDBX 身份，并以禁止覆盖的方式发布单个文件；目标主文件、`-wal` 或 `-shm` 已经存在时均返回错误。备份保留源 vault 的解锁方式，可以继续使用相同凭据打开。它与 vault 内部 snapshot、sync bundle 分别承担完整文件副本、逻辑恢复点和增量传输职责；WAL 活跃时客户端不得仅复制 SQLite 主文件。
 
@@ -237,10 +237,13 @@ entry 返回时，`payload_json` 会从已存 JSON 值重新序列化。不要�
 
 ## 错误行为
 
-所有导出函数都返回 `Result<_, MdbxFfiError>`。
+可失败的接口通常返回 `Result<_, MdbxFfiError>`。`mdbx_runtime_manifest()` 和 `info()` 直接返回记录。按生成绑定的签名处理错误。
 
 - `Storage { message }`：storage、unlock、constraint 或 repository 失败
 - `Serialization { message }`：输入 JSON 非法，或已存 JSON 无法解析
+- `SyncProtocol { message }`：同步协议错误
+- `InvalidObjectTypeId { object_type_id }`：对象类型标识无效
+- `InvalidRelationKind { relation_kind }`：关系类型无效
 - `InvalidEntryType { entry_type }`：未知 entry type 字符串
 - `InvalidConflictObjectType { object_type }`：未知冲突对象类型过滤器
 - `InvalidCollectionTypeId { collection_type_id }`：Collection 类型缺少有效命名空间
@@ -255,13 +258,13 @@ entry 返回时，`payload_json` 会从已存 JSON 值重新序列化。不要�
 
 ## Rust 使用示例
 
-Rust tests 使用的就是 UniFFI 导出的同一层 facade：
+在依赖 `mdbx-ffi` 的 Rust 程序中运行以下示例。首个参数传入测试目录下尚不存在的文件路径。示例口令只用于合成数据。
 
 ```rust
 use mdbx_ffi::{create_vault, open_vault, MdbxFfiError};
 
 fn main() -> Result<(), MdbxFfiError> {
-    let path = "/tmp/example.mdbx".to_string();
+    let path = std::env::args().nth(1).expect("supply a fresh test vault path");
     let password = "correct horse battery staple".to_string();
     let device_id = "desktop-1".to_string();
 
@@ -281,9 +284,12 @@ fn main() -> Result<(), MdbxFfiError> {
     let disclosed = vault.reveal_object(entry.entry_id.clone())?;
     assert!(disclosed.object.is_some());
 
+    let vault_id = vault.info().vault_id;
     drop(vault);
     let reopened = open_vault(path, password, device_id)?;
-    assert!(!reopened.info().vault_id.is_empty());
+    assert_eq!(reopened.info().vault_id, vault_id);
+    let saved = reopened.get_object_summary(entry.entry_id)?.unwrap();
+    assert_eq!(saved.title, "Example");
     Ok(())
 }
 ```

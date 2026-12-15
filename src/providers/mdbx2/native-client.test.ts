@@ -723,7 +723,7 @@ describe("MDBX2 Native Messaging client", () => {
         "transfer.finish": { fileHandle: handle, purpose: "vault-bootstrap", sizeBytes: 3, sha256: "a".repeat(64) },
         "vault.inspect": {
           source: { kind: "file", handle }, initialized: true, formatVersion: MDBX2_FORMAT_VERSION, schemaVersion: 17,
-          minReaderVersion: "MDBX-2", minWriterVersion: "MDBX-2", requiresUpgrade: false,
+          minReaderVersion: "MDBX-3", minWriterVersion: "MDBX-3", requiresUpgrade: false,
           unknownCriticalExtensions: false, targetFormatVersion: MDBX2_FORMAT_VERSION, targetSchemaVersion: 17
         },
         "vault.open": {
@@ -864,7 +864,7 @@ describe("MDBX2 Native Messaging client", () => {
     await expect(client.beginInboundTransfer(3, "a".repeat(64))).resolves.toMatchObject({ transferId: handle, nextOffset: 0 });
     await expect(client.sendInboundChunk(handle, 0, new Uint8Array([1, 2, 3]))).resolves.toMatchObject({ nextOffset: 3, acceptedBytes: 3 });
     await expect(client.finishInboundTransfer(handle)).resolves.toMatchObject({ fileHandle: handle, sizeBytes: 3 });
-    await expect(client.inspectVault({ kind: "file", handle })).resolves.toMatchObject({ formatVersion: "MDBX-2", schemaVersion: 17, unlockMethods: [], portableUnlockAvailable: false });
+    await expect(client.inspectVault({ kind: "file", handle })).resolves.toMatchObject({ formatVersion: "MDBX-3", schemaVersion: 17, unlockMethods: [], portableUnlockAvailable: false });
     await expect(client.openVault({ kind: "file", handle }, { method: "password", password: "" })).resolves.toMatchObject({ vaultHandle: handle, health: { healthy: true } });
     await expect(client.vaultStatus(handle)).resolves.toEqual({ vaultHandle: handle, open: true, available: true });
     await expect(client.vaultDiagnostics(handle)).resolves.toMatchObject({ fileSizeBytes: 4096, health: { issueCount: 0 }, diagnostics: { folderCount: 0 } });
@@ -950,7 +950,7 @@ describe("MDBX2 Native Messaging client", () => {
     };
     const client = new Mdbx2NativeClient(runtime, () => crypto.randomUUID());
     await expect(client.inspectVault({ kind: "file", handle })).resolves.toMatchObject({
-      formatVersion: "MDBX-1", requiresUpgrade: true, targetFormatVersion: "MDBX-2", unlockMethods: ["password"]
+      formatVersion: "MDBX-1", requiresUpgrade: true, targetFormatVersion: "MDBX-3", unlockMethods: ["password"]
     });
   });
 

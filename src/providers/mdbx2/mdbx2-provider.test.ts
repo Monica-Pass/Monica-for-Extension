@@ -369,6 +369,24 @@ describe("MDBX2 provider", () => {
     expect(runtime.writes).toHaveLength(0);
   });
 
+  it("runs only one cloud pass on idle WebDAV sync and still publishes local changes", async () => {
+    const runtime = new FakeRuntime();
+    let calls = 0;
+    const provider = new Mdbx2Provider(runtime, { async synchronize() {
+      calls++;
+      return { uploadedSegments: 0, downloadedSegments: calls === 2 ? 1 : 0, pendingLocalChanges: false, uploadedBlobs: 0, downloadedBlobs: 0, appliedCommits: 0, skippedCommits: 0, conflicts: 0, blockedStreams: 1 };
+    } });
+    const cloud = { ...account, config: { ...account.config, webDavBaseUrl: "https://vault.test/dav", remotePath: "vaults/main.mdbx", syncStateHandle: "66666666-6666-4666-8666-666666666666" } };
+    const first = await provider.sync(cloud, { now: "2026-08-02T00:01:00Z", localItems: [] });
+    expect(calls).toBe(1);
+    expect(first.warnings).toContainEqual(expect.stringContaining("1 个远端设备流"));
+    await provider.sync(cloud, { now: "2026-08-02T00:01:30Z", localItems: first.items });
+    expect(calls).toBe(2);
+    await provider.sync(cloud, { now: "2026-08-02T00:02:00Z", localItems: first.items.map(item => item.kind === "login" ? { ...item, password: "new" } : item) });
+    expect(runtime.writes).toHaveLength(1);
+    expect(calls).toBe(4);
+  });
+
   it("runs WebDAV bundle synchronization before and after local reconciliation and reloads the final Host state", async () => {
     const runtime = new FakeRuntime();
     const calls: unknown[] = [];
@@ -381,6 +399,7 @@ describe("MDBX2 provider", () => {
         return {
           uploadedSegments: 0,
           downloadedSegments: count === 1 ? 1 : 0,
+          pendingLocalChanges: count === 1,
           uploadedBlobs: 0,
           downloadedBlobs: 0,
           appliedCommits: count === 1 ? 1 : 0,

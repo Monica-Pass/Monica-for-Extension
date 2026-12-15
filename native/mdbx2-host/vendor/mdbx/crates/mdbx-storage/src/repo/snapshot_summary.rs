@@ -67,7 +67,7 @@ impl SnapshotSummaryRepo {
                         length(CAST(snapshot_hash AS BLOB)),
                         CASE WHEN length(CAST(snapshot_hash AS BLOB)) <= ?2
                              THEN snapshot_hash END,
-                        length(CAST(snapshot_ct AS BLOB)),
+                        octet_length(snapshot_ct),
                         length(CAST(created_at AS BLOB)),
                         CASE WHEN length(CAST(created_at AS BLOB)) <= ?2
                              THEN created_at END,
@@ -96,7 +96,12 @@ impl SnapshotSummaryRepo {
             )));
         }
         let cursor = cursor.map(parse_cursor).transpose()?;
-        let mut stmt = conn.inner().prepare(
+        let seek = if cursor.is_some() {
+            "WHERE (created_at, snapshot_id) < (?2, ?3)"
+        } else {
+            ""
+        };
+        let mut stmt = conn.inner().prepare_cached(&format!(
             "SELECT length(CAST(snapshot_id AS BLOB)),
                     CASE WHEN length(CAST(snapshot_id AS BLOB)) <= ?1
                          THEN snapshot_id END,
@@ -106,7 +111,7 @@ impl SnapshotSummaryRepo {
                     length(CAST(snapshot_hash AS BLOB)),
                     CASE WHEN length(CAST(snapshot_hash AS BLOB)) <= ?1
                          THEN snapshot_hash END,
-                    length(CAST(snapshot_ct AS BLOB)),
+                    octet_length(snapshot_ct),
                     length(CAST(created_at AS BLOB)),
                     CASE WHEN length(CAST(created_at AS BLOB)) <= ?1
                          THEN created_at END,
@@ -114,11 +119,10 @@ impl SnapshotSummaryRepo {
                     CASE WHEN length(CAST(created_by_device_id AS BLOB)) <= ?1
                          THEN created_by_device_id END
              FROM snapshots
-             WHERE (?2 IS NULL OR created_at < ?2
-                    OR (created_at = ?2 AND snapshot_id < ?3))
+             {seek}
              ORDER BY created_at DESC, snapshot_id DESC
              LIMIT ?4",
-        )?;
+        ))?;
         let rows = stmt.query_map(
             rusqlite::params![
                 MAX_SNAPSHOT_SUMMARY_TEXT_BYTES as i64,
@@ -290,6 +294,27 @@ mod tests {
     }
 
     #[test]
+    fn existing_vault_installs_snapshot_seek_index_on_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("snapshots.mdbx");
+        let conn = VaultConnection::create(&path).unwrap();
+        initialize_vault(&conn, &VaultInitParams::default()).unwrap();
+        conn.inner()
+            .execute_batch("DROP INDEX IF EXISTS idx_snapshot_summary_seek")
+            .unwrap();
+        drop(conn);
+        let conn = VaultConnection::open(&path).unwrap();
+        let plan: String = conn.inner().query_row(
+            "EXPLAIN QUERY PLAN SELECT snapshot_id FROM snapshots
+             WHERE (created_at,snapshot_id) < (?1,?2) ORDER BY created_at DESC, snapshot_id DESC LIMIT 21",
+            ["2026", "id"], |row| row.get(3)).unwrap();
+        assert!(
+            plan.contains("SEARCH") && plan.contains("idx_snapshot_summary_seek"),
+            "{plan}"
+        );
+    }
+
+    #[test]
     fn snapshot_summary_pages_are_bounded_stable_and_legacy_safe() {
         let (conn, ctx) = setup();
         let mut expected_ids = Vec::new();
@@ -342,6 +367,22 @@ mod tests {
         assert_eq!(page.items[0].snapshot_id, snapshot.snapshot_id);
         assert_eq!(page.items[0].snapshot_ciphertext_bytes, 1024 * 1024);
         assert!(!SnapshotRepo::verify_integrity(&conn, &snapshot.snapshot_id).unwrap());
+    }
+
+    #[test]
+    fn snapshot_summary_counts_bytes_even_for_legacy_text_storage() {
+        let (conn, ctx) = setup();
+        let snapshot = SnapshotRepo::create_snapshot(&conn, &ctx).unwrap();
+        let payload = "é\0é";
+        conn.inner()
+            .execute("UPDATE snapshots SET snapshot_ct = ?1", [payload])
+            .unwrap();
+        let summary = SnapshotSummaryRepo::get(&conn, &snapshot.snapshot_id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(summary.snapshot_ciphertext_bytes, payload.len() as u64);
+        let page = SnapshotSummaryRepo::list(&conn, 1, None).unwrap();
+        assert_eq!(page.items, [summary]);
     }
 
     #[test]

@@ -21,14 +21,14 @@ Install the updated helper before editing API keys through MDBX2. Extension 0.1.
 `mdbx-ffi`, storage and the shared JSON parser are vendored from `https://github.com/Monica-Pass/Mdbx.git` at revision:
 
 ```text
-90005c8c608c952093a4522ffa507a562e2e39a4
+7a2f2eb979ab385fb61a5b2b98fcf0d8e9c6c28a
 ```
 
-The four Android patches in `runtime-patches/` add policy-bounded read sessions, bounded synchronization writes, exact JSON numbers and literal marker-key preservation. The extension patch `extension-entry-attachment-move.patch` then moves active entry-owned attachments within the same transaction, retaining UUIDs, content and Blob references, recording attachment versions and merging commit parents. Failure rolls back the whole operation; project-level attachments stay in place. There is no storage schema change. Android main is not modified by this patch.
+This upstream revision incorporates the earlier Android runtime changes. The four historical 90005c8 patches are not applied to this core. Extension overlays preserve revision preconditions, backup snapshots, attachment ownership, metadata, recovery and conflict review.
 
-The source inventory includes upstream synthetic golden fixtures and the upstream license; `.gitignore` allows its public synthetic golden vaults to be tracked. To reconstruct, export `Cargo.toml`, `Cargo.lock`, `LICENSE` and `crates/` from the exact commit, apply the four Android patches in provenance order, then the separately listed extension overlays, and run the verifier. Run `git apply` from the export root outside any parent Git checkout, or pass an explicit repository-relative `--directory`; Git otherwise may skip paths from a nested directory.
+The source inventory includes upstream synthetic golden fixtures and the upstream license; `.gitignore` allows its public synthetic golden vaults to be tracked. To reconstruct, export `Cargo.toml`, `Cargo.lock`, `LICENSE` and `crates/` from the exact commit, apply the extension overlays in the order recorded by `ENGINE-PROVENANCE.json` (use LF for patches and CRLF for the `.kdbx.b64` fixture), and run the verifier. Run `git apply` from the export root outside any parent Git checkout, or pass an explicit repository-relative `--directory`; Git otherwise may skip paths from a nested directory.
 
-The Rust toolchain is pinned to `1.88.0` and UniFFI to `0.31.1`. Android packages the runtime as MDBX3 `3.0.0-alpha.1`; the Rust crate/FFI engine version remains `0.2.0`, and the writable format remains `MDBX-2`.
+The Rust toolchain is pinned to `1.88.0` and UniFFI to `0.31.1`. The runtime reports MDBX3 `3.0.0-alpha.1`; the Rust crate/FFI engine version remains `0.2.0`, and the writable format is `MDBX-3`.
 
 ## Current protocol
 
@@ -79,13 +79,13 @@ sync.blob.receive.chunk
 sync.blob.receive.abort
 ```
 
-The handshake reports the Host version, exact core revision, MDBX2 format generation, build capability manifest, 256 KiB chunk limit, 2 GiB file limit, 50-item history/conflict page limits, 850 KiB history/conflict response limits and supported unlock methods. It explicitly reports `supportsMdbx1: false`.
+The handshake reports the Host version, exact core revision, MDBX-3 writable format, build capability manifest, 256 KiB chunk limit, 2 GiB file limit, 50-item history/conflict page limits, 850 KiB history/conflict response limits and supported unlock methods. It explicitly reports `supportsMdbx1: false`.
 
 Native Messaging messages are framed as four native-endian length bytes followed by UTF-8 JSON. Input control frames are limited to 1 MiB and Host output frames to 900 KiB. Binary transfers use at most 256 KiB of raw bytes per Base64 chunk.
 
 Inbound transfer state uses two alternating durable metadata slots. Chunks require the exact durable offset; a byte-identical retry is idempotent. `transfer.finish` verifies declared size and SHA-256 before publishing an opaque file handle.
 
-`vault.inspect` calls the core's read-only migration inspection and accepts exact `MDBX-2` only. `MDBX-1` and `MDBX-1-DRAFT` are rejected before `open_vault*` can invoke automatic migration. Older MDBX2 schemas receive a local portable backup before the pinned core upgrades the app-private working copy.
+`vault.inspect` reads MDBX-1, MDBX-1-DRAFT, MDBX-2 and MDBX-3 without migration. `vault.open` backs up a legacy working copy before opening it with the supplied credential. Only the upgraded MDBX-3 working copy is writable. A failed attempt must not remove earlier recovery points.
 
 Collection and Object summaries are paged at no more than 200 records. Object disclosure is capped at 512 KiB and remains subject to the core Tiga policy. Writes use only the pinned core's typed `MdbxWriteCommand` operations and one idempotent operation UUID; no SQL surface is exported. Monica logical IDs are stored in `payload.monica_entry_id`, while physical IDs use the same `UUID.nameUUIDFromBytes` algorithm as Android.
 

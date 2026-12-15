@@ -254,7 +254,7 @@ fn backup_reopens_with_original_password_and_remains_writable() {
     let info = vault.create_backup(backup_path.as_path_string()).unwrap();
 
     assert_eq!(info.vault_id, vault.info().vault_id);
-    assert_eq!(info.format_version, "MDBX-2");
+    assert_eq!(info.format_version, "MDBX-3");
     assert!(info.file_size_bytes > 0);
     assert!(!sqlite_sidecar_path(backup_path.path(), "-wal").exists());
     assert!(!sqlite_sidecar_path(backup_path.path(), "-shm").exists());
@@ -1908,7 +1908,7 @@ fn clients_can_inspect_and_explicitly_upgrade_legacy_vault() {
     assert!(!plan.unknown_critical_extensions);
 
     let upgraded = upgrade_vault(vault_path.as_path_string()).unwrap();
-    assert_eq!(upgraded.format_version.as_deref(), Some("MDBX-2"));
+    assert_eq!(upgraded.format_version.as_deref(), Some("MDBX-3"));
     assert_eq!(upgraded.schema_version, Some(CURRENT_SCHEMA_VERSION));
     assert!(!upgraded.requires_upgrade);
 
@@ -1918,7 +1918,7 @@ fn clients_can_inspect_and_explicitly_upgrade_legacy_vault() {
             row.get(0)
         })
         .unwrap();
-    assert_eq!(stored_format, "MDBX-2");
+    assert_eq!(stored_format, "MDBX-3");
     assert_eq!(count_rows(vault_path.path(), "purge_receipts"), 0);
 }
 
@@ -2008,7 +2008,7 @@ fn clients_can_backup_legacy_vault_before_explicit_upgrade() {
     assert!(source_plan.requires_upgrade);
 
     let upgraded = upgrade_vault(vault_path.as_path_string()).unwrap();
-    assert_eq!(upgraded.format_version.as_deref(), Some("MDBX-2"));
+    assert_eq!(upgraded.format_version.as_deref(), Some("MDBX-3"));
     assert_eq!(
         inspect_vault_migration(backup_path.as_path_string())
             .unwrap()

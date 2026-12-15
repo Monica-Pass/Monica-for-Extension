@@ -113,6 +113,21 @@ function status(deviceId: string): Mdbx2SyncStateStatus {
 }
 
 describe("MDBX2 Android-compatible WebDAV coordinator", () => {
+  it("checks the bootstrap and lists streams once without descending into this device's own history", async () => {
+    const remote = new MemoryRemote();
+    remote.addFile(credentials.remotePath, new Uint8Array([1]));
+    remote.addFile(mdbx2SegmentPath(credentials.remotePath, "local", "generation", 0, "ab".repeat(32)), new Uint8Array([2]));
+    const fetcher = vi.fn(remote.fetch);
+    const runtime = {
+      syncStateStatus: async () => status("local"), listSyncStreams: async () => [],
+      prepareSyncSegment: async () => ({ hasSegment: false })
+    };
+    const coordinator = new Mdbx2SyncCoordinator(runtime as unknown as Mdbx2CloudRuntime, fetcher);
+    await coordinator.synchronize({ ...credentials, vaultHandle, syncStateHandle: stateHandle });
+    expect(fetcher.mock.calls.map(([url, init]) => [init?.method, new URL(String(url)).pathname, new Headers(init?.headers).get("depth")]))
+      .toEqual([["PROPFIND", "/dav/vaults/main.mdbx", "0"], ["PROPFIND", "/dav/vaults/main.mdbx.sync/streams", "1"]]);
+  });
+
   it('retains the exact pending bootstrap state before reading or uploading it', async () => {
     const remote = new MemoryRemote(), bytes = new TextEncoder().encode('original-encrypted-bootstrap'), digest = await sha256(bytes);
     let saved: string | undefined, initialized = false;

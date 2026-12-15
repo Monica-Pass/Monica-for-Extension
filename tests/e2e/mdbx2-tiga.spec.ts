@@ -36,7 +36,7 @@ test("MDBX2 Tiga posture is compact, read-only and truthful in narrow large-text
       const diagnostics = {
         checkedAtUnixSeconds: 1785648000,
         fileSizeBytes: 2097152,
-        formatVersion: "MDBX-2",
+        formatVersion: "MDBX-3",
         schemaVersion: 17,
         health: { healthy: true, issueCount: 0, infoCount: 0, warningCount: 0, errorCount: 0, criticalCount: 0, categories: [], issueKinds: [] },
         diagnostics: {

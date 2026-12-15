@@ -278,7 +278,7 @@ mod tests {
         assert!(response.ok);
         let result = response.result.expect("hello result");
         assert_eq!(result["mdbxCoreRevision"], runtime::MDBX_CORE_REVISION);
-        assert_eq!(result["mdbxFormatVersion"], "MDBX-2");
+        assert_eq!(result["mdbxFormatVersion"], "MDBX-3");
         assert_eq!(result["supportsMdbx1"], false);
         assert_eq!(
             result["maxVaultHealthIssueKinds"],

@@ -3,7 +3,7 @@ use uuid::Uuid;
 use crate::commit_integrity::{compute_commit_integrity_tag, CommitIntegrityInput};
 use crate::connection::VaultConnection;
 use crate::error::{StorageError, StorageResult};
-use crate::migration::{CURRENT_SCHEMA_VERSION, FORMAT_V1, FORMAT_V2};
+use crate::migration::{CURRENT_SCHEMA_VERSION, FORMAT_V3};
 
 pub const INIT_KEY_EPOCH_PROFILE_ID: &str = "mdbx-init-marker-v1";
 
@@ -49,6 +49,30 @@ pub fn initialize_vault(
     conn: &VaultConnection,
     params: &VaultInitParams,
 ) -> StorageResult<VaultInitResult> {
+    initialize_vault_with_device_context(
+        conn,
+        params,
+        &mdbx_core::tiga::DeviceContext {
+            assurance: mdbx_core::tiga::DeviceAssurance::Standard,
+            ..Default::default()
+        },
+    )
+}
+
+/// Capabilities are optional platform assertions, never discovered here.
+/// Standard clients can create portable Glitter vaults without hardware binding.
+pub fn initialize_vault_with_device_context(
+    conn: &VaultConnection,
+    params: &VaultInitParams,
+    device: &mdbx_core::tiga::DeviceContext,
+) -> StorageResult<VaultInitResult> {
+    let mode: mdbx_core::tiga::TigaMode = params
+        .default_tiga_mode
+        .parse()
+        .map_err(StorageError::Validation)?;
+    if mode == mdbx_core::tiga::TigaMode::Glitter {
+        crate::unlock::UnlockService::validate_glitter_device(device)?;
+    }
     let db = conn.inner();
     let now = chrono::Utc::now().to_rfc3339();
 
@@ -72,17 +96,27 @@ pub fn initialize_vault(
             "INSERT INTO vault_meta (vault_id, format_version, created_at, updated_at,
              default_tiga_mode, active_key_epoch_id, compat_flags, critical_extensions,
              schema_version, min_reader_version, min_writer_version)
-             VALUES (?1, ?2, ?3, ?3, ?4, ?5, '', '', ?6, ?7, ?2)",
+             VALUES (?1, ?2, ?3, ?3, ?4, ?5, '', '', ?6, ?2, ?2)",
             rusqlite::params![
                 vault_id,
-                FORMAT_V2,
+                FORMAT_V3,
                 now,
                 params.default_tiga_mode,
                 key_epoch_id,
                 CURRENT_SCHEMA_VERSION,
-                FORMAT_V1,
             ],
         )?;
+
+        if mode == mdbx_core::tiga::TigaMode::Glitter {
+            db.execute(
+                "UPDATE vault_meta SET critical_extensions = ?1, tiga_policy_version = ?2",
+                rusqlite::params![
+                    serde_json::to_string(&[crate::migration::GLITTER_EXTENSION])
+                        .map_err(|e| StorageError::Validation(e.to_string()))?,
+                    mdbx_core::tiga::GLITTER_POLICY_VERSION,
+                ],
+            )?;
+        }
 
         // 2. genesis commit
         // local_seq = 0，没有 parent
@@ -221,7 +255,7 @@ mod tests {
                 .unwrap();
 
         assert_eq!(vault_id, result.vault_id);
-        assert_eq!(format_version, FORMAT_V2);
+        assert_eq!(format_version, FORMAT_V3);
         assert_eq!(tiga_mode, "power");
         assert_eq!(key_epoch_id, result.key_epoch_id);
     }

@@ -693,6 +693,115 @@ mod tests {
     }
 
     #[test]
+    fn encrypted_chunks_round_trip_then_rename_without_resending_content() {
+        use crate::integrity_root::IntegrityRootService;
+        use crate::repo::AttachmentRepo;
+        let source = TestVault::new();
+        let target = TestVault::new();
+        let conn = create(&source.path, "source-device");
+        let ctx = CommitContext::new("source-device".into());
+        let project = ProjectRepo::create(&conn, &ctx, "files", None, None).unwrap();
+        let id = AttachmentRepo::add(&conn, &ctx, &project.project_id, None, "old", None, "", 0)
+            .unwrap()
+            .attachment_id;
+        let base = PeerSyncService::current_checkpoint(&conn).unwrap();
+        drop(conn);
+        copy(&source.path, &target.path);
+        let conn = open(&source.path);
+        let mut peer = open(&target.path);
+        IntegrityRootService::enable(&peer).unwrap();
+        let bytes = vec![0x5a; 2 * 1024 * 1024];
+        AttachmentRepo::write_chunked_content(&conn, &ctx, &id, &bytes, 128 * 1024).unwrap();
+        let export = |base| {
+            PeerSyncService::export_incremental_segment(
+                &conn,
+                "source-device",
+                base,
+                None,
+                PeerSyncSegmentOptions::default(),
+            )
+            .unwrap()
+        };
+        let first = export(&base);
+        PeerSyncService::apply_incremental_segment(&mut peer, "target-device", &first, &base, None)
+            .unwrap();
+        assert_eq!(AttachmentRepo::read_content(&peer, &id).unwrap(), bytes);
+        let latest_size = || {
+            conn.inner()
+                .query_row(
+                    "SELECT length(payload) FROM sync_delta_batches ORDER BY batch_seq DESC LIMIT 1",
+                    [],
+                    |row| row.get::<_, usize>(0),
+                )
+                .unwrap()
+        };
+        let full_size = latest_size();
+        assert!(full_size < bytes.len() + 65536);
+        IntegrityRootService::enable(&conn).unwrap();
+        let base = first.manifest.result;
+        AttachmentRepo::rename(&conn, &ctx, &id, "new", None).unwrap();
+        let rename_size = latest_size();
+        eprintln!("content delta={full_size}, rename delta={rename_size}");
+        assert!(rename_size < 16384);
+        IntegrityRootService::verify(&conn).unwrap();
+        let rename = export(&base);
+        let damaged = TestVault::new();
+        copy(&target.path, &damaged.path);
+        let mut damaged_peer = open(&damaged.path);
+        damaged_peer
+            .inner()
+            .execute(
+                "DELETE FROM attachment_chunks WHERE attachment_id=?1 AND chunk_index=0",
+                [&id],
+            )
+            .unwrap();
+        let before = PeerSyncService::current_checkpoint(&damaged_peer).unwrap();
+        assert!(PeerSyncService::apply_incremental_segment(
+            &mut damaged_peer,
+            "target-device",
+            &rename,
+            &base,
+            None
+        )
+        .is_err());
+        assert_eq!(
+            PeerSyncService::current_checkpoint(&damaged_peer).unwrap(),
+            before
+        );
+        assert_eq!(
+            AttachmentRepo::get_by_id(&damaged_peer, &id)
+                .unwrap()
+                .unwrap()
+                .file_name_ct,
+            b"old"
+        );
+        PeerSyncService::apply_incremental_segment(
+            &mut peer,
+            "target-device",
+            &rename,
+            &base,
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            AttachmentRepo::get_by_id(&peer, &id)
+                .unwrap()
+                .unwrap()
+                .file_name_ct,
+            b"new"
+        );
+        assert_eq!(AttachmentRepo::read_content(&peer, &id).unwrap(), bytes);
+        assert_eq!(
+            AttachmentRepo::get_by_id(&peer, &id)
+                .unwrap()
+                .unwrap()
+                .chunk_count,
+            16
+        );
+        IntegrityRootService::verify(&peer).unwrap();
+    }
+
+    #[test]
     fn peer_sync_round_trip_is_bounded_resumable_and_idempotent() {
         let source = TestVault::new();
         let target = TestVault::new();

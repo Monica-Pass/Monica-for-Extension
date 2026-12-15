@@ -506,6 +506,21 @@ impl AttachmentRepo {
     // RENAME — 只改元数据，不触碰内容
     // -----------------------------------------------------------------------
 
+    // Only reclassify an isolated metadata write. Any previous or subsequent
+    // content mutation in the same transaction forces a full replacement.
+    fn mark_metadata_change(conn: &VaultConnection, att: &Attachment) -> StorageResult<()> {
+        if att.chunk_count > 0 && att.storage_mode != StorageMode::ExternalHashRef {
+            conn.inner().execute(
+                "UPDATE sync_delta_mutations SET entity_kind = 'attachment-metadata'
+                 WHERE entity_kind = 'attachment' AND entity_id = ?1 AND action = 'upsert'
+                 AND (SELECT count(*) FROM sync_delta_mutations
+                      WHERE entity_kind = 'attachment' AND entity_id = ?1) = 1",
+                [&att.attachment_id],
+            )?;
+        }
+        Ok(())
+    }
+
     pub fn rename(
         conn: &VaultConnection,
         ctx: &CommitContext,
@@ -562,6 +577,7 @@ impl AttachmentRepo {
                     ctx.device_id,
                 ],
             )?;
+            Self::mark_metadata_change(conn, &att)?;
             ObjectVersionRepo::record_attachment_current(conn, &commit_id, attachment_id)?;
 
             AttachmentRepo::get_by_id(conn, attachment_id)?
@@ -606,6 +622,7 @@ impl AttachmentRepo {
              WHERE attachment_id = ?1",
                 params![attachment_id, commit_id, now, ctx.device_id],
             )?;
+            Self::mark_metadata_change(conn, &att)?;
             ObjectVersionRepo::record_attachment_current(conn, &commit_id, attachment_id)?;
 
             Ok(())

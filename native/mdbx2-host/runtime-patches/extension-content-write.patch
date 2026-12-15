@@ -1,6 +1,8 @@
+diff --git a/crates/mdbx-ffi/src/write_facade.rs b/crates/mdbx-ffi/src/write_facade.rs
+index c10a1ed..af19def 100644
 --- a/crates/mdbx-ffi/src/write_facade.rs
 +++ b/crates/mdbx-ffi/src/write_facade.rs
-@@ -851,3 +851,138 @@
+@@ -872,3 +872,138 @@ impl MdbxVault {
          )
      }
  }

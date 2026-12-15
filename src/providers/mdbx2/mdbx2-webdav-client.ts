@@ -1,4 +1,4 @@
-import { createSHA256 } from "hash-wasm";
+import { createSHA256, sha256 } from "hash-wasm";
 import { bytesToBase64 } from "../../security/encoding";
 import { ProviderBodyReadNetworkError, readBoundedResponseText } from "../bounded-body";
 import {
@@ -45,7 +45,13 @@ export const DEFAULT_MDBX2_WEBDAV_LIMITS: Readonly<Mdbx2WebDavLimits> = Object.f
   downloadChunkBytes: MDBX2_MAX_BINARY_CHUNK_BYTES
 });
 
+const cooldowns = new Map<string, number>();
+
 export class Mdbx2WebDavClient {
+  // A remote client belongs to one coordinator pass. Never cache file absence,
+  // ETags or writes across passes.
+  private readonly directories = new Set<string>();
+  private cooldownKey?: Promise<string>;
   constructor(
     private readonly credentials: WebDavCredentials,
     private readonly fetcher: typeof fetch = globalThis.fetch.bind(globalThis),
@@ -90,9 +96,11 @@ export class Mdbx2WebDavClient {
     let current = "";
     for (const component of components) {
       current = current ? `${current}/${component}` : component;
+      if (this.directories.has(current)) continue;
       const existing = await this.stat(current, signal);
       if (existing) {
         if (!existing.isDirectory) throw new Error(`MDBX2 WebDAV 位置已被文件占用: ${current}`);
+        this.directories.add(current);
         continue;
       }
       const url = this.objectUrl(current);
@@ -104,6 +112,7 @@ export class Mdbx2WebDavClient {
         const raced = await this.stat(current, signal);
         if (!raced?.isDirectory) throw new Error(`MDBX2 WebDAV 目录创建发生冲突: ${current}`);
       }
+      this.directories.add(current);
     }
   }
 
@@ -207,7 +216,7 @@ export class Mdbx2WebDavClient {
         lastModified: optionalHeader(response.headers.get("last-modified"))
       };
     });
-    return await this.stat(normalized, signal) || {
+    return {
       path: normalized,
       isDirectory: false,
       sizeBytes: body.size,
@@ -271,7 +280,7 @@ export class Mdbx2WebDavClient {
     return target;
   }
 
-  private request<T>(
+  private async request<T>(
     url: string,
     init: RequestInit,
     operation: string,
@@ -280,6 +289,22 @@ export class Mdbx2WebDavClient {
   ): Promise<T> {
     const base = normalizeServerUrl(this.credentials.baseUrl);
     assertProviderBoundary(url, base);
+    const now = this.transportPolicy.now ?? Date.now;
+    const key = await (this.cooldownKey ??= sha256(JSON.stringify([new URL(base).origin, this.credentials.username]))
+      .then(hash => `monica.mdbx.dav.cooldown.${hash}`));
+    const session = globalThis.chrome?.storage?.session;
+    const saved = (await session?.get(key).catch(() => undefined))?.[key];
+    const until = Math.max(cooldowns.get(key) ?? 0, typeof saved === "number" ? saved : 0);
+    init.signal?.throwIfAborted();
+    if (until > now()) {
+      throw new ProviderTransportError("rate-limited", `${operation}（HTTP 429）。`, {
+        retryable: true, operation, attempts: 0, status: 429, retryAfterMs: until - now()
+      });
+    }
+    if (until) {
+      cooldowns.delete(key);
+      await session?.remove(key).catch(() => undefined);
+    }
     const headers = new Headers(init.headers);
     headers.set("Authorization", `Basic ${bytesToBase64(new TextEncoder().encode(`${this.credentials.username}:${this.credentials.password}`))}`);
     headers.set("Accept", "*/*");
@@ -292,9 +317,22 @@ export class Mdbx2WebDavClient {
     }, {
       ...this.transportPolicy,
       ...policyOverrides,
+      deferRateLimit: true,
+      maxRetryAfterMs: 24 * 60 * 60_000,
       operation,
       fetcher: this.fetcher
-    }, consume);
+    }, async (response, signal) => {
+      if (response.status === 429 || (response.status === 503 && response.headers.has("retry-after"))) {
+        const error = providerHttpError(operation, response);
+        const deadline = Math.max(cooldowns.get(key) ?? 0, now() + (error.retryAfterMs || 60_000));
+        cooldowns.set(key, deadline);
+        await session?.set({ [key]: deadline }).catch(() => undefined);
+        throw new ProviderTransportError(error.code, error.message, {
+          retryable: true, operation, attempts: error.attempts, status: response.status, retryAfterMs: deadline - now()
+        });
+      }
+      return consume(response, signal);
+    });
   }
 
   private limits(): Mdbx2WebDavLimits {

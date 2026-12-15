@@ -1681,7 +1681,7 @@ function conflictErrorMessage(cause: unknown): string {
         </template>
 
         <template v-if="!isExisting && form.mode === 'local'">
-          <div class="field field-wide"><span>{{ tr('MDBX 可移植备份 *') }}</span><label class="file-action provider-file-action"><m3e-icon name="folder_open" /><span>{{ vaultFile?.name || tr('选择 MDBX 或完整备份 ZIP') }}</span><input type="file" accept=".mdbx,.zip,application/octet-stream,application/zip" :aria-label="tr('MDBX 可移植备份')" @change="selectVaultFile" /></label><small>{{ tr('完整备份 ZIP 会同时恢复数据库和附件。将在独立工作副本上升级为 MDBX-2。原始文件不会被修改。') }}</small></div>
+          <div class="field field-wide"><span>{{ tr('MDBX 可移植备份 *') }}</span><label class="file-action provider-file-action"><m3e-icon name="folder_open" /><span>{{ vaultFile?.name || tr('选择 MDBX 或完整备份 ZIP') }}</span><input type="file" accept=".mdbx,.zip,application/octet-stream,application/zip" :aria-label="tr('MDBX 可移植备份')" @change="selectVaultFile" /></label><small>{{ tr('完整备份 ZIP 会同时恢复数据库和附件。将在独立工作副本上升级为 MDBX-3。原始文件不会被修改。') }}</small></div>
         </template>
 
         <template v-if="(!isExisting && form.mode === 'remote') || (isExisting && (!vaultOpen || manageTab === 'connection-settings'))">
@@ -1720,7 +1720,7 @@ function conflictErrorMessage(cause: unknown): string {
           <span><strong>{{ inspection.schemaVersion ?? '—' }}</strong><small>Schema</small></span>
           <span><strong>{{ inspection.requiresUpgrade ? tr('需要迁移') : tr('当前版本') }}</strong><small>{{ tr('打开前检查') }}</small></span>
         </div>
-        <p v-if="inspection?.requiresUpgrade" class="supporting field-wide">{{ tr('将在独立工作副本上升级为 MDBX-2。原始文件不会被修改。') }}</p>
+        <p v-if="inspection?.requiresUpgrade" class="supporting field-wide">{{ tr('将在独立工作副本上升级为 MDBX-3。原始文件不会被修改。') }}</p>
 
         <div v-if="isExisting" v-show="!vaultOpen || manageTab === 'connection-settings'" class="mdbx2-runtime-summary field-wide" :aria-label="tr('MDBX2 运行状态')">
           <span><strong>{{ runtimeStatus?.available ? tr('本机副本可用') : tr('本机副本缺失') }}</strong><small>{{ vaultOpen ? tr('当前已解锁') : tr('当前已锁定') }}</small></span>

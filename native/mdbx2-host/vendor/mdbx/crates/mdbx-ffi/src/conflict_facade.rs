@@ -108,7 +108,7 @@ impl MdbxVault {
     /// Extension adapter v1: explicit active-session disclosure, bounded before
     /// decryption, with the same Entry policy for both historical versions.
     pub fn review_entry_conflict(&self, conflict_id: String) -> Result<String, MdbxFfiError> {
-        let mut conn = self.conn.lock().map_err(|_| MdbxFfiError::LockPoisoned)?;
+        let mut conn = self.conn.lock().map_err(MdbxFfiError::from)?;
         let device = super::conservative_ffi_device_context().into_core(&self.device_id);
         let now = super::unix_now();
         let review = mdbx_storage::repo::conflict::review::compare_active(
@@ -132,7 +132,7 @@ impl MdbxVault {
             );
         }
         let decision = serde_json::from_str(&decision_json)?;
-        let mut conn = self.conn.lock().map_err(|_| MdbxFfiError::LockPoisoned)?;
+        let mut conn = self.conn.lock().map_err(MdbxFfiError::from)?;
         let device = super::conservative_ffi_device_context().into_core(&self.device_id);
         let now = super::unix_now();
         let result = mdbx_storage::repo::conflict::review::resolve_active(
@@ -146,7 +146,7 @@ impl MdbxVault {
     }
 
     pub fn list_unresolved_conflicts(&self) -> Result<Vec<MdbxConflictRecord>, MdbxFfiError> {
-        let conn = self.conn.lock().map_err(|_| MdbxFfiError::LockPoisoned)?;
+        let conn = self.conn.lock().map_err(MdbxFfiError::from)?;
         Ok(ConflictRepo::list_unresolved(&conn)?
             .iter()
             .map(conflict_record)
@@ -162,7 +162,7 @@ impl MdbxVault {
         cursor: Option<String>,
     ) -> Result<MdbxConflictSummaryPage, MdbxFfiError> {
         let object_type = parse_optional_conflict_object_type(object_type)?;
-        let conn = self.conn.lock().map_err(|_| MdbxFfiError::LockPoisoned)?;
+        let conn = self.conn.lock().map_err(MdbxFfiError::from)?;
         let page = ConflictSummaryRepo::list_unresolved_summaries(
             &conn,
             object_type.as_ref(),
@@ -177,7 +177,7 @@ impl MdbxVault {
         conflict_id: String,
         choice: MdbxConflictChoice,
     ) -> Result<MdbxConflictRecord, MdbxFfiError> {
-        let conn = self.conn.lock().map_err(|_| MdbxFfiError::LockPoisoned)?;
+        let conn = self.conn.lock().map_err(MdbxFfiError::from)?;
         let conflict = ConflictRepo::get_by_id(&conn, &conflict_id)?
             .ok_or_else(|| StorageError::NotFound(conflict_id.clone()))?;
         let ctx = CommitContext::new(self.device_id.clone());
@@ -215,7 +215,7 @@ impl MdbxVault {
         conflict_id: String,
         payload_json: String,
     ) -> Result<MdbxConflictRecord, MdbxFfiError> {
-        let conn = self.conn.lock().map_err(|_| MdbxFfiError::LockPoisoned)?;
+        let conn = self.conn.lock().map_err(MdbxFfiError::from)?;
         let resolved = ConflictRepo::resolve_entry_custom_payload(
             &conn,
             &CommitContext::new(self.device_id.clone()),
@@ -230,7 +230,7 @@ impl MdbxVault {
         conflict_id: String,
         merged: MdbxProjectConflictMerge,
     ) -> Result<MdbxConflictRecord, MdbxFfiError> {
-        let conn = self.conn.lock().map_err(|_| MdbxFfiError::LockPoisoned)?;
+        let conn = self.conn.lock().map_err(MdbxFfiError::from)?;
         let conflict = ConflictRepo::get_by_id(&conn, &conflict_id)?
             .ok_or_else(|| StorageError::NotFound(conflict_id.clone()))?;
         if conflict.object_type != ConflictObjectType::Project {
@@ -262,7 +262,7 @@ impl MdbxVault {
         conflict_id: String,
         merged: MdbxAttachmentConflictMerge,
     ) -> Result<MdbxConflictRecord, MdbxFfiError> {
-        let conn = self.conn.lock().map_err(|_| MdbxFfiError::LockPoisoned)?;
+        let conn = self.conn.lock().map_err(MdbxFfiError::from)?;
         let conflict = ConflictRepo::get_by_id(&conn, &conflict_id)?
             .ok_or_else(|| StorageError::NotFound(conflict_id.clone()))?;
         if conflict.object_type != ConflictObjectType::Attachment {
@@ -298,7 +298,7 @@ impl MdbxVault {
         payload_schema_version: u32,
         deleted: bool,
     ) -> Result<MdbxConflictRecord, MdbxFfiError> {
-        let conn = self.conn.lock().map_err(|_| MdbxFfiError::LockPoisoned)?;
+        let conn = self.conn.lock().map_err(MdbxFfiError::from)?;
         let conflict = ConflictRepo::get_by_id(&conn, &conflict_id)?
             .ok_or_else(|| StorageError::NotFound(conflict_id.clone()))?;
         let mut merged = ObjectRelationRepo::get_by_id(&conn, &conflict.object_id)?
@@ -326,7 +326,7 @@ impl MdbxVault {
         payload_schema_version: u32,
         deleted: bool,
     ) -> Result<MdbxConflictRecord, MdbxFfiError> {
-        let conn = self.conn.lock().map_err(|_| MdbxFfiError::LockPoisoned)?;
+        let conn = self.conn.lock().map_err(MdbxFfiError::from)?;
         let conflict = ConflictRepo::get_by_id(&conn, &conflict_id)?
             .ok_or_else(|| StorageError::NotFound(conflict_id.clone()))?;
         let mut merged = ObjectLabelRepo::get_by_id(&conn, &conflict.object_id)?
@@ -349,7 +349,7 @@ impl MdbxVault {
         conflict_id: String,
         deleted: bool,
     ) -> Result<MdbxConflictRecord, MdbxFfiError> {
-        let conn = self.conn.lock().map_err(|_| MdbxFfiError::LockPoisoned)?;
+        let conn = self.conn.lock().map_err(MdbxFfiError::from)?;
         let conflict = ConflictRepo::get_by_id(&conn, &conflict_id)?
             .ok_or_else(|| StorageError::NotFound(conflict_id.clone()))?;
         let mut merged = ObjectLabelAssignmentRepo::get_by_id(&conn, &conflict.object_id)?

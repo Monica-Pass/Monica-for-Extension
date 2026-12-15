@@ -25,7 +25,7 @@ Bitwarden 按 UTC 比较修订，保留服务端的亚毫秒精度。写请求�
 | 来源 | 手机修改后的接收方式 | 增量边界 |
 | --- | --- | --- |
 | Bitwarden / 标准 Vaultwarden | 官方 SignalR WebSocket + MessagePack 通知；从认证 API 读取对应 Cipher | 正常单条通知仅下载并解密该 Cipher。首次打开、重连、账户上下文变化或修订补偿仍需 `/sync` |
-| MDBX2 + WebDAV | 可见页面每 15 秒、后台约每分钟调用已有云同步协调器 | 沿用 Android 同一 Rust 引擎的不可变分段、检查点和 blob 协议。不是重复上传整个数据库 |
+| MDBX + WebDAV | 空闲时前后台约每分钟检查，另有编辑、唤醒和手动同步 | MDBX3 沿用不可变分段、检查点和 blob 路径。MDBX1 和 MDBX2 升级只改工作副本，不改远端初始库。旧读写器不能打开 MDBX-3，新旧客户端混用前需确认协议兼容性 |
 | KDBX + WebDAV | 同一检查周期，先检查远端 ETag | 未变化不下载、不重新投影。变化后传输完整 KDBX，并按原三方合并及 ETag 条件写入处理冲突；不支持网络上的逐条文件增量 |
 | Monica Android ZIP / 加密 ZIP 快照 | 检查最新快照名称与 ETag，存在新快照才下载 | 仍是整包备份。手机必须先发布新快照，插件本地修改也写入新快照；不能称为条目增量或 Android 自动恢复 |
 

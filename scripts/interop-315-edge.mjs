@@ -113,7 +113,7 @@ try {
       });
     }, hostName);
     assert.equal(nativeHello.ok, true, JSON.stringify(nativeHello));
-    assert.equal(nativeHello.result.mdbxFormatVersion, "MDBX-2");
+    assert.equal(nativeHello.result.mdbxFormatVersion, "MDBX-3");
     pass("real-native-host-hello", { capabilities: nativeHello.result });
     const uiHostStatus = await manager.evaluate(() => chrome.runtime.sendMessage({ type: "MDBX2_HOST_STATUS" }));
     assert.equal(uiHostStatus.ok, true, JSON.stringify(uiHostStatus));

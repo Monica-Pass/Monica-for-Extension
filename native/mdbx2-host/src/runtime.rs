@@ -44,8 +44,8 @@ use crate::windows_hello::WindowsHelloStore;
 
 pub const PROTOCOL_VERSION: u32 = 2;
 pub const HOST_NAME: &str = "com.monica_pass.mdbx2";
-pub const MDBX_CORE_REVISION: &str = "90005c8c608c952093a4522ffa507a562e2e39a4";
-pub const MDBX_FORMAT_VERSION: &str = "MDBX-2";
+pub const MDBX_CORE_REVISION: &str = "7a2f2eb979ab385fb61a5b2b98fcf0d8e9c6c28a";
+pub const MDBX_FORMAT_VERSION: &str = "MDBX-3";
 pub const MAX_BINARY_CHUNK_BYTES: usize = 256 * 1024;
 pub const MAX_INBOUND_FILE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 pub const MAX_ACTIVE_TRANSFERS: usize = 4;
@@ -731,7 +731,8 @@ impl HostRuntime {
         reject_unknown(params)?;
         let capabilities = mdbx_ffi::mdbx_build_capability_manifest();
         let snapshot_lifecycle_limits = mdbx_ffi::default_snapshot_lifecycle_limits();
-        if snapshot_lifecycle_limits.max_prune_candidates != MAX_SNAPSHOT_PRUNE_CANDIDATES as u32
+        if mdbx_ffi::mdbx_runtime_manifest().writable_storage_format != MDBX_FORMAT_VERSION
+            || snapshot_lifecycle_limits.max_prune_candidates != MAX_SNAPSHOT_PRUNE_CANDIDATES as u32
             || snapshot_lifecycle_limits.max_keep_latest != MAX_SNAPSHOT_PRUNE_KEEP_LATEST
         {
             return Err(RpcFailure::new(
@@ -769,7 +770,7 @@ impl HostRuntime {
             "nearbyResumeSync": 1,
             "nearbyHotspotAutoConnect": false,
             "supportsCompleteBackup": true,
-            "mdbxRuntimeProfile": "android-1.0.315-90005c8-four-overlays",
+            "mdbxRuntimeProfile": "mdbx3-7a2f2eb-extension-v1",
             "maxBinaryChunkBytes": MAX_BINARY_CHUNK_BYTES,
             "maxInboundFileBytes": MAX_INBOUND_FILE_BYTES,
             "maxActiveTransfers": MAX_ACTIVE_TRANSFERS,
@@ -1183,9 +1184,9 @@ impl HostRuntime {
             false
         };
 
-        let backup_created = if before.requires_upgrade {
+        let backup = if before.requires_upgrade {
             match self.create_pre_upgrade_backup(&vault_handle, &working_path) {
-                Ok(()) => true,
+                Ok(path) => Some(path),
                 Err(error) => {
                     if created_working_copy {
                         let _ = fs::remove_dir_all(&vault_directory);
@@ -1194,7 +1195,7 @@ impl HostRuntime {
                 }
             }
         } else {
-            false
+            None
         };
 
         let path = path_string(&working_path)?;
@@ -1222,10 +1223,15 @@ impl HostRuntime {
                 if created_working_copy {
                     let _ = fs::remove_dir_all(&vault_directory);
                 }
-                if backup_created {
-                    self.remove_pre_upgrade_backup(&vault_handle);
+                let failure = vault_unlock_failure(error);
+                if let Some(path) = &backup {
+                    // Never remove a recovery point if an existing working copy
+                    // may already have committed its upgrade before reporting an error.
+                    if is_import || failure.code == "vault-unlock-incorrect-credential" {
+                        Self::remove_pre_upgrade_backup(path);
+                    }
                 }
-                return Err(vault_unlock_failure(error));
+                return Err(failure);
             }
         };
         if is_import && source.path.file_name().and_then(|v| v.to_str()) == Some("vault.mdbx") {
@@ -1234,8 +1240,8 @@ impl HostRuntime {
             if let Err(error) = crate::local_export::verify_import_blobs(&vault) {
                 drop(vault);
                 let _ = fs::remove_dir_all(&vault_directory);
-                if backup_created {
-                    self.remove_pre_upgrade_backup(&vault_handle);
+                if let Some(path) = &backup {
+                    Self::remove_pre_upgrade_backup(path);
                 }
                 return Err(error);
             }
@@ -1246,12 +1252,12 @@ impl HostRuntime {
             if created_working_copy {
                 let _ = fs::remove_dir_all(&vault_directory);
             }
-            if backup_created {
-                self.remove_pre_upgrade_backup(&vault_handle);
+            if let Some(path) = backup.as_ref().filter(|_| is_import) {
+                Self::remove_pre_upgrade_backup(path);
             }
             return Err(RpcFailure::new(
                 "vault-invalid",
-                "Working copy did not finish migrating to MDBX-2.",
+                "Working copy did not finish migrating to MDBX-3.",
                 false,
             ));
         }
@@ -1270,8 +1276,8 @@ impl HostRuntime {
                 if created_working_copy {
                     let _ = fs::remove_dir_all(&vault_directory);
                 }
-                if backup_created {
-                    self.remove_pre_upgrade_backup(&vault_handle);
+                if let Some(path) = backup.as_ref().filter(|_| is_import) {
+                    Self::remove_pre_upgrade_backup(path);
                 }
                 return Err(error);
             }
@@ -1287,7 +1293,7 @@ impl HostRuntime {
         result_object.insert("vaultId".to_string(), json!(info.vault_id));
         result_object.insert("deviceId".to_string(), json!(info.device_id));
         result_object.insert("migrated".to_string(), json!(before.requires_upgrade));
-        result_object.insert("preUpgradeBackupCreated".to_string(), json!(backup_created));
+        result_object.insert("preUpgradeBackupCreated".to_string(), json!(backup.is_some()));
         Ok(result)
     }
 
@@ -4565,7 +4571,7 @@ impl HostRuntime {
         &self,
         vault_handle: &str,
         source: &Path,
-    ) -> Result<(), RpcFailure> {
+    ) -> Result<PathBuf, RpcFailure> {
         let directory = self.root.join("backups").join(vault_handle);
         fs::create_dir_all(&directory).map_err(|_| {
             RpcFailure::storage("Native Host could not create an MDBX2 upgrade backup directory.")
@@ -4579,13 +4585,14 @@ impl HostRuntime {
                     false,
                 )
             })?;
-        Ok(())
+        Ok(destination)
     }
 
-    fn remove_pre_upgrade_backup(&self, vault_handle: &str) {
-        // A failed attempt keeps no working copy, so its backup protects
-        // nothing: every import retry mints a fresh vault handle.
-        let _ = fs::remove_dir_all(self.root.join("backups").join(vault_handle));
+    fn remove_pre_upgrade_backup(path: &Path) {
+        let _ = fs::remove_file(path);
+        if let Some(directory) = path.parent() {
+            let _ = fs::remove_dir(directory);
+        }
     }
 
     fn persist_transfer(&self, metadata: &TransferMetadata) -> Result<(), RpcFailure> {
@@ -5728,7 +5735,7 @@ fn valid_transfer_metadata(metadata: &TransferMetadata) -> bool {
         && metadata.sha256.as_deref().is_none_or(valid_sha256)
 }
 
-const IMPORTABLE_MDBX_FORMATS: &[&str] = &["MDBX-1", "MDBX-1-DRAFT", MDBX_FORMAT_VERSION];
+const IMPORTABLE_MDBX_FORMATS: &[&str] = &["MDBX-1", "MDBX-1-DRAFT", "MDBX-2", MDBX_FORMAT_VERSION];
 
 fn inspect_migration_failure(error: mdbx_ffi::MdbxFfiError) -> RpcFailure {
     let message = error.to_string();
@@ -5767,7 +5774,13 @@ fn inspect_importable_mdbx(path: &Path) -> Result<MdbxMigrationInfo, RpcFailure>
             false,
         ));
     }
-    if info.unknown_critical_extensions {
+    // The core understands Glitter, but the extension cannot provide its device guarantees.
+    let connection = rusqlite::Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .map_err(|_| RpcFailure::storage("Cannot inspect vault protection mode."))?;
+    let glitter: bool = connection.query_row(
+        "SELECT EXISTS(SELECT 1 FROM vault_meta WHERE default_tiga_mode = 'glitter')", [], |row| row.get(0)
+    ).map_err(|_| RpcFailure::storage("Cannot inspect vault protection mode."))?;
+    if info.unknown_critical_extensions || glitter {
         return Err(RpcFailure::new(
             "mdbx-critical-extension-unsupported",
             "MDBX vault requires an unsupported critical extension.",
@@ -5782,7 +5795,7 @@ fn inspect_exact_mdbx2(path: &Path) -> Result<MdbxMigrationInfo, RpcFailure> {
     if info.format_version.as_deref() != Some(MDBX_FORMAT_VERSION) {
         return Err(RpcFailure::new(
             "mdbx-format-unsupported",
-            "Live MDBX working copies must be MDBX-2.",
+            "Live MDBX working copies must be MDBX-3.",
             false,
         ));
     }
@@ -6723,6 +6736,7 @@ fn vault_tiga_mode_label(mode: &MdbxTigaMode) -> &'static str {
         MdbxTigaMode::Sky => "sky",
         MdbxTigaMode::Multi => "multi",
         MdbxTigaMode::Power => "power",
+        MdbxTigaMode::Glitter => "glitter",
     }
 }
 
@@ -9329,7 +9343,7 @@ mod tests {
         );
         assert_eq!(inspection["formatVersion"], "MDBX-1");
         assert_eq!(inspection["requiresUpgrade"], true);
-        assert_eq!(inspection["targetFormatVersion"], "MDBX-2");
+        assert_eq!(inspection["targetFormatVersion"], "MDBX-3");
         assert_eq!(inspection["portableUnlockAvailable"], false);
         let connection = Connection::open(&path).unwrap();
         let format: String = connection
@@ -9474,7 +9488,7 @@ mod tests {
                 "credential": { "method": "password", "password": "mdbx1-golden-password" }
             }),
         );
-        assert_eq!(opened["formatVersion"], "MDBX-2");
+        assert_eq!(opened["formatVersion"], "MDBX-3");
         assert_eq!(opened["migrated"], true);
         assert_eq!(opened["preUpgradeBackupCreated"], true);
         assert_eq!(sha256_bytes(&fs::read(&original).unwrap()), before);
@@ -9508,6 +9522,26 @@ mod tests {
         assert_eq!(error.code, "vault-unlock-incorrect-credential");
         assert_eq!(fs::read_dir(root.0.join("backups")).unwrap().count(), 0);
         assert_eq!(fs::read_dir(root.0.join("vaults")).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn failed_upgrade_of_existing_working_copy_preserves_prior_backup() {
+        let (root, mut runtime) = runtime();
+        let handle = fresh_uuid();
+        let vault = root.0.join("vaults").join(&handle);
+        let backups = root.0.join("backups").join(&handle);
+        fs::create_dir_all(&vault).unwrap();
+        fs::create_dir_all(&backups).unwrap();
+        let original = include_bytes!("../vendor/mdbx/crates/mdbx-storage/test-data/mdbx1-release-1.0.mdbx");
+        fs::write(vault.join("vault.mdbx"), original).unwrap();
+        fs::write(backups.join("prior.mdbx"), original).unwrap();
+        let error = runtime.handle("vault.open", json!({
+            "source": { "kind": "vault", "handle": handle },
+            "credential": { "method": "password", "password": "incorrect" }
+        })).unwrap_err();
+        assert_eq!(error.code, "vault-unlock-incorrect-credential");
+        assert_eq!(fs::read(backups.join("prior.mdbx")).unwrap(), original.as_slice());
+        assert_eq!(fs::read_dir(backups).unwrap().count(), 1);
     }
 
     #[test]
@@ -9559,7 +9593,7 @@ mod tests {
             "vault.inspect",
             json!({ "source": { "kind": "file", "handle": file_handle } }),
         );
-        assert_eq!(inspection["formatVersion"], "MDBX-2");
+        assert_eq!(inspection["formatVersion"], "MDBX-3");
         let opened = call(
             &mut runtime,
             "vault.open",
@@ -9568,7 +9602,7 @@ mod tests {
                 "credential": { "method": "password", "password": "test-password" }
             }),
         );
-        assert_eq!(opened["formatVersion"], "MDBX-2");
+        assert_eq!(opened["formatVersion"], "MDBX-3");
         assert_eq!(opened["health"]["healthy"], true);
         let vault_handle = opened["vaultHandle"].as_str().unwrap().to_string();
         let identity = opened["vaultId"].clone();

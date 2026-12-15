@@ -54,7 +54,9 @@ impl SyncApplyRepo {
                 &body.state,
                 key_epoch_apply::MergeMode::FastForward,
                 false,
-                false,
+                state_apply::StateSource::Delta {
+                    reuse_chunks: body.allows_chunk_reuse(),
+                },
             )?;
             lifecycle_apply::apply_delta_device_heads(conn, &body.device_heads)?;
             lifecycle_apply::apply_delta_deletions(conn, &body)?;

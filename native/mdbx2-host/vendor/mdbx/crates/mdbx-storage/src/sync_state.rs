@@ -168,13 +168,17 @@ impl<'de> Deserialize<'de> for SyncStatePayload {
             tombstone_acknowledgements: take(&mut fields, "tombstone_acknowledgements", false)?,
             purge_receipts: take(&mut fields, "purge_receipts", false)?,
             branches: take(&mut fields, "branches", true)?,
-            extensions: fields.into_iter().map(|(key, raw)| {
-                mdbx_core::json::from_str(raw.get()).map(|value| (key, value)).map_err(D::Error::custom)
-            }).collect::<Result<_, _>>()?,
+            extensions: fields
+                .into_iter()
+                .map(|(key, raw)| {
+                    mdbx_core::json::from_str(raw.get())
+                        .map(|value| (key, value))
+                        .map_err(D::Error::custom)
+                })
+                .collect::<Result<_, _>>()?,
         })
     }
 }
-
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct KeyEpochState {
@@ -459,6 +463,40 @@ pub struct BranchRow {
     pub updated_at: String,
 }
 
+/// Full exports and transactional deltas share row decoders and ordering.
+/// Pending keys stay in SQLite, so even a large batch needs no parameter list.
+#[derive(Clone, Copy)]
+pub(crate) enum StateSelection {
+    All,
+    Pending,
+}
+
+impl StateSelection {
+    pub(crate) fn predicate(self, key: &'static str, kind: &'static str) -> String {
+        if matches!(self, Self::All) {
+            return String::new();
+        }
+        // Only fixed schema identifiers and trigger kinds are interpolated.
+        // A profile change also transports the owning project and vice versa.
+        let kinds = if kind == "attachment-row" {
+            "entity_kind IN ('attachment', 'attachment-metadata')".to_string()
+        } else if kind == "project" {
+            "entity_kind IN ('project', 'collection-profile')".to_string()
+        } else {
+            format!("entity_kind = '{kind}'")
+        };
+        let columns = match kind {
+            "tiga-override" | "tombstone-ack" => {
+                // Schema 14 joins these two primary-key components with U+001F.
+                "substr(entity_id, 1, instr(entity_id, char(31)) - 1),
+                 substr(entity_id, instr(entity_id, char(31)) + 1)"
+            }
+            _ => "entity_id",
+        };
+        format!("WHERE ({key}) IN (SELECT {columns} FROM sync_delta_mutations WHERE {kinds})")
+    }
+}
+
 pub fn collect_sync_state(conn: &VaultConnection) -> StorageResult<SyncStatePayload> {
     collect_sync_state_with_limits(conn, SyncStateLimits::default())
 }
@@ -470,24 +508,30 @@ pub fn collect_sync_state_with_limits(
     validate_row_limit(count_source_rows(conn)?, limits)?;
     let state = SyncStatePayload {
         format: SYNC_STATE_FORMAT.to_string(),
-        extensions: load_sync_state_extensions(conn)?,
+        extensions: load_sync_state_extensions(conn, StateSelection::All)?,
         key_epoch_state: Some(load_key_epoch_state(conn)?),
         tiga_vault_state: Some(load_tiga_vault_state(conn)?),
-        tiga_policy_overrides: Some(load_tiga_policy_override_rows(conn)?),
-        tiga_policy_exceptions: Some(load_tiga_policy_exception_rows(conn)?),
-        security_audit_events: Some(load_security_audit_event_rows(conn)?),
-        projects: load_project_rows(conn)?,
-        entries: load_entry_rows(conn)?,
-        object_relations: Some(load_object_relation_rows(conn)?),
-        object_labels: Some(load_object_label_rows(conn)?),
-        object_label_assignments: Some(load_object_label_assignment_rows(conn)?),
-        attachments: load_attachment_rows(conn)?,
-        attachment_chunks: load_attachment_chunk_rows(conn)?,
-        project_tags: Some(load_project_tag_set_rows(conn)?),
-        tombstones: Some(load_tombstone_rows(conn)?),
-        tombstone_acknowledgements: Some(load_tombstone_acknowledgement_rows(conn)?),
-        purge_receipts: Some(load_purge_receipt_rows(conn)?),
-        branches: load_branch_rows(conn)?,
+        tiga_policy_overrides: Some(load_tiga_policy_override_rows(conn, StateSelection::All)?),
+        tiga_policy_exceptions: Some(load_tiga_policy_exception_rows(conn, StateSelection::All)?),
+        security_audit_events: Some(load_security_audit_event_rows(conn, StateSelection::All)?),
+        projects: load_project_rows(conn, StateSelection::All)?,
+        entries: load_entry_rows(conn, StateSelection::All)?,
+        object_relations: Some(load_object_relation_rows(conn, StateSelection::All)?),
+        object_labels: Some(load_object_label_rows(conn, StateSelection::All)?),
+        object_label_assignments: Some(load_object_label_assignment_rows(
+            conn,
+            StateSelection::All,
+        )?),
+        attachments: load_attachment_rows(conn, StateSelection::All)?,
+        attachment_chunks: load_attachment_chunk_rows(conn, StateSelection::All)?,
+        project_tags: Some(load_project_tag_set_rows(conn, StateSelection::All)?),
+        tombstones: Some(load_tombstone_rows(conn, StateSelection::All)?),
+        tombstone_acknowledgements: Some(load_tombstone_acknowledgement_rows(
+            conn,
+            StateSelection::All,
+        )?),
+        purge_receipts: Some(load_purge_receipt_rows(conn, StateSelection::All)?),
+        branches: load_branch_rows(conn, StateSelection::All)?,
     };
     state.validate_resource_limits(limits)?;
     Ok(state)
@@ -523,11 +567,13 @@ pub(crate) fn persist_sync_state_extensions(
 
 pub(crate) fn load_sync_state_extensions(
     conn: &VaultConnection,
+    selection: StateSelection,
 ) -> StorageResult<BTreeMap<String, serde_json::Value>> {
-    let mut statement = conn.inner().prepare(
+    let predicate = selection.predicate("extension_key", "sync-extension");
+    let mut statement = conn.inner().prepare_cached(&format!(
         "SELECT extension_key, value_json
-         FROM sync_state_extensions ORDER BY extension_key ASC",
-    )?;
+         FROM sync_state_extensions {predicate} ORDER BY extension_key ASC"
+    ))?;
     let rows = statement.query_map([], |row| {
         Ok((row.get::<_, String>(0)?, row.get::<_, Vec<u8>>(1)?))
     })?;
@@ -614,12 +660,14 @@ pub(crate) fn load_tiga_vault_state(conn: &VaultConnection) -> StorageResult<Tig
 
 pub(crate) fn load_tiga_policy_override_rows(
     conn: &VaultConnection,
+    selection: StateSelection,
 ) -> StorageResult<Vec<TigaPolicyOverrideRow>> {
-    let mut stmt = conn.inner().prepare(
+    let predicate = selection.predicate("scope_type, scope_id", "tiga-override");
+    let mut stmt = conn.inner().prepare_cached(&format!(
         "SELECT scope_type, scope_id, policy_json, exception_id, updated_at,
                 updated_by_device_id, integrity_tag
-         FROM tiga_policy_overrides ORDER BY scope_type, scope_id",
-    )?;
+         FROM tiga_policy_overrides {predicate} ORDER BY scope_type, scope_id"
+    ))?;
     let rows = stmt.query_map([], |row| {
         Ok(TigaPolicyOverrideRow {
             scope_type: row.get(0)?,
@@ -636,13 +684,15 @@ pub(crate) fn load_tiga_policy_override_rows(
 
 pub(crate) fn load_tiga_policy_exception_rows(
     conn: &VaultConnection,
+    selection: StateSelection,
 ) -> StorageResult<Vec<TigaPolicyExceptionRow>> {
-    let mut stmt = conn.inner().prepare(
+    let predicate = selection.predicate("exception_id", "tiga-exception");
+    let mut stmt = conn.inner().prepare_cached(&format!(
         "SELECT exception_id, target_scope, target_id, approved_override_json, reason,
                 expires_at_unix_secs, created_at, created_by_session_id, revoked_at,
                 integrity_tag
-         FROM tiga_policy_exceptions ORDER BY created_at, exception_id",
-    )?;
+         FROM tiga_policy_exceptions {predicate} ORDER BY created_at, exception_id"
+    ))?;
     let rows = stmt.query_map([], |row| {
         Ok(TigaPolicyExceptionRow {
             exception_id: row.get(0)?,
@@ -662,14 +712,16 @@ pub(crate) fn load_tiga_policy_exception_rows(
 
 pub(crate) fn load_security_audit_event_rows(
     conn: &VaultConnection,
+    selection: StateSelection,
 ) -> StorageResult<Vec<SecurityAuditEventRow>> {
-    let mut stmt = conn.inner().prepare(
+    let predicate = selection.predicate("event_id", "security-audit");
+    let mut stmt = conn.inner().prepare_cached(&format!(
         "SELECT event_id, occurred_at, operation, outcome, scope_type, scope_id,
                 session_id, device_id, reason_codes_json, constraints_json,
                 exception_id, operation_id, commit_id, policy_version,
                 policy_fingerprint, integrity_tag
-         FROM security_audit_events ORDER BY occurred_at, event_id",
-    )?;
+         FROM security_audit_events {predicate} ORDER BY occurred_at, event_id"
+    ))?;
     let rows = stmt.query_map([], |row| {
         Ok(SecurityAuditEventRow {
             event_id: row.get(0)?,
@@ -1057,19 +1109,23 @@ impl Write for LimitedVecWriter {
     }
 }
 
-pub(crate) fn load_project_rows(conn: &VaultConnection) -> StorageResult<Vec<ProjectRow>> {
-    let mut profiles = CollectionProfileRepo::load_all_stored(conn)?
+pub(crate) fn load_project_rows(
+    conn: &VaultConnection,
+    selection: StateSelection,
+) -> StorageResult<Vec<ProjectRow>> {
+    let predicate = selection.predicate("project_id", "project");
+    let mut profiles = CollectionProfileRepo::load_stored(conn, selection)?
         .into_iter()
         .map(|profile| (profile.project_id.clone(), profile))
         .collect::<HashMap<_, _>>();
-    let mut stmt = conn.inner().prepare(
+    let mut stmt = conn.inner().prepare_cached(&format!(
         "SELECT project_id, title_ct, summary_ct, group_id, icon_ref,
                 favorite, archived, deleted, tiga_mode_override, object_clock,
                 head_commit_id, attachment_count, created_at, updated_at,
                 created_by_device_id, updated_by_device_id
-         FROM projects
-         ORDER BY updated_at ASC, project_id ASC",
-    )?;
+         FROM projects {predicate}
+         ORDER BY updated_at ASC, project_id ASC"
+    ))?;
     let rows = stmt.query_map([], |row| {
         let project_id: String = row.get(0)?;
         let collection_profile = profiles.remove(&project_id);
@@ -1101,15 +1157,19 @@ pub(crate) fn load_project_rows(conn: &VaultConnection) -> StorageResult<Vec<Pro
     Ok(out)
 }
 
-pub(crate) fn load_entry_rows(conn: &VaultConnection) -> StorageResult<Vec<EntryRow>> {
-    let mut stmt = conn.inner().prepare(
+pub(crate) fn load_entry_rows(
+    conn: &VaultConnection,
+    selection: StateSelection,
+) -> StorageResult<Vec<EntryRow>> {
+    let predicate = selection.predicate("entry_id", "entry");
+    let mut stmt = conn.inner().prepare_cached(&format!(
         "SELECT entry_id, project_id, entry_type, title_ct, payload_ct,
                 payload_schema_version, tiga_mode_override, object_clock,
                 head_commit_id, deleted, created_at, updated_at,
                 created_by_device_id, updated_by_device_id
-         FROM entries
-         ORDER BY updated_at ASC, entry_id ASC",
-    )?;
+         FROM entries {predicate}
+         ORDER BY updated_at ASC, entry_id ASC"
+    ))?;
     let rows = stmt.query_map([], |row| {
         Ok(EntryRow {
             entry_id: row.get(0)?,
@@ -1147,14 +1207,16 @@ pub(crate) fn load_entry_rows(conn: &VaultConnection) -> StorageResult<Vec<Entry
 
 pub(crate) fn load_object_relation_rows(
     conn: &VaultConnection,
+    selection: StateSelection,
 ) -> StorageResult<Vec<ObjectRelationRow>> {
-    let mut stmt = conn.inner().prepare(
+    let predicate = selection.predicate("relation_id", "object-relation");
+    let mut stmt = conn.inner().prepare_cached(&format!(
         "SELECT relation_id, source_object_id, target_object_id, relation_kind,
                 payload_ct, payload_schema_version, object_clock, head_commit_id,
                 deleted, created_at, updated_at, created_by_device_id,
                 updated_by_device_id
-         FROM object_relations ORDER BY updated_at ASC, relation_id ASC",
-    )?;
+         FROM object_relations {predicate} ORDER BY updated_at ASC, relation_id ASC"
+    ))?;
     let rows = stmt.query_map([], |row| {
         Ok(ObjectRelationRow {
             relation_id: row.get(0)?,
@@ -1175,13 +1237,17 @@ pub(crate) fn load_object_relation_rows(
     collect_rows(rows)
 }
 
-pub(crate) fn load_object_label_rows(conn: &VaultConnection) -> StorageResult<Vec<ObjectLabelRow>> {
-    let mut stmt = conn.inner().prepare(
+pub(crate) fn load_object_label_rows(
+    conn: &VaultConnection,
+    selection: StateSelection,
+) -> StorageResult<Vec<ObjectLabelRow>> {
+    let predicate = selection.predicate("label_id", "object-label");
+    let mut stmt = conn.inner().prepare_cached(&format!(
         "SELECT label_id, collection_id, name_ct, payload_ct, payload_schema_version,
                 object_clock, head_commit_id, deleted, created_at, updated_at,
                 created_by_device_id, updated_by_device_id
-         FROM object_labels ORDER BY updated_at ASC, label_id ASC",
-    )?;
+         FROM object_labels {predicate} ORDER BY updated_at ASC, label_id ASC"
+    ))?;
     let rows = stmt.query_map([], |row| {
         Ok(ObjectLabelRow {
             label_id: row.get(0)?,
@@ -1203,13 +1269,15 @@ pub(crate) fn load_object_label_rows(conn: &VaultConnection) -> StorageResult<Ve
 
 pub(crate) fn load_object_label_assignment_rows(
     conn: &VaultConnection,
+    selection: StateSelection,
 ) -> StorageResult<Vec<ObjectLabelAssignmentRow>> {
-    let mut stmt = conn.inner().prepare(
+    let predicate = selection.predicate("assignment_id", "object-label-assignment");
+    let mut stmt = conn.inner().prepare_cached(&format!(
         "SELECT assignment_id, object_id, label_id, object_clock, head_commit_id,
                 deleted, created_at, updated_at, created_by_device_id,
                 updated_by_device_id
-         FROM object_label_assignments ORDER BY updated_at ASC, assignment_id ASC",
-    )?;
+         FROM object_label_assignments {predicate} ORDER BY updated_at ASC, assignment_id ASC"
+    ))?;
     let rows = stmt.query_map([], |row| {
         Ok(ObjectLabelAssignmentRow {
             assignment_id: row.get(0)?,
@@ -1227,16 +1295,20 @@ pub(crate) fn load_object_label_assignment_rows(
     collect_rows(rows)
 }
 
-pub(crate) fn load_attachment_rows(conn: &VaultConnection) -> StorageResult<Vec<AttachmentRow>> {
-    let mut stmt = conn.inner().prepare(
+pub(crate) fn load_attachment_rows(
+    conn: &VaultConnection,
+    selection: StateSelection,
+) -> StorageResult<Vec<AttachmentRow>> {
+    let predicate = selection.predicate("attachment_id", "attachment-row");
+    let mut stmt = conn.inner().prepare_cached(&format!(
         "SELECT attachment_id, project_id, entry_id, file_name_ct,
                 media_type_ct, storage_mode, content_hash,
                 original_size, stored_size, chunk_count, head_commit_id,
                 deleted, created_at, updated_at,
                 created_by_device_id, updated_by_device_id
-         FROM attachments
-         ORDER BY updated_at ASC, attachment_id ASC",
-    )?;
+         FROM attachments {predicate}
+         ORDER BY updated_at ASC, attachment_id ASC"
+    ))?;
     let rows = stmt.query_map([], |row| {
         Ok(AttachmentRow {
             attachment_id: row.get(0)?,
@@ -1278,13 +1350,30 @@ fn read_u32(row: &rusqlite::Row<'_>, column: usize) -> rusqlite::Result<u32> {
 
 pub(crate) fn load_attachment_chunk_rows(
     conn: &VaultConnection,
+    selection: StateSelection,
 ) -> StorageResult<Vec<AttachmentChunkRow>> {
-    let mut stmt = conn.inner().prepare(
+    load_selected_chunks(conn, selection.predicate("attachment_id", "attachment"))
+}
+
+pub(crate) fn load_metadata_chunks(
+    conn: &VaultConnection,
+) -> StorageResult<Vec<AttachmentChunkRow>> {
+    load_selected_chunks(
+        conn,
+        StateSelection::Pending.predicate("attachment_id", "attachment-metadata"),
+    )
+}
+
+fn load_selected_chunks(
+    conn: &VaultConnection,
+    predicate: String,
+) -> StorageResult<Vec<AttachmentChunkRow>> {
+    let mut stmt = conn.inner().prepare_cached(&format!(
         "SELECT attachment_id, chunk_index, chunk_hash, chunk_ct,
                 external_uri_ct, stored_size, created_at
-         FROM attachment_chunks
-         ORDER BY attachment_id ASC, chunk_index ASC",
-    )?;
+         FROM attachment_chunks {predicate}
+         ORDER BY attachment_id ASC, chunk_index ASC"
+    ))?;
     let rows = stmt.query_map([], |row| {
         Ok(AttachmentChunkRow {
             attachment_id: row.get(0)?,
@@ -1306,21 +1395,23 @@ pub(crate) fn load_attachment_chunk_rows(
 
 pub(crate) fn load_project_tag_set_rows(
     conn: &VaultConnection,
+    selection: StateSelection,
 ) -> StorageResult<Vec<ProjectTagSetRow>> {
+    let predicate = selection.predicate("project_id", "project-tags");
     let mut out = BTreeMap::<String, Vec<String>>::new();
-    let mut project_stmt = conn
-        .inner()
-        .prepare("SELECT project_id FROM projects ORDER BY project_id ASC")?;
+    let mut project_stmt = conn.inner().prepare_cached(&format!(
+        "SELECT project_id FROM projects {predicate} ORDER BY project_id ASC"
+    ))?;
     let project_ids = project_stmt.query_map([], |row| row.get::<_, String>(0))?;
     for project_id in project_ids {
         out.insert(project_id?, Vec::new());
     }
 
-    let mut stmt = conn.inner().prepare(
+    let mut stmt = conn.inner().prepare_cached(&format!(
         "SELECT project_id, tag
-         FROM project_tags
-         ORDER BY project_id ASC, tag ASC",
-    )?;
+         FROM project_tags {predicate}
+         ORDER BY project_id ASC, tag ASC"
+    ))?;
     let rows = stmt.query_map([], |row| {
         Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
     })?;
@@ -1334,13 +1425,17 @@ pub(crate) fn load_project_tag_set_rows(
         .collect())
 }
 
-pub(crate) fn load_tombstone_rows(conn: &VaultConnection) -> StorageResult<Vec<TombstoneRow>> {
-    let mut stmt = conn.inner().prepare(
+pub(crate) fn load_tombstone_rows(
+    conn: &VaultConnection,
+    selection: StateSelection,
+) -> StorageResult<Vec<TombstoneRow>> {
+    let predicate = selection.predicate("tombstone_id", "tombstone");
+    let mut stmt = conn.inner().prepare_cached(&format!(
         "SELECT tombstone_id, target_object_type, target_object_id, delete_clock,
                 deleted_by_device_id, deleted_at, purge_eligible_at, delete_commit_id
-         FROM tombstones
-         ORDER BY target_object_type ASC, target_object_id ASC, tombstone_id ASC",
-    )?;
+         FROM tombstones {predicate}
+         ORDER BY target_object_type ASC, target_object_id ASC, tombstone_id ASC"
+    ))?;
     let rows = stmt.query_map([], |row| {
         Ok(TombstoneRow {
             tombstone_id: row.get(0)?,
@@ -1358,12 +1453,14 @@ pub(crate) fn load_tombstone_rows(conn: &VaultConnection) -> StorageResult<Vec<T
 
 pub(crate) fn load_tombstone_acknowledgement_rows(
     conn: &VaultConnection,
+    selection: StateSelection,
 ) -> StorageResult<Vec<TombstoneAcknowledgementRow>> {
-    let mut stmt = conn.inner().prepare(
+    let predicate = selection.predicate("tombstone_id, device_id", "tombstone-ack");
+    let mut stmt = conn.inner().prepare_cached(&format!(
         "SELECT tombstone_id, device_id, observed_commit_id, acknowledged_at
-         FROM tombstone_acknowledgements
-         ORDER BY tombstone_id ASC, device_id ASC",
-    )?;
+         FROM tombstone_acknowledgements {predicate}
+         ORDER BY tombstone_id ASC, device_id ASC"
+    ))?;
     let rows = stmt.query_map([], |row| {
         Ok(TombstoneAcknowledgementRow {
             tombstone_id: row.get(0)?,
@@ -1377,14 +1474,16 @@ pub(crate) fn load_tombstone_acknowledgement_rows(
 
 pub(crate) fn load_purge_receipt_rows(
     conn: &VaultConnection,
+    selection: StateSelection,
 ) -> StorageResult<Vec<PurgeReceiptRow>> {
-    let mut stmt = conn.inner().prepare(
+    let predicate = selection.predicate("purge_id", "purge-receipt");
+    let mut stmt = conn.inner().prepare_cached(&format!(
         "SELECT purge_id, tombstone_id, target_object_type, target_object_id,
                 delete_commit_id, purge_commit_id, delete_clock,
                 retention_eligible_at, purged_by_device_id, purged_at, integrity_tag
-         FROM purge_receipts
-         ORDER BY purged_at ASC, purge_id ASC",
-    )?;
+         FROM purge_receipts {predicate}
+         ORDER BY purged_at ASC, purge_id ASC"
+    ))?;
     let rows = stmt.query_map([], |row| {
         Ok(PurgeReceiptRow {
             purge_id: row.get(0)?,
@@ -1403,12 +1502,16 @@ pub(crate) fn load_purge_receipt_rows(
     collect_rows(rows)
 }
 
-pub(crate) fn load_branch_rows(conn: &VaultConnection) -> StorageResult<Vec<BranchRow>> {
-    let mut stmt = conn.inner().prepare(
+pub(crate) fn load_branch_rows(
+    conn: &VaultConnection,
+    selection: StateSelection,
+) -> StorageResult<Vec<BranchRow>> {
+    let predicate = selection.predicate("branch_id", "branch");
+    let mut stmt = conn.inner().prepare_cached(&format!(
         "SELECT branch_id, branch_name, head_commit_id, created_at, updated_at
-         FROM branches
-         ORDER BY branch_name ASC, branch_id ASC",
-    )?;
+         FROM branches {predicate}
+         ORDER BY branch_name ASC, branch_id ASC"
+    ))?;
     let rows = stmt.query_map([], |row| {
         Ok(BranchRow {
             branch_id: row.get(0)?,
@@ -1534,13 +1637,19 @@ mod tests {
         let (conn, _) = setup();
         let mut state = collect_sync_state(&conn).unwrap();
         let literal = mdbx_core::json::from_str(r#"{"$serde_json::private::Number":"123","nested":{"$serde_json::private::RawValue":"null"},"n":123456789012345678901234567890,"f":1.2345678901234567890123456789}"#).unwrap();
-        state.extensions.insert("com.example.future".into(), literal.clone());
+        state
+            .extensions
+            .insert("com.example.future".into(), literal.clone());
         let encoded = serialize_state_bounded(&state, SyncStateLimits::default()).unwrap();
         let decoded: SyncStatePayload = serde_json::from_slice(&encoded).unwrap();
         assert_eq!(decoded.extensions["com.example.future"], literal);
         let reencoded = serialize_state_bounded(&decoded, SyncStateLimits::default()).unwrap();
         assert_eq!(encoded, reencoded);
-        let duplicate = String::from_utf8(encoded.clone()).unwrap().replacen("{", "{\"format\":\"duplicate\",", 1);
+        let duplicate = String::from_utf8(encoded.clone()).unwrap().replacen(
+            "{",
+            "{\"format\":\"duplicate\",",
+            1,
+        );
         assert!(serde_json::from_str::<SyncStatePayload>(&duplicate).is_err());
     }
 

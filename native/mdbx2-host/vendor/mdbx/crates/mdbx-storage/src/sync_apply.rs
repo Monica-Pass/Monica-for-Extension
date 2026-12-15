@@ -1733,6 +1733,101 @@ mod tests {
     }
 
     #[test]
+    fn complete_sync_retains_receiver_deletion_proof() {
+        let (source_path, target_path, id) = create_project_divergence("retain-ack");
+        let source = VaultConnection::open(&source_path).unwrap();
+        let mut target = VaultConnection::open(&target_path).unwrap();
+        let ctx = CommitContext::new("device-b".into());
+        ProjectRepo::soft_delete(&source, &CommitContext::new("device-a".into()), &id).unwrap();
+        let bundle =
+            crate::peer_sync::PeerSyncService::export_complete_bundle(&source, "device-a").unwrap();
+        let batch = CommitBatch::new(bundle.commits, 0, true);
+        for _ in 0..2 {
+            SyncApplyRepo::apply_incremental_batch_mut(&mut target, &ctx, &batch, &[]).unwrap();
+            let state = collect_sync_state(&target).unwrap();
+            assert!(state
+                .tombstone_acknowledgements
+                .unwrap()
+                .iter()
+                .any(|a| a.device_id == ctx.device_id));
+        }
+        drop((source, target));
+        remove_vault_files(&source_path);
+        remove_vault_files(&target_path);
+    }
+
+    #[test]
+    fn complete_replay_preserves_later_deletions_and_acknowledgements() {
+        let (source_path, target_path, id) = create_project_divergence("replay-deletion");
+        let source = VaultConnection::open(&source_path).unwrap();
+        let mut target = VaultConnection::open(&target_path).unwrap();
+        let ctx = CommitContext::new("device-b".into());
+        let old =
+            crate::peer_sync::PeerSyncService::export_complete_bundle(&source, "device-a").unwrap();
+        let batch = CommitBatch::new(old.commits, 0, true);
+        SyncApplyRepo::apply_incremental_batch_mut(&mut target, &ctx, &batch, &[]).unwrap();
+        ProjectRepo::soft_delete(&target, &ctx, &id).unwrap();
+        let before = collect_sync_state(&target).unwrap();
+        assert_eq!(before.tombstones.as_ref().unwrap().len(), 1);
+        assert!(!before
+            .tombstone_acknowledgements
+            .as_ref()
+            .unwrap()
+            .is_empty());
+        SyncApplyRepo::apply_incremental_batch_mut(&mut target, &ctx, &batch, &[]).unwrap();
+        let after = collect_sync_state(&target).unwrap();
+        assert_eq!(before.tombstones, after.tombstones);
+        assert_eq!(
+            before.tombstone_acknowledgements,
+            after.tombstone_acknowledgements
+        );
+        drop((source, target));
+        remove_vault_files(&source_path);
+        remove_vault_files(&target_path);
+    }
+
+    #[cfg(feature = "derived-search-index")]
+    #[test]
+    fn concurrent_tag_edits_keep_additions_and_respect_removals() {
+        use crate::search::SearchService;
+        let (source_path, target_path, id) = create_project_divergence("merge-tags");
+        let source = VaultConnection::open(&source_path).unwrap();
+        let target = VaultConnection::open(&target_path).unwrap();
+        let a = CommitContext::new("device-a".into());
+        let b = CommitContext::new("device-b".into());
+        let export = |conn, device| {
+            let bundle =
+                crate::peer_sync::PeerSyncService::export_complete_bundle(conn, device).unwrap();
+            CommitBatch::new(bundle.commits, 0, true)
+        };
+        SearchService::add_tag_tracked(&source, &a, &id, "old").unwrap();
+        let old = export(&source, "device-a");
+        SyncApplyRepo::apply_batch(&target, &b, &old).unwrap();
+        assert_eq!(SearchService::list_tags(&target, &id).unwrap(), ["old"]);
+        SearchService::add_tag_tracked(&source, &a, &id, "remote").unwrap();
+        SearchService::set_tags_tracked(&target, &b, &id, &["local".into()]).unwrap();
+        let remote = export(&source, "device-a");
+        SyncApplyRepo::apply_batch(&target, &b, &remote).unwrap();
+        assert_eq!(
+            SearchService::list_tags(&target, &id).unwrap(),
+            ["local", "remote"]
+        );
+        SyncApplyRepo::apply_batch(&target, &b, &old).unwrap();
+        assert_eq!(
+            SearchService::list_tags(&target, &id).unwrap(),
+            ["local", "remote"]
+        );
+        SyncApplyRepo::apply_batch(&source, &a, &export(&target, "device-b")).unwrap();
+        assert_eq!(
+            SearchService::list_tags(&source, &id).unwrap(),
+            ["local", "remote"]
+        );
+        drop((source, target));
+        remove_vault_files(&source_path);
+        remove_vault_files(&target_path);
+    }
+
+    #[test]
     fn sync_delta_apply_late_payload_repairs_an_existing_commit() {
         let source_path = temp_vault_path("delta-apply-late-source");
         let target_path = temp_vault_path("delta-apply-late-target");
@@ -3404,8 +3499,9 @@ mod tests {
         project_apply::apply_projects(
             &target,
             &target_ctx,
-            &receipt.purge_commit_id,
             &stale_state.projects,
+            stale_state.project_tags.as_deref(),
+            false,
         )
         .unwrap();
         assert!(ProjectRepo::get_by_id(&target, &project_id)
@@ -4058,12 +4154,21 @@ mod tests {
 
     #[test]
     fn divergent_entry_different_payload_fields_auto_merge() {
+        check_disjoint_entry_edits(false);
+    }
+
+    #[test]
+    fn encrypted_disjoint_entry_edits_merge_with_randomized_titles() {
+        check_disjoint_entry_edits(true);
+    }
+
+    fn check_disjoint_entry_edits(encrypted: bool) {
         let source_path = temp_vault_path("field-merge-source");
         let target_path = temp_vault_path("field-merge-target");
         let entry_id;
 
         {
-            let source = VaultConnection::create(&source_path).unwrap();
+            let mut source = VaultConnection::create(&source_path).unwrap();
             initialize_vault(
                 &source,
                 &VaultInitParams {
@@ -4073,6 +4178,9 @@ mod tests {
                 },
             )
             .unwrap();
+            if encrypted {
+                UnlockService::setup_password(&mut source, "field merge test").unwrap();
+            }
             let source_ctx = CommitContext::new("device-a".to_string());
             let project = ProjectRepo::create(&source, &source_ctx, "P", None, None).unwrap();
             let entry = EntryRepo::create(
@@ -4093,8 +4201,12 @@ mod tests {
         }
         std::fs::copy(&source_path, &target_path).unwrap();
 
-        let source = VaultConnection::open(&source_path).unwrap();
-        let target = VaultConnection::open(&target_path).unwrap();
+        let mut source = VaultConnection::open(&source_path).unwrap();
+        let mut target = VaultConnection::open(&target_path).unwrap();
+        if encrypted {
+            UnlockService::unlock_with_password(&mut source, "field merge test").unwrap();
+            UnlockService::unlock_with_password(&mut target, "field merge test").unwrap();
+        }
         let source_ctx = CommitContext::new("device-a".to_string());
         let target_ctx = CommitContext::new("device-b".to_string());
 
@@ -4127,7 +4239,9 @@ mod tests {
 
         assert_eq!(result.conflict_count, 0);
         assert!(ConflictRepo::list_unresolved(&target).unwrap().is_empty());
-        let merged = entry_payload_json(&target, &entry_id);
+        let entry = EntryRepo::get_by_id(&target, &entry_id).unwrap().unwrap();
+        assert_eq!(entry.title_ct.as_deref(), Some(b"Login".as_slice()));
+        let merged: serde_json::Value = serde_json::from_slice(&entry.payload_ct).unwrap();
         assert_eq!(merged["username"], "alice-local");
         assert_eq!(merged["password"], "old");
         assert_eq!(merged["url"], "https://remote.example");
@@ -4161,12 +4275,21 @@ mod tests {
 
     #[test]
     fn divergent_entry_same_payload_field_creates_conflict() {
+        check_same_field_conflict(false);
+    }
+
+    #[test]
+    fn encrypted_same_field_edits_preserve_local_value_and_record_conflict() {
+        check_same_field_conflict(true);
+    }
+
+    fn check_same_field_conflict(encrypted: bool) {
         let source_path = temp_vault_path("field-conflict-source");
         let target_path = temp_vault_path("field-conflict-target");
         let entry_id;
 
         {
-            let source = VaultConnection::create(&source_path).unwrap();
+            let mut source = VaultConnection::create(&source_path).unwrap();
             initialize_vault(
                 &source,
                 &VaultInitParams {
@@ -4176,6 +4299,9 @@ mod tests {
                 },
             )
             .unwrap();
+            if encrypted {
+                UnlockService::setup_password(&mut source, "conflict test").unwrap();
+            }
             let source_ctx = CommitContext::new("device-a".to_string());
             let project = ProjectRepo::create(&source, &source_ctx, "P", None, None).unwrap();
             let entry = EntryRepo::create(
@@ -4196,9 +4322,13 @@ mod tests {
         }
         std::fs::copy(&source_path, &target_path).unwrap();
 
-        let source = VaultConnection::open(&source_path).unwrap();
-        let target = VaultConnection::open(&target_path).unwrap();
+        let mut source = VaultConnection::open(&source_path).unwrap();
+        let mut target = VaultConnection::open(&target_path).unwrap();
         let source_ctx = CommitContext::new("device-a".to_string());
+        if encrypted {
+            UnlockService::unlock_with_password(&mut source, "conflict test").unwrap();
+            UnlockService::unlock_with_password(&mut target, "conflict test").unwrap();
+        }
         let target_ctx = CommitContext::new("device-b".to_string());
 
         let incoming = update_entry_payload(
@@ -4292,6 +4422,48 @@ mod tests {
         drop(target);
         let _ = std::fs::remove_file(source_path);
         let _ = std::fs::remove_file(target_path);
+    }
+
+    #[test]
+    fn count_each_conflict_in_complete_and_late_payloads() {
+        for late in [false, true] {
+            let (source_path, target_path, id) = create_project_divergence("conflict-count");
+            let source = VaultConnection::open(&source_path).unwrap();
+            let target = VaultConnection::open(&target_path).unwrap();
+            let a = CommitContext::new("device-a".into());
+            let b = CommitContext::new("device-b".into());
+            let other = ProjectRepo::create(&source, &a, "other", None, None).unwrap();
+            let export = || {
+                crate::peer_sync::PeerSyncService::export_complete_bundle(&source, "device-a")
+                    .unwrap()
+                    .commits
+            };
+            SyncApplyRepo::apply_batch(&target, &b, &CommitBatch::new(export(), 0, true)).unwrap();
+            for project in [&id, &other.project_id] {
+                update_project_for_test(&source, &a, project, |p| {
+                    p.group_id = Some("remote".into())
+                });
+                update_project_for_test(&target, &b, project, |p| {
+                    p.group_id = Some("local".into())
+                });
+            }
+            if late {
+                SyncApplyRepo::apply_batch(
+                    &target,
+                    &b,
+                    &CommitBatch::new(serialized_commits_from(&source), 0, true),
+                )
+                .unwrap();
+            }
+            let result =
+                SyncApplyRepo::apply_batch(&target, &b, &CommitBatch::new(export(), 0, true))
+                    .unwrap();
+            assert_eq!(ConflictRepo::list_unresolved(&target).unwrap().len(), 2);
+            assert_eq!(result.conflict_count, 2);
+            drop((source, target));
+            remove_vault_files(&source_path);
+            remove_vault_files(&target_path);
+        }
     }
 
     #[test]

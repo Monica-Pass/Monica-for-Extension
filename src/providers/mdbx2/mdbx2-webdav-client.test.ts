@@ -1,5 +1,5 @@
 import { sha256 } from "hash-wasm";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ProviderTransportError } from "../provider-transport";
 import { Mdbx2WebDavClient, parseMdbx2MultiStatus } from "./mdbx2-webdav-client";
 
@@ -102,6 +102,33 @@ class MemoryWebDav {
 const credentials = { baseUrl: "https://vault.test/dav", username: "joyins", password: "secret" };
 
 describe("MDBX2 WebDAV object transport", () => {
+  it("defers a long Retry-After across client and worker recreation without blocking other accounts", async () => {
+    const saved: Record<string, number> = {};
+    let time = 10_000;
+    const policy = { now: () => time };
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(new Response(null, { status: 429, headers: { "Retry-After": "600" } }))
+      .mockImplementation(async () => new Response(null, { status: 404 }));
+    vi.stubGlobal("chrome", { storage: { session: {
+      get: async () => saved, set: async (values: Record<string, number>) => Object.assign(saved, values),
+      remove: async (key: string) => { delete saved[key]; }
+    } } });
+    try {
+      const account = { ...credentials, username: "throttled-test" };
+      await expect(new Mdbx2WebDavClient(account, fetcher, policy).stat("a")).rejects.toMatchObject({ code: "rate-limited", retryAfterMs: 600_000 });
+      expect(JSON.stringify(saved)).not.toContain(account.username);
+      vi.resetModules();
+      const { Mdbx2WebDavClient: Restarted } = await import("./mdbx2-webdav-client");
+      time += 45_000;
+      await expect(new Restarted(account, fetcher, policy).list("b")).rejects.toMatchObject({ retryAfterMs: 555_000 });
+      expect(fetcher).toHaveBeenCalledTimes(1);
+      await expect(new Restarted(credentials, fetcher, policy).stat("a")).resolves.toBeUndefined();
+      time += 555_000;
+      await expect(new Restarted(account, fetcher, policy).stat("a")).resolves.toBeUndefined();
+      expect(fetcher).toHaveBeenCalledTimes(3);
+      expect(saved).toEqual({});
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it("parses only same-origin objects below the configured directory", () => {
     const xml = `<?xml version="1.0"?><d:multistatus xmlns:d="DAV:">
       <d:response><d:href>/dav/vaults/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop></d:propstat></d:response>

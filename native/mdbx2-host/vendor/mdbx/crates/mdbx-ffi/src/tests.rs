@@ -123,6 +123,90 @@ fn diagnostics_summary_matches_storage_counts() {
 }
 
 #[test]
+fn grouped_history_keeps_retry_and_restore_receipts() {
+    let vault = ffi_test_vault();
+    let group = Uuid::new_v4().to_string();
+    let project_id = Uuid::new_v4().to_string();
+    let entry_id = Uuid::new_v4().to_string();
+    let save = |part, commands| {
+        vault
+            .execute_grouped_write_operation(group.clone(), part, "import".into(), commands)
+            .unwrap()
+    };
+    let commands = vec![
+        MdbxWriteCommand::CreateProject {
+            project_id: project_id.clone(),
+            title: "Private collection".into(),
+        },
+        MdbxWriteCommand::CreateEntry {
+            entry_id: entry_id.clone(),
+            project_id: project_id.clone(),
+            entry_type: "login".into(),
+            title: "Private title".into(),
+            payload_json: r#"{"password":"Private first"}"#.into(),
+        },
+    ];
+    let first = save(0, commands.clone());
+    let retry = save(0, commands);
+    assert!(retry.already_committed);
+    assert_eq!(retry.commit_id, first.commit_id);
+    let second = save(
+        1,
+        vec![MdbxWriteCommand::CreateEntry {
+            entry_id: Uuid::new_v4().to_string(),
+            project_id,
+            entry_type: "login".into(),
+            title: "Private second".into(),
+            payload_json: "{}".into(),
+        }],
+    );
+    let page = vault.list_history_groups(10, None).unwrap();
+    let item = &page.items[0];
+    assert_eq!(item.group_id, Some(group));
+    assert_eq!(item.commit_ids.len(), 2);
+    assert!(item.commit_ids.contains(&second.commit_id));
+    assert_eq!(item.object_count, 3);
+    assert!(!format!("{page:?}").contains("Private"));
+    let details = vault
+        .describe_commit(first.commit_id.clone(), conservative_ffi_device_context())
+        .unwrap();
+    assert_eq!(details.len(), 2);
+    assert!(details
+        .iter()
+        .all(|item| item.action == "create" && item.previous_commit.is_none()));
+    let head = {
+        let conn = vault.conn.lock().unwrap();
+        let mut e = EntryRepo::get_by_id(&conn, &entry_id).unwrap().unwrap();
+        e.title_ct = Some(b"Changed".to_vec());
+        EntryRepo::update(&conn, &CommitContext::new(vault.device_id.clone()), &e)
+            .unwrap()
+            .head_commit_id
+    };
+    let restore = || {
+        vault
+            .restore_entry_content(
+                entry_id.clone(),
+                first.commit_id.clone(),
+                head.clone(),
+                "restore-title".into(),
+                Some("title".into()),
+                conservative_ffi_device_context(),
+            )
+            .unwrap()
+    };
+    let restored = restore();
+    assert_eq!(restore(), restored);
+    assert_eq!(
+        vault
+            .list_object_history("entry".into(), entry_id, 10, None)
+            .unwrap()
+            .items
+            .len(),
+        3
+    );
+}
+
+#[test]
 fn managed_snapshot_and_commit_actions_round_trip_through_ffi() {
     let vault = ffi_test_vault();
     let entry_id = {
@@ -158,6 +242,32 @@ fn managed_snapshot_and_commit_actions_round_trip_through_ffi() {
     };
 
     let diff = vault.list_commit_diff(update_commit_id.clone()).unwrap();
+    let revisions = vault
+        .list_object_history("entry".into(), entry_id.clone(), 10, None)
+        .unwrap();
+    assert_eq!(revisions.items.len(), 2);
+    let detail = vault
+        .describe_commit(update_commit_id.clone(), conservative_ffi_device_context())
+        .unwrap();
+    assert_eq!(detail[0].changed_fields, ["title", "password"]);
+    assert_eq!(
+        detail[0].previous_commit.as_ref(),
+        Some(&revisions.items[1].commit_id)
+    );
+    let comparison = vault
+        .compare_entry_revisions(
+            entry_id.clone(),
+            revisions.items[1].commit_id.clone(),
+            update_commit_id.clone(),
+            conservative_ffi_device_context(),
+        )
+        .unwrap();
+    assert_eq!(comparison, detail[0].changed_fields);
+    assert!(!vault
+        .list_history_groups(10, None)
+        .unwrap()
+        .items
+        .is_empty());
     assert_eq!(diff.len(), 1);
     assert_eq!(diff[0].previous_title.as_deref(), Some("Before"));
     assert_eq!(diff[0].current_title.as_deref(), Some("After"));
@@ -259,7 +369,7 @@ fn build_capability_manifest_is_available_without_a_vault() {
 }
 
 #[test]
-fn runtime_manifest_is_available_without_a_vault_and_preserves_mdbx2_storage() {
+fn runtime_manifest_advertises_mdbx3_writes_and_legacy_inputs_without_a_vault() {
     let manifest = mdbx_runtime_manifest();
 
     assert_eq!(manifest.profile, "mdbx-runtime-manifest-v1");
@@ -267,7 +377,7 @@ fn runtime_manifest_is_available_without_a_vault_and_preserves_mdbx2_storage() {
     assert_eq!(manifest.runtime_version, "3.0.0-alpha.1");
     assert_eq!(manifest.implementation_version, env!("CARGO_PKG_VERSION"));
     assert_eq!(manifest.build_profile, "mdbx3-ffi-compatible-v1");
-    assert_eq!(manifest.storage_format, mdbx_storage::migration::FORMAT_V2);
+    assert_eq!(manifest.storage_format, mdbx_storage::migration::FORMAT_V3);
     assert_eq!(
         manifest.current_schema_version,
         mdbx_storage::schema::SCHEMA_VERSION
@@ -278,11 +388,12 @@ fn runtime_manifest_is_available_without_a_vault_and_preserves_mdbx2_storage() {
             mdbx_storage::migration::FORMAT_V1,
             mdbx_storage::migration::FORMAT_V1_DRAFT,
             mdbx_storage::migration::FORMAT_V2,
+            mdbx_storage::migration::FORMAT_V3,
         ]
     );
     assert_eq!(
         manifest.writable_storage_format,
-        mdbx_storage::migration::FORMAT_V2
+        mdbx_storage::migration::FORMAT_V3
     );
     assert_eq!(manifest.ffi_abi_profile, "mdbx-ffi-abi-v1");
     assert_eq!(manifest.ffi_namespace, "mdbx_ffi");
@@ -4003,6 +4114,194 @@ fn generic_metadata_write_operation_rolls_back_and_enforces_bounds() {
         commits_before_capability_failure
     );
     assert_eq!(ffi_test_count(&vault, "object_relations"), 0);
+}
+
+#[test]
+fn native_composite_move_keeps_identity_permissions_and_assets_in_one_commit() {
+    let vault = ffi_test_vault();
+    let source = Uuid::new_v4().to_string();
+    let target = Uuid::new_v4().to_string();
+    let entry_id = Uuid::new_v4().to_string();
+    let old_attachment = Uuid::new_v4().to_string();
+    let new_attachment = Uuid::new_v4().to_string();
+    let payload = r#"{"schema":"monica.gateway.credential.v1","provider":"gitlab","token":"synthetic-token","future":{"keep":true}}"#;
+    let content = b"independent native attachment bytes".to_vec();
+    vault
+        .execute_composite_write_operation(
+            Uuid::new_v4().to_string(),
+            "seed-native-token".to_string(),
+            vec![
+                MdbxWriteCommand::CreateProject {
+                    project_id: source.clone(),
+                    title: "Source".to_string(),
+                },
+                MdbxWriteCommand::CreateProject {
+                    project_id: target.clone(),
+                    title: "Target".to_string(),
+                },
+                MdbxWriteCommand::CreateEntry {
+                    entry_id: entry_id.clone(),
+                    project_id: source.clone(),
+                    entry_type: "api-token".to_string(),
+                    title: "Token".to_string(),
+                    payload_json: payload.to_string(),
+                },
+            ],
+            vec![MdbxAttachmentBatchCommand::Create {
+                attachment_id: old_attachment.clone(),
+                project_id: source.clone(),
+                entry_id: Some(entry_id.clone()),
+                file_name: "wallet-file".to_string(),
+                media_type: Some("application/octet-stream".to_string()),
+                content: content.clone(),
+            }],
+        )
+        .unwrap();
+    let before_entry = {
+        let conn = vault.conn.lock().unwrap();
+        let mut entry = EntryRepo::get_by_id(&conn, &entry_id).unwrap().unwrap();
+        entry.tiga_mode_override = Some(TigaMode::Multi);
+        EntryRepo::update(&conn, &CommitContext::new(vault.device_id.clone()), &entry).unwrap()
+    };
+    let generic = vec![
+        MdbxWriteCommand::MoveEntry {
+            entry_id: entry_id.clone(),
+            project_id: source.clone(),
+            target_project_id: target.clone(),
+        },
+        MdbxWriteCommand::UpdateEntry {
+            entry_id: entry_id.clone(),
+            project_id: target.clone(),
+            entry_type: "api-token".to_string(),
+            title: "Token".to_string(),
+            payload_json: payload.to_string(),
+        },
+    ];
+    let attachments = vec![
+        MdbxAttachmentBatchCommand::Create {
+            attachment_id: new_attachment.clone(),
+            project_id: target.clone(),
+            entry_id: Some(entry_id.clone()),
+            file_name: "wallet-file".to_string(),
+            media_type: Some("application/octet-stream".to_string()),
+            content: content.clone(),
+        },
+        MdbxAttachmentBatchCommand::Delete {
+            attachment_id: old_attachment.clone(),
+        },
+    ];
+    let before = ffi_test_count(&vault, "commits");
+    let operation_id = Uuid::new_v4().to_string();
+    let result = vault
+        .execute_composite_write_operation(
+            operation_id.clone(),
+            "move-token-assets".to_string(),
+            generic.clone(),
+            attachments.clone(),
+        )
+        .unwrap();
+    assert_eq!(ffi_test_count(&vault, "commits"), before + 1);
+    {
+        let conn = vault.conn.lock().unwrap();
+        let entry = EntryRepo::get_by_id(&conn, &entry_id).unwrap().unwrap();
+        assert_eq!(entry.entry_id, before_entry.entry_id);
+        assert_eq!(entry.project_id, target);
+        assert_eq!(entry.entry_type, before_entry.entry_type);
+        assert_eq!(entry.payload_ct, before_entry.payload_ct);
+        assert_eq!(entry.tiga_mode_override, before_entry.tiga_mode_override);
+        let added = AttachmentRepo::get_by_id(&conn, &new_attachment)
+            .unwrap()
+            .unwrap();
+        let removed = AttachmentRepo::get_by_id(&conn, &old_attachment)
+            .unwrap()
+            .unwrap();
+        assert_eq!(entry.head_commit_id, result.operation.commit_id);
+        assert_eq!(added.head_commit_id, result.operation.commit_id);
+        assert_eq!(removed.head_commit_id, result.operation.commit_id);
+        assert!(removed.deleted);
+        let kind: String = conn
+            .inner()
+            .query_row(
+                "SELECT commit_kind FROM commits WHERE commit_id = ?1",
+                [&result.operation.commit_id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(kind, "multi");
+    }
+    assert_eq!(
+        vault
+            .read_attachment_content(new_attachment.clone(), 4096)
+            .unwrap(),
+        content
+    );
+    let retry = vault
+        .execute_composite_write_operation(
+            operation_id,
+            "move-token-assets".to_string(),
+            generic,
+            attachments,
+        )
+        .unwrap();
+    assert!(retry.operation.already_committed);
+    assert_eq!(ffi_test_count(&vault, "commits"), before + 1);
+
+    // Trigger a real attachment failure after both generic commands and earlier
+    // attachment writes ran. Their enclosing transaction must roll everything back.
+    let failed_attachment = Uuid::new_v4().to_string();
+    let failed = vault.execute_composite_write_operation(
+        Uuid::new_v4().to_string(),
+        "failing-return-move".to_string(),
+        vec![MdbxWriteCommand::MoveEntry {
+            entry_id: entry_id.clone(),
+            project_id: target.clone(),
+            target_project_id: source.clone(),
+        }],
+        vec![
+            MdbxAttachmentBatchCommand::Create {
+                attachment_id: failed_attachment.clone(),
+                project_id: source.clone(),
+                entry_id: Some(entry_id.clone()),
+                file_name: "replacement".to_string(),
+                media_type: None,
+                content: b"new bytes".to_vec(),
+            },
+            MdbxAttachmentBatchCommand::Delete {
+                attachment_id: new_attachment.clone(),
+            },
+            MdbxAttachmentBatchCommand::Create {
+                attachment_id: Uuid::new_v4().to_string(),
+                project_id: source.clone(),
+                entry_id: Some("missing-parent".to_string()),
+                file_name: "failure".to_string(),
+                media_type: None,
+                content: vec![1],
+            },
+        ],
+    );
+    assert!(failed.unwrap_err().to_string().contains("missing-parent"));
+    assert_eq!(ffi_test_count(&vault, "commits"), before + 1);
+    {
+        let conn = vault.conn.lock().unwrap();
+        let entry = EntryRepo::get_by_id(&conn, &entry_id).unwrap().unwrap();
+        assert_eq!(entry.project_id, target);
+        assert_eq!(entry.payload_ct, before_entry.payload_ct);
+        assert_eq!(entry.tiga_mode_override, before_entry.tiga_mode_override);
+        assert_eq!(entry.head_commit_id, result.operation.commit_id);
+        assert!(AttachmentRepo::get_by_id(&conn, &failed_attachment)
+            .unwrap()
+            .is_none());
+        assert!(
+            !AttachmentRepo::get_by_id(&conn, &new_attachment)
+                .unwrap()
+                .unwrap()
+                .deleted
+        );
+    }
+    assert_eq!(
+        vault.read_attachment_content(new_attachment, 4096).unwrap(),
+        content
+    );
 }
 
 #[test]

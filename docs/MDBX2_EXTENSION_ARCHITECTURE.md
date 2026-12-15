@@ -2,13 +2,13 @@
 
 ## Status
 
-Current implementation reference, updated 2026-11-29. The current development changes remain unpublished; see the verification report for tested boundaries.
+Current implementation reference, updated 2026-12-15. The current development changes remain unpublished.
 
-The pinned core is `Monica-Pass/Mdbx` revision `90005c8c608c952093a4522ffa507a562e2e39a4`. `native/mdbx2-host/ENGINE-PROVENANCE.json` records the exact Android-derived overlays and extension-only overlays. This work does not modify the Android or KMP repositories or adopt SDK 4.0.
+The pinned core is `Monica-Pass/Mdbx` revision `7a2f2eb979ab385fb61a5b2b98fcf0d8e9c6c28a`. `native/mdbx2-host/ENGINE-PROVENANCE.json` records the upstream files and ten extension overlays. The provider kind, Native Messaging name and protocol 2 remain stable; these are independent of the file format.
 
 ## Product boundary
 
-The native engine accepts MDBX2. The separate extension import flow can read supported legacy MDBX1 files; it does not silently open them as MDBX2 or invoke automatic native migration.
+The engine only writes MDBX-3. Inspection accepts MDBX-1, MDBX-1-DRAFT, MDBX-2 and MDBX-3. Before upgrading, back up the working copy, then open it with the original credentials. A failed import must never alter the user file or remove a prior recovery point. An existing helper must match the new core pin. Glitter is not available in the extension.
 
 New vaults default to the bundled Rust/Emscripten browser engine. Existing native vaults keep their Native Messaging backend, handle, identity and sync checkpoints. The browser worker persists changed blocks and catalog together in a strict IndexedDB transaction and waits for `oncomplete` before replying. A failed persistence owner cannot keep using its uncommitted memory. The optional native helper remains necessary for Nearby LAN transport and supported OS integrations. Ordinary browser MDBX use does not require installing it.
 
@@ -52,7 +52,7 @@ The remote object tree exactly matches current Monica Android `MdbxRemoteSyncPat
 
 The Host owns every MDBX2 invariant:
 
-- format inspection and MDBX2-only acceptance;
+- read-only format inspection, direct migration and MDBX-3-only writes;
 - vault creation, open, unlock and lock;
 - stable device identity;
 - bounded Collection, Object, attachment, conflict, history and snapshot summaries;
@@ -135,6 +135,8 @@ Monica Extension/MDBX2/
 User-controlled titles, domains and account names never appear in file names. Object-operation receipts contain random IDs, bounded hashes, changed indexes and Commit IDs. Conflict receipts contain only opaque IDs, Object type, the selected winner and timestamps. Neither receipt format stores decrypted titles or Object payloads. Local sync state also contains no decrypted payload. Windows ACLs and user scope provide the outer filesystem boundary; MDBX2 remains encrypted at rest.
 
 ## WebDAV rules
+
+An idle pass verifies the bootstrap and lists streams, skipping this device before descent. Other devices still require generation and segment listings. Local reconciliation triggers a second pass only for a write or pending local changes. Uploads retain create-only checks and verify identical content on collisions. HTTP 429 and 503 with Retry-After defer to the scheduler instead of retrying inside the request. An origin/account hash keys a session deadline (one minute by default, up to a day); it also gates manual attempts after a service-worker restart.
 
 - HTTPS is mandatory except loopback development servers.
 - Redirects are rejected.

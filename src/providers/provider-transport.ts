@@ -49,6 +49,7 @@ export interface ResilientFetchOptions {
   baseDelayMs?: number;
   maxDelayMs?: number;
   maxRetryAfterMs?: number;
+  deferRateLimit?: boolean;
   jitterRatio?: number;
   random?: () => number;
   now?: () => number;
@@ -97,7 +98,8 @@ export async function resilientFetch<T>(
       const response = managed.response;
       body = managed.body;
       const durationMs = Math.max(0, now() - startedAt);
-      if (TRANSIENT_STATUSES.has(response.status) && idempotent && attempt < maxAttempts) {
+      const deferred = options.deferRateLimit && (response.status === 429 || (response.status === 503 && response.headers.has("retry-after")));
+      if (!deferred && TRANSIENT_STATUSES.has(response.status) && idempotent && attempt < maxAttempts) {
         const retryAfterMs = parseRetryAfter(response.headers.get("retry-after"), now(), options.maxRetryAfterMs ?? 30_000);
         const retryDelayMs = retryAfterMs ?? backoffDelay(attempt, options);
         options.onEvent?.({ operation: options.operation, attempt, outcome: "retry", status: response.status, code: response.status === 429 ? "rate-limited" : "server", retryDelayMs, durationMs });
@@ -107,7 +109,7 @@ export async function resilientFetch<T>(
       }
       RESPONSE_METADATA.set(response, {
         attempts: attempt,
-        retryAfterMs: response.status === 429 ? parseRetryAfter(response.headers.get("retry-after"), now(), options.maxRetryAfterMs ?? 30_000) : undefined
+        retryAfterMs: response.status === 429 || deferred ? parseRetryAfter(response.headers.get("retry-after"), now(), options.maxRetryAfterMs ?? 30_000) : undefined
       });
       const result = await consume(response, attemptControl.signal);
       // A consumer that only needs headers must not leave a response stream

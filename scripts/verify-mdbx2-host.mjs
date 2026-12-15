@@ -5,7 +5,7 @@ import { hostRust } from "./mdbx2-host-build.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const hostRoot = resolve(root, "native", "mdbx2-host");
-const coreRevision = "90005c8c608c952093a4522ffa507a562e2e39a4";
+const coreRevision = "7a2f2eb979ab385fb61a5b2b98fcf0d8e9c6c28a";
 
 const [manifest, lockfile, toolchain, hostManifest, installer, uninstaller, runtime, windowsHello, contract] = await Promise.all([
   readFile(resolve(hostRoot, "Cargo.toml"), "utf8"),
@@ -19,11 +19,13 @@ const [manifest, lockfile, toolchain, hostManifest, installer, uninstaller, runt
   readFile(resolve(root, "src", "providers", "mdbx2", "native-contract.ts"), "utf8")
 ]);
 
-if (!manifest.includes('mdbx-ffi = { path = "vendor/mdbx/crates/mdbx-ffi" }') || !manifest.includes('mdbx-core = { path = "vendor/mdbx/crates/mdbx-core" }')) throw new Error("MDBX2 Host must use the verified Android runtime source.");
+if (!manifest.includes('mdbx-ffi = { path = "vendor/mdbx/crates/mdbx-ffi" }') || !manifest.includes('mdbx-core = { path = "vendor/mdbx/crates/mdbx-core" }')) throw new Error("MDBX2 Host must use the verified MDBX3 runtime source.");
 if (!manifest.includes('uniffi = "=0.31.1"')) throw new Error("MDBX2 Host UniFFI version is not pinned to the Android release version.");
 if (lockfile.includes('git+https://github.com/Monica-Pass/Mdbx')) throw new Error("MDBX2 Host Cargo.lock still resolves an unpatched Git dependency.");
 const provenance = JSON.parse(await readFile(resolve(hostRoot, "ENGINE-PROVENANCE.json"), "utf8"));
-if (provenance.source.commit !== coreRevision || provenance.source.additional_overlays.length !== 3) throw new Error("MDBX2 Host runtime provenance does not match Android 1.0.315.");
+if (provenance.source.commit !== coreRevision || provenance.source.tree !== "90465e7c6161bece6aa0710296cda781a1fce0eb"
+  || provenance.runtime.writable_storage_format !== "MDBX-3" || provenance.extension_overlays.length !== 10
+  || Object.keys(provenance.files).length !== 193) throw new Error("MDBX3 Host runtime provenance mismatch.");
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const normalize = (path, bytes) => /\.(rs|toml|lock|md|json)$/.test(path) || path === "LICENSE" ? Buffer.from(bytes.toString("utf8").replace(/\r\n/g, "\n")) : bytes;
 const lanProvenance = JSON.parse(await readFile(resolve(hostRoot, "LAN-PROVENANCE.json"), "utf8"));
@@ -67,13 +69,11 @@ for (const [path, expected] of Object.entries(provenance.files)) {
   const actual = sha256(normalize(path, await readFile(resolve(hostRoot, "vendor", "mdbx", path))));
   if (actual !== (extensionHashes[path] || expected)) throw new Error(`MDBX2 vendored source changed: ${path}.`);
 }
-for (const overlay of [provenance.source.local_overlay, ...provenance.source.additional_overlays]) {
-  const file = overlay.patch.split("/").at(-1);
-  if (sha256(await readFile(resolve(hostRoot, "runtime-patches", file))) !== overlay.patch_sha256) throw new Error(`MDBX2 Android overlay hash differs: ${file}.`);
-}
-const finalHashes = {...provenance.source.local_overlay.files, ...provenance.source.additional_overlays[0].files, ...provenance.source.final_overlay_files};
-for (const [path, hash] of Object.entries(finalHashes)) {
-  if (provenance.files[path] !== hash) throw new Error(`MDBX2 source differs from Android final runtime: ${path}.`);
+const vendor = resolve(hostRoot, "vendor", "mdbx");
+for (const entry of await readdir(vendor, { recursive: true, withFileTypes: true })) {
+  if (entry.isDirectory()) continue;
+  const path = resolve(entry.parentPath, entry.name).slice(vendor.length + 1).replaceAll("\\", "/");
+  if (!entry.isFile() || (path !== ".gitignore" && !Object.hasOwn(provenance.files, path))) throw new Error(`Unexpected MDBX3 source: ${path}.`);
 }
 if (!runtime.includes(`MDBX_CORE_REVISION: &str = "${coreRevision}"`) || !contract.includes(`MDBX2_CORE_REVISION = "${coreRevision}"`)) throw new Error("MDBX2 runtime and extension revision gates differ.");
 for (const capability of ["supportsNativeObjectIdentity", "supportsObjectRevisionPreconditions", "supportsLosslessJson", "supportsAtomicObjectAttachmentMove", "supportsVaultWriteRevision", "supportsObjectRestore"]) {
@@ -153,4 +153,4 @@ for (const required of ["MDBX2_MAX_ATTACHMENT_BYTES", "MDBX2_MAX_ATTACHMENT_MEMO
   if (!contract.includes(required)) throw new Error(`MDBX2 extension attachment contract is missing ${required}.`);
 }
 
-console.log(`Verified MDBX2 Host pin ${coreRevision} with all four Android overlays, ${(provenance.extension_overlays || []).length} explicit extension overlays and ${Object.keys(provenance.files).length} vendored files, Rust ${hostRust}, UniFFI 0.31.1, lossless JSON/native identity/revision boundaries, exact-origin installer, Windows Hello, Collection, diagnostics, Tiga, history, snapshot, conflict and attachment boundaries.`);
+console.log(`Verified MDBX2 Host pin ${coreRevision} with ${(provenance.extension_overlays || []).length} explicit extension overlays and ${Object.keys(provenance.files).length} vendored files, Rust ${hostRust}, UniFFI 0.31.1, lossless JSON/native identity/revision boundaries, exact-origin installer, Windows Hello, Collection, diagnostics, Tiga, history, snapshot, conflict and attachment boundaries.`);

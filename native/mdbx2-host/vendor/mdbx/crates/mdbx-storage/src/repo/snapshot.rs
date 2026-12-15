@@ -1984,7 +1984,7 @@ mod tests {
 
         // 验证 payload 可反序列化
         let payload: SnapshotPayload = serde_json::from_slice(&snap.snapshot_ct).unwrap();
-        assert_eq!(payload.format_version, crate::migration::FORMAT_V2);
+        assert_eq!(payload.format_version, crate::migration::FORMAT_V3);
         assert!(payload.projects.is_empty());
         assert!(payload.entries.is_empty());
         assert!(payload.attachments.is_empty());

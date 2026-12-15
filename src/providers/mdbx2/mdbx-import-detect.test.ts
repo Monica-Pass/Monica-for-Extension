@@ -63,7 +63,7 @@ describe("sniffMdbxImportFile", () => {
       formatVersion: "MDBX-1",
       requiresUpgrade: true,
       unknownCriticalExtensions: false,
-      targetFormatVersion: "MDBX-2",
+      targetFormatVersion: "MDBX-3",
       targetSchemaVersion: 17,
       unlockMethods: [],
       portableUnlockAvailable: false
@@ -77,10 +77,10 @@ describe("sniffMdbxImportFile", () => {
     expect(mergeMdbxImportInspection(zip, {
       source: { kind: "file", handle: "11111111-1111-4111-8111-111111111111" },
       initialized: true,
-      formatVersion: "MDBX-2",
+      formatVersion: "MDBX-3",
       requiresUpgrade: false,
       unknownCriticalExtensions: false,
-      targetFormatVersion: "MDBX-2",
+      targetFormatVersion: "MDBX-3",
       targetSchemaVersion: 17,
       unlockMethods: ["password"],
       portableUnlockAvailable: true
@@ -91,7 +91,7 @@ describe("sniffMdbxImportFile", () => {
       formatVersion: "MDBX-1",
       requiresUpgrade: true,
       unknownCriticalExtensions: false,
-      targetFormatVersion: "MDBX-2",
+      targetFormatVersion: "MDBX-3",
       targetSchemaVersion: 17,
       unlockMethods: ["pin"],
       portableUnlockAvailable: true

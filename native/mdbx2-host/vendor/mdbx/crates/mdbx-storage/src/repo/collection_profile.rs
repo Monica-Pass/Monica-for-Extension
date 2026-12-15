@@ -98,7 +98,7 @@ impl CollectionProfileRepo {
     }
 
     pub fn list_all(conn: &VaultConnection) -> StorageResult<Vec<CollectionProfile>> {
-        Self::load_all_stored(conn)?
+        Self::load_stored(conn, crate::sync_state::StateSelection::All)?
             .iter()
             .map(|row| Self::profile_from_stored_row(conn, row))
             .collect()
@@ -214,16 +214,18 @@ impl CollectionProfileRepo {
             .map_err(StorageError::Database)
     }
 
-    pub(crate) fn load_all_stored(
+    pub(crate) fn load_stored(
         conn: &VaultConnection,
+        selection: crate::sync_state::StateSelection,
     ) -> StorageResult<Vec<CollectionProfileRow>> {
-        let mut stmt = conn.inner().prepare(
+        let predicate = selection.predicate("project_id", "project");
+        let mut stmt = conn.inner().prepare_cached(&format!(
             "SELECT project_id, collection_type_id, payload_ct,
                     payload_schema_version, allowed_object_type_ids_json,
                     required_capability_ids_json, created_at, updated_at,
                     created_by_device_id, updated_by_device_id
-             FROM collection_profiles ORDER BY project_id",
-        )?;
+             FROM collection_profiles {predicate} ORDER BY project_id"
+        ))?;
         let rows = stmt.query_map([], stored_row_from_sql)?;
         let mut profiles = Vec::new();
         for row in rows {

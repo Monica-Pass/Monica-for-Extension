@@ -1688,7 +1688,7 @@ function vaultDiagnosticsReport(input: unknown): Mdbx2VaultDiagnosticsReport {
 }
 
 function vaultDiagnosticsReportValue(value: Record<string, unknown>): Mdbx2VaultDiagnosticsReport {
-  if (value.formatVersion !== MDBX2_FORMAT_VERSION) throw incompatibleResult("Native Host 返回了非 MDBX2 诊断数据。");
+  if (value.formatVersion !== MDBX2_FORMAT_VERSION) throw incompatibleResult("Native Host 返回了非 MDBX3 诊断数据。");
   const checkedAtUnixSeconds = safeInteger(value.checkedAtUnixSeconds, "诊断检查时间");
   if (checkedAtUnixSeconds > MAX_JAVASCRIPT_DATE_UNIX_SECONDS) {
     throw incompatibleResult("Native Host MDBX2 诊断检查时间无效。");

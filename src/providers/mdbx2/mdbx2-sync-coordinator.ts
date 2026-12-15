@@ -53,6 +53,7 @@ export type Mdbx2CloudSyncInput = (Mdbx2WebDavSyncConfig | Mdbx2OneDriveSyncConf
 export type Mdbx2CloudSyncDraft = (Omit<Mdbx2WebDavSyncConfig, "syncStateHandle"> | Omit<Mdbx2OneDriveSyncConfig, "syncStateHandle">) & { vaultHandle: string; syncStateHandle?: string };
 
 export interface Mdbx2CloudSyncReport {
+  pendingLocalChanges?: boolean;
   uploadedSegments: number;
   downloadedSegments: number;
   uploadedBlobs: number;
@@ -111,7 +112,7 @@ export class Mdbx2SyncCoordinator {
     const remotePath = normalizeMdbx2RemotePath(input.remotePath);
     const remoteBinding = await mdbx2RemoteBinding(input, remotePath);
     const remote = this.remote(input);
-    await remote.testConnection(signal);
+    if (input.transport === "onedrive") await remote.testConnection(signal);
     if (input.syncStateHandle) {
       const status = await this.runtime.syncStateStatus(input.vaultHandle, input.syncStateHandle, remoteBinding);
       // The durable commit can outlive its response or the manager page. Reuse
@@ -135,7 +136,7 @@ export class Mdbx2SyncCoordinator {
     signal?.throwIfAborted();
     const remotePath = normalizeMdbx2RemotePath(input.remotePath);
     const remote = this.remote(input);
-    await remote.testConnection(signal);
+    if (input.transport === "onedrive") await remote.testConnection(signal);
     const bootstrap = await requireRemoteFile(remote, remotePath, MDBX2_MAX_INBOUND_FILE_BYTES, signal);
     return this.downloadToHost(remote, bootstrap, "vault-bootstrap", signal);
   }
@@ -177,6 +178,7 @@ export class Mdbx2SyncCoordinator {
     await this.receiveRemote(context, report, signal);
     const status = await this.runtime.syncStateStatus(input.vaultHandle, input.syncStateHandle, context.remoteBinding);
     report.blockedStreams = status.blockedStreamCount;
+    report.pendingLocalChanges = status.hasLocalChanges || status.pendingSegment;
     return report;
   }
 
@@ -185,7 +187,7 @@ export class Mdbx2SyncCoordinator {
     const remotePath = normalizeMdbx2RemotePath(input.remotePath);
     const remoteBinding = await mdbx2RemoteBinding(input, remotePath);
     const remote = this.remote(input);
-    await remote.testConnection(signal);
+    if (input.transport === "onedrive") await remote.testConnection(signal);
     const status = await this.runtime.syncStateStatus(input.vaultHandle, input.syncStateHandle, remoteBinding);
     if (!status.initialized) throw new Error("MDBX2 云同步尚未注册可移植 bootstrap。");
     const bootstrap = await remote.stat(remotePath, signal);
@@ -286,8 +288,7 @@ export class Mdbx2SyncCoordinator {
   }
 
   private async receiveRemote(context: PreparedContext, report: Mdbx2CloudSyncReport, signal?: AbortSignal, resumePendingOnly = false): Promise<void> {
-    const descriptors = (await listRemoteSegments(context.remote, context.remotePath, signal))
-      .filter((descriptor) => descriptor.deviceId !== context.status.deviceId);
+    const descriptors = await listRemoteSegments(context, signal);
     let streams = new Map((await this.runtime.listSyncStreams(
       context.input.vaultHandle,
       context.input.syncStateHandle,
@@ -555,18 +556,20 @@ async function requireRemoteFile(
   return target as Required<Pick<Mdbx2RemoteObject, "path" | "sizeBytes">> & Mdbx2RemoteObject;
 }
 
-async function listRemoteSegments(remote: Mdbx2RemoteClient, remotePath: string, signal?: AbortSignal): Promise<Mdbx2RemoteSegmentDescriptor[]> {
+async function listRemoteSegments({ remote, remotePath, input, status }: PreparedContext, signal?: AbortSignal): Promise<Mdbx2RemoteSegmentDescriptor[]> {
   const streamsRoot = mdbx2StreamsRoot(remotePath);
-  if (!(await remote.stat(streamsRoot, signal))?.isDirectory) return [];
+  // WebDAV list already treats a missing collection as empty. Graph requires a separate check.
+  const graph = input.transport === "onedrive";
+  if (graph && !(await remote.stat(streamsRoot, signal))?.isDirectory) return [];
   const descriptors: Mdbx2RemoteSegmentDescriptor[] = [];
   for (const device of await remote.list(streamsRoot, signal)) {
     if (!device.isDirectory) continue;
-    normalizeMdbx2RemoteComponent(device.path.slice(`${streamsRoot}/`.length));
+    if (normalizeMdbx2RemoteComponent(device.path.slice(`${streamsRoot}/`.length)) === status.deviceId) continue;
     for (const generation of await remote.list(device.path, signal)) {
       if (!generation.isDirectory) continue;
       normalizeMdbx2RemoteComponent(generation.path.slice(`${device.path}/`.length));
       const segmentsPath = `${generation.path}/segments`;
-      if (!(await remote.stat(segmentsPath, signal))?.isDirectory) continue;
+      if (graph && !(await remote.stat(segmentsPath, signal))?.isDirectory) continue;
       for (const segment of await remote.list(segmentsPath, signal)) {
         if (segment.isDirectory) continue;
         const descriptor = parseMdbx2RemoteSegmentPath(remotePath, segment.path);

@@ -1,5 +1,5 @@
 diff --git a/crates/mdbx-ffi/src/write_facade.rs b/crates/mdbx-ffi/src/write_facade.rs
-index e571e57..3b9b2b5 100644
+index 72caac0..c10a1ed 100644
 --- a/crates/mdbx-ffi/src/write_facade.rs
 +++ b/crates/mdbx-ffi/src/write_facade.rs
 @@ -200,6 +200,7 @@ pub(crate) fn validate_uuid(value: &str, field: &str) -> Result<(), MdbxFfiError
@@ -21,7 +21,7 @@ index e571e57..3b9b2b5 100644
      OperationExecution, WriteCommand as StorageWriteCommand,
      WriteOperationLimits as InternalWriteOperationLimits, WriteOperationRequest,
  };
-@@ -589,8 +590,111 @@ fn write_operation_result(
+@@ -597,8 +598,111 @@ fn write_operation_result(
      }
  }
  
@@ -130,6 +130,6 @@ index e571e57..3b9b2b5 100644
 +        ))
 +    }
 +
-     pub fn execute_write_operation(
+     /// Reuse the group UUID for all parts of one operation and the part number on retry.
+     pub fn execute_grouped_write_operation(
          &self,
-         operation_id: String,

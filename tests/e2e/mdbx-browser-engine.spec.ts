@@ -65,6 +65,7 @@ test('production browser MDBX engine durably commits blocks, keys and attachment
     const expected = { id: seed.credential_id, hash: sha(Buffer.from(seed.private_key_alias, 'base64')), publicKey: seed.public_key };
     for (const [index, mode] of ['sky', 'multi', 'power'].entries()) {
       const opened = await rpc(page, 'vault.create', { password: PASSWORD, mode });
+      expect(opened.formatVersion).toBe("MDBX-3");
       const vaultHandle = opened.vaultHandle; expect(typeof vaultHandle).toBe('string');
       const written = await rpc(page, 'object.upsert', { vaultHandle, operationId: randomUUID(), logicalObjectId: `password:${mode}`, collectionId: null, objectTypeId: 'login', title: `Synthetic ${mode}`, payloadJson: JSON.stringify({ monica_entry_id: `password:${mode}`, password_plain: SECRET, large: 'fixture'.repeat(8000), exact: { '$serde_json::private::Number': 'literal marker' } }).replace('"exact":', '"precise":9007199254740993,"negativeZero":-0,"decimal":1.00000000000000001,"exact":') });
       const counter = index === 1 ? 19 : 0;
@@ -203,6 +204,7 @@ test('production browser MDBX engine durably commits blocks, keys and attachment
     await rpc(page, 'vault.export.release', { fileHandle: backup.fileHandle });
     evidence.completeBackup = { bytes: backup.sizeBytes, blobs: backup.blobCount, sha256: backup.sha256 };
     const archive = unzipSync(Buffer.concat(output)), nativeDir = path.join(run, 'native-readback'); await mkdir(nativeDir);
+    expect(Buffer.from(archive['vault.mdbx']).includes(Buffer.from('MDBX-3'))).toBe(true);
     for (const [name, bytes] of Object.entries(archive)) {
       expect(name === 'vault.mdbx' || /^vault\.mdbx\.blobs\/[a-f0-9]{2}\/[a-f0-9]{2}\/[a-f0-9]{64}$/.test(name)).toBe(true);
       const destination = path.join(nativeDir, name); await mkdir(path.dirname(destination), { recursive: true }); await writeFile(destination, bytes);

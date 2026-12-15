@@ -245,7 +245,7 @@ impl SnapshotLifecycleRepo {
                 CASE WHEN length(CAST(s.base_commit_id AS BLOB)) <= ?1 THEN s.base_commit_id END,
                 length(CAST(s.snapshot_hash AS BLOB)),
                 CASE WHEN length(CAST(s.snapshot_hash AS BLOB)) <= ?1 THEN s.snapshot_hash END,
-                length(CAST(s.snapshot_ct AS BLOB)),
+                octet_length(s.snapshot_ct),
                 length(CAST(s.created_at AS BLOB)),
                 CASE WHEN length(CAST(s.created_at AS BLOB)) <= ?1 THEN s.created_at END,
                 length(CAST(s.created_by_device_id AS BLOB)),

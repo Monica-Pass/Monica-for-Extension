@@ -14,7 +14,8 @@ use crate::sync_state::{
     load_object_relation_rows, load_project_rows, load_project_tag_set_rows,
     load_purge_receipt_rows, load_security_audit_event_rows, load_sync_state_extensions,
     load_tiga_policy_exception_rows, load_tiga_policy_override_rows, load_tiga_vault_state,
-    load_tombstone_acknowledgement_rows, load_tombstone_rows, SyncStatePayload, SYNC_STATE_FORMAT,
+    load_tombstone_acknowledgement_rows, load_tombstone_rows, StateSelection, SyncStatePayload,
+    SYNC_STATE_FORMAT,
 };
 use crate::tiga_policy::{optional_integrity_tag, verify_optional_integrity_tag};
 
@@ -27,6 +28,10 @@ pub const HARD_MAX_SYNC_DELTA_PAYLOAD_BYTES: usize = 96 * 1024 * 1024;
 pub const HARD_MAX_SYNC_DELTA_ROWS: usize = 250_000;
 pub const HARD_MAX_SYNC_DELTA_COMMITS: usize = 4_096;
 const MAX_SYNC_DELTA_ID_BYTES: usize = 256;
+const BINARY_BODY: &[u8] = b"MDBX-DB2\0";
+const BINARY_ENVELOPE: &[u8] = b"MDBX-DE2\0";
+const BINARY_FORMAT: &str = "mdbx-storage-sync-delta-v2";
+const BINARY_BODY_FORMAT: &str = "mdbx-storage-sync-delta-body-v2";
 const SYNC_DELTA_BODY_FORMAT: &str = "mdbx-storage-sync-delta-body-v1";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -171,7 +176,12 @@ impl SyncDeltaEnvelope {
         let vault_id = load_vault_id(conn)?;
         let payload_sha256 = Sha256::digest(&input.payload).to_vec();
         let mut envelope = Self {
-            format: SYNC_DELTA_FORMAT.to_string(),
+            format: if input.payload.starts_with(BINARY_BODY) {
+                BINARY_FORMAT
+            } else {
+                SYNC_DELTA_FORMAT
+            }
+            .to_string(),
             batch_id: input.batch_id,
             vault_id,
             batch_kind: input.batch_kind,
@@ -194,23 +204,34 @@ impl SyncDeltaEnvelope {
     pub fn encode(&self, limits: SyncDeltaLimits) -> StorageResult<Vec<u8>> {
         self.validate_structure(limits)?;
         let mut writer = LimitedWriter::new(Vec::new(), limits.max_payload_bytes);
-        serde_json::to_writer(&mut writer, self).map_err(|error| {
-            writer
-                .limit_error()
-                .unwrap_or_else(|| StorageError::SchemaCreation(error.to_string()))
-        })?;
+        self.write_encoded(&mut writer)?;
         Ok(writer.inner)
     }
 
-    // The wire envelope serializes payload bytes again as a JSON integer array.
-    // Validate it before commit, without allocating another encoded copy.
     fn validate_encoded_size(&self, limits: SyncDeltaLimits) -> StorageResult<()> {
-        let mut writer = LimitedWriter::new(io::sink(), limits.max_payload_bytes);
-        serde_json::to_writer(&mut writer, self).map_err(|error| {
-            writer
-                .limit_error()
-                .unwrap_or_else(|| StorageError::SchemaCreation(error.to_string()))
-        })
+        self.write_encoded(&mut LimitedWriter::new(
+            io::sink(),
+            limits.max_payload_bytes,
+        ))
+    }
+
+    fn write_encoded<W: Write>(&self, writer: &mut LimitedWriter<W>) -> StorageResult<()> {
+        if self.format == BINARY_FORMAT {
+            #[derive(Serialize)]
+            struct Header<'a> {
+                #[serde(flatten)]
+                fields: SyncDeltaIntegrityValue<'a>,
+                integrity_tag: Option<&'a [u8]>,
+            }
+            let header = Header {
+                fields: self.integrity_value(),
+                integrity_tag: self.integrity_tag.as_deref(),
+            };
+            writer.write_frame(BINARY_ENVELOPE, &header)?;
+            writer.append(&self.payload)
+        } else {
+            writer.json(self)
+        }
     }
 
     pub fn decode(bytes: &[u8], limits: SyncDeltaLimits) -> StorageResult<Self> {
@@ -219,8 +240,17 @@ impl SyncDeltaEnvelope {
             bytes.len(),
             limits.max_payload_bytes,
         )?;
-        let envelope: Self = serde_json::from_slice(bytes)
+        let (header, payload) = split_frame(bytes, BINARY_ENVELOPE)?;
+        let mut envelope: Self = serde_json::from_slice(header)
             .map_err(|error| StorageError::SchemaCreation(error.to_string()))?;
+        if let Some(payload) = payload {
+            if envelope.format != BINARY_FORMAT || !envelope.payload.is_empty() {
+                return Err(invalid_frame());
+            }
+            envelope.payload = payload.to_vec();
+        } else if envelope.format == BINARY_FORMAT {
+            return Err(invalid_frame());
+        }
         envelope.validate_structure(limits)?;
         Ok(envelope)
     }
@@ -249,17 +279,26 @@ impl SyncDeltaEnvelope {
             commit_ids: &self.commit_ids,
             logical_row_count: self.logical_row_count,
             payload_sha256: &self.payload_sha256,
-            payload: &self.payload,
+            // v2 authenticates the digest, checked against the full frame in
+            // validate_structure, without a second JSON copy of the bytes.
+            payload: if self.format == BINARY_FORMAT {
+                &[]
+            } else {
+                &self.payload
+            },
             created_at: &self.created_at,
         }
     }
 
     fn validate_structure(&self, limits: SyncDeltaLimits) -> StorageResult<()> {
-        if self.format != SYNC_DELTA_FORMAT {
+        if self.format != SYNC_DELTA_FORMAT && self.format != BINARY_FORMAT {
             return Err(StorageError::Validation(format!(
                 "unsupported sync delta format: {}",
                 self.format
             )));
+        }
+        if (self.format == BINARY_FORMAT) != self.payload.starts_with(BINARY_BODY) {
+            return Err(invalid_frame());
         }
         validate_id("batch ID", &self.batch_id)?;
         validate_id("vault ID", &self.vault_id)?;
@@ -330,10 +369,10 @@ pub(crate) fn materialize_pending_sync_delta(
     };
     let latest = deduplicate_mutations(&mutations);
     let commit_ids = ordered_commit_ids(conn, selected_ids(&latest, "commit"))?;
-    let body = collect_delta_body(conn, &latest)?;
+    let mut body = collect_delta_body(conn, &latest)?;
     let logical_row_count = body.total_rows()?;
     validate_actual_limit("sync delta rows", logical_row_count, limits.max_rows)?;
-    let payload = serialize_body_bounded(&body, limits.max_payload_bytes)?;
+    let payload = serialize_body_bounded(&mut body, limits.max_payload_bytes)?;
     let batch_kind = if commit_ids.is_empty() {
         SyncDeltaBatchKind::Auxiliary
     } else {
@@ -355,7 +394,7 @@ pub(crate) fn materialize_pending_sync_delta(
     )?;
     envelope.validate_encoded_size(limits)?;
     persist_envelope(conn, &envelope)?;
-    crate::integrity_root::apply_sync_delta(conn, &envelope, &body, &latest)?;
+    crate::integrity_root::apply_sync_delta(conn, &envelope.batch_id, &mut body, &latest)?;
     conn.inner().execute(
         "DELETE FROM sync_delta_mutations WHERE mutation_seq <= ?1",
         [last_mutation_seq],
@@ -372,9 +411,28 @@ pub fn decode_sync_delta_body(
         envelope.payload.len(),
         limits.max_payload_bytes,
     )?;
-    let body: SyncDeltaBody = serde_json::from_slice(&envelope.payload)
+    let (header, tail) = split_frame(&envelope.payload, BINARY_BODY)?;
+    let mut body: SyncDeltaBody = serde_json::from_slice(header)
         .map_err(|error| StorageError::SchemaCreation(error.to_string()))?;
-    if body.format != SYNC_DELTA_BODY_FORMAT {
+    if let Some(mut tail) = tail {
+        if body.format != BINARY_BODY_FORMAT || envelope.format != BINARY_FORMAT {
+            return Err(invalid_frame());
+        }
+        for row in &mut body.state.attachment_chunks {
+            if let Some(bytes) = &mut row.chunk_ct {
+                let size =
+                    u32::from_le_bytes(bytes.as_slice().try_into().map_err(|_| invalid_frame())?)
+                        as usize;
+                let (chunk, rest) = tail.split_at_checked(size).ok_or_else(invalid_frame)?;
+                *bytes = chunk.to_vec();
+                tail = rest;
+            }
+        }
+        if !tail.is_empty() {
+            return Err(invalid_frame());
+        }
+        validate_chunk_replacements(&body.state)?;
+    } else if body.format != SYNC_DELTA_BODY_FORMAT || envelope.format != SYNC_DELTA_FORMAT {
         return Err(StorageError::Validation(format!(
             "unsupported sync delta body format: {}",
             body.format
@@ -388,6 +446,34 @@ pub fn decode_sync_delta_body(
         ));
     }
     Ok(body)
+}
+
+fn validate_chunk_replacements(state: &SyncStatePayload) -> StorageResult<()> {
+    // A V2 row either reuses all local chunks or supplies a complete replacement.
+    let mut totals = BTreeMap::new();
+    for chunk in &state.attachment_chunks {
+        let (count, size) = totals
+            .entry(chunk.attachment_id.as_str())
+            .or_insert((0u32, 0u64));
+        if chunk.chunk_index != *count {
+            return Err(invalid_frame());
+        }
+        *count = count.checked_add(1).ok_or_else(invalid_frame)?;
+        *size = size
+            .checked_add(chunk.stored_size)
+            .ok_or_else(invalid_frame)?;
+    }
+    for row in &state.attachments {
+        if let Some(total) = totals.remove(row.attachment_id.as_str()) {
+            if total != (row.chunk_count, row.stored_size) {
+                return Err(invalid_frame());
+            }
+        }
+    }
+    if !totals.is_empty() {
+        return Err(invalid_frame());
+    }
+    Ok(())
 }
 
 pub fn sync_delta_object_payload(
@@ -507,6 +593,10 @@ pub fn load_sync_delta_envelope(
 }
 
 impl SyncDeltaBody {
+    pub(crate) fn allows_chunk_reuse(&self) -> bool {
+        self.format == BINARY_BODY_FORMAT
+    }
+
     fn total_rows(&self) -> StorageResult<usize> {
         self.state
             .total_rows()?
@@ -520,7 +610,9 @@ impl SyncDeltaBody {
     }
 }
 
-fn load_pending_mutations(conn: &VaultConnection) -> StorageResult<Vec<PendingMutation>> {
+pub(crate) fn load_pending_mutations(
+    conn: &VaultConnection,
+) -> StorageResult<Vec<PendingMutation>> {
     let mut stmt = conn.inner().prepare(
         "SELECT mutation_seq, entity_kind, entity_id, action
          FROM sync_delta_mutations ORDER BY mutation_seq",
@@ -542,10 +634,15 @@ pub(crate) fn deduplicate_mutations(
 ) -> BTreeMap<(String, String), PendingMutation> {
     let mut latest = BTreeMap::new();
     for mutation in mutations {
-        latest.insert(
-            (mutation.entity_kind.clone(), mutation.entity_id.clone()),
-            mutation.clone(),
-        );
+        if mutation.entity_kind == "attachment-metadata" {
+            let key = ("attachment".to_string(), mutation.entity_id.clone());
+            latest.entry(key).or_insert_with(|| mutation.clone());
+        } else {
+            latest.insert(
+                (mutation.entity_kind.clone(), mutation.entity_id.clone()),
+                mutation.clone(),
+            );
+        }
     }
     latest
 }
@@ -589,127 +686,96 @@ fn ordered_commit_ids(
         .collect())
 }
 
-fn collect_delta_body(
+pub(crate) fn collect_delta_body(
     conn: &VaultConnection,
     mutations: &BTreeMap<(String, String), PendingMutation>,
 ) -> StorageResult<SyncDeltaBody> {
-    let project_ids = selected_ids(mutations, "project")
-        .into_iter()
-        .chain(selected_ids(mutations, "collection-profile"))
-        .collect::<BTreeSet<_>>();
-    let entry_ids = selected_ids(mutations, "entry");
-    let relation_ids = selected_ids(mutations, "object-relation");
-    let label_ids = selected_ids(mutations, "object-label");
-    let assignment_ids = selected_ids(mutations, "object-label-assignment");
-    let attachment_ids = selected_ids(mutations, "attachment");
-    let tag_project_ids = selected_ids(mutations, "project-tags");
-    let tombstone_ids = selected_ids(mutations, "tombstone");
-    let acknowledgement_ids = selected_ids(mutations, "tombstone-ack");
-    let purge_ids = selected_ids(mutations, "purge-receipt");
-    let branch_ids = selected_ids(mutations, "branch");
+    let kinds: BTreeSet<_> = mutations.keys().map(|(kind, _)| kind.as_str()).collect();
     let device_ids = selected_ids(mutations, "device-head");
-    let override_ids = selected_ids(mutations, "tiga-override");
-    let exception_ids = selected_ids(mutations, "tiga-exception");
-    let audit_ids = selected_ids(mutations, "security-audit");
-    let extension_ids = selected_ids(mutations, "sync-extension");
-
-    let extensions = if extension_ids.is_empty() {
+    let projects_changed = kinds.contains("project") || kinds.contains("collection-profile");
+    let extensions = if !kinds.contains("sync-extension") {
         BTreeMap::new()
     } else {
-        load_sync_state_extensions(conn)?
-            .into_iter()
-            .filter(|(key, _)| extension_ids.contains(key))
-            .collect()
+        load_sync_state_extensions(conn, StateSelection::Pending)?
     };
 
     let state = SyncStatePayload {
         format: SYNC_STATE_FORMAT.to_string(),
         extensions,
-        key_epoch_state: if selected_ids(mutations, "key-epochs").is_empty() {
+        key_epoch_state: if !kinds.contains("key-epochs") {
             None
         } else {
             Some(load_key_epoch_state(conn)?)
         },
-        tiga_vault_state: if selected_ids(mutations, "vault-meta").is_empty() {
+        tiga_vault_state: if !kinds.contains("vault-meta") {
             None
         } else {
             Some(load_tiga_vault_state(conn)?)
         },
-        tiga_policy_overrides: load_selected(
-            !override_ids.is_empty(),
-            || load_tiga_policy_override_rows(conn),
-            |row| override_ids.contains(&compound_id(&row.scope_type, &row.scope_id)),
-        )?,
-        tiga_policy_exceptions: load_selected(
-            !exception_ids.is_empty(),
-            || load_tiga_policy_exception_rows(conn),
-            |row| exception_ids.contains(&row.exception_id),
-        )?,
-        security_audit_events: load_selected(
-            !audit_ids.is_empty(),
-            || load_security_audit_event_rows(conn),
-            |row| audit_ids.contains(&row.event_id),
-        )?,
-        projects: load_selected_rows(
-            !project_ids.is_empty(),
-            || load_project_rows(conn),
-            |row| project_ids.contains(&row.project_id),
-        )?,
-        entries: load_selected_rows(
-            !entry_ids.is_empty(),
-            || load_entry_rows(conn),
-            |row| entry_ids.contains(&row.entry_id),
-        )?,
-        object_relations: load_selected(
-            !relation_ids.is_empty(),
-            || load_object_relation_rows(conn),
-            |row| relation_ids.contains(&row.relation_id),
-        )?,
-        object_labels: load_selected(
-            !label_ids.is_empty(),
-            || load_object_label_rows(conn),
-            |row| label_ids.contains(&row.label_id),
-        )?,
-        object_label_assignments: load_selected(
-            !assignment_ids.is_empty(),
-            || load_object_label_assignment_rows(conn),
-            |row| assignment_ids.contains(&row.assignment_id),
-        )?,
-        attachments: load_selected_rows(
-            !attachment_ids.is_empty(),
-            || load_attachment_rows(conn),
-            |row| attachment_ids.contains(&row.attachment_id),
-        )?,
-        attachment_chunks: load_selected_rows(
-            !attachment_ids.is_empty(),
-            || load_attachment_chunk_rows(conn),
-            |row| attachment_ids.contains(&row.attachment_id),
-        )?,
-        project_tags: load_selected(
-            !tag_project_ids.is_empty(),
-            || load_project_tag_set_rows(conn),
-            |row| tag_project_ids.contains(&row.project_id),
-        )?,
-        tombstones: load_selected(
-            !tombstone_ids.is_empty(),
-            || load_tombstone_rows(conn),
-            |row| tombstone_ids.contains(&row.tombstone_id),
-        )?,
-        tombstone_acknowledgements: load_selected(
-            !acknowledgement_ids.is_empty(),
-            || load_tombstone_acknowledgement_rows(conn),
-            |row| acknowledgement_ids.contains(&compound_id(&row.tombstone_id, &row.device_id)),
-        )?,
-        purge_receipts: load_selected(
-            !purge_ids.is_empty(),
-            || load_purge_receipt_rows(conn),
-            |row| purge_ids.contains(&row.purge_id),
-        )?,
-        branches: load_selected_rows(
-            !branch_ids.is_empty(),
-            || load_branch_rows(conn),
-            |row| branch_ids.contains(&row.branch_id),
-        )?,
+        tiga_policy_overrides: kinds
+            .contains("tiga-override")
+            .then(|| load_tiga_policy_override_rows(conn, StateSelection::Pending))
+            .transpose()?,
+        tiga_policy_exceptions: kinds
+            .contains("tiga-exception")
+            .then(|| load_tiga_policy_exception_rows(conn, StateSelection::Pending))
+            .transpose()?,
+        security_audit_events: kinds
+            .contains("security-audit")
+            .then(|| load_security_audit_event_rows(conn, StateSelection::Pending))
+            .transpose()?,
+        projects: projects_changed
+            .then(|| load_project_rows(conn, StateSelection::Pending))
+            .transpose()?
+            .unwrap_or_default(),
+        entries: kinds
+            .contains("entry")
+            .then(|| load_entry_rows(conn, StateSelection::Pending))
+            .transpose()?
+            .unwrap_or_default(),
+        object_relations: kinds
+            .contains("object-relation")
+            .then(|| load_object_relation_rows(conn, StateSelection::Pending))
+            .transpose()?,
+        object_labels: kinds
+            .contains("object-label")
+            .then(|| load_object_label_rows(conn, StateSelection::Pending))
+            .transpose()?,
+        object_label_assignments: kinds
+            .contains("object-label-assignment")
+            .then(|| load_object_label_assignment_rows(conn, StateSelection::Pending))
+            .transpose()?,
+        attachments: kinds
+            .contains("attachment")
+            .then(|| load_attachment_rows(conn, StateSelection::Pending))
+            .transpose()?
+            .unwrap_or_default(),
+        attachment_chunks: kinds
+            .contains("attachment")
+            .then(|| load_attachment_chunk_rows(conn, StateSelection::Pending))
+            .transpose()?
+            .unwrap_or_default(),
+        project_tags: kinds
+            .contains("project-tags")
+            .then(|| load_project_tag_set_rows(conn, StateSelection::Pending))
+            .transpose()?,
+        tombstones: kinds
+            .contains("tombstone")
+            .then(|| load_tombstone_rows(conn, StateSelection::Pending))
+            .transpose()?,
+        tombstone_acknowledgements: kinds
+            .contains("tombstone-ack")
+            .then(|| load_tombstone_acknowledgement_rows(conn, StateSelection::Pending))
+            .transpose()?,
+        purge_receipts: kinds
+            .contains("purge-receipt")
+            .then(|| load_purge_receipt_rows(conn, StateSelection::Pending))
+            .transpose()?,
+        branches: kinds
+            .contains("branch")
+            .then(|| load_branch_rows(conn, StateSelection::Pending))
+            .transpose()?
+            .unwrap_or_default(),
     };
     let device_heads = load_device_heads(conn, &device_ids)?;
     let deletions = mutations
@@ -721,37 +787,26 @@ fn collect_delta_body(
         })
         .collect();
     Ok(SyncDeltaBody {
-        format: SYNC_DELTA_BODY_FORMAT.to_string(),
+        format: if mutations
+            .values()
+            .any(|m| m.entity_kind == "attachment-metadata")
+            || state
+                .attachment_chunks
+                .iter()
+                .filter_map(|row| row.chunk_ct.as_ref())
+                .map(Vec::len)
+                .sum::<usize>()
+                >= 4096
+        {
+            BINARY_BODY_FORMAT
+        } else {
+            SYNC_DELTA_BODY_FORMAT
+        }
+        .to_string(),
         state,
         device_heads,
         deletions,
     })
-}
-
-fn load_selected<T>(
-    selected: bool,
-    load: impl FnOnce() -> StorageResult<Vec<T>>,
-    keep: impl Fn(&T) -> bool,
-) -> StorageResult<Option<Vec<T>>> {
-    if !selected {
-        return Ok(None);
-    }
-    Ok(Some(load()?.into_iter().filter(keep).collect()))
-}
-
-fn load_selected_rows<T>(
-    selected: bool,
-    load: impl FnOnce() -> StorageResult<Vec<T>>,
-    keep: impl Fn(&T) -> bool,
-) -> StorageResult<Vec<T>> {
-    if !selected {
-        return Ok(Vec::new());
-    }
-    Ok(load()?.into_iter().filter(keep).collect())
-}
-
-fn compound_id(first: &str, second: &str) -> String {
-    format!("{first}\u{1f}{second}")
 }
 
 fn load_device_heads(
@@ -783,13 +838,49 @@ fn load_device_heads(
     Ok(rows)
 }
 
-fn serialize_body_bounded(body: &SyncDeltaBody, limit: usize) -> StorageResult<Vec<u8>> {
+fn invalid_frame() -> StorageError {
+    StorageError::Validation("invalid binary sync delta frame".into())
+}
+
+// A frame contains magic, a little-endian u32 JSON length, JSON, then raw
+// bytes. Lengths are checked against the bounded input before any allocation.
+fn split_frame<'a>(bytes: &'a [u8], magic: &[u8]) -> StorageResult<(&'a [u8], Option<&'a [u8]>)> {
+    let Some(rest) = bytes.strip_prefix(magic) else {
+        return Ok((bytes, None));
+    };
+    let (length, rest) = rest.split_first_chunk::<4>().ok_or_else(invalid_frame)?;
+    let (header, tail) = rest
+        .split_at_checked(u32::from_le_bytes(*length) as usize)
+        .ok_or_else(invalid_frame)?;
+    Ok((header, Some(tail)))
+}
+
+fn serialize_body_bounded(body: &mut SyncDeltaBody, limit: usize) -> StorageResult<Vec<u8>> {
     let mut writer = LimitedWriter::new(Vec::new(), limit);
-    serde_json::to_writer(&mut writer, body).map_err(|error| {
-        writer
-            .limit_error()
-            .unwrap_or_else(|| StorageError::SchemaCreation(error.to_string()))
-    })?;
+    if body.allows_chunk_reuse() {
+        // Move ciphertext out while writing metadata. Restore it for local
+        // integrity leaves, which always hash the original complete rows.
+        let mut chunks = Vec::new();
+        for row in &mut body.state.attachment_chunks {
+            if let Some(bytes) = &mut row.chunk_ct {
+                let length = u32::try_from(bytes.len()).map_err(|_| invalid_frame())?;
+                chunks.push(std::mem::replace(bytes, length.to_le_bytes().to_vec()));
+            }
+        }
+        writer.write_frame(BINARY_BODY, body)?;
+        for (slot, bytes) in body
+            .state
+            .attachment_chunks
+            .iter_mut()
+            .filter_map(|row| row.chunk_ct.as_mut())
+            .zip(chunks)
+        {
+            writer.append(&bytes)?;
+            *slot = bytes;
+        }
+    } else {
+        writer.json(body)?;
+    }
     Ok(writer.inner)
 }
 
@@ -871,7 +962,7 @@ struct LimitedWriter<W> {
     exceeded_at: Option<usize>,
 }
 
-impl<W> LimitedWriter<W> {
+impl<W: Write> LimitedWriter<W> {
     fn new(inner: W, limit: usize) -> Self {
         Self {
             inner,
@@ -879,6 +970,28 @@ impl<W> LimitedWriter<W> {
             limit,
             exceeded_at: None,
         }
+    }
+
+    fn append(&mut self, bytes: &[u8]) -> StorageResult<()> {
+        self.write_all(bytes).map_err(|error| {
+            self.limit_error()
+                .unwrap_or_else(|| StorageError::SchemaCreation(error.to_string()))
+        })
+    }
+
+    fn json(&mut self, value: &impl Serialize) -> StorageResult<()> {
+        serde_json::to_writer(&mut *self, value).map_err(|error| {
+            self.limit_error()
+                .unwrap_or_else(|| StorageError::SchemaCreation(error.to_string()))
+        })
+    }
+
+    fn write_frame(&mut self, magic: &[u8], value: &impl Serialize) -> StorageResult<()> {
+        let mut header = LimitedWriter::new(Vec::new(), self.limit);
+        header.json(value)?;
+        self.append(magic)?;
+        self.append(&(header.written as u32).to_le_bytes())?;
+        self.append(&header.inner)
     }
 
     fn limit_error(&self) -> Option<StorageError> {
@@ -1025,10 +1138,180 @@ mod tests {
     }
 
     #[test]
+    fn delta_skips_unrelated_entry_payloads() {
+        let conn = setup();
+        let ctx = CommitContext::new("delta-device".to_string());
+        let project = ProjectRepo::create(&conn, &ctx, "Delta", None, None).unwrap();
+        // A TEXT sentinel cannot be decoded as a BLOB. Only the full-state
+        // reader should ever try to deserialize the unrelated row.
+        conn.inner().execute_batch(
+            "INSERT INTO entries (entry_id, project_id, entry_type, payload_ct, object_clock,
+                head_commit_id, created_at, updated_at, created_by_device_id, updated_by_device_id)
+             SELECT 'unrelated', project_id, 'login', 'sentinel', '{}', head_commit_id,
+                    created_at, updated_at, created_by_device_id, updated_by_device_id FROM projects;
+             DELETE FROM sync_delta_mutations;",
+        ).unwrap();
+        assert!(crate::sync_state::collect_sync_state(&conn).is_err());
+        let entry = crate::repo::EntryRepo::create(
+            &conn,
+            &ctx,
+            &project.project_id,
+            mdbx_core::model::EntryType::Login,
+            Some("Selected"),
+            &serde_json::json!({}),
+        )
+        .unwrap();
+        let body =
+            decode_sync_delta_body(&latest_envelope(&conn), SyncDeltaLimits::default()).unwrap();
+        assert_eq!(body.state.entries.len(), 1);
+        assert_eq!(body.state.entries[0].entry_id, entry.entry_id);
+    }
+
+    #[test]
+    #[ignore = "manual scaling benchmark with synthetic unrelated rows"]
+    fn single_edit_with_ten_thousand_entries() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut conn = VaultConnection::create(&directory.path().join("scale.mdbx")).unwrap();
+        initialize_vault(&conn, &VaultInitParams::default()).unwrap();
+        crate::unlock::UnlockService::setup_password(&mut conn, "scale test password").unwrap();
+        let ctx = CommitContext::new("scale-device".to_string());
+        let project = ProjectRepo::create(&conn, &ctx, "Scale", None, None).unwrap();
+        let mut entry = crate::repo::EntryRepo::create(
+            &conn,
+            &ctx,
+            &project.project_id,
+            mdbx_core::model::EntryType::Login,
+            Some("Selected"),
+            &serde_json::json!({"counter":0}),
+        )
+        .unwrap();
+        // Synthetic filler is never opened. Exclude fixture creation from timing.
+        conn.inner().execute_batch(
+            "BEGIN;
+             WITH RECURSIVE ids(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM ids WHERE n<9999)
+             INSERT INTO entries (entry_id, project_id, entry_type, payload_ct, object_clock,
+                head_commit_id, created_at, updated_at, created_by_device_id, updated_by_device_id)
+             SELECT 'filler-' || n, project_id, 'login', zeroblob(2048), '{}', head_commit_id,
+                    created_at, updated_at, created_by_device_id, updated_by_device_id FROM projects, ids;
+             DELETE FROM sync_delta_mutations;
+             COMMIT; PRAGMA wal_checkpoint(TRUNCATE);",
+        ).unwrap();
+        let mut samples = Vec::new();
+        for counter in 1..=55 {
+            entry.payload_ct = serde_json::to_vec(&serde_json::json!({"counter":counter})).unwrap();
+            let start = std::time::Instant::now();
+            entry = crate::repo::EntryRepo::update(&conn, &ctx, &entry).unwrap();
+            if counter > 5 {
+                samples.push(start.elapsed().as_micros());
+            }
+        }
+        samples.sort_unstable();
+        println!(
+            "single edit 10000 rows (us) p50={} p95={}",
+            samples[24], samples[47]
+        );
+        let body =
+            decode_sync_delta_body(&latest_envelope(&conn), SyncDeltaLimits::default()).unwrap();
+        assert_eq!(body.state.entries.len(), 1);
+        assert_eq!(body.state.entries[0].head_commit_id, entry.head_commit_id);
+    }
+
+    #[test]
+    fn removing_last_tag_emits_only_the_affected_empty_set() {
+        let conn = setup();
+        let ctx = CommitContext::new("delta-device".to_string());
+        let project = ProjectRepo::create(&conn, &ctx, "Tagged", None, None).unwrap();
+        ProjectRepo::create(&conn, &ctx, "Unrelated", None, None).unwrap();
+        conn.with_immediate_transaction(|| {
+            conn.inner().execute(
+                "INSERT INTO project_tags(project_id, tag) VALUES (?1, 'last')",
+                [&project.project_id],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+        conn.with_immediate_transaction(|| {
+            conn.inner().execute(
+                "DELETE FROM project_tags WHERE project_id = ?1",
+                [&project.project_id],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+        let body =
+            decode_sync_delta_body(&latest_envelope(&conn), SyncDeltaLimits::default()).unwrap();
+        let sets = body.state.project_tags.unwrap();
+        assert_eq!(sets.len(), 1);
+        assert_eq!(sets[0].project_id, project.project_id);
+        assert!(sets[0].tags.is_empty());
+    }
+
+    #[test]
+    fn binary_delta_checks_bounds_and_preserves_mixed_content_changes() {
+        let conn = setup();
+        let ctx = CommitContext::new("delta-device".into());
+        let project = ProjectRepo::create(&conn, &ctx, "project", None, None).unwrap();
+        let id = AttachmentRepo::add(&conn, &ctx, &project.project_id, None, "a", None, "", 0)
+            .unwrap()
+            .attachment_id;
+        let limits = SyncDeltaLimits::default();
+        AttachmentRepo::write_inline_content(&conn, &ctx, &id, b"legacy").unwrap();
+        assert_eq!(latest_envelope(&conn).format, SYNC_DELTA_FORMAT);
+        conn.with_immediate_transaction(|| {
+            AttachmentRepo::rename(&conn, &ctx, &id, "b", None)?;
+            AttachmentRepo::write_chunked_content(&conn, &ctx, &id, &[42; 8192], 2048)?;
+            AttachmentRepo::rename(&conn, &ctx, &id, "c", None)?;
+            Ok(())
+        })
+        .unwrap();
+        let mut envelope = latest_envelope(&conn);
+        assert_eq!(envelope.format, BINARY_FORMAT);
+        let body = decode_sync_delta_body(&envelope, limits).unwrap();
+        assert_eq!(body.state.attachment_chunks.len(), 4);
+        let mut incomplete = body.state.clone();
+        incomplete.attachment_chunks[1].chunk_index = 2;
+        assert!(validate_chunk_replacements(&incomplete).is_err());
+        incomplete.attachment_chunks[1].chunk_index = 1;
+        incomplete.attachment_chunks.pop();
+        assert!(validate_chunk_replacements(&incomplete).is_err());
+        incomplete.attachments[0].chunk_count = 3;
+        assert!(validate_chunk_replacements(&incomplete).is_err());
+        let wire = envelope.encode(limits).unwrap();
+        assert_eq!(SyncDeltaEnvelope::decode(&wire, limits).unwrap(), envelope);
+        assert!(SyncDeltaEnvelope::decode(&wire[..wire.len() - 1], limits).is_err());
+        assert!(envelope
+            .encode(SyncDeltaLimits::new(wire.len() - 1, 100, 20).unwrap())
+            .is_err());
+        envelope.payload.push(0);
+        assert!(decode_sync_delta_body(&envelope, limits).is_err());
+        envelope.payload.truncate(envelope.payload.len() - 2);
+        assert!(decode_sync_delta_body(&envelope, limits).is_err());
+        envelope.payload[BINARY_BODY.len()..][..4].fill(255);
+        assert!(decode_sync_delta_body(&envelope, limits).is_err());
+        AttachmentRepo::soft_delete(&conn, &ctx, &id).unwrap();
+        let deleted = decode_sync_delta_body(&latest_envelope(&conn), limits).unwrap();
+        assert!(deleted.state.attachments[0].deleted);
+        assert!(deleted.state.attachment_chunks.is_empty());
+    }
+
+    #[test]
     fn sync_delta_collect_keeps_complete_attachment_chunk_replacement() {
         let conn = setup();
         let ctx = CommitContext::new("delta-device".to_string());
         let project = ProjectRepo::create(&conn, &ctx, "Delta project", None, None).unwrap();
+        let unrelated = AttachmentRepo::add(
+            &conn,
+            &ctx,
+            &project.project_id,
+            None,
+            "other.bin",
+            None,
+            "",
+            0,
+        )
+        .unwrap();
+        AttachmentRepo::write_inline_content(&conn, &ctx, &unrelated.attachment_id, b"other")
+            .unwrap();
         let attachment = AttachmentRepo::add(
             &conn,
             &ctx,
@@ -1272,7 +1555,7 @@ mod tests {
             body.deletions,
             vec![DeletedSyncEntity {
                 entity_kind: "tiga-override".to_string(),
-                entity_id: compound_id("vault", ""),
+                entity_id: "vault\u{1f}".to_string(),
             }]
         );
     }

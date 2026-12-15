@@ -5,8 +5,10 @@ use rusqlite::params;
 use mdbx_core::model::ConflictObjectType;
 
 use crate::connection::VaultConnection;
-use crate::error::StorageResult;
-use crate::repo::{CommitContext, CommitGraphRepo, ConflictRepo, ObjectVersionRepo, TombstoneRepo};
+use crate::error::{StorageError, StorageResult};
+use crate::repo::{
+    AttachmentRepo, CommitContext, CommitGraphRepo, ConflictRepo, ObjectVersionRepo, TombstoneRepo,
+};
 use crate::sync_state::{AttachmentChunkRow, AttachmentRow};
 
 use super::{commit_graph_apply, commit_graph_apply::ObjectDecision, object_merge_apply};
@@ -14,11 +16,19 @@ use super::{commit_graph_apply, commit_graph_apply::ObjectDecision, object_merge
 pub(super) fn apply_attachments(
     conn: &VaultConnection,
     ctx: &CommitContext,
-    _incoming_commit_id: &str,
-    attachments: &[AttachmentRow],
+    state: &crate::sync_state::SyncStatePayload,
+    reuse_chunks: bool,
 ) -> StorageResult<AttachmentApplyResult> {
     let mut result = AttachmentApplyResult::default();
-    for row in attachments {
+    let replacements: HashSet<_> = state
+        .attachment_chunks
+        .iter()
+        .map(|chunk| chunk.attachment_id.as_str())
+        .collect();
+    for row in &state.attachments {
+        let metadata_only = reuse_chunks
+            && row.chunk_count > 0
+            && !replacements.contains(row.attachment_id.as_str());
         if TombstoneRepo::is_permanently_purged(conn, "attachment", &row.attachment_id)? {
             continue;
         }
@@ -32,6 +42,11 @@ pub(super) fn apply_attachments(
             &row.attachment_id,
             &row.head_commit_id,
         )? {
+            ObjectDecision::Insert if metadata_only => {
+                return Err(StorageError::Validation(
+                    "attachment delta requires existing content".into(),
+                ));
+            }
             ObjectDecision::Insert => {
                 conn.inner().execute(
                     "INSERT INTO attachments (attachment_id, project_id, entry_id,
@@ -62,6 +77,17 @@ pub(super) fn apply_attachments(
                 result.ids.insert(row.attachment_id.clone());
             }
             ObjectDecision::FastForward => {
+                if metadata_only {
+                    let local =
+                        ObjectVersionRepo::current_attachment_row(conn, &row.attachment_id)?;
+                    if !attachment_content_matches(&local, row)
+                        || !AttachmentRepo::verify_integrity(conn, &row.attachment_id)?
+                    {
+                        return Err(StorageError::Validation(
+                            "attachment delta content mismatch".into(),
+                        ));
+                    }
+                }
                 conn.inner().execute(
                     "UPDATE attachments SET project_id = ?2, entry_id = ?3,
                      file_name_ct = ?4, media_type_ct = ?5, storage_mode = ?6,
@@ -89,16 +115,23 @@ pub(super) fn apply_attachments(
                         row.updated_by_device_id,
                     ],
                 )?;
-                conn.inner().execute(
-                    "DELETE FROM attachment_chunks WHERE attachment_id = ?1",
-                    params![row.attachment_id],
-                )?;
+                if !metadata_only {
+                    conn.inner().execute(
+                        "DELETE FROM attachment_chunks WHERE attachment_id = ?1",
+                        params![row.attachment_id],
+                    )?;
+                }
                 ObjectVersionRepo::record_attachment_row(conn, &row.head_commit_id, row)?;
                 result.ids.insert(row.attachment_id.clone());
             }
             ObjectDecision::Conflict { local_head } => {
                 let merge = merge_or_record_attachment_conflict(conn, ctx, row, &local_head)?;
                 result.conflict_count += merge.conflict_count;
+                if metadata_only && merge.replace_incoming_chunks {
+                    return Err(StorageError::Validation(
+                        "attachment merge requires replacement content".into(),
+                    ));
+                }
                 if merge.replace_incoming_chunks {
                     result.ids.insert(row.attachment_id.clone());
                 }
@@ -203,22 +236,36 @@ fn merge_or_record_attachment_conflict(
     {
         structural_conflicts.push("entry_id".to_string());
     }
-    if object_merge_apply::merge_value(
-        &base_row.file_name_ct,
-        &local_row.file_name_ct,
-        &incoming.file_name_ct,
-    )
-    .is_none()
-    {
+    let file_name_ct = object_merge_apply::merge_ciphertext(
+        Some(&base_row.file_name_ct),
+        Some(&local_row.file_name_ct),
+        Some(&incoming.file_name_ct),
+        |value| {
+            AttachmentRepo::decrypt_attachment_field(
+                conn,
+                &incoming.attachment_id,
+                "file_name",
+                value,
+            )
+        },
+    )?;
+    if file_name_ct.is_none() {
         structural_conflicts.push("file_name_ct".to_string());
     }
-    if object_merge_apply::merge_value(
-        &base_row.media_type_ct,
-        &local_row.media_type_ct,
-        &incoming.media_type_ct,
-    )
-    .is_none()
-    {
+    let media_type_ct = object_merge_apply::merge_ciphertext(
+        base_row.media_type_ct.as_deref(),
+        local_row.media_type_ct.as_deref(),
+        incoming.media_type_ct.as_deref(),
+        |value| {
+            AttachmentRepo::decrypt_attachment_field(
+                conn,
+                &incoming.attachment_id,
+                "media_type",
+                value,
+            )
+        },
+    )?;
+    if media_type_ct.is_none() {
         structural_conflicts.push("media_type_ct".to_string());
     }
 
@@ -259,6 +306,10 @@ fn merge_or_record_attachment_conflict(
             incoming,
             local_commit_id,
             incoming_commit_id,
+            file_name_ct: file_name_ct
+                .flatten()
+                .ok_or_else(|| StorageError::Validation("missing attachment name".into()))?,
+            media_type_ct: media_type_ct.flatten(),
             use_incoming_content: replace_incoming_chunks,
         },
     )?;
@@ -279,6 +330,8 @@ fn apply_merged_attachment(
         incoming,
         local_commit_id,
         incoming_commit_id,
+        file_name_ct,
+        media_type_ct,
         use_incoming_content,
     } = input;
     let mut parents = vec![local_commit_id.to_string()];
@@ -323,18 +376,8 @@ fn apply_merged_attachment(
             .unwrap_or_else(|| local.project_id.clone()),
             object_merge_apply::merge_value(&base.entry_id, &local.entry_id, &incoming.entry_id)
                 .unwrap_or_else(|| local.entry_id.clone()),
-            object_merge_apply::merge_value(
-                &base.file_name_ct,
-                &local.file_name_ct,
-                &incoming.file_name_ct,
-            )
-            .unwrap_or_else(|| local.file_name_ct.clone()),
-            object_merge_apply::merge_value(
-                &base.media_type_ct,
-                &local.media_type_ct,
-                &incoming.media_type_ct,
-            )
-            .unwrap_or_else(|| local.media_type_ct.clone()),
+            file_name_ct,
+            media_type_ct,
             content_source.storage_mode,
             content_source.content_hash,
             content_source.original_size as i64,
@@ -393,6 +436,8 @@ struct AttachmentMergeInput<'a> {
     incoming: &'a AttachmentRow,
     local_commit_id: &'a str,
     incoming_commit_id: &'a str,
+    file_name_ct: &'a [u8],
+    media_type_ct: Option<&'a [u8]>,
     use_incoming_content: bool,
 }
 

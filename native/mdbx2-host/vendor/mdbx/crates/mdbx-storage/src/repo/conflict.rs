@@ -1834,6 +1834,17 @@ impl ConflictRepo {
             &commit_id,
             &bump_object_clock(&current.object_clock),
         )?;
+        if let Some(tags) = ObjectVersionRepo::project_version_tags(
+            conn,
+            &conflict.object_id,
+            &conflict.incoming_commit_id,
+        )? {
+            ObjectVersionRepo::replace_tags(
+                conn,
+                &conflict.object_id,
+                &tags.into_iter().collect(),
+            )?;
+        }
         ObjectVersionRepo::record_project_current(conn, &commit_id, &conflict.object_id)?;
         Ok(())
     }
@@ -3067,7 +3078,14 @@ mod tests {
         let mut incoming = local.clone();
         incoming.title_ct = b"Incoming".to_vec();
         incoming.head_commit_id = incoming_commit.clone();
-        ObjectVersionRepo::record_project_row(&conn, &incoming_commit, &incoming).unwrap();
+        let tags = vec!["incoming".to_owned()];
+        ObjectVersionRepo::record_project_with_tags(
+            &conn,
+            &incoming_commit,
+            &incoming,
+            Some(&tags),
+        )
+        .unwrap();
 
         let conflict = ConflictRepo::create(
             &conn,
@@ -3094,6 +3112,19 @@ mod tests {
 
         assert_eq!(resolved.resolution, ConflictResolution::IncomingWins);
         assert_eq!(updated.title_ct, b"Incoming");
+        assert_eq!(
+            ObjectVersionRepo::current_tags(&conn, &project.project_id).unwrap(),
+            tags
+        );
+        assert_eq!(
+            ObjectVersionRepo::project_version_tags(
+                &conn,
+                &project.project_id,
+                &updated.head_commit_id
+            )
+            .unwrap(),
+            Some(tags)
+        );
         assert!(ObjectVersionRepo::get_project(
             &conn,
             &project.project_id,
@@ -3581,6 +3612,14 @@ mod tests {
             ConflictResolution::Unresolved
         );
 
+        let frontier: String = conn
+            .inner()
+            .query_row(
+                "SELECT head_commit_id FROM branches WHERE branch_name = 'main'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
         let mut merged = project;
         merged.title_ct = b"Merged".to_vec();
         merged.summary_ct = Some(b"Client-selected summary".to_vec());
@@ -3616,7 +3655,12 @@ mod tests {
         );
         assert!(stored.favorite);
         assert_ne!(raw_title, b"Merged");
-        assert_eq!(parent_count, 2);
+        let parents =
+            crate::repo::CommitGraphRepo::parent_ids(&conn, &stored.head_commit_id).unwrap();
+        assert_eq!(parent_count, 3);
+        for id in [current.head_commit_id, incoming_commit, frontier] {
+            assert!(parents.contains(&id));
+        }
     }
 
     #[test]

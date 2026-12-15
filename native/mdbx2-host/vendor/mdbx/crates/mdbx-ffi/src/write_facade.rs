@@ -478,7 +478,7 @@ pub(crate) fn execute_write_operation_for_branch(
     }
     let prepared = OperationCoordinator::prepare(request)?;
 
-    let conn = vault.conn.lock().map_err(|_| MdbxFfiError::LockPoisoned)?;
+    let conn = vault.conn.lock().map_err(MdbxFfiError::from)?;
     let ctx = CommitContext::new(vault.device_id.clone());
     let outcome = OperationCoordinator::execute_prepared(&conn, &ctx, &prepared)?;
     Ok(write_operation_result(
@@ -544,11 +544,19 @@ pub(crate) fn execute_composite_write_operation(
     let attachment_ids = attachment_batch_ids(&attachment_commands);
     let mut changed_objects = prepared.changed_objects().to_vec();
     changed_objects.extend(attachment_batch_changes(&attachment_commands));
+    // Attachment mutations have the `change` kind. Combining them with a
+    // generic move/restore needs the aggregate kind, exactly as mixed generic
+    // commands do. The operation still owns one transaction and one commit.
+    let commit_kind = if prepared.commit_kind() == "change" {
+        "change"
+    } else {
+        "multi"
+    };
     let mut operation = CommitOperation::new(
         prepared.operation_id(),
         prepared.operation_kind(),
         prepared.branch_id().map(|_| "").unwrap_or("main"),
-        "change",
+        commit_kind,
         storage_write_operation_scope(&changed_objects),
         changed_objects,
     )
@@ -557,7 +565,7 @@ pub(crate) fn execute_composite_write_operation(
         operation = operation.with_branch_id(branch_id);
     }
 
-    let conn = vault.conn.lock().map_err(|_| MdbxFfiError::LockPoisoned)?;
+    let conn = vault.conn.lock().map_err(MdbxFfiError::from)?;
     let ctx = CommitContext::new(vault.device_id.clone());
     let ids_for_action = attachment_ids.clone();
     let execution = ctx.run_operation(&conn, operation, |scoped| {
@@ -748,6 +756,19 @@ impl MdbxVault {
             commit_id,
             already_committed,
         ))
+    }
+
+    /// Reuse the group UUID for all parts of one operation and the part number on retry.
+    pub fn execute_grouped_write_operation(
+        &self,
+        group_id: String,
+        part: u32,
+        operation_kind: String,
+        commands: Vec<MdbxWriteCommand>,
+    ) -> Result<MdbxWriteOperationResult, MdbxFfiError> {
+        let operation_id =
+            mdbx_storage::repo::history_group::grouped_operation_id(&group_id, part)?;
+        self.execute_write_operation(operation_id, operation_kind, commands)
     }
 
     pub fn execute_write_operation(

@@ -5,7 +5,7 @@ Monica 的单一用途是安全管理并按用户明确操作保存、同步和�
 | 权限 | 使用目的 | 不会做什么 |
 | --- | --- | --- |
 | `webNavigation` | 枚举当前标签页的主页面和跨域 frame，使用户能选择正确的登录/支付 frame，并在后台重新核验 frame URL。 | 不跟踪用户跨站导航轨迹。 |
-| `storage` | 使用 `chrome.storage.session` 临时保存解锁会话密钥；在 `chrome.storage.local` 保存界面语言，以及读取并删除旧原型数据以完成一次性安全迁移。 | 不使用同步存储上传密码库。 |
+| `storage` | 使用 `chrome.storage.session` 临时保存解锁会话密钥及 MDBX WebDAV 限流冷却时间（按服务源与用户名的散列区分）；在 `chrome.storage.local` 保存界面语言，以及读取并删除旧原型数据以完成一次性安全迁移。 | 不使用同步存储上传密码库。 |
 | `alarms` | 每分钟检查解锁会话是否到期，并为用户配置的密码源安排自动同步；锁定后清除待保存密码、Passkey 请求并停止同步。自动同步可在设置中关闭。 | 不用于后台遥测，不向用户未配置的密码源上传密码库。 |
 | `favicon` | 为用户保存的登录网址读取 Chrome／Edge 本地缓存的网站图标，显示于列表、详情与 Popup。 | 不枚举浏览历史，不使用第三方图标服务。未命中时的网站图标请求范围见隐私政策。 |
 | `cookies` | 仅在用户明确刷新或处理 Steam 登录/交易确认时，临时设置 Steam Mobile Confirmation 所需 Cookie；请求结束后恢复用户原有 Cookie。 | 不读取、上传或修改其他网站 Cookie，也不会长期保留 Steam 会话 Cookie。 |

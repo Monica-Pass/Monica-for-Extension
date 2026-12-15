@@ -239,7 +239,8 @@ export function createProviderSyncRuntime(dependencies: ProviderSyncDependencies
         const visible = isVisible();
         automaticSync.configure(accounts.map(account => ({
           id: account.id,
-          intervalMs: account.kind === "bitwarden" ? (notificationChannels.get(account.id)?.channel.connected ? 5 * 60_000 : 60_000) : visible ? 15_000 : 60_000
+          intervalMs: account.kind === "bitwarden" ? (notificationChannels.get(account.id)?.channel.connected ? 5 * 60_000 : 60_000)
+            : account.kind === "mdbx2" && account.config.webDavBaseUrl ? 60_000 : visible ? 15_000 : 60_000
         })));
         for (const [id, { channel }] of notificationChannels) {
           if (!accounts.some(account => account.id === id && account.kind === "bitwarden")) {

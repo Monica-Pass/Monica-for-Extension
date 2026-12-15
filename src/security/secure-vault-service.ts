@@ -4841,7 +4841,7 @@ function publicProviderAccount(provider: ProviderAccount): ProviderAccount {
     return {
       ...safe,
       config: {
-        formatVersion: "MDBX-2",
+        formatVersion: provider.config.formatVersion === "MDBX-3" ? "MDBX-3" : "MDBX-2",
         vaultHandle: stringConfig(provider, "vaultHandle") || undefined,
         runtimeBackend: mdbx2AccountBackend(provider),
         schemaVersion: typeof provider.config.schemaVersion === "number" ? provider.config.schemaVersion : undefined,

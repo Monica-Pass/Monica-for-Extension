@@ -31,7 +31,7 @@ function inspection(methods: Array<"pin" | "password" | "security-key" | "passwo
     formatVersion: "MDBX-1" as const,
     requiresUpgrade: true,
     unknownCriticalExtensions: false as const,
-    targetFormatVersion: "MDBX-2" as const,
+    targetFormatVersion: "MDBX-3" as const,
     targetSchemaVersion: 17,
     unlockMethods: methods,
     portableUnlockAvailable: methods.includes("password") || methods.includes("pin")
@@ -45,7 +45,7 @@ function native(overrides: Partial<MdbxImportNative> = {}): MdbxImportNative & {
     inspectVault: async () => inspection(),
     openVault: async () => ({
       vaultHandle, vaultId: vaultHandle, deviceId: vaultHandle, migrated: true, preUpgradeBackupCreated: true,
-      checkedAtUnixSeconds: 1, fileSizeBytes: 8, formatVersion: "MDBX-2", schemaVersion: 17,
+      checkedAtUnixSeconds: 1, fileSizeBytes: 8, formatVersion: "MDBX-3", schemaVersion: 17,
       health: { healthy: true, issueCount: 0, infoCount: 0, warningCount: 0, errorCount: 0, criticalCount: 0, categories: [], issueKinds: [] },
       diagnostics: {
         commitCount: 0, tombstoneCount: 0, branchCount: 0, deviceCount: 0, snapshotCount: 0, unresolvedConflictCount: 0,
@@ -322,7 +322,7 @@ describe("mdbx import coordinator", () => {
   it("prepares a complete backup and maps a wrong password without discarding later registered copies", async () => {
     const store = memoryStore();
     const runtime = native({
-      inspectVault: async () => ({ ...inspection(), formatVersion: "MDBX-2", requiresUpgrade: false })
+      inspectVault: async () => ({ ...inspection(), formatVersion: "MDBX-3", requiresUpgrade: false })
     });
     const prepared = await prepareMdbxImport(store, runtime, {
       operationId, source: { kind: "file", handle: fileHandle }, credential: { method: "password", password: "mdbx1-golden-password" }, name: "Backup", kind: "mdbx-complete-backup-zip"

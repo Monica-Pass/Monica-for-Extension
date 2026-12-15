@@ -159,8 +159,14 @@ impl EntryRepo {
             }
             CollectionProfileRepo::ensure_object_write_allowed(conn, project_id, &entry_type)?;
 
-            let commit_id =
-                ctx.create_commit(conn, "change", "entry", &[entry_id.to_string()], &[])?;
+            let commit_id = ctx.record_change(
+                conn,
+                "change",
+                "entry",
+                &[entry_id.to_string()],
+                &[],
+                "create",
+            )?;
 
             let object_clock = r#"{"counter":1}"#.to_string();
             let payload_blob = serde_json::to_vec(payload)
@@ -493,6 +499,20 @@ impl EntryRepo {
         entry: &Entry,
     ) -> StorageResult<Entry> {
         conn.with_immediate_transaction(|| {
+            if !ctx.is_collecting_operation() {
+                let current = Self::get_by_id(conn, &entry.entry_id)?
+                    .ok_or_else(|| StorageError::NotFound(entry.entry_id.clone()))?;
+                if current.project_id == entry.project_id
+                    && current.entry_type == entry.entry_type
+                    && current.title_ct == entry.title_ct
+                    && current.payload_ct == entry.payload_ct
+                    && current.payload_schema_version == entry.payload_schema_version
+                    && current.tiga_mode_override == entry.tiga_mode_override
+                    && current.deleted == entry.deleted
+                {
+                    return Ok(current);
+                }
+            }
             Self::update_loaded_in_transaction(conn, ctx, entry)?;
 
             Self::get_by_id(conn, &entry.entry_id)?
@@ -749,8 +769,14 @@ impl EntryRepo {
 
         let now = chrono::Utc::now().to_rfc3339();
 
-        let commit_id =
-            ctx.commit_object_change(conn, "entries", &entry.entry_id, "change", "entry")?;
+        let commit_id = ctx.record_change(
+            conn,
+            "change",
+            "entry",
+            std::slice::from_ref(&entry.entry_id),
+            std::slice::from_ref(&entry.head_commit_id),
+            "delete",
+        )?;
         ctx.create_tombstone_for_commit(conn, "entry", &entry.entry_id, &commit_id)?;
 
         let object_clock = bump_clock(&entry.object_clock);

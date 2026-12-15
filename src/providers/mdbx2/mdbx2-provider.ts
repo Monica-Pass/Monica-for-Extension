@@ -130,14 +130,23 @@ export class Mdbx2Provider implements ProviderAdapter {
       if (!this.cloudSync) throw new Error("MDBX2 WebDAV 同步协调器尚未初始化。");
       cloudReports.push(await this.cloudSync.synchronize(cloud, context.signal));
     }
-    const result = await this.syncLocal(account, context);
+    const { result, wrote } = await this.reconcileLocal(account, context);
     if (!cloud) return result;
+    // Receiving a segment advances the export checkpoint. Scan again only
+    // for a pending local change or a write made during reconciliation.
+    if (cloud.transport !== "onedrive" && !wrote && !cloudReports[0].pendingLocalChanges) {
+      return { ...result, warnings: [...new Set([...result.warnings, ...cloudReportWarnings(cloudReports[0])])] };
+    }
     cloudReports.push(await this.cloudSync!.synchronize(cloud, context.signal));
     const finalRemote = await this.loadRemote(account, context.signal);
     return materializeCloudResult(account, context.now, result, finalRemote, cloudReports);
   }
 
   async syncLocal(account: ProviderAccount, context: ProviderSyncContext): Promise<ProviderSyncResult> {
+    return (await this.reconcileLocal(account, context)).result;
+  }
+
+  private async reconcileLocal(account: ProviderAccount, context: ProviderSyncContext) {
     if (readMdbx2RestoreBatchJournal(context.mdbx2RestoreBatches).some(row => row.status === 'prepared' && row.members[0].provider.id === account.id))
       throw new Error('此密码源还有待确认的整组恢复操作，请先重试恢复。');
     assertPasswordProjectRemovalSyncSafe(account, context);
@@ -289,7 +298,7 @@ export class Mdbx2Provider implements ProviderAdapter {
     await this.recoverObjectMutations(account, recoveryMutations, remote, items, conflicts, context.signal);
     await this.applyObjectMutations(account, cleanMutations, remote, items, context.signal);
 
-    return {
+    const result: ProviderSyncResult = {
       items,
       accountPatch: conflicts.length
         ? { lastError: `发现 ${conflicts.length} 个 MDBX2 同步冲突。` }
@@ -298,6 +307,7 @@ export class Mdbx2Provider implements ProviderAdapter {
       warnings: remote.warnings,
       sourceRecords: remote.sourceRecords
     };
+    return { result, wrote: cleanMutations.length > 0 };
   }
 
   private async recoverObjectMutations(

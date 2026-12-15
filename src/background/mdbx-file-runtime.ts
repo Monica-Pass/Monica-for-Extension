@@ -90,8 +90,8 @@ export function createMdbxFileRuntime(deps: Dependencies) {
                 config: {
                     ...existing?.config,
                     ...(!existing ? { runtimeBackend: await deps.mdbx2NativeClient.backendForVault(session.vaultHandle) } : {}),
-                    mdbxGeneration: 2,
-                    formatVersion: "MDBX-2",
+                    mdbxGeneration: 3,
+                    formatVersion: session.formatVersion,
                     vaultHandle: session.vaultHandle,
                     nativeVaultId: session.vaultId,
                     schemaVersion: session.schemaVersion,
@@ -120,7 +120,7 @@ export function createMdbxFileRuntime(deps: Dependencies) {
             try {
                 const account: ProviderAccount = { id: crypto.randomUUID(), kind: 'mdbx2', name, enabled: true,
                     isDefaultSaveTarget: request.input.isDefaultSaveTarget === true,
-                    config: { runtimeBackend: 'browser', mdbxGeneration: 2, formatVersion: 'MDBX-2', vaultHandle: session.vaultHandle,
+                    config: { runtimeBackend: 'browser', mdbxGeneration: 3, formatVersion: session.formatVersion, vaultHandle: session.vaultHandle,
                         nativeVaultId: session.vaultId, schemaVersion: session.schemaVersion, hostVerifiedAt: new Date().toISOString() } };
                 return { account: await deps.service.upsertProvider(account, true, undefined, { sessionId }), session };
             }

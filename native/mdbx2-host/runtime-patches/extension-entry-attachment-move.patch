@@ -1,5 +1,5 @@
 diff --git a/crates/mdbx-storage/src/repo/attachment.rs b/crates/mdbx-storage/src/repo/attachment.rs
-index 3ad25d8..2bb1dab 100644
+index 174551f..3fb144e 100644
 --- a/crates/mdbx-storage/src/repo/attachment.rs
 +++ b/crates/mdbx-storage/src/repo/attachment.rs
 @@ -404,6 +404,36 @@ impl AttachmentRepo {
@@ -40,7 +40,7 @@ index 3ad25d8..2bb1dab 100644
          AttachmentRepo::list_where(conn, "deleted = 1", [])
      }
 diff --git a/crates/mdbx-storage/src/repo/entry.rs b/crates/mdbx-storage/src/repo/entry.rs
-index c73010e..8e0f1cd 100644
+index af22b35..fe70fa1 100644
 --- a/crates/mdbx-storage/src/repo/entry.rs
 +++ b/crates/mdbx-storage/src/repo/entry.rs
 @@ -11,7 +11,7 @@ use crate::crypto_layer::{decrypt_field, encrypt_field, FieldKeyPurpose};
@@ -52,7 +52,7 @@ index c73010e..8e0f1cd 100644
  use crate::repo::TombstoneRepo;
  use crate::sync_state::EntryRow;
  
-@@ -619,6 +619,15 @@ impl EntryRepo {
+@@ -639,6 +639,15 @@ impl EntryRepo {
  
              ObjectVersionRepo::record_entry_current(conn, &commit_id, entry_id)?;
  
@@ -69,10 +69,10 @@ index c73010e..8e0f1cd 100644
                  .ok_or_else(|| StorageError::NotFound(entry_id.to_string()))
          })
 diff --git a/crates/mdbx-storage/src/repo/operation_coordinator.rs b/crates/mdbx-storage/src/repo/operation_coordinator.rs
-index e16749d..da4750f 100644
+index 1c40293..9038166 100644
 --- a/crates/mdbx-storage/src/repo/operation_coordinator.rs
 +++ b/crates/mdbx-storage/src/repo/operation_coordinator.rs
-@@ -1762,6 +1762,61 @@ mod tests {
+@@ -1767,6 +1767,61 @@ mod tests {
          assert_eq!(count(&conn, "commits"), commits_before + 1);
      }
  

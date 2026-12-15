@@ -60,8 +60,8 @@ async function verifyArchive(path, checksumPath) {
   assert(equalBytes(builtExecutable, entries["monica-mdbx2-host.exe"]), "Packaged MDBX2 Host differs from the verified release build.");
   const metadata = JSON.parse(new TextDecoder().decode(entries["HOST-METADATA.json"]));
   assert(metadata.hostName === "com.monica_pass.mdbx2" && metadata.protocolVersion === 2, "MDBX2 Host metadata identity mismatch.");
-  assert(metadata.coreRevision === "90005c8c608c952093a4522ffa507a562e2e39a4", "MDBX2 Host metadata core revision mismatch.");
-  assert(metadata.runtimeProfile === "android-1.0.315-90005c8-four-overlays", "MDBX2 Host runtime profile mismatch.");
+  assert(metadata.coreRevision === "7a2f2eb979ab385fb61a5b2b98fcf0d8e9c6c28a", "MDBX2 Host metadata core revision mismatch.");
+  assert(metadata.runtimeProfile === "mdbx3-7a2f2eb-extension-v1", "MDBX2 Host runtime profile mismatch.");
   assert(metadata.runtimeProvenanceSha256 === sha256(entries["ENGINE-PROVENANCE.json"]), "MDBX2 Host runtime provenance hash mismatch.");
   assert(metadata.nearbyTransportVersion === 2 && metadata.nearbyProvenanceSha256 === sha256(entries["LAN-PROVENANCE.json"]), "Nearby Host provenance hash mismatch.");
   assert(equalBytes(await readFile(resolve(hostRoot, "LAN-PROVENANCE.json")), entries["LAN-PROVENANCE.json"]), "Packaged nearby provenance differs from source.");

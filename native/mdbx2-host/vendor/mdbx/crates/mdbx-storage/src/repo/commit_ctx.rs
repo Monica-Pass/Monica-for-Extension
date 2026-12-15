@@ -1,5 +1,5 @@
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use rusqlite::params;
 use rusqlite::OptionalExtension;
@@ -105,6 +105,9 @@ struct ActiveOperation {
     operation: CommitOperation,
     request_identity: Vec<u8>,
     commit_id: Option<String>,
+    known_objects: HashMap<(String, String), usize>,
+    known_parents: HashSet<String>,
+    needs_finalize: bool,
 }
 
 /// 执行 mutation 所需的上下文：设备身份 + commit 生成。
@@ -114,6 +117,10 @@ pub struct CommitContext {
 }
 
 impl CommitContext {
+    pub(super) fn is_collecting_operation(&self) -> bool {
+        self.active_operation.borrow().is_some()
+    }
+
     pub fn new(device_id: String) -> Self {
         Self {
             device_id,
@@ -271,17 +278,26 @@ impl CommitContext {
         let scoped = CommitContext {
             device_id: self.device_id.clone(),
             active_operation: RefCell::new(Some(ActiveOperation {
+                known_objects: change_indices(&operation.changed_objects),
+                known_parents: operation.parents.iter().cloned().collect(),
+                needs_finalize: false,
                 operation,
                 request_identity,
                 commit_id: None,
             })),
         };
         let value = action(&scoped)?;
-        let commit_id = scoped
+        let mut active = scoped
             .active_operation
-            .borrow()
-            .as_ref()
-            .and_then(|active| active.commit_id.clone())
+            .into_inner()
+            .ok_or_else(|| StorageError::Validation("missing active operation".to_string()))?;
+        // The first mutation creates a real commit for foreign keys. Finalize
+        // additional parents and summaries once, before audit and delta capture.
+        if active.needs_finalize {
+            self.rewrite_active_commit(conn, &mut active)?;
+        }
+        let commit_id = active
+            .commit_id
             .ok_or_else(|| StorageError::Validation("operation produced no commit".to_string()))?;
         Ok(OperationExecution::Applied { value, commit_id })
     }
@@ -421,11 +437,13 @@ impl CommitContext {
         let now = chrono::Utc::now().to_rfc3339();
         let local_seq = self.next_local_seq(conn)?;
         let commit_id = Uuid::new_v4().to_string();
-        let resolved_parents = if operation.parents.is_empty() {
-            vec![Self::current_branch_head(conn, branch_id)?]
-        } else {
-            operation.parents.clone()
-        };
+        // Object predecessors and merge inputs do not replace the branch frontier.
+        // Resolve it only after receipt lookup: it is not part of the retry identity.
+        let mut resolved_parents = operation.parents.clone();
+        let head = Self::current_branch_head(conn, branch_id)?;
+        if !resolved_parents.contains(&head) {
+            resolved_parents.push(head);
+        }
         Self::validate_parents(conn, &resolved_parents)?;
 
         let vector_clock =
@@ -547,6 +565,25 @@ impl CommitContext {
         changed_object_ids: &[String],
         parents: &[String],
     ) -> StorageResult<String> {
+        self.record_change(
+            conn,
+            commit_kind,
+            change_scope,
+            changed_object_ids,
+            parents,
+            "change",
+        )
+    }
+
+    pub(crate) fn record_change(
+        &self,
+        conn: &VaultConnection,
+        commit_kind: &str,
+        change_scope: &str,
+        changed_object_ids: &[String],
+        parents: &[String],
+        action: &str,
+    ) -> StorageResult<String> {
         if self.active_operation.borrow().is_some() {
             return self.create_coalesced_commit(
                 conn,
@@ -554,6 +591,7 @@ impl CommitContext {
                 change_scope,
                 changed_object_ids,
                 parents,
+                action,
             );
         }
         let changed_objects = changed_object_ids
@@ -561,7 +599,7 @@ impl CommitContext {
             .map(|object_id| CommitChange {
                 object_type: change_scope.to_string(),
                 object_id: object_id.clone(),
-                action: "change".to_string(),
+                action: action.to_string(),
                 fields: Vec::new(),
             })
             .collect();
@@ -584,6 +622,7 @@ impl CommitContext {
         change_scope: &str,
         changed_object_ids: &[String],
         parents: &[String],
+        action: &str,
     ) -> StorageResult<String> {
         Self::validate_commit_taxonomy(commit_kind, change_scope)?;
         let mut active = self
@@ -600,28 +639,34 @@ impl CommitContext {
                     active.operation.commit_kind, commit_kind
                 )));
             }
-            if active.operation.change_scope != change_scope {
+            if active.operation.change_scope != change_scope
+                && active.operation.change_scope != "multi"
+            {
                 active.operation.change_scope = "multi".to_string();
+                active.needs_finalize = true;
             }
             for parent in parents {
-                if !active.operation.parents.contains(parent) {
+                if active.commit_id.as_ref() != Some(parent)
+                    && active.known_parents.insert(parent.clone())
+                {
                     active.operation.parents.push(parent.clone());
+                    active.needs_finalize = true;
                 }
             }
             for object_id in changed_object_ids {
-                merge_change(
+                active.needs_finalize |= merge_change(
+                    &mut active.known_objects,
                     &mut active.operation.changed_objects,
                     CommitChange {
                         object_type: change_scope.to_string(),
                         object_id: object_id.clone(),
-                        action: "change".to_string(),
+                        action: action.to_string(),
                         fields: Vec::new(),
                     },
                 );
             }
 
             if let Some(commit_id) = active.commit_id.clone() {
-                self.rewrite_active_commit(conn, &mut active)?;
                 Ok(commit_id)
             } else {
                 let commit_id = self.insert_operation_commit_inner(
@@ -631,6 +676,10 @@ impl CommitContext {
                 )?;
                 active.commit_id = Some(commit_id.clone());
                 active.operation.parents = self.parents_for_commit(conn, &commit_id)?;
+                active
+                    .known_parents
+                    .extend(active.operation.parents.iter().cloned());
+                active.needs_finalize = false;
                 Ok(commit_id)
             }
         })();
@@ -665,17 +714,11 @@ impl CommitContext {
             params![commit_id],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )?;
-        let mut parents = self.parents_for_commit(conn, commit_id)?;
-        for parent in &active.operation.parents {
-            if parent != commit_id && !parents.contains(parent) {
-                parents.push(parent.clone());
-            }
-        }
-        Self::validate_parents(conn, &parents)?;
-        active.operation.parents = parents.clone();
+        let parents = &active.operation.parents;
+        Self::validate_parents(conn, parents)?;
 
         let vector_clock =
-            Self::merge_vector_clocks(conn, &parents, &self.device_id, local_seq as u64)?;
+            Self::merge_vector_clocks(conn, parents, &self.device_id, local_seq as u64)?;
         let changed_ids = active
             .operation
             .changed_objects
@@ -709,7 +752,7 @@ impl CommitContext {
                 vector_clock: &vector_clock,
                 message_ct: message_ct.as_deref(),
                 created_at: &created_at,
-                parents: &parents,
+                parents,
             },
         )?;
         let operation_integrity = Self::operation_integrity(
@@ -735,7 +778,12 @@ impl CommitContext {
                 commit_id,
             ],
         )?;
-        for parent in &parents {
+        // Deletions earlier in the batch saw the initial parent clock.
+        conn.inner().execute(
+            "UPDATE tombstones SET delete_clock = ?1 WHERE delete_commit_id = ?2 AND delete_clock <> ?1",
+            params![vector_clock, commit_id],
+        )?;
+        for parent in parents {
             conn.inner().execute(
                 "INSERT OR IGNORE INTO commit_parents (commit_id, parent_commit_id)
                  VALUES (?1, ?2)",
@@ -1242,18 +1290,35 @@ fn deduplicate(values: Vec<String>) -> Vec<String> {
         .collect()
 }
 
-fn merge_change(changes: &mut Vec<CommitChange>, incoming: CommitChange) {
-    if let Some(existing) = changes.iter_mut().find(|change| {
-        change.object_type == incoming.object_type && change.object_id == incoming.object_id
-    }) {
+fn change_indices(changes: &[CommitChange]) -> HashMap<(String, String), usize> {
+    changes
+        .iter()
+        .enumerate()
+        .map(|(index, change)| {
+            (
+                (change.object_type.clone(), change.object_id.clone()),
+                index,
+            )
+        })
+        .collect()
+}
+
+fn merge_change(
+    indices: &mut HashMap<(String, String), usize>,
+    changes: &mut Vec<CommitChange>,
+    incoming: CommitChange,
+) -> bool {
+    let key = (incoming.object_type.clone(), incoming.object_id.clone());
+    if let Some(&index) = indices.get(&key) {
+        let existing = &mut changes[index];
         let incoming_is_placeholder = incoming.action == "change" && incoming.fields.is_empty();
         if incoming_is_placeholder {
-            return;
+            return false;
         }
         let existing_is_placeholder = existing.action == "change" && existing.fields.is_empty();
         if existing_is_placeholder {
             *existing = incoming;
-            return;
+            return true;
         }
         if existing.action != incoming.action {
             existing.action = "change".to_string();
@@ -1263,9 +1328,11 @@ fn merge_change(changes: &mut Vec<CommitChange>, incoming: CommitChange) {
                 existing.fields.push(field);
             }
         }
-        return;
+        return true;
     }
+    indices.insert(key, changes.len());
     changes.push(incoming);
+    true
 }
 
 #[cfg(test)]
@@ -1349,6 +1416,66 @@ mod tests {
                 .unwrap(),
             before
         );
+    }
+
+    #[test]
+    fn batch_delete_finalizes_once_with_all_parent_clocks() {
+        let (conn, ctx) = initialized();
+        let other = CommitContext::new("device-b".to_string());
+        let projects = [
+            ProjectRepo::create(&conn, &ctx, "A", None, None).unwrap(),
+            ProjectRepo::create(&conn, &other, "B", None, None).unwrap(),
+            ProjectRepo::create(&conn, &other, "C", None, None).unwrap(),
+        ];
+        conn.inner()
+            .execute_batch(
+                "CREATE TEMP TABLE rewrites(id TEXT);
+             CREATE TEMP TRIGGER count_rewrites AFTER UPDATE ON commits
+             BEGIN INSERT INTO rewrites VALUES(NEW.commit_id); END;",
+            )
+            .unwrap();
+        let request = CommitOperation::new(
+            "delete-group",
+            "bulk-delete",
+            "main",
+            "change",
+            "project",
+            Vec::new(),
+        );
+        let result = ctx
+            .run_operation(&conn, request.clone(), |scoped| {
+                for project in &projects {
+                    ProjectRepo::soft_delete(&conn, scoped, &project.project_id)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        let OperationExecution::Applied { commit_id, .. } = result else {
+            panic!("expected new commit")
+        };
+        let history = CommitHistoryRepo::get(&conn, &commit_id).unwrap().unwrap();
+        assert_eq!(history.changes.len(), projects.len());
+        for project in projects {
+            assert!(history.parent_ids.contains(&project.head_commit_id));
+        }
+        let counts: (i64, i64) = conn
+            .inner()
+            .query_row(
+                "SELECT (SELECT COUNT(*) FROM rewrites), COUNT(*) FROM tombstones t
+             JOIN commits c ON c.commit_id = t.delete_commit_id
+             WHERE c.commit_id = ?1 AND t.delete_clock = c.vector_clock
+               AND json_extract(c.vector_clock, '$.device-b') >= 2",
+                params![commit_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(counts, (1, 3));
+        let retry = ctx
+            .run_operation(&conn, request, |_| -> StorageResult<()> {
+                panic!("unexpected replay")
+            })
+            .unwrap();
+        assert_eq!(retry, OperationExecution::AlreadyCommitted { commit_id });
     }
 
     #[test]
@@ -2266,6 +2393,7 @@ mod tests {
         }];
 
         merge_change(
+            &mut change_indices(&changes),
             &mut changes,
             CommitChange {
                 object_type: "entry".to_string(),
@@ -2289,6 +2417,7 @@ mod tests {
         }];
 
         merge_change(
+            &mut change_indices(&changes),
             &mut changes,
             CommitChange {
                 object_type: "entry".to_string(),

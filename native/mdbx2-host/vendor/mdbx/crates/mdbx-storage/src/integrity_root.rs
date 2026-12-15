@@ -10,7 +10,7 @@ use mdbx_sync::AuthenticatedStateRootCheckpoint;
 use crate::connection::VaultConnection;
 use crate::error::{StorageError, StorageResult};
 use crate::migration::AUTHENTICATED_STATE_ROOT_EXTENSION;
-use crate::sync_delta::{DeviceHeadRow, PendingMutation, SyncDeltaBody, SyncDeltaEnvelope};
+use crate::sync_delta::{DeviceHeadRow, PendingMutation, SyncDeltaBody};
 use crate::sync_state::{
     self, AttachmentChunkRow, AttachmentRow, ProjectTagSetRow, SyncStateLimits,
 };
@@ -556,10 +556,29 @@ pub(crate) fn validate_established_schema(conn: &Connection) -> StorageResult<()
     Ok(())
 }
 
+pub(crate) fn update_received_delta(conn: &VaultConnection) -> StorageResult<()> {
+    let Some(meta) = load_meta_optional(conn)? else {
+        return Ok(());
+    };
+    let mutations = crate::sync_delta::load_pending_mutations(conn)?;
+    // A newly accepted batch can advance the inventory without changing any leaves.
+    if mutations.is_empty() && current_anchors(conn)?.1 == meta.latest_delta_seq {
+        return Ok(());
+    }
+    let latest = crate::sync_delta::deduplicate_mutations(&mutations);
+    let mut body = crate::sync_delta::collect_delta_body(conn, &latest)?;
+    let batch_id: String = conn.inner().query_row(
+        "SELECT batch_id FROM sync_delta_batches ORDER BY batch_seq DESC LIMIT 1",
+        [],
+        |row| row.get(0),
+    )?;
+    apply_sync_delta(conn, &batch_id, &mut body, &latest)
+}
+
 pub(crate) fn apply_sync_delta(
     conn: &VaultConnection,
-    envelope: &SyncDeltaEnvelope,
-    body: &SyncDeltaBody,
+    batch_id: &str,
+    body: &mut SyncDeltaBody,
     mutations: &BTreeMap<(String, String), PendingMutation>,
 ) -> StorageResult<()> {
     let Some(meta) = load_meta_optional(conn)? else {
@@ -584,6 +603,19 @@ pub(crate) fn apply_sync_delta(
 
     let limits = IntegrityRootLimits::desktop();
     let mut touched_buckets = BTreeSet::new();
+    if mutations
+        .values()
+        .any(|m| m.entity_kind == "attachment-metadata")
+    {
+        let chunks = crate::sync_state::load_metadata_chunks(conn)?;
+        body.state
+            .attachment_chunks
+            .extend(chunks.into_iter().filter(|chunk| {
+                mutations
+                    .get(&("attachment".to_string(), chunk.attachment_id.clone()))
+                    .is_some_and(|m| m.entity_kind == "attachment-metadata")
+            }));
+    }
     for mutation in mutations.values() {
         apply_mutation(conn, body, mutation, limits, &mut touched_buckets)?;
     }
@@ -596,7 +628,7 @@ pub(crate) fn apply_sync_delta(
         .inner()
         .query_row(
             "SELECT batch_seq FROM sync_delta_batches WHERE batch_id = ?1",
-            [&envelope.batch_id],
+            [batch_id],
             |row| row.get::<_, i64>(0),
         )
         .map_err(StorageError::Database)
@@ -1208,7 +1240,7 @@ fn apply_mutation(
             limits,
             touched_buckets,
         ),
-        "attachment" => {
+        "attachment" | "attachment-metadata" => {
             let attachment = body
                 .state
                 .attachments
@@ -2743,6 +2775,40 @@ mod tests {
 
         let foreign = setup_unlocked();
         assert!(IntegrityRootService::verify_checkpoint(&foreign, &advanced).is_err());
+    }
+
+    #[test]
+    fn received_batch_without_row_changes_advances_anchor_once() {
+        use crate::sync_apply::SyncApplyRepo;
+        use crate::sync_delta::{
+            collect_delta_body, NewSyncDeltaEnvelope, SyncDeltaBatchKind, SyncDeltaEnvelope,
+            SyncDeltaLimits,
+        };
+        let conn = setup_unlocked();
+        IntegrityRootService::enable(&conn).unwrap();
+        let before = IntegrityRootService::verify(&conn).unwrap();
+        let ctx = CommitContext::new("receiver".into());
+        let body = collect_delta_body(&conn, &BTreeMap::new()).unwrap();
+        let envelope = SyncDeltaEnvelope::new(
+            &conn,
+            NewSyncDeltaEnvelope {
+                batch_id: "empty-auxiliary".into(),
+                batch_kind: SyncDeltaBatchKind::Auxiliary,
+                commit_ids: vec![],
+                logical_row_count: 0,
+                payload: serde_json::to_vec(&body).unwrap(),
+                created_at: chrono::Utc::now().to_rfc3339(),
+            },
+            SyncDeltaLimits::default(),
+        )
+        .unwrap();
+        for _ in 0..2 {
+            SyncApplyRepo::apply_auxiliary_delta(&conn, &ctx, &envelope).unwrap();
+            let after = IntegrityRootService::verify(&conn).unwrap();
+            assert_eq!(after.latest_delta_seq, before.latest_delta_seq + 1);
+            assert_eq!(after.generation, before.generation + 1);
+            assert_eq!(after.root_hash, before.root_hash);
+        }
     }
 
     #[test]

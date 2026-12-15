@@ -263,7 +263,7 @@ mod tests {
     use crate::connection::PendingVaultCreation;
     use crate::init::{initialize_vault, VaultInitParams};
     use crate::migration::{
-        inspect_migration_path, CURRENT_SCHEMA_VERSION, FORMAT_V1, FORMAT_V1_DRAFT, FORMAT_V2,
+        inspect_migration_path, CURRENT_SCHEMA_VERSION, FORMAT_V1, FORMAT_V1_DRAFT, FORMAT_V3,
     };
     use crate::repo::{CommitContext, ProjectRepo};
 
@@ -289,7 +289,7 @@ mod tests {
         let info = BackupService::create_portable_copy(&source, &destination).unwrap();
 
         assert_eq!(info.vault_id, vault_id);
-        assert_eq!(info.format_version, FORMAT_V2);
+        assert_eq!(info.format_version, FORMAT_V3);
         assert_eq!(info.schema_version, CURRENT_SCHEMA_VERSION);
         assert!(info.file_size_bytes > 0);
         assert!(destination.exists());
@@ -316,7 +316,7 @@ mod tests {
         let info = BackupService::create_portable_copy_path(&source_path, &destination).unwrap();
 
         assert_eq!(info.vault_id, vault_id);
-        assert_eq!(info.format_version, FORMAT_V2);
+        assert_eq!(info.format_version, FORMAT_V3);
         assert_eq!(info.schema_version, CURRENT_SCHEMA_VERSION);
         let reopened = VaultConnection::open(&destination).unwrap();
         assert!(ProjectRepo::get_by_id(&reopened, &project.project_id)

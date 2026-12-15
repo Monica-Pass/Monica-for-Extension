@@ -22,15 +22,25 @@ pub(super) fn apply_batch_inner(
     let mut result = ApplyBatchResult::default();
 
     for serialized in &batch.commits {
-        match apply_commit(conn, ctx, serialized, allow_key_epoch_changes, sync_limits)? {
-            ApplyOutcome::Applied => result.applied_commits += 1,
-            ApplyOutcome::Skipped => result.skipped_commits += 1,
-            ApplyOutcome::Conflict => {
-                result.applied_commits += 1;
-                result.conflict_count += 1;
-            }
-            ApplyOutcome::MissingParent => result.missing_parent_count += 1,
-        }
+        let conflicts =
+            match apply_commit(conn, ctx, serialized, allow_key_epoch_changes, sync_limits)? {
+                ApplyOutcome::Applied(count) => {
+                    result.applied_commits += 1;
+                    count
+                }
+                ApplyOutcome::Skipped(count) => {
+                    result.skipped_commits += 1;
+                    count
+                }
+                ApplyOutcome::MissingParent => {
+                    result.missing_parent_count += 1;
+                    continue;
+                }
+            };
+        result.conflict_count = result
+            .conflict_count
+            .checked_add(conflicts)
+            .ok_or_else(|| StorageError::Validation("sync conflict count overflow".into()))?;
     }
 
     Ok(result)
@@ -43,6 +53,16 @@ fn apply_commit(
     allow_key_epoch_changes: bool,
     sync_limits: SyncStateLimits,
 ) -> StorageResult<ApplyOutcome> {
+    let branch_id = serialized
+        .operation
+        .as_ref()
+        .and_then(|operation| operation.branch_id.as_deref());
+    let branch_name = serialized
+        .operation
+        .as_ref()
+        .map(|operation| operation.branch_name.as_str())
+        .unwrap_or("main");
+    let local_head = commit_graph_apply::current_branch_head(conn, branch_id, branch_name)?;
     if CommitGraphRepo::commit_exists(conn, &serialized.commit.commit_id)? {
         return conn.with_immediate_transaction(|| {
             verify_existing_commit_metadata(conn, serialized)?;
@@ -55,20 +75,33 @@ fn apply_commit(
                     operation,
                 )?;
             }
-            let payload_result = payload_apply::apply_fast_forward_payloads(
-                conn,
-                ctx,
-                serialized,
-                allow_key_epoch_changes,
-                sync_limits,
-            )?;
+            // Keep late payload repair, but a known commit behind the local tip
+            // cannot authorize replacement of a newer complete state.
+            let payload_result = if local_head.as_deref() == Some(&serialized.commit.commit_id) {
+                payload_apply::apply_fast_forward_payloads(
+                    conn,
+                    ctx,
+                    serialized,
+                    allow_key_epoch_changes,
+                    sync_limits,
+                )?
+            } else {
+                payload_apply::apply_divergent_payloads(
+                    conn,
+                    ctx,
+                    serialized,
+                    local_head.as_deref(),
+                    allow_key_epoch_changes,
+                    sync_limits,
+                )?
+            };
             if payload_result.received_delta {
                 payload_apply::discard_received_delta_mutations(
                     conn,
                     &payload_result.delta_commit_ids,
                 )?;
             }
-            Ok(ApplyOutcome::Skipped)
+            Ok(ApplyOutcome::Skipped(payload_result.conflicts))
         });
     }
 
@@ -78,16 +111,6 @@ fn apply_commit(
         }
     }
 
-    let branch_id = serialized
-        .operation
-        .as_ref()
-        .and_then(|operation| operation.branch_id.as_deref());
-    let branch_name = serialized
-        .operation
-        .as_ref()
-        .map(|operation| operation.branch_name.as_str())
-        .unwrap_or("main");
-    let local_head = commit_graph_apply::current_branch_head(conn, branch_id, branch_name)?;
     let fast_forward = local_head
         .as_deref()
         .map(|head| serialized.parent_ids.iter().any(|parent| parent == head))
@@ -96,58 +119,40 @@ fn apply_commit(
     conn.with_immediate_transaction(|| {
         insert_commit(conn, serialized)?;
         acknowledge_received_tombstones(conn, ctx, serialized)?;
-        if fast_forward {
-            let payload_result = payload_apply::apply_fast_forward_payloads(
+        let payload_result = if fast_forward {
+            payload_apply::apply_fast_forward_payloads(
                 conn,
                 ctx,
                 serialized,
                 allow_key_epoch_changes,
                 sync_limits,
-            )?;
-            let payload_conflicts = payload_result.conflicts;
-            if payload_conflicts == 0 {
-                commit_graph_apply::advance_branch(
-                    conn,
-                    branch_id,
-                    branch_name,
-                    &serialized.commit.commit_id,
-                )?;
-            }
-            commit_graph_apply::sync_device_head(conn, serialized)?;
-            if payload_result.received_delta {
-                payload_apply::discard_received_delta_mutations(
-                    conn,
-                    &payload_result.delta_commit_ids,
-                )?;
-            }
-            Ok(if payload_conflicts == 0 {
-                ApplyOutcome::Applied
-            } else {
-                ApplyOutcome::Conflict
-            })
+            )?
         } else {
-            let payload_result = payload_apply::apply_divergent_payloads(
+            payload_apply::apply_divergent_payloads(
                 conn,
                 ctx,
                 serialized,
                 local_head.as_deref(),
                 allow_key_epoch_changes,
                 sync_limits,
+            )?
+        };
+        if fast_forward && payload_result.conflicts == 0 {
+            commit_graph_apply::advance_branch(
+                conn,
+                branch_id,
+                branch_name,
+                &serialized.commit.commit_id,
             )?;
-            let payload_conflicts = payload_result.conflicts;
-            commit_graph_apply::sync_device_head(conn, serialized)?;
-            if payload_result.received_delta {
-                payload_apply::discard_received_delta_mutations(
-                    conn,
-                    &payload_result.delta_commit_ids,
-                )?;
-            }
-            Ok(if payload_conflicts == 0 {
-                ApplyOutcome::Applied
-            } else {
-                ApplyOutcome::Conflict
-            })
         }
+        commit_graph_apply::sync_device_head(conn, serialized)?;
+        if payload_result.received_delta {
+            payload_apply::discard_received_delta_mutations(
+                conn,
+                &payload_result.delta_commit_ids,
+            )?;
+        }
+        Ok(ApplyOutcome::Applied(payload_result.conflicts))
     })
 }
 
@@ -494,8 +499,7 @@ fn insert_operation(
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ApplyOutcome {
-    Applied,
-    Skipped,
-    Conflict,
+    Applied(u32),
+    Skipped(u32),
     MissingParent,
 }

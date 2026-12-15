@@ -64,7 +64,7 @@ pub(super) fn apply_fast_forward_payloads(
                 &state,
                 key_epoch_apply::MergeMode::FastForward,
                 allow_key_epoch_changes,
-                true,
+                state_apply::StateSource::Complete,
             )?;
             result.received_complete_state = true;
         }
@@ -113,7 +113,7 @@ pub(super) fn apply_divergent_payloads(
                 &state,
                 key_epoch_apply::MergeMode::Divergent,
                 allow_key_epoch_changes,
-                true,
+                state_apply::StateSource::Complete,
             )?;
             result.received_complete_state = true;
         } else {
@@ -168,7 +168,9 @@ fn apply_commit_sync_delta(
         &body.state,
         merge_mode,
         allow_key_epoch_changes,
-        false,
+        state_apply::StateSource::Delta {
+            reuse_chunks: body.allows_chunk_reuse(),
+        },
     )?;
     lifecycle_apply::apply_delta_device_heads(conn, &body.device_heads)?;
     lifecycle_apply::apply_delta_deletions(conn, &body)?;
@@ -180,6 +182,8 @@ pub(super) fn discard_received_delta_mutations(
     conn: &VaultConnection,
     incoming_commit_ids: &[String],
 ) -> StorageResult<()> {
+    // Capture actual local rows (including merges) before suppressing echo deltas.
+    crate::integrity_root::update_received_delta(conn)?;
     let incoming = incoming_commit_ids.iter().collect::<HashSet<_>>();
     let mut stmt = conn.inner().prepare(
         "SELECT mutation_seq, entity_id FROM sync_delta_mutations

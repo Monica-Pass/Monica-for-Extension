@@ -60,7 +60,7 @@ const state = computed<SourceState>(() => {
     <p v-if="provider.lastError" class="form-error">{{ provider.lastError }}</p>
     <div class="mdbx2-card-facts" :aria-label="tr('MDBX2 状态摘要')">
       <span><strong>{{ !runtime ? '—' : runtime?.open ? tr('已解锁') : tr('已锁定') }}</strong><small>{{ tr('本机副本') }}</small></span>
-      <span><strong>Schema {{ String(provider.config.schemaVersion ?? '—') }}</strong><small>MDBX-2</small></span>
+      <span><strong>Schema {{ String(provider.config.schemaVersion ?? '—') }}</strong><small>{{ provider.config.formatVersion }}</small></span>
       <span><strong>{{ syncStatus?.remoteStreamCount ?? '—' }}</strong><small>{{ tr('远端 stream') }}</small></span>
       <span><strong>{{ syncStatus?.blockedStreamCount ?? '—' }}</strong><small>{{ tr('受阻 stream') }}</small></span>
     </div>

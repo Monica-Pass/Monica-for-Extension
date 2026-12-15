@@ -215,7 +215,7 @@ export async function prepareMdbxImport(
         preUpgradeBackupCreated: Boolean(existing.requiresUpgrade),
         checkedAtUnixSeconds: 0,
         fileSizeBytes: 0,
-        formatVersion: "MDBX-2",
+        formatVersion: "MDBX-3",
         schemaVersion: 17,
         health: { healthy: true, issueCount: 0, infoCount: 0, warningCount: 0, errorCount: 0, criticalCount: 0, categories: [], issueKinds: [] },
         diagnostics: {
@@ -349,8 +349,8 @@ export async function commitMdbxImport(
       isDefaultSaveTarget: Boolean(input.isDefaultSaveTarget),
       config: {
         runtimeBackend: await native.backendForVault(operation.vaultHandle),
-        mdbxGeneration: 2,
-        formatVersion: "MDBX-2",
+        mdbxGeneration: 3,
+        formatVersion: "MDBX-3",
         vaultHandle: operation.vaultHandle,
         nativeVaultId: operation.vaultId,
         schemaVersion: operation.schemaVersion,

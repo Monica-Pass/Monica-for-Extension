@@ -1,4 +1,63 @@
+diff --git a/crates/mdbx-ffi/src/write_facade.rs b/crates/mdbx-ffi/src/write_facade.rs
+index e2072ef..1caa1e8 100644
+--- a/crates/mdbx-ffi/src/write_facade.rs
++++ b/crates/mdbx-ffi/src/write_facade.rs
+@@ -120,6 +120,20 @@ pub enum MdbxWriteCommand {
+     TrashProjectWithAttachments {
+         project_id: String,
+     },
++    SetCollectionProfile {
++        project_id: String,
++        collection_type_id: String,
++        payload: Vec<u8>,
++        payload_schema_version: u32,
++        allowed_object_type_ids: Vec<String>,
++        required_capability_ids: Vec<String>,
++    },
++    UpdateProjectPresentation {
++        project_id: String,
++        favorite: bool,
++        archived: bool,
++        icon_ref: Option<String>,
++    },
+ }
+ 
+ #[derive(Debug, Clone, uniffi::Record)]
+@@ -258,6 +272,32 @@ impl From<MdbxWriteCommand> for StorageWriteCommand {
+             MdbxWriteCommand::TrashProjectWithAttachments { project_id } => {
+                 Self::TrashProjectWithAttachments { project_id }
+             }
++            MdbxWriteCommand::SetCollectionProfile {
++                project_id,
++                collection_type_id,
++                payload,
++                payload_schema_version,
++                allowed_object_type_ids,
++                required_capability_ids,
++            } => Self::SetCollectionProfile {
++                project_id,
++                collection_type_id,
++                payload,
++                payload_schema_version,
++                allowed_object_type_ids,
++                required_capability_ids,
++            },
++            MdbxWriteCommand::UpdateProjectPresentation {
++                project_id,
++                favorite,
++                archived,
++                icon_ref,
++            } => Self::UpdateProjectPresentation {
++                project_id,
++                favorite,
++                archived,
++                icon_ref,
++            },
+             MdbxWriteCommand::RestoreProject {
+                 project_id,
+                 parent_project_id,
 diff --git a/crates/mdbx-storage/src/repo/operation_coordinator.rs b/crates/mdbx-storage/src/repo/operation_coordinator.rs
+index c157042..f9e8319 100644
 --- a/crates/mdbx-storage/src/repo/operation_coordinator.rs
 +++ b/crates/mdbx-storage/src/repo/operation_coordinator.rs
 @@ -1,7 +1,10 @@
@@ -58,7 +117,7 @@ diff --git a/crates/mdbx-storage/src/repo/operation_coordinator.rs b/crates/mdbx
              | Self::RestoreProject { .. }
              | Self::DeleteEntry { .. }
              | Self::RestoreEntry { .. }
-@@ -479,10 +498,10 @@ fn validate_resource_usage(
+@@ -484,10 +503,10 @@ fn validate_resource_usage(
      }
      let mut total_payload_bytes = 0usize;
      for command in commands {
@@ -72,7 +131,7 @@ diff --git a/crates/mdbx-storage/src/repo/operation_coordinator.rs b/crates/mdbx
          if payload_bytes > limits.max_payload_bytes_per_command {
              return Err(StorageError::ResourceLimit {
                  resource: "write operation command payload bytes".to_string(),
-@@ -586,6 +605,15 @@ pub fn write_operation_changes(commands: &[WriteCommand]) -> Vec<CommitChange> {
+@@ -591,6 +610,15 @@ pub fn write_operation_changes(commands: &[WriteCommand]) -> Vec<CommitChange> {
              WriteCommand::RenameProject { project_id, .. } => {
                  ("project", project_id, "update", &["title"])
              }
@@ -88,7 +147,7 @@ diff --git a/crates/mdbx-storage/src/repo/operation_coordinator.rs b/crates/mdbx
              WriteCommand::MoveProject { project_id, .. } => {
                  ("project", project_id, "move", &["group_id"])
              }
-@@ -704,6 +732,13 @@ pub fn write_operation_scope(changes: &[CommitChange]) -> String {
+@@ -709,6 +737,13 @@ pub fn write_operation_scope(changes: &[CommitChange]) -> String {
  
  #[derive(Debug, Clone)]
  enum PreparedWriteCommand {
@@ -102,7 +161,7 @@ diff --git a/crates/mdbx-storage/src/repo/operation_coordinator.rs b/crates/mdbx
      CreateProject {
          project_id: String,
          title: String,
-@@ -807,6 +842,8 @@ impl PreparedWriteCommand {
+@@ -812,6 +847,8 @@ impl PreparedWriteCommand {
              Self::RestoreProject { .. } | Self::RestoreEntry { .. } => "restore",
              Self::MoveProject { .. } | Self::MoveEntry { .. } => "move",
              Self::CreateProject { .. }
@@ -111,7 +170,7 @@ diff --git a/crates/mdbx-storage/src/repo/operation_coordinator.rs b/crates/mdbx
              | Self::CreateProjectWithParent { .. }
              | Self::RenameProject { .. }
              | Self::DeleteProject { .. }
-@@ -831,6 +868,74 @@ impl TryFrom<&WriteCommand> for PreparedWriteCommand {
+@@ -836,6 +873,74 @@ impl TryFrom<&WriteCommand> for PreparedWriteCommand {
  
      fn try_from(command: &WriteCommand) -> Result<Self, Self::Error> {
          match command {
@@ -186,7 +245,7 @@ diff --git a/crates/mdbx-storage/src/repo/operation_coordinator.rs b/crates/mdbx
              WriteCommand::CreateProject { project_id, title } => {
                  validate_uuid(project_id, "project_id")?;
                  Ok(Self::CreateProject {
-@@ -1144,6 +1249,29 @@ fn execute_prepared_commands(
+@@ -1149,6 +1254,29 @@ fn execute_prepared_commands(
  ) -> StorageResult<()> {
      for command in commands {
          match command {
@@ -216,60 +275,3 @@ diff --git a/crates/mdbx-storage/src/repo/operation_coordinator.rs b/crates/mdbx
              PreparedWriteCommand::CreateProject { project_id, title } => {
                  ProjectRepo::create_with_id(conn, ctx, project_id, title, None, None)?;
              }
-diff --git a/crates/mdbx-ffi/src/write_facade.rs b/crates/mdbx-ffi/src/write_facade.rs
---- a/crates/mdbx-ffi/src/write_facade.rs
-+++ b/crates/mdbx-ffi/src/write_facade.rs
-@@ -120,6 +120,20 @@ pub enum MdbxWriteCommand {
-     TrashProjectWithAttachments {
-         project_id: String,
-     },
-+    SetCollectionProfile {
-+        project_id: String,
-+        collection_type_id: String,
-+        payload: Vec<u8>,
-+        payload_schema_version: u32,
-+        allowed_object_type_ids: Vec<String>,
-+        required_capability_ids: Vec<String>,
-+    },
-+    UpdateProjectPresentation {
-+        project_id: String,
-+        favorite: bool,
-+        archived: bool,
-+        icon_ref: Option<String>,
-+    },
- }
- 
- #[derive(Debug, Clone, uniffi::Record)]
-@@ -258,6 +272,32 @@ impl From<MdbxWriteCommand> for StorageWriteCommand {
-             MdbxWriteCommand::TrashProjectWithAttachments { project_id } => {
-                 Self::TrashProjectWithAttachments { project_id }
-             }
-+            MdbxWriteCommand::SetCollectionProfile {
-+                project_id,
-+                collection_type_id,
-+                payload,
-+                payload_schema_version,
-+                allowed_object_type_ids,
-+                required_capability_ids,
-+            } => Self::SetCollectionProfile {
-+                project_id,
-+                collection_type_id,
-+                payload,
-+                payload_schema_version,
-+                allowed_object_type_ids,
-+                required_capability_ids,
-+            },
-+            MdbxWriteCommand::UpdateProjectPresentation {
-+                project_id,
-+                favorite,
-+                archived,
-+                icon_ref,
-+            } => Self::UpdateProjectPresentation {
-+                project_id,
-+                favorite,
-+                archived,
-+                icon_ref,
-+            },
-             MdbxWriteCommand::RestoreProject {
-                 project_id,
-                 parent_project_id,

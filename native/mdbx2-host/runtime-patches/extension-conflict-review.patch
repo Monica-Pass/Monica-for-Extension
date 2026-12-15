@@ -1,7 +1,7 @@
-diff --git a/native/mdbx2-host/vendor/mdbx/crates/mdbx-ffi/src/conflict_facade.rs b/native/mdbx2-host/vendor/mdbx/crates/mdbx-ffi/src/conflict_facade.rs
-index f8c93e1..b2fa61b 100644
---- a/native/mdbx2-host/vendor/mdbx/crates/mdbx-ffi/src/conflict_facade.rs
-+++ b/native/mdbx2-host/vendor/mdbx/crates/mdbx-ffi/src/conflict_facade.rs
+diff --git a/crates/mdbx-ffi/src/conflict_facade.rs b/crates/mdbx-ffi/src/conflict_facade.rs
+index 5189fa9..99f3815 100644
+--- a/crates/mdbx-ffi/src/conflict_facade.rs
++++ b/crates/mdbx-ffi/src/conflict_facade.rs
 @@ -105,6 +105,46 @@ pub fn default_conflict_summary_limits() -> MdbxConflictSummaryLimits {
  
  #[uniffi::export]
@@ -9,7 +9,7 @@ index f8c93e1..b2fa61b 100644
 +    /// Extension adapter v1: explicit active-session disclosure, bounded before
 +    /// decryption, with the same Entry policy for both historical versions.
 +    pub fn review_entry_conflict(&self, conflict_id: String) -> Result<String, MdbxFfiError> {
-+        let mut conn = self.conn.lock().map_err(|_| MdbxFfiError::LockPoisoned)?;
++        let mut conn = self.conn.lock().map_err(MdbxFfiError::from)?;
 +        let device = super::conservative_ffi_device_context().into_core(&self.device_id);
 +        let now = super::unix_now();
 +        let review = mdbx_storage::repo::conflict::review::compare_active(
@@ -33,7 +33,7 @@ index f8c93e1..b2fa61b 100644
 +            );
 +        }
 +        let decision = serde_json::from_str(&decision_json)?;
-+        let mut conn = self.conn.lock().map_err(|_| MdbxFfiError::LockPoisoned)?;
++        let mut conn = self.conn.lock().map_err(MdbxFfiError::from)?;
 +        let device = super::conservative_ffi_device_context().into_core(&self.device_id);
 +        let now = super::unix_now();
 +        let result = mdbx_storage::repo::conflict::review::resolve_active(
@@ -47,12 +47,12 @@ index f8c93e1..b2fa61b 100644
 +    }
 +
      pub fn list_unresolved_conflicts(&self) -> Result<Vec<MdbxConflictRecord>, MdbxFfiError> {
-         let conn = self.conn.lock().map_err(|_| MdbxFfiError::LockPoisoned)?;
+         let conn = self.conn.lock().map_err(MdbxFfiError::from)?;
          Ok(ConflictRepo::list_unresolved(&conn)?
-diff --git a/native/mdbx2-host/vendor/mdbx/crates/mdbx-storage/src/repo/conflict.rs b/native/mdbx2-host/vendor/mdbx/crates/mdbx-storage/src/repo/conflict.rs
-index d947b3a..3eb660a 100644
---- a/native/mdbx2-host/vendor/mdbx/crates/mdbx-storage/src/repo/conflict.rs
-+++ b/native/mdbx2-host/vendor/mdbx/crates/mdbx-storage/src/repo/conflict.rs
+diff --git a/crates/mdbx-storage/src/repo/conflict.rs b/crates/mdbx-storage/src/repo/conflict.rs
+index 139f630..f7319b9 100644
+--- a/crates/mdbx-storage/src/repo/conflict.rs
++++ b/crates/mdbx-storage/src/repo/conflict.rs
 @@ -27,6 +27,752 @@ use crate::sync_state::{
  /// 后续供 UI 层查询并交由用户手动解决。
  pub struct ConflictRepo;

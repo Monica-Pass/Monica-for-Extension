@@ -1,7 +1,8 @@
 diff --git a/crates/mdbx-ffi/src/sync_facade.rs b/crates/mdbx-ffi/src/sync_facade.rs
+index 4739282..a23bc00 100644
 --- a/crates/mdbx-ffi/src/sync_facade.rs
 +++ b/crates/mdbx-ffi/src/sync_facade.rs
-@@ -1131,6 +1131,64 @@ impl MdbxBlobSyncSession {
+@@ -1116,6 +1116,64 @@ impl MdbxBlobSyncSession {
  
  #[uniffi::export]
  impl MdbxVault {

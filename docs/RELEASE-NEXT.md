@@ -6,6 +6,9 @@
 
 ## 待发布 / Unreleased
 
+- 浏览器内置引擎和配套本机助手改用 MDBX3。新库和工作副本只写 MDBX-3；MDBX1、草稿版和 MDBX2 可在备份后用原凭据直接升级。旧版客户端无法打开升级后的文件，请保留原库。WebDAV 空闲检查改为每分钟一次，减少重复扫描，并在服务器限流时暂停同一账号的请求。
+- The browser engine and companion helper now write MDBX-3. MDBX1, draft and MDBX2 working copies upgrade directly with the original credentials after backup. Keep the original file for older clients. Idle WebDAV checks now run once per minute, skip redundant scans and respect account-wide rate limits.
+
 - 导出 Android ZIP 或 KDBX 时会拦截签名计数回退的 Passkey。导入 Bitwarden JSON 时，可在预览中确认跳过不兼容的 Passkey，继续导入其余项目。
 - Android ZIP and KDBX exports now block passkeys with a regressed signature counter. When importing Bitwarden JSON, you can review and skip incompatible passkeys while keeping the other items.
 
