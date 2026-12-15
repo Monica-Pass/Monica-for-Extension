@@ -20,6 +20,7 @@ const sourceFormat = ref<TransferFormat>('auto'), destinationFormat = ref<Export
 const password = ref(''), exportPassword = ref(''), exportConfirmation = ref('');
 const backupEncryptionFormat = ref<AndroidBackupEncryptionFormat>('v1');
 const preview = shallowRef<FileImportPreview>();
+const skipInvalidPasskeys = ref(false);
 const categories = ref<TransferCategory[]>([...TRANSFER_CATEGORIES]);
 const counts = computed(() => {
   const result: Partial<Record<TransferCategory, number>> = {};
@@ -27,6 +28,7 @@ const counts = computed(() => {
   return result;
 });
 const selectedItems = computed(() => selectedFileItems(preview.value?.items ?? [], categories.value));
+const canImport = computed(() => selectedItems.value.length > 0 && (!preview.value?.skippedPasskeys || skipInvalidPasskeys.value));
 const busy = ref(false), error = ref(''), status = ref(''), authenticating = ref(false);
 let active = true;
 const formats: { value: ExportFormat; label: string; hint: string }[] = [
@@ -76,6 +78,7 @@ function selectFile(event: Event, key = false) {
 }
 async function read() {
   if (busy.value || !file.value) return;
+  skipInvalidPasskeys.value = false;
   busy.value = true; error.value = status.value = ''; preview.value = undefined;
   try {
     if (file.value.size > MAX_IMPORT_BYTES) throw new Error('文件为空或超过 64 MB。');
@@ -87,7 +90,7 @@ async function read() {
   finally { busy.value = false; }
 }
 async function commit() {
-  if (busy.value || !preview.value || !selectedItems.value.length) return;
+  if (busy.value || !preview.value || !canImport.value) return;
   busy.value = true; error.value = '';
   try {
     const items = selectedItems.value;
@@ -159,7 +162,11 @@ async function finishExport(result: VaultExportResult) {
         <p>{{ tr('按完整项目选择，登录项自带的备注和验证码随登录项保留。') }}</p>
         <p v-if="preview.skipped">{{ tr('跳过 {0} 个不支持、已归档或已删除的项目。', { 0: preview.skipped }) }}</p>
         <p v-for="warning in preview.warnings" :key="warning">{{ tr(warning) }}</p>
-        <m3e-button variant="filled" :disabled="busy || !selectedItems.length" @click="commit">{{ tr('导入 {0} 个项目', { 0: selectedItems.length }) }}</m3e-button>
+        <label v-if="preview.skippedPasskeys" class="skip-passkeys">
+          <input v-model="skipInvalidPasskeys" type="checkbox" :disabled="busy" />
+          <span>{{ tr('跳过 {0} 个无效或不兼容的 Passkey，继续导入其余项目。', { 0: preview.skippedPasskeys }) }}</span>
+        </label>
+        <m3e-button variant="filled" :disabled="busy || !canImport" @click="commit">{{ tr('导入 {0} 个项目', { 0: selectedItems.length }) }}</m3e-button>
       </div>
       <m3e-expansion-panel class="format-guide-disclosure">
         <span slot="header" class="format-guide-header">
@@ -217,6 +224,8 @@ async function finishExport(result: VaultExportResult) {
 </template>
 
 <style scoped>
+.skip-passkeys { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.skip-passkeys input { width: 18px; height: 18px; flex: none; accent-color: var(--md-sys-color-primary); }
 .transfer-settings { display: grid; gap: 14px; min-width: 0; }
 .transfer-section {
   display: grid;

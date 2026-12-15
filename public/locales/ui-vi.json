@@ -1,4 +1,6 @@
 {
+  "Passkey 签名计数异常，已停止导出。请先核对密码源。": "Bộ đếm chữ ký của khóa truy cập không hợp lệ hoặc đã giảm. Đã dừng xuất. Hãy kiểm tra kho mật khẩu.",
+  "跳过 {0} 个无效或不兼容的 Passkey，继续导入其余项目。": "Bỏ qua {0} khóa truy cập không hợp lệ hoặc không tương thích và nhập các mục còn lại.",
   "Bitwarden JSON (Passkey)": "Bitwarden JSON (Passkey)",
   "Bitwarden 仅支持 ES256 和 ES384 Passkey。": "Bitwarden chỉ hỗ trợ passkey ES256 và ES384.",
   "仅导出 ES256 和 ES384 Passkey，文件包含明文私钥。": "Chỉ xuất passkey ES256 và ES384. Tệp chứa khóa riêng tư không mã hóa.",

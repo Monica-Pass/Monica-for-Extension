@@ -35,9 +35,16 @@ test('Bitwarden JSON imports are editable and old local readonly imports can be 
     expect((await send({ type: 'VAULT_LIST_ITEMS' })).map((row: { kind: string }) => row.kind)).toEqual(['secure-note']);
     // A new file has its own choices. Keep the old note and add only the new login.
     await page.locator('[data-transfer-file]').setInputFiles({name:'more.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({encrypted:false,items:[
-      {type:1,name:'Issue16 login',login:{username:'synthetic',password:'synthetic password'}},{type:2,name:'Excluded note',notes:'not imported'}
+      {type:1,name:'Issue16 login',login:{username:'synthetic',password:'synthetic password',fido2Credentials:[{keyCurve:'P-521'}]}},{type:2,name:'Excluded note',notes:'not imported'}
     ]}))});
     await page.getByRole('button',{name:'读取并预览',exact:true}).click(); await expect(logins).toBeChecked(); await expect(notes).toBeChecked();
+    const skip = page.getByRole('checkbox', { name: /跳过 1 个无效或不兼容的 Passkey/ });
+    const submit = page.getByRole('button', { name: '导入 2 个项目', exact: true });
+    await expect(submit).toBeDisabled();
+    await skip.check(); await expect(submit).toBeEnabled();
+    await page.getByRole('button', { name: '读取并预览', exact: true }).click();
+    await expect(skip).not.toBeChecked(); await expect(submit).toBeDisabled();
+    await skip.check();
     await notes.uncheck(); await page.locator('[data-transfer-preview]').screenshot({path:info.outputPath('selected-import.png')});
     await page.getByRole('button',{name:'导入 1 个项目',exact:true}).click(); await expect(page.locator('[data-transfer-preview]')).toHaveCount(0);
     const items = await send({ type: 'VAULT_LIST_ITEMS' });

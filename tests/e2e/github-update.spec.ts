@@ -7,6 +7,7 @@ import { createLoginItem } from '../../src/core/model';
 import { strToU8, zipSync } from 'fflate';
 
 const currentVersion: string = JSON.parse(readFileSync('package.json', 'utf8')).version;
+const codename = readFileSync('docs/RELEASE-NEXT.md', 'utf8').match(/Development codename \*\*([^（*]+)/)?.[1].trim();
 const nextVersion = currentVersion.replace(/\d+$/, patch => String(Number(patch) + 1));
 
 test('GitHub updates in settings: manual check, release notice, safe link, failures and narrow layout', async ({}, info) => {
@@ -49,9 +50,10 @@ test('GitHub updates in settings: manual check, release notice, safe link, failu
     await page.reload();
     await page.getByRole('button', { name: '设置与备份', exact: true }).click();
     const entry = page.locator('[data-settings-entry="updates"]');
-    await expect(entry).toContainText(`当前版本 ${currentVersion}`); await entry.click();
+    expect(codename).toBeTruthy();
+    await expect(entry).toContainText(`当前版本 ${currentVersion} · ${codename}`); await entry.click();
     const panel = page.locator('[data-extension-updates]');
-    await expect(panel).toContainText(`当前版本 ${currentVersion}`);
+    await expect(panel).toContainText(`当前版本 ${currentVersion} · ${codename}`);
     const details = panel.locator('.update-version-details');
     await expect(details).not.toBeVisible();
     await panel.locator('.update-version-disclosure [slot="header"]').click();

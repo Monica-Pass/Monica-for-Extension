@@ -2,9 +2,12 @@
 
 当前版本 / Current version **1.0.107**
 
-当前开发代号 / Development codename **Hanekawa Tsubasa（羽川翼）**
+当前开发代号 / Development codename **Ononoki Yotsugi（斧乃木余接）**
 
 ## 待发布 / Unreleased
+
+- 导出 Android ZIP 或 KDBX 时会拦截签名计数回退的 Passkey。导入 Bitwarden JSON 时，可在预览中确认跳过不兼容的 Passkey，继续导入其余项目。
+- Android ZIP and KDBX exports now block passkeys with a regressed signature counter. When importing Bitwarden JSON, you can review and skip incompatible passkeys while keeping the other items.
 
 - Passkey 新增 ML-DSA-44/65/87 和 P-384（ES384、ESP384）。按网站请求顺序与目标库能力选择算法，无法匹配时不会自动切库。Bitwarden 原生凭证和专用 JSON 导入导出支持 ES256、ES384。新凭证在确认备份前不再显示为已备份。
 - Passkeys now support ML-DSA-44/65/87 and P-384 (ES384 and ESP384). Registration respects the site's order and the selected vault, with no automatic switch when incompatible. Native Bitwarden credentials and dedicated JSON import/export support ES256 and ES384. New credentials no longer report a backup before it is confirmed.

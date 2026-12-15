@@ -1,7 +1,7 @@
 import { version } from "../../package.json";
 import { buildId } from './build-id.json';
 
-export const RELEASE_CODENAME = 'Hanekawa Tsubasa';
+export const RELEASE_CODENAME = 'Ononoki Yotsugi';
 
 export interface RuntimeInfo {
   version: string;

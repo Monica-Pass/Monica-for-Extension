@@ -19,8 +19,10 @@ export function isPlainBitwardenExport(value: unknown): value is JsonRecord & { 
   return root.encrypted === false && Array.isArray(root.items) && root.items.some(isBitwardenCipher);
 }
 
-export function importPlainBitwardenJson(value: JsonRecord): VaultItem[] {
-  if (!isPlainBitwardenExport(value)) return [];
+export async function importPlainBitwardenJson(value: JsonRecord) {
+  const items: VaultItem[] = [];
+  let skipped = 0, skippedPasskeys = 0;
+  if (!isPlainBitwardenExport(value)) return { items, skipped, skippedPasskeys };
   const folders = new Map<string, string>();
   for (const folder of asArray(value.folders)) {
     const record = asRecord(folder);
@@ -29,18 +31,29 @@ export function importPlainBitwardenJson(value: JsonRecord): VaultItem[] {
     if (id && name) folders.set(id, name);
   }
 
-  return value.items.flatMap((entry) => {
+  for (const entry of value.items) {
     const raw = asRecord(entry);
-    if (!isBitwardenCipher(raw)) return [];
+    if (!isBitwardenCipher(raw)) { skipped++; continue; }
     const normalized = normalizeImportedVaultItem(toMonicaItem(raw, folders));
-    if (!normalized || normalized.kind === 'opaque') return [];
+    if (!normalized || normalized.kind === 'opaque') { skipped++; continue; }
     const fido = asRecord(raw.login).fido2Credentials;
-    if (fido == null) return [normalized];
-    if (normalized.kind !== 'login' || !Array.isArray(fido)) throw invalid();
-    const passkeys = fido.map(value => fromFido(asRecord(value), normalized));
-    return [...(passkeys.length && !normalized.username && !normalized.password && !normalized.notes && !normalized.totpSecret
-      && !normalized.customFields.length && !normalized.uris.length ? [] : [normalized]), ...passkeys];
-  });
+    if (fido == null || Array.isArray(fido) && !fido.length) { items.push(normalized); continue; }
+    // A passkey-only export has an empty login wrapper, not a second account.
+    if (normalized.kind !== 'login' || normalized.username || normalized.password || normalized.notes || normalized.totpSecret
+      || normalized.customFields.length || normalized.uris.length || normalized.sshKeyData) items.push(normalized);
+    if (normalized.kind !== 'login' || !Array.isArray(fido)) { skippedPasskeys++; continue; }
+    for (const credential of fido) {
+      try {
+        const item = fromFido(asRecord(credential), normalized);
+        await assertBitwardenPasskeyPublicKey(item.publicKey, item);
+        items.push(item);
+      } catch {
+        skippedPasskeys++;
+      }
+    }
+  }
+  if (!items.length && skippedPasskeys) throw invalid();
+  return { items, skipped, skippedPasskeys };
 }
 
 function isBitwardenCipher(value: unknown): value is JsonRecord {

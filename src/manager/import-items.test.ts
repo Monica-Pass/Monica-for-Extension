@@ -3,7 +3,7 @@ import { normalizeImportedVaultItem } from "./import-items";
 import { importPlainBitwardenJson, isPlainBitwardenExport } from "./bitwarden-json-import";
 
 describe("manager vault import", () => {
-  it("converts every standard unencrypted Bitwarden type into local editable items", () => {
+  it("converts every standard unencrypted Bitwarden type into local editable items", async () => {
     const source = {
       encrypted: false,
       folders: [{ id: "folder-1", name: "Personal" }],
@@ -16,7 +16,7 @@ describe("manager vault import", () => {
       ]
     };
     expect(isPlainBitwardenExport(source)).toBe(true);
-    const items = importPlainBitwardenJson(source);
+    const { items } = await importPlainBitwardenJson(source);
     expect(items.map(item => item.kind)).toEqual(["login", "secure-note", "card", "identity", "login"]);
     expect(items.every(item => item.kind !== "opaque" && item.providerRefs.length === 0)).toBe(true);
     expect(items[0]).toMatchObject({ title: "Login", categoryName: "Personal", username: "alice", password: "secret", totpSecret: "JBSWY3DPEHPK3PXP", uriRules: [{ matchType: "exact" }], customFields: [{ name: "PIN", protected: true }] });

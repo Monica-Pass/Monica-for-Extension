@@ -26,6 +26,35 @@ async function check(item: PasskeyItem, original: PasskeyItem) {
   expect(Buffer.from(assertion.response.authenticatorData, 'base64url')[32]).toBe(9);
 }
 
+it.each(['zip', 'kdbx'] as const)('refuses to lose a higher counter watermark through %s', async format => {
+  const item = { ...await fixture(-7), signCountHighWaterMark: 8 };
+  const password = 'Synthetic-Only-Session-42';
+  for (const signCount of [0, 7]) {
+    await expect(createTransferExport([{ ...item, signCount }], format, password)).rejects.toThrow('签名计数异常');
+  }
+  const { bytes } = await createTransferExport([{ ...item, signCount: 8 }], format, password);
+  const reopened = await previewImport({ name: 'test.' + format, bytes, password });
+  expect(reopened.items[0]).toMatchObject({ kind: 'passkey', signCount: 8 });
+});
+
+it('separates invalid Bitwarden credentials from valid siblings and the parent login', async () => {
+  const item = await fixture(-35);
+  const { bytes } = await createTransferExport([item], 'bitwarden');
+  const data = JSON.parse(new TextDecoder().decode(bytes));
+  const login = data.items[0].login;
+  login.username = 'synthetic';
+  login.password = 'synthetic-password';
+  const valid = login.fido2Credentials[0];
+  login.fido2Credentials.unshift({ ...valid, keyCurve: 'P-256' }, { ...valid, publicKey: (await fixture(-35)).publicKey });
+  data.items.push({ name: 'Unsupported', type: 99 });
+  const result = await previewImport({ name: 'mixed.json', bytes: new TextEncoder().encode(JSON.stringify(data)) });
+  expect(result.skippedPasskeys).toBe(2);
+  expect(result.skipped).toBe(1);
+  expect(result.items.map(i => i.kind)).toEqual(['login', 'passkey']);
+  expect(result.items[0]).toMatchObject({ username: 'synthetic', password: 'synthetic-password' });
+  await check(result.items[1] as PasskeyItem, item);
+});
+
 it.each([-48, -49, -50, -35, -51])('round trips %i across Android records, encrypted KeePass and nearby', async algorithm => {
   const item = await fixture(algorithm);
   const record = encodeMdbx2Object(item, { future: 'kept', bound_password_entry_id: 'binding' })!;

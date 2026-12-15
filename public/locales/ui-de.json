@@ -1,4 +1,6 @@
 {
+  "Passkey 签名计数异常，已停止导出。请先核对密码源。": "Der Signaturzähler eines Passkeys ist ungültig oder zurückgegangen. Export abgebrochen. Prüfe zuerst den Tresor.",
+  "跳过 {0} 个无效或不兼容的 Passkey，继续导入其余项目。": "{0} ungültige oder inkompatible Passkeys überspringen und die übrigen Einträge importieren.",
   "Bitwarden JSON (Passkey)": "Bitwarden JSON (Passkey)",
   "Bitwarden 仅支持 ES256 和 ES384 Passkey。": "Bitwarden unterstützt nur ES256- und ES384-Passkeys.",
   "仅导出 ES256 和 ES384 Passkey，文件包含明文私钥。": "Nur ES256- und ES384-Passkeys werden exportiert. Die Datei enthält unverschlüsselte private Schlüssel.",

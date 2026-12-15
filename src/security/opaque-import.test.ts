@@ -33,7 +33,7 @@ it("keeps imported Bitwarden records editable and deletable after an encrypted r
   const sessions = new MemoryVaultSessionStore();
   let service = new SecureVaultService(storage, sessions);
   await service.setup("synthetic import master password", []);
-  const items = importPlainBitwardenJson({ encrypted: false, items: [
+  const { items } = await importPlainBitwardenJson({ encrypted: false, items: [
     { type: 1, name: "Login", login: { username: "test", password: "synthetic" } },
     { type: 2, name: "Note", notes: "body" },
     { type: 3, name: "Card", card: { number: "4111111111111111" } },
