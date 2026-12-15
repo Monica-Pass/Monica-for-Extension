@@ -20,13 +20,17 @@ export function createItemSearchText() {
 
 /** Preserve vault order even when a group's first credential is later in the vault. */
 export function createSectionSearch(items: VaultItem[], eligible: (item: VaultItem) => boolean,
-  groups: LoginItem[][] | undefined, text: (item: VaultItem) => string) {
+  groups: Map<string, LoginItem[]> | undefined, text: (item: VaultItem) => string) {
   const members = new Map<LoginItem, LoginItem[]>();
-  for (const group of groups ?? []) {
+  const rows = items.filter(item => {
+    if (!groups || item.kind !== 'login') return eligible(item);
+    const group = groups.get(item.id);
+    if (!group || group[0] !== item) return false;
+    if (group.length === 1) return eligible(item);
     const candidates = group.filter(eligible);
     if (candidates.length) members.set(group[0], candidates);
-  }
-  const rows = items.filter(item => groups && item.kind === 'login' ? members.has(item) : eligible(item));
+    return candidates.length > 0;
+  });
   let previous = '';
   let results = rows;
   return (query: string) => {

@@ -30,6 +30,30 @@ export function groupedPasswords(items: LoginItem[]): LoginItem[][] {
   }
   return [...groups.values()].map(orderMembers);
 }
+
+/** A manager view holds one ordered member list per active password group. */
+export function indexPasswordGroups(items: LoginItem[]) {
+  const groups = new Map<string, LoginItem[]>();
+  const byId = new Map<string, LoginItem[]>();
+  function put(key: string, members: LoginItem[]) {
+    if (!members.length) { groups.delete(key); return; }
+    groups.set(key, members);
+    for (const item of members) byId.set(item.id, members);
+  }
+  for (const group of groupedPasswords(items)) put(passwordGroupKey(group[0]), group);
+  function replace(before: VaultItem, after: VaultItem) {
+    if (before.kind === 'login' && !before.deletedAt && !before.archivedAt) {
+      const old = byId.get(before.id) ?? [];
+      byId.delete(before.id);
+      put(passwordGroupKey(before), orderMembers(old.filter(item => item.id !== before.id)));
+    }
+    if (after.kind === 'login' && !after.deletedAt && !after.archivedAt) {
+      const key = passwordGroupKey(after);
+      put(key, orderMembers([...(groups.get(key) ?? []), after]));
+    }
+  }
+  return { groups, byId, replace };
+}
 export function passwordGroupMembers(item: LoginItem, items: VaultItem[]): LoginItem[] {
   return orderMembers(items.filter((candidate): candidate is LoginItem => candidate.kind === "login" && !candidate.deletedAt && passwordGroupKey(candidate) === passwordGroupKey(item)));
 }

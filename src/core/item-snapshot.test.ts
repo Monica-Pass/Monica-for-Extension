@@ -1,6 +1,41 @@
 import { expect, it } from 'vitest';
 import { createLoginItem } from './model';
-import { applyItemSnapshot, createSnapshotReader } from './item-snapshot';
+import { applyItemSnapshot, createSnapshotReader, indexItemLists } from './item-snapshot';
+
+it('coalesces committed edits and preserves them across an intervening batch reorder', () => {
+  const read = createSnapshotReader();
+  const a = createLoginItem({ title: 'A' }), b = createLoginItem({ title: 'B' });
+  const before = [{ id: 'a' }, { id: 'b' }];
+  const first = read([a, b], before, '', []);
+  const once = [{ id: 'a1' }, before[1]], twice = [{ id: 'a2' }, before[1]];
+  read.edited(before, once, 0, a.id);
+  read.edited(once, twice, 0, a.id);
+  const edited = { ...a, title: 'A2' };
+  const delta = read([edited, b], twice, first.revision!, []);
+  expect(delta.items).toEqual([edited]);
+  expect(delta.delta).toBe(true);
+  expect(read([edited, b], twice, first.revision!, []).items).toEqual([edited, b]);
+  const third = [{ id: 'a3' }, before[1]];
+  read.edited(twice, third, 0, a.id);
+  const latest = { ...a, title: 'A3' };
+  const reordered = read([b, latest], [before[1], third[0]], delta.revision!, []);
+  expect(reordered.items).toEqual([latest]);
+  expect(reordered.order).toEqual([b.id, a.id]);
+});
+
+it('patches same-list edits and moves in original vault order without changing the prior view', () => {
+  const [a, b, c] = ['A', 'B', 'C'].map(title => createLoginItem({ title }));
+  const lists = { active: [a, b, c], archived: [], deleted: [] };
+  const patch = indexItemLists(lists, [a.id, b.id, c.id])!;
+  const edited = { ...b, title: 'edited' };
+  const first = patch(lists, [edited])!.lists;
+  expect(first.active).toEqual([a, edited, c]);
+  expect(first.archived).toBe(lists.archived);
+  expect(lists.active[1]).toBe(b);
+  const moved = patch(first, [c, a].map(row => ({ ...row, deletedAt: row.updatedAt })))!.lists;
+  expect(moved.deleted.map(item => item.id)).toEqual([a.id, c.id]);
+  expect(patch(moved, [c, a])!.lists).toEqual(first);
+});
 
 it('reuses unchanged rows across edits, reordering, insertions, removals and lifecycle moves', () => {
   const read = createSnapshotReader();

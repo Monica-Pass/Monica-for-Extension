@@ -31,27 +31,40 @@ function scoreForPage(item: LoginItem, page: URL): number {
 
 /** Candidate selection only. Keep scoring and tie order identical to a full scan. */
 export function createSiteMatcher(items: LoginItem[]) {
-  const buckets = new Map<string, number[]>();
-  const fallback: number[] = [];
-  function add(key: string, index: number) {
-    const bucket = buckets.get(key);
-    if (bucket) bucket.push(index);
-    else buckets.set(key, [index]);
-  }
-  items.forEach((item, index) => {
+  const buckets = new Map<string, Set<number>>();
+  const fallback = new Set<number>();
+  function indexRules(item: LoginItem, index: number, remove = false) {
+    function add(key: string) {
+      const bucket = buckets.get(key);
+      if (remove) {
+        bucket?.delete(index);
+        if (!bucket?.size) buckets.delete(key);
+      } else if (bucket) bucket.add(index);
+      else buckets.set(key, new Set([index]));
+    }
     const rules = effectiveLoginUriRules(item);
     if (!rules.some(rule => rule.uri.trim()) && !hasAndroidUrlRules(item.customFields)) {
       const host = hostnameTitle(item.title);
-      if (host) add(registrableDomain(normalizeHost(host)), index);
+      if (host) add(registrableDomain(normalizeHost(host)));
     }
     for (const rule of rules) {
       if (!rule.uri.trim() || rule.matchType === 'never') continue;
-      if (rule.matchType === 'domain') add(`suffix:${normalizeHost(rule.uri)}`, index);
-      else if (['host', 'default', 'base-domain'].includes(rule.matchType)) add(registrableDomain(normalizeHost(rule.uri)), index);
-      else { fallback.push(index); break; }
+      if (rule.matchType === 'domain') add(`suffix:${normalizeHost(rule.uri)}`);
+      else if (['host', 'default', 'base-domain'].includes(rule.matchType)) add(registrableDomain(normalizeHost(rule.uri)));
+      else {
+        if (remove) fallback.delete(index);
+        else fallback.add(index);
+        break;
+      }
     }
-  });
-  return (pageUrl: string) => {
+  }
+  items.forEach((item, index) => indexRules(item, index));
+  function replace(index: number, item: LoginItem) {
+    indexRules(items[index], index, true);
+    indexRules(item, index);
+    items[index] = item;
+  }
+  function match(pageUrl: string) {
     const page = parsePageUrl(pageUrl);
     if (!page) return [];
     const host = normalizeHostname(page.hostname);
@@ -63,7 +76,8 @@ export function createSiteMatcher(items: LoginItem[]) {
       if (!suffix.includes('.')) break;
     }
     return matchingLogins([...candidates].sort((a, b) => a - b).map(index => items[index]), pageUrl);
-  };
+  }
+  return Object.assign(match, { replace });
 }
 
 export function matchingLogins(items: LoginItem[], pageUrl: string): LoginItem[] {

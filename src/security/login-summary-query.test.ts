@@ -1,11 +1,40 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { createLoginItem } from '../core/model';
+import { createLoginIndex } from '../autofill/login-summaries';
 import { createAutofillRuntime } from '../background/autofill-runtime';
 import { SecureVaultService } from './secure-vault-service';
 import { MemoryVaultStorage } from './vault-storage';
 import { MemoryVaultSessionStore } from './vault-session';
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+it('matches a fresh index after edits, group changes, narrowing, backspacing and switching sites', () => {
+  const rows = ['Alpha', 'Alpine', 'Beta', 'Other'].map((title, i) => ({
+    ...createLoginItem({ title, username: 'shared', uris: ['https://old.test'] }),
+    passwordGroupId: i < 2 ? 'a' : 'b', updatedAt: '2026-01-01T00:00:00.000Z'
+  }));
+  const index = createLoginIndex(rows);
+  const verify = () => {
+    const fresh = createLoginIndex(rows);
+    for (const url of ['https://old.test', 'https://new.test']) expect(index.site(url)).toEqual(fresh.site(url));
+    expect(index.identities).toEqual(fresh.identities);
+    for (const query of [{ text: 'Al' }, { text: 'Alpha' }, { text: 'Al' }, { text: 'Al', excludeIds: [rows[1].id] },
+      { text: 'Alp', excludeMatchingUrl: 'https://old.test' }, { text: 'Alph', excludeMatchingUrl: 'https://new.test' },
+      { text: 'Password 2', passwordLabel: 'Password {0}' }, { text: '' }]) {
+      expect(index.select(query)).toEqual(createLoginIndex(rows).select(query));
+    }
+  };
+  verify();
+  const edited = { ...rows[0], title: 'Alpha edited', uris: ['https://new.test'], uriRules: [],
+    passwordGroupId: 'b', favorite: true };
+  expect(index.replace(rows[0], edited)).toBe(true);
+  rows[0] = edited;
+  verify();
+  const renamed = { ...rows[1], title: 'Renamed', favorite: true };
+  expect(index.replace(rows[1], renamed)).toBe(true);
+  rows[1] = renamed;
+  verify();
+});
 async function fixture() {
   vi.stubGlobal('chrome', { runtime: { id: 'synthetic', getURL: (name: string) => `chrome-extension://synthetic/${name}` } });
   const storage = new MemoryVaultStorage(), sessions = new MemoryVaultSessionStore();

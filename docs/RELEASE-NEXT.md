@@ -6,6 +6,9 @@
 
 ## 待发布 / Unreleased
 
+- 编辑单个登录项时，管理页和自动填充会更新受影响的记录与密码组。弹窗连续输入时会缩小搜索范围，回收站也能更快地找出可整组恢复的密码。
+- Editing a login updates the affected records and password groups in the manager and autofill. Popup searches narrow as you type, and the trash finds groups eligible for restore in one pass.
+
 - 管理页连续搜索时会复用已有结果，保存后只读取有变化的项目。弹窗翻页复用搜索和排序结果，自动填充按域名筛选候选，减少大库的重复计算。
 - The manager reuses results as you type and fetches changed items after saves. Popup pages reuse search results and sorting, and autofill narrows candidates by domain for larger vaults.
 

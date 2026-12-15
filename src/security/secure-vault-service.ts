@@ -1991,7 +1991,8 @@ export class SecureVaultService {
       }
     }
     assertApiTokenDestination(item, state.providers);
-    const existing = state.items.find((candidate) => candidate.id === item.id);
+    const existingIndex = state.items.findIndex(candidate => candidate.id === item.id);
+    const existing = state.items[existingIndex];
     if (item.kind === "opaque" || existing?.kind === "opaque") throw new Error("此原生类型或版本仅可读取，不能改写或转换为密码。");
     const now = new Date(Math.max(this.now(), (Date.parse(existing?.updatedAt || "") || 0) + 1)).toISOString();
     if (expectedUpdatedAt !== undefined && (typeof expectedUpdatedAt !== "string" || !existing || existing.updatedAt !== expectedUpdatedAt)) {
@@ -2005,11 +2006,15 @@ export class SecureVaultService {
     } as VaultItem;
     if (existing?.kind === "passkey" && normalized.kind === "passkey") normalized = preservePasskeyCounterHistory(existing, normalized);
     if (existing?.kind === 'login' && normalized.kind === 'login') normalized = capturePasswordHistory(existing, normalized, now);
-    state.items = existing ? state.items.map((candidate) => (candidate.id === item.id ? normalized : candidate)) : [normalized, ...state.items];
+    if (existing) {
+      state.items = state.items.slice();
+      state.items[existingIndex] = normalized;
+    } else state.items = [normalized, ...state.items];
     if (allowLockedAutofill !== undefined) this.updateLockedAutofillGrant(state, normalized.id, allowLockedAutofill);
     queueProviderMutations(state, normalized, existing ? "update" : "create", now, walletContentOrderOnlyChanged(existing, normalized));
     state.updatedAt = now;
-    await this.persist(state, key, envelope.kdf, allowLockedAutofill === true, true, beforeCommit, normalized.kind === 'login' ? normalized.id : undefined);
+    await this.persist(state, key, envelope.kdf, allowLockedAutofill === true, true, beforeCommit,
+      normalized.kind === 'login' ? Math.max(0, existingIndex) : undefined);
     return structuredClone(state.items.find(row => row.id === normalized.id)!);
     });
   }
@@ -4563,7 +4568,7 @@ export class SecureVaultService {
     }
   }
 
-  private async persist(state: VaultState, key: CryptoKey, kdf: VaultKdfParameters, requireLockedAutofill = false, activity = true, beforeCommit?: () => Promise<void>, editedLoginId?: string): Promise<void> {
+  private async persist(state: VaultState, key: CryptoKey, kdf: VaultKdfParameters, requireLockedAutofill = false, activity = true, beforeCommit?: () => Promise<void>, editedLoginIndex?: number): Promise<void> {
     const previous = this.decodedSnapshot?.state;
     if (previous) for (const journal of readMdbx2LocalWrites(previous.mdbx2LocalWrites).filter(row => row.phase === 'needs-review')) {
       const ids = localWriteItemIds(journal);
@@ -4591,10 +4596,10 @@ export class SecureVaultService {
         return;
       }
     }
-    await this.persistRaw(state, key, kdf, requireLockedAutofill, activity, beforeCommit, editedLoginId);
+    await this.persistRaw(state, key, kdf, requireLockedAutofill, activity, beforeCommit, editedLoginIndex);
   }
 
-  private async persistRaw(state: VaultState, key: CryptoKey, kdf: VaultKdfParameters, requireLockedAutofill = false, activity = true, beforeCommit?: () => Promise<void>, editedLoginId?: string): Promise<void> {
+  private async persistRaw(state: VaultState, key: CryptoKey, kdf: VaultKdfParameters, requireLockedAutofill = false, activity = true, beforeCommit?: () => Promise<void>, editedLoginIndex?: number): Promise<void> {
     // Old extensions reject schema 3 instead of ignoring a new authorization
     // gate and applying retained transport pending without user confirmation.
     state.schemaVersion = requiredVaultSchema(state);
@@ -4625,18 +4630,19 @@ export class SecureVaultService {
       if (!index || !sameVaultEnvelope(index.head, base.head)) throw new VaultLockedError();
       const previous = this.decodedSnapshot?.state;
       const plan = await prepareRecords(state, key, kdf, state.updatedAt, index,
-        editedLoginId && previous ? previous as unknown as Record<string,unknown> : undefined);
+        editedLoginIndex !== undefined && previous ? previous as unknown as Record<string,unknown> : undefined);
       // Only a single login edit can reuse the previously validated unrelated state.
       // Validate its JSON representation, including settings and provider bindings, before publishing.
       let next: VaultState;
-      if (editedLoginId && previous) {
-        const selected = state.items.find(row => row.id === editedLoginId);
+      if (editedLoginIndex !== undefined && previous) {
+        const selected = state.items[editedLoginIndex];
         const partial = validateVaultPayload(JSON.parse(JSON.stringify({
           magic: state.magic, schemaVersion: state.schemaVersion, providers: state.providers, settings: state.settings,
           items: [selected], mutationQueue: state.mutationQueue, nearbyReceiveStates: state.nearbyReceiveStates, mdbx2LocalWrites: state.mdbx2LocalWrites
         })));
         next = { ...previous, updatedAt: state.updatedAt, settings: partial.settings, mutationQueue: partial.mutationQueue,
-          items: state.items.map(row => row.id === editedLoginId ? partial.items[0] : row) };
+          items: state.items.slice() };
+        next.items[editedLoginIndex] = partial.items[0];
       } else next = validateVaultPayload(indexPayload(plan));
       const checkpoint = await backend.checkpointDue()
         ? await encryptVaultState(indexPayload(index) as unknown as VaultState, key, kdf) : undefined;
@@ -4646,7 +4652,17 @@ export class SecureVaultService {
       if (base.epoch === this.snapshotEpoch && this.decodedSnapshot && base.session.expiresAt > this.now()) {
         this.snapshotEpoch++;
         this.recordIndex = { head: plan.head, fields: plan.fields };
-        this.loginIndex = undefined;
+        if (editedLoginIndex !== undefined && previous && previous.items.length === next.items.length) {
+          const before = index.fields.find(field => field.name === 'items')?.leaves;
+          const after = plan.fields.find(field => field.name === 'items')?.leaves;
+          const edited = next.items[editedLoginIndex];
+          if (before && after) this.snapshotReader?.edited(before, after, editedLoginIndex, edited.id);
+          // Index maintenance is optional after a durable commit. A failed patch must
+          // never leave stale results or turn a successful save into a retry.
+          try {
+            if (!this.loginIndex?.replace(previous.items[editedLoginIndex], edited)) this.loginIndex = undefined;
+          } catch { this.loginIndex = undefined; }
+        } else this.loginIndex = undefined;
         this.decodedSnapshot = { ...this.decodedSnapshot, envelope: plan.head, state: next };
       } else this.clearDecryptedState();
     } else {

@@ -14,12 +14,58 @@ export interface ItemLists {
   deleted: VaultItem[];
 }
 
+type ListName = keyof ItemLists;
+function listName(item: VaultItem): ListName {
+  return item.deletedAt ? 'deleted' : item.archivedAt ? 'archived' : 'active';
+}
+
+/** Positions stay valid across same-list replacements. A move shifts only two lists. */
+export function indexItemLists(lists: ItemLists, order: string[]) {
+  const positions = new Map<string, { list: ListName; index: number }>();
+  const rank = new Map(order.map((id, i) => [id, i]));
+  function track(key: ListName, rows: VaultItem[], start: number) {
+    for (let i = start; i < rows.length; i++) positions.set(rows[i].id, { list: key, index: i });
+  }
+  for (const key of ['active', 'archived', 'deleted'] as const) track(key, lists[key], 0);
+  if (positions.size !== order.length || rank.size !== order.length) return undefined;
+  return (current: ItemLists, changes: VaultItem[]) => {
+    const next = { ...current };
+    function writable(key: ListName) {
+      if (next[key] === current[key]) next[key] = current[key].slice();
+      return next[key];
+    }
+    const edits: { before: VaultItem; after: VaultItem }[] = [];
+    for (const after of changes) {
+      const position = positions.get(after.id);
+      if (!position) return undefined;
+      const { list, index } = position;
+      const before = next[list][index];
+      if (before?.id !== after.id) return undefined;
+      const target = listName(after);
+      if (target === list) writable(list)[index] = after;
+      else {
+        const origin = writable(list), destination = writable(target);
+        origin.splice(index, 1);
+        let lo = 0, hi = destination.length;
+        while (lo < hi) {
+          const mid = (lo + hi) >>> 1;
+          if (rank.get(destination[mid].id)! < rank.get(after.id)!) lo = mid + 1;
+          else hi = mid;
+        }
+        destination.splice(lo, 0, after);
+        track(list, origin, index);
+        track(target, destination, lo);
+      }
+      edits.push({ before, after });
+    }
+    return { lists: next, edits };
+  };
+}
+
 export function applyItemSnapshot(snapshot: ItemSnapshot, order: string[], current: ItemLists): ItemLists | undefined {
   const next: ItemLists = { active: [], archived: [], deleted: [] };
   function append(item: VaultItem) {
-    if (item.deletedAt) next.deleted.push(item);
-    else if (item.archivedAt) next.archived.push(item);
-    else next.active.push(item);
+    next[listName(item)].push(item);
   }
   if (snapshot.delta) {
     const byId = new Map<string, VaultItem>();
@@ -47,10 +93,26 @@ export function createSnapshotReader() {
   let revision = '';
   let versions = new Map<string, string>();
   let current = new WeakSet<object>();
-  return (items: VaultItem[], leaves: { id: string }[], since: string, lockedAutofillIds: string[]): ItemSnapshot => {
+  const pending = new Map<string, number>();
+
+  // Advance only across committed, position-preserving edits of the known base.
+  function edited(before: { id: string }[], after: { id: string }[], index: number, id: string) {
+    if (!current.has(before) || before.length !== after.length || versions.get(id) !== before[index]?.id) return;
+    versions.set(id, after[index].id);
+    pending.set(id, index);
+    current = new WeakSet([after]);
+  }
+  function read(items: VaultItem[], leaves: { id: string }[], since: string, lockedAutofillIds: string[]): ItemSnapshot {
     if (current.has(leaves)) {
-      return revision === since ? { items: [], lockedAutofillIds, revision, delta: true } : { items, lockedAutofillIds, revision };
+      const delta = revision === since;
+      const changed = Array.from(pending.values(), index => items[index]);
+      if (pending.size) revision = crypto.randomUUID();
+      pending.clear();
+      return delta ? { items: changed, lockedAutofillIds, revision, delta: true } : { items, lockedAutofillIds, revision };
     }
+    // A batch write may follow an edit before a view has consumed it.
+    for (const id of pending.keys()) versions.set(id, '');
+    pending.clear();
     const next = new Map<string, string>();
     const changed: VaultItem[] = [];
     const previousOrder = versions.keys();
@@ -73,5 +135,6 @@ export function createSnapshotReader() {
     current = new WeakSet([leaves]);
     if (!delta) return { items, lockedAutofillIds, revision };
     return { items: changed, lockedAutofillIds, revision, delta: true, ...(reordered ? { order: [...next.keys()] } : {}) };
-  };
+  }
+  return Object.assign(read, { edited });
 }

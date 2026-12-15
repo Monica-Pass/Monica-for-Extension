@@ -4,7 +4,7 @@ import { containTab, tabStops } from "./lib/material-dialog";
 import { tr, locale } from './i18n';
 import { normalizedTextMatcher } from './autofill/login-search';
 import { createItemSearchText, createSectionSearch } from './manager/item-search';
-import { applyItemSnapshot } from './core/item-snapshot';
+import { applyItemSnapshot, indexItemLists, type ItemLists } from './core/item-snapshot';
 import { useDraftClose } from './manager/draft-close';
 import DiscardChangesDialog from './components/DiscardChangesDialog.vue';
 import PasskeyGuide from './components/PasskeyGuide.vue';
@@ -82,7 +82,7 @@ import EditorHeaderTypeMenu, { type HeaderTypeOption } from "./components/Editor
 import PasswordProjectPendingRemovals from './components/PasswordProjectPendingRemovals.vue';
 import PasswordProjectPendingRestores from './components/PasswordProjectPendingRestores.vue';
 import PasswordProjectRestoreDialog from './components/PasswordProjectRestoreDialog.vue';
-import { deletedPasswordCohort } from './manager/project-restore';
+import { deletedPasswordCohorts } from './manager/project-restore';
 import { keePassRestoreProject } from './core/keepass-project-restore';
 import { projectRemovalRows, removedProjectItemIds, omitUnsavedProjectPasswords } from './manager/project-removal-form';
 import type { PasswordProjectRemovalRequest } from './background/password-project-removal';
@@ -93,7 +93,7 @@ import { applySsoAccountChoice } from "./core/sso-links";
 import { withLoginDraftSource } from "./manager/login-source-scope";
 import { putApiKeyFields, putGpgFields, readGpgFields } from "./core/credential-fields";
 import { createProjectPassword } from "./manager/project-password-create";
-import { groupedPasswords, passwordGroupKey, passwordGroupMembers } from "./core/password-groups";
+import { indexPasswordGroups, passwordGroupKey, passwordGroupMembers } from "./core/password-groups";
 import type { M3eListActionElement } from '@m3e/web/list';
 import { readVerifiedAttachment } from "./manager/attachment-reader";
 import { readVerifiedMdbxExport } from "./manager/mdbx-export-reader";
@@ -481,9 +481,17 @@ const keePassForm = reactive<KeePassFormState>({
 useMaterialThemePreferences();
 
 const credentials = vaultDerived(() => vaultItems.value.filter(isLoginItem));
-const allCredentialGroups = vaultDerived(() => groupedPasswords(credentials.value));
-const credentialGroupSizes = computed(() => new Map(allCredentialGroups.value.flatMap(group => group.map(item => [item.id, group.length] as const))));
-const credentialGroupSize = (item: LoginItem) => credentialGroupSizes.value.get(item.id) || 0;
+let groupSource: VaultItem[] | undefined;
+let indexedGroups: ReturnType<typeof indexPasswordGroups>;
+const credentialGroups = vaultDerived(() => {
+  if (groupSource !== vaultItems.value) {
+    groupSource = vaultItems.value;
+    indexedGroups = indexPasswordGroups(credentials.value);
+  }
+  // Return a fresh view so Vue also updates when the backing maps were patched.
+  return { size: indexedGroups.groups.size, byId: indexedGroups.byId };
+});
+const credentialGroupSize = (item: LoginItem) => credentialGroups.value.byId.get(item.id)?.length ?? 0;
 const walletItems = vaultDerived(() => vaultItems.value.filter((item) => itemSection(item) === "wallet"));
 const noteItems = vaultDerived(() => vaultItems.value.filter((item) => itemSection(item) === "notes"));
 const totpItems = vaultDerived(() => vaultItems.value.filter((item): item is TotpItem => item.kind === "totp"));
@@ -513,12 +521,13 @@ const credentialById = vaultDerived(() => new Map([...credentials.value, ...arch
 const filteredArchiveItems = vaultDerived(() => filterManagerItems(archivedItems.value));
 const filteredDeletedItems = vaultDerived(() => filterManagerItems(deletedItems.value));
 const removableTrashItems = vaultDerived(() => deletedItems.value.filter(item => isLocalTrashItem(item, providers.value)));
+const restoreCohorts = vaultDerived(() => deletedPasswordCohorts(
+  [...vaultItems.value, ...archivedItems.value, ...deletedItems.value], providers.value));
 const restoreCohortLeaders = vaultDerived(() => {
   const result = new Map<string, LoginItem[]>(), seen = new Set<string>();
-  const allItems = [...vaultItems.value, ...archivedItems.value, ...deletedItems.value];
   for (const item of filteredDeletedItems.value) {
-    const members = deletedPasswordCohort(item, allItems, providers.value);
-    if (members.length < 2 || members.length > 50 || seen.has(members[0].id)) continue;
+    const members = restoreCohorts.value.get(item.id);
+    if (!members || members.length < 2 || members.length > 50 || seen.has(members[0].id)) continue;
     seen.add(members[0].id); result.set(item.id, members);
   }
   return result;
@@ -526,7 +535,7 @@ const restoreCohortLeaders = vaultDerived(() => {
 const sectionSearch = vaultDerived(() => {
   const section = activeSection.value;
   if (!["vault", "passwords", "wallet", "notes", "totp", "api-tokens", "passkeys"].includes(section)) return undefined;
-  const groups = section === 'vault' || section === 'passwords' ? allCredentialGroups.value : undefined;
+  const groups = section === 'vault' || section === 'passwords' ? credentialGroups.value.byId : undefined;
   return createSectionSearch(vaultItems.value, item => itemMatchesManagerSection(item, section) && matchesManagerFilters(item), groups, searchText.value);
 });
 const filteredSectionItems = vaultDerived(() => {
@@ -936,6 +945,7 @@ async function lockVault() {
 function clearVaultView() {
   snapshotRevision = '';
   snapshotOrder = [];
+  updateLists = undefined;
   pendingSavedItems = false;
   retryItemRefresh = false;
   inheritedDraftChanges.value = false;
@@ -1110,29 +1120,52 @@ async function applyWindowsHelloRevocation() {
 let itemRefreshRevision = 0;
 let snapshotRevision = '';
 let snapshotOrder: string[] = [];
+let updateLists: ReturnType<typeof indexItemLists>;
 let pendingSavedItems = false;
+function currentLists(): ItemLists {
+  return { active: vaultItems.value, archived: archivedItems.value, deleted: deletedItems.value };
+}
+function publishLists(lists: ItemLists) {
+  vaultItems.value = lists.active;
+  archivedItems.value = lists.archived;
+  deletedItems.value = lists.deleted;
+}
+function patchLists(items: VaultItem[]) {
+  const patch = updateLists?.(currentLists(), items);
+  if (!patch) {
+    updateLists = undefined;
+    return false;
+  }
+  if (groupSource === vaultItems.value) {
+    for (const { before, after } of patch.edits) indexedGroups.replace(before, after);
+    groupSource = patch.lists.active;
+  }
+  publishLists(patch.lists);
+  const detail = vaultDetailItem.value;
+  if (detail) vaultDetailItem.value = items.find(item => item.id === detail.id) ?? detail;
+  return true;
+}
 async function refreshItems(): Promise<void> {
   const revision = vaultViewRevision;
   const requestRevision = ++itemRefreshRevision;
   const [snapshot, displayPreferences] = await Promise.all([vaultClient.itemSnapshot(snapshotRevision), managerScopesRestored ? undefined : vaultClient.getHomePreferences()]);
   if (revision !== vaultViewRevision || requestRevision !== itemRefreshRevision) return;
-  if (!snapshot.delta || snapshot.items.length || snapshot.order || pendingSavedItems) {
-    const lists = applyItemSnapshot(snapshot, snapshotOrder, {
-      active: vaultItems.value, archived: archivedItems.value, deleted: deletedItems.value
-    });
+  const patched = snapshot.delta && !snapshot.order && snapshot.items.length > 0
+    && snapshot.items.length <= 50 && patchLists(snapshot.items);
+  if (!patched && (!snapshot.delta || snapshot.items.length || snapshot.order || pendingSavedItems)) {
+    const lists = applyItemSnapshot(snapshot, snapshotOrder, currentLists());
     if (!lists) {
       snapshotRevision = '';
       return refreshItems();
     }
     snapshotOrder = snapshot.delta ? snapshot.order ?? snapshotOrder : snapshot.items.map(item => item.id);
-    pendingSavedItems = false;
-    vaultItems.value = lists.active;
-    archivedItems.value = lists.archived;
-    deletedItems.value = lists.deleted;
+    updateLists = indexItemLists(lists, snapshotOrder);
+    publishLists(lists);
     const detailId = vaultDetailItem.value?.id;
     if (detailId) vaultDetailItem.value = lists.active.find(item => item.id === detailId)
       || lists.archived.find(item => item.id === detailId) || lists.deleted.find(item => item.id === detailId);
   }
+  pendingSavedItems = false;
   snapshotRevision = snapshot.revision ?? '';
   if (!managerScopesRestored && displayPreferences) {
     managerScopes.value = displayPreferences.managerScopes || {};
@@ -1148,6 +1181,16 @@ function reflectSavedItems(saved: VaultItem[], allowLockedAutofill?: boolean) {
   itemRefreshRevision++;
   retryItemRefresh = true;
   liveVault?.invalidate();
+  if (!patchLists(saved)) mergeSavedItems(saved);
+  if (allowLockedAutofill !== undefined && saved.length) {
+    const ids = new Set(lockedAutofillIds.value);
+    if (allowLockedAutofill) ids.add(saved[0].id);
+    else ids.delete(saved[0].id);
+    lockedAutofillIds.value = [...ids];
+  }
+}
+
+function mergeSavedItems(saved: VaultItem[]) {
   const changes = new Map(saved.map(item => [item.id, item]));
   const merge = (current: VaultItem[], incoming: VaultItem[]) => {
     const existing = new Set(current.map(item => item.id));
@@ -1158,12 +1201,6 @@ function reflectSavedItems(saved: VaultItem[], allowLockedAutofill?: boolean) {
   vaultItems.value = merge(vaultItems.value, saved.filter(item => !item.archivedAt && !item.deletedAt));
   archivedItems.value = merge(archivedItems.value, saved.filter(item => item.archivedAt && !item.deletedAt));
   if (vaultDetailItem.value) vaultDetailItem.value = changes.get(vaultDetailItem.value.id) ?? vaultDetailItem.value;
-  if (allowLockedAutofill !== undefined && saved.length) {
-    const ids = new Set(lockedAutofillIds.value);
-    if (allowLockedAutofill) ids.add(saved[0].id);
-    else ids.delete(saved[0].id);
-    lockedAutofillIds.value = [...ids];
-  }
 }
 
 let providerRefreshRevision = 0;
@@ -3401,8 +3438,8 @@ function errorCode(error: unknown): string | undefined {
         <nav :aria-label="tr('主导航')">
           <section>
             <p class="nav-title">{{ tr('密码库') }}</p>
-            <button class="nav-item" :class="{ selected: activeSection === 'vault' }" :aria-current="activeSection === 'vault' ? 'page' : undefined" type="button" @click="navigate('vault')"><m3e-icon name="list"></m3e-icon><span>{{ tr('全部项目') }}</span><span class="nav-count" :class="{ 'nav-count--zero': vaultItems.length - credentials.length + allCredentialGroups.length === 0 }">{{ vaultItems.length - credentials.length + allCredentialGroups.length }}</span></button>
-            <button class="nav-item" :class="{ selected: activeSection === 'passwords' }" :aria-current="activeSection === 'passwords' ? 'page' : undefined" type="button" @click="navigate('passwords')"><m3e-icon name="password"></m3e-icon><span>{{ tr('登录项') }}</span><span class="nav-count" :class="{ 'nav-count--zero': allCredentialGroups.length === 0 }">{{ allCredentialGroups.length }}</span></button>
+            <button class="nav-item" :class="{ selected: activeSection === 'vault' }" :aria-current="activeSection === 'vault' ? 'page' : undefined" type="button" @click="navigate('vault')"><m3e-icon name="list"></m3e-icon><span>{{ tr('全部项目') }}</span><span class="nav-count" :class="{ 'nav-count--zero': vaultItems.length - credentials.length + credentialGroups.size === 0 }">{{ vaultItems.length - credentials.length + credentialGroups.size }}</span></button>
+            <button class="nav-item" :class="{ selected: activeSection === 'passwords' }" :aria-current="activeSection === 'passwords' ? 'page' : undefined" type="button" @click="navigate('passwords')"><m3e-icon name="password"></m3e-icon><span>{{ tr('登录项') }}</span><span class="nav-count" :class="{ 'nav-count--zero': credentialGroups.size === 0 }">{{ credentialGroups.size }}</span></button>
             <button class="nav-item" :class="{ selected: activeSection === 'wallet' }" :aria-current="activeSection === 'wallet' ? 'page' : undefined" type="button" @click="navigate('wallet')"><m3e-icon name="wallet"></m3e-icon><span>{{ tr('钱包与身份') }}</span><span class="nav-count" :class="{ 'nav-count--zero': walletItems.length === 0 }">{{ walletItems.length }}</span></button>
             <button class="nav-item" :class="{ selected: activeSection === 'notes' }" :aria-current="activeSection === 'notes' ? 'page' : undefined" type="button" @click="navigate('notes')"><m3e-icon name="note_stack"></m3e-icon><span>{{ tr('安全笔记') }}</span><span class="nav-count" :class="{ 'nav-count--zero': noteItems.length === 0 }">{{ noteItems.length }}</span></button>
             <button class="nav-item" :class="{ selected: activeSection === 'totp' }" :aria-current="activeSection === 'totp' ? 'page' : undefined" type="button" @click="navigate('totp')"><m3e-icon name="timer"></m3e-icon><span>{{ tr('动态验证码') }}</span><span class="nav-count" :class="{ 'nav-count--zero': authenticatorCount === 0 }">{{ authenticatorCount }}</span></button>
