@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { unzipSync } from "fflate";
-import { releaseExecutable, verifyRelease } from './mdbx2-host-build.mjs';
+import { releaseExecutable, verifyRelease, probeRecoveryHost } from './mdbx2-host-build.mjs';
 
 if (process.platform !== "win32" || process.arch !== "x64") throw new Error("MDBX2 Host package verification requires Windows x64.");
 
@@ -20,12 +20,12 @@ if (!sourceTreeClean && !allowDirty) throw new Error("Refusing to verify MDBX2 H
 const cargo = parseCargo(await readFile(resolve(hostRoot, "Cargo.toml"), "utf8"));
 const archiveName = `monica-mdbx2-host-windows-x64-${cargo.version}.zip`;
 const archivePath = resolve(releaseDir, archiveName);
-await verifyArchive(archivePath, resolve(releaseDir, `${archiveName}.sha256`));
 
 const verificationTempRoot = await realpath(tmpdir());
 const first = await mkdtemp(join(verificationTempRoot, "monica-mdbx2-host-a-"));
 const second = await mkdtemp(join(verificationTempRoot, "monica-mdbx2-host-b-"));
 try {
+  await verifyArchive(archivePath, resolve(releaseDir, `${archiveName}.sha256`), first);
   const script = resolve(root, "scripts", "package-mdbx2-host.mjs");
   const dirtyFlag = allowDirty ? ["--allow-dirty"] : [];
   await execFileAsync(process.execPath, [script, "--output-dir", first, ...dirtyFlag], { cwd: root });
@@ -47,7 +47,7 @@ try {
 }
 console.log(`Verified ${archivePath}: executable, installer policy, hashes and reproducibility.`);
 
-async function verifyArchive(path, checksumPath) {
+async function verifyArchive(path, checksumPath, probeRoot) {
   const bytes = await readFile(path);
   const checksum = await readFile(checksumPath, "utf8");
   assert(checksum === `${sha256(bytes)}  ${archiveName}\n`, "MDBX2 Host checksum does not match the ZIP bytes.");
@@ -59,6 +59,10 @@ async function verifyArchive(path, checksumPath) {
   const { binary: builtExecutable } = await verifyRelease(releaseExecutable());
   assert(equalBytes(builtExecutable, entries["monica-mdbx2-host.exe"]), "Packaged MDBX2 Host differs from the verified release build.");
   const metadata = JSON.parse(new TextDecoder().decode(entries["HOST-METADATA.json"]));
+  const hello = await probeRecoveryHost(releaseExecutable(), probeRoot);
+  assert(metadata.product === cargo.name && metadata.version === cargo.version && metadata.version === hello.hostVersion, "Host package version mismatch.");
+  assert(metadata.mdbxFormatVersion === hello.mdbxFormatVersion && metadata.coreRevision === hello.mdbxCoreRevision
+    && metadata.runtimeProfile === hello.mdbxRuntimeProfile, "Packaged engine differs from the Native Host handshake.");
   assert(metadata.hostName === "com.monica_pass.mdbx2" && metadata.protocolVersion === 2, "MDBX2 Host metadata identity mismatch.");
   assert(metadata.coreRevision === "7a2f2eb979ab385fb61a5b2b98fcf0d8e9c6c28a", "MDBX2 Host metadata core revision mismatch.");
   assert(metadata.runtimeProfile === "mdbx3-7a2f2eb-extension-v1", "MDBX2 Host runtime profile mismatch.");

@@ -5,6 +5,18 @@ import { requestWindowsHelloHost, expectHostSuccess, expectHostError } from './w
 
 export const hostRust = '1.88.0';
 export const root = resolve(import.meta.dirname, '..');
+export async function verifyHostIdentity(hello) {
+  const [cargo, provenance] = await Promise.all([
+    readFile(resolve(root, 'native/mdbx2-host/Cargo.toml'), 'utf8'),
+    readFile(resolve(root, 'native/mdbx2-host/ENGINE-PROVENANCE.json'), 'utf8').then(JSON.parse)
+  ]);
+  const version = /^version\s*=\s*"(\d+\.\d+\.\d+)"/m.exec(cargo)?.[1];
+  if (!version || hello.hostVersion !== version || hello.hostName !== 'com.monica_pass.mdbx2' || hello.protocolVersion !== 2)
+    throw Error('Native Host identity differs from the packaged version.');
+  if (hello.mdbxCoreRevision !== provenance.source.commit || hello.mdbxFormatVersion !== 'MDBX-3'
+    || hello.mdbxFormatVersion !== provenance.runtime.writable_storage_format)
+    throw Error('Native Host does not match the pinned MDBX3 engine.');
+}
 export const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 export function releaseExecutable(env = process.env) {
   return resolve(env.MONICA_WIFI_HOST_EXECUTABLE || resolve(env.CARGO_TARGET_DIR || 'native/mdbx2-host/target', 'release/monica-mdbx2-host.exe'));
@@ -44,5 +56,6 @@ export async function probeRecoveryHost(executable, localAppData) {
   // opening a vault or creating a mutation. Unknown-method is never accepted.
   for (const method of ['object.localBatch', 'object.localQuery', 'object.localStop', 'object.localAcknowledge'])
     expectHostError(await requestWindowsHelloHost({ executable, localAppData, method, params: {} }), 'params-invalid', method);
+  await verifyHostIdentity(hello);
   return hello;
 }

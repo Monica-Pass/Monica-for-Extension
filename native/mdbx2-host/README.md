@@ -1,6 +1,8 @@
-# Monica MDBX2 Native Host
+# Monica MDBX Native Host
 
-This optional process provides native MDBX2 and LAN synchronization functions for Monica Extension. Ordinary MDBX creation, import and editing use the bundled browser WASM engine and do not require installing this helper. Existing native working copies keep their backend until explicitly migrated.
+This optional process provides native MDBX and LAN synchronization functions for Monica Extension. Ordinary MDBX creation, import and editing use the bundled browser WASM engine and do not require installing this helper. Existing native working copies keep their backend until explicitly migrated.
+
+Version 0.1.7 writes MDBX-3 and upgrades supported MDBX1, draft and MDBX2 working copies with the original credentials after backup. Close the browser before replacing the helper. Run the installer with the same browser IDs and installation path. Keep the original database for older clients. The Native Messaging registration name, protocol 2 and existing data paths are unchanged.
 
 Version 0.1.6 aligns nearby synchronization with Android 1.0.324: paired devices negotiate incremental record and attachment transfers and resume authenticated encrypted transfers, while older peers keep full encrypted transfer. It still advertises `nearbyTransportVersion: 2`. See the [1.0.104 release notes](../../docs/releases/Monica-Extension-1.0.104.md) and [release verification](../../docs/verification/release-1.0.104.md) for the tested scope.
 

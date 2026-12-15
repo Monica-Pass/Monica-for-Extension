@@ -38,6 +38,7 @@ const metadata = {
   platform: "windows-x64",
   hostName: "com.monica_pass.mdbx2",
   protocolVersion: 2,
+  mdbxFormatVersion: "MDBX-3",
   coreRevision: "7a2f2eb979ab385fb61a5b2b98fcf0d8e9c6c28a",
   runtimeProfile: "mdbx3-7a2f2eb-extension-v1",
   runtimeProvenanceSha256: sha256(entries.get("ENGINE-PROVENANCE.json")),

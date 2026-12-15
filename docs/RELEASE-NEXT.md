@@ -6,6 +6,9 @@
 
 ## 待发布 / Unreleased
 
+- Windows 本机助手和 Wi-Fi 组件已更新至 0.1.7，支持 MDBX3。已使用本机助手的用户可关闭浏览器后用原扩展 ID 和原安装目录更新。普通浏览器库无需安装助手。
+- The Windows helper and Wi-Fi component now use version 0.1.7 with MDBX3. Existing helper users can close the browser and update using the same extension IDs and installation path. Browser-managed vaults do not require a helper.
+
 - 浏览器内置引擎和配套本机助手改用 MDBX3。新库和工作副本只写 MDBX-3；MDBX1、草稿版和 MDBX2 可在备份后用原凭据直接升级。旧版客户端无法打开升级后的文件，请保留原库。WebDAV 空闲检查改为每分钟一次，减少重复扫描，并在服务器限流时暂停同一账号的请求。
 - The browser engine and companion helper now write MDBX-3. MDBX1, draft and MDBX2 working copies upgrade directly with the original credentials after backup. Keep the original file for older clients. Idle WebDAV checks now run once per minute, skip redundant scans and respect account-wide rate limits.
 

@@ -3,7 +3,18 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
-import { releaseExecutable, verifyRelease, hostSourceInventory, hash, receiptPath, probeRecoveryHost } from './mdbx2-host-build.mjs';
+import { releaseExecutable, verifyRelease, hostSourceInventory, hash, receiptPath, probeRecoveryHost, verifyHostIdentity } from './mdbx2-host-build.mjs';
+
+test('Windows helper packages require the current executable version and MDBX3 engine', async () => {
+  const hello = {
+    hostName: 'com.monica_pass.mdbx2', protocolVersion: 2, hostVersion: '0.1.7',
+    mdbxFormatVersion: 'MDBX-3', mdbxCoreRevision: '7a2f2eb979ab385fb61a5b2b98fcf0d8e9c6c28a'
+  };
+  await verifyHostIdentity(hello);
+  await assert.rejects(verifyHostIdentity({ ...hello, hostVersion: '0.1.6' }), /packaged version/);
+  await assert.rejects(verifyHostIdentity({ ...hello, mdbxFormatVersion: 'MDBX-2' }), /pinned MDBX3/);
+  await assert.rejects(verifyHostIdentity({ ...hello, mdbxCoreRevision: '0'.repeat(40) }), /pinned MDBX3/);
+});
 
 test('release selection honors explicit executable and the shared Cargo target', () => {
   assert.equal(releaseExecutable({ CARGO_TARGET_DIR: 'shared-target' }), resolve('shared-target/release/monica-mdbx2-host.exe'));
