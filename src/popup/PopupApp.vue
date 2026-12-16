@@ -9,6 +9,7 @@ import "@m3e/web/button";
 import "@m3e/web/icon";
 import "@m3e/web/icon-button";
 import ListPagination from "../components/ListPagination.vue";
+import CapsLockHint from "../components/CapsLockHint.vue";
 import PopupLoginRow from "./PopupLoginRow.vue";
 import { openVaultSidePanel } from "./side-panel";
 import { firefoxSidebar } from '../runtime/browser-platform';
@@ -668,6 +669,7 @@ function isSensitivePageAllowed(raw: string): boolean {
               <input
                 v-model="masterPassword"
                 :aria-label="tr('主密码')"
+                aria-describedby="unlock-caps-lock"
                 :type="showMasterPassword ? 'text' : 'password'"
                 autocomplete="current-password"
                 :autofocus="!matches.length"
@@ -685,6 +687,7 @@ function isSensitivePageAllowed(raw: string): boolean {
                 <m3e-icon :name="showMasterPassword ? 'visibility_off' : 'visibility'" aria-hidden="true" />
               </m3e-icon-button>
             </m3e-form-field>
+            <CapsLockHint id="unlock-caps-lock" />
             <m3e-button variant="filled" type="submit" :disabled="unlocking">
               <m3e-icon v-if="!unlocking" slot="icon" name="lock_open" aria-hidden="true" />
               {{ unlocking ? tr('解锁中…') : tr('解锁') }}

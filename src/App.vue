@@ -27,6 +27,7 @@ import OneDriveKeePassDialog from './components/OneDriveKeePassDialog.vue';
 import { isRemoteKeePassSource, hasLocalKeePassWorkingCopy } from './providers/keepass/keepass-source';
 import type { KeePassOneDriveConnectResult } from './background/onedrive-keepass-connection';
 import LanguagePicker from "./components/LanguagePicker.vue";
+import CapsLockHint from "./components/CapsLockHint.vue";
 import ListPagination from "./components/ListPagination.vue";
 import WebsiteIcon from "./components/WebsiteIcon.vue";
 import { websiteIconCache } from "./lib/website-icon-cache";
@@ -3400,7 +3401,11 @@ function errorCode(error: unknown): string | undefined {
           <button v-if="lifecycle === 'uninitialized'" type="button" class="auth-back" :disabled="authBusy || Boolean(securityBusy) || firstRunImportBusy" @click="chooseFirstRunAction('start')"><m3e-icon name="arrow_back" aria-hidden="true" />{{ tr('返回') }}</button>
           <div class="login-heading"><h1 class="auth-step-heading" tabindex="-1">{{ lifecycle === 'uninitialized' ? authAction === 'wifi' ? tr('通过 Wi-Fi 导入') : authAction === 'create' ? tr('创建加密密码库') : authAction === 'mdbx' ? tr('打开已有的密码库') : tr('恢复备份') : tr('解锁 Monica') }}</h1><p v-if="lifecycle === 'uninitialized' && authAction !== 'create'" class="supporting">{{ authAction === 'wifi' ? tr('先设置本机保护，再从另一台设备接收。Wi-Fi 导入需要本机通信组件；取消或失败会保留已创建的密码库。') : authAction === 'mdbx' ? tr('打开已有的 MDBX、KDBX 或完整备份，并同时选择插件保护方式。') : tr('选择备份并核对内容，再确认恢复。原文件会保留。') }}</p></div>
           <template v-if="lifecycle !== 'uninitialized' || authAction === 'create' || authAction === 'wifi'">
-          <m3e-form-field v-field-label variant="filled" hide-subscript="always" hide-required-marker class="field auth-password-field"><label slot="label">{{ lifecycle === 'uninitialized' || protectionMode === 'device-key' ? tr('主密码（可选）') : tr('主密码') }}</label><input v-model="auth.masterPassword" :aria-label="tr('主密码')" type="password" :minlength="auth.masterPassword ? MIN_MASTER_PASSWORD_LENGTH : undefined" autocomplete="current-password" autofocus /></m3e-form-field>
+          <m3e-form-field v-field-label variant="filled" hide-subscript="always" hide-required-marker class="field auth-password-field">
+            <label slot="label">{{ lifecycle === 'uninitialized' || protectionMode === 'device-key' ? tr('主密码（可选）') : tr('主密码') }}</label>
+            <input v-model="auth.masterPassword" :aria-label="tr('主密码')" :aria-describedby="lifecycle === 'locked' ? 'unlock-caps-lock' : undefined" type="password" :minlength="auth.masterPassword ? MIN_MASTER_PASSWORD_LENGTH : undefined" autocomplete="current-password" autofocus />
+          </m3e-form-field>
+          <CapsLockHint v-if="lifecycle === 'locked'" id="unlock-caps-lock" />
           <m3e-form-field v-field-label variant="filled" hide-subscript="always" hide-required-marker v-if="lifecycle === 'uninitialized'" class="field auth-password-field"><label slot="label">{{ tr('确认主密码') }}</label><input v-model="auth.confirmation" type="password" :minlength="auth.confirmation ? MIN_MASTER_PASSWORD_LENGTH : undefined" autocomplete="new-password" /></m3e-form-field>
           <p v-if="lifecycle === 'uninitialized'" class="settings-safety-note">{{ auth.masterPassword ? tr('主密码保护：每次解锁需要主密码。请保存独立加密备份，忘记密码后无法直接找回。') : tr('设备密钥保护：依赖当前浏览器与操作系统，使用此浏览器配置的人可解锁。创建后可绑定 Windows Hello；请保存独立加密备份以便迁移或恢复。') }}</p>
           </template>

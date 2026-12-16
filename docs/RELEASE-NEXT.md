@@ -6,6 +6,9 @@
 
 ## 待发布 / Unreleased
 
+- 管理页、侧栏和工具栏弹窗的主密码框下方会显示大写锁定状态。输入密码前可轻按 Shift 确认。
+- The manager, sidebar and toolbar popup now show Caps Lock status below the master password field. Tap Shift to check before typing your password.
+
 - Windows 本机助手和 Wi-Fi 组件已更新至 0.1.7，支持 MDBX3。已使用本机助手的用户可关闭浏览器后用原扩展 ID 和原安装目录更新。普通浏览器库无需安装助手。
 - The Windows helper and Wi-Fi component now use version 0.1.7 with MDBX3. Existing helper users can close the browser and update using the same extension IDs and installation path. Browser-managed vaults do not require a helper.
 

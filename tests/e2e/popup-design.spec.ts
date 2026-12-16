@@ -41,6 +41,49 @@ test('built popup preserves upstream M3E paths and respects reduced motion', asy
   } finally { await context.close(); }
 });
 
+test('unlock surfaces report Caps Lock before typing and forget it when focus leaves the window', async ({}, info) => {
+  const extension = path.resolve('dist');
+  const context = await launchTestContext(info.outputPath('profile'), {
+    channel: 'chromium', headless: true, locale: 'zh-CN', colorScheme: 'dark',
+    viewport: { width: 360, height: 600 },
+    args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`]
+  });
+  try {
+    const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
+    const base = `chrome-extension://${new URL(worker.url()).host}`;
+    const page = await context.newPage();
+    await page.goto(`${base}/index.html`);
+    const send = (message: object) => page.evaluate(input => chrome.runtime.sendMessage(input), message);
+    const masterPassword = 'Synthetic unlock status test';
+    expect(await send({ type: 'VAULT_SETUP', masterPassword })).toMatchObject({ ok: true });
+    expect(await send({ type: 'VAULT_LOCK' })).toMatchObject({ ok: true });
+
+    for (const surface of ['index.html', 'index.html?surface=sidepanel', 'popup.html']) {
+      await page.goto(`${base}/${surface}`);
+      const input = page.getByLabel('主密码', { exact: true });
+      const hint = page.locator('#unlock-caps-lock');
+      await expect(hint).toBeVisible();
+      await expect(input).toHaveAccessibleDescription('轻按 Shift 查看大小写锁定状态');
+      await input.press('Shift');
+      await expect(hint).toHaveText('大写锁定已关闭');
+      // Playwright's keyboard does not toggle the operating system's Caps Lock.
+      await input.dispatchEvent('keydown', { key: 'CapsLock', modifierCapsLock: true });
+      await expect(hint).toHaveText('大写锁定已开启');
+      await expect(input).toHaveValue('');
+      await expect(input).toHaveAttribute('type', 'password');
+      await input.dispatchEvent('keyup', { key: 'CapsLock', modifierCapsLock: false });
+      await expect(hint).toHaveText('大写锁定已关闭');
+      await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+      await expect(hint).toHaveText('轻按 Shift 查看大小写锁定状态');
+      await input.fill(masterPassword);
+      await input.press('Enter');
+      await expect(hint).toHaveCount(0);
+      expect(await send({ type: 'VAULT_STATUS' })).toMatchObject({ ok: true, data: 'unlocked' });
+      expect(await send({ type: 'VAULT_LOCK' })).toMatchObject({ ok: true });
+    }
+  } finally { await context.close(); }
+});
+
 test('popup password reveal resets after clearing, unlocking and relocking without helper actions submitting', async ({}, info) => {
   const extension = path.resolve('dist');
   const context = await launchTestContext(info.outputPath('profile'), {
