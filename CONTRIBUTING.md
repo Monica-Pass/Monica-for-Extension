@@ -23,7 +23,9 @@ npm run release:check
 
 ## 解压扩展注册
 
-手动“加载已解压”的扩展按扩展 ID 注册，ID 由 manifest `key`（优先）或目录路径决定。对已注册目录修改 `key` 或移动目录会改变 ID，同一路径上会残留旧 ID 记录；Chromium 启动时发现任一记录的 ID 与磁盘 manifest 不一致，会把整个路径判为无效，同路径的新记录也不再加载，扩展在管理页整体消失（数据仍在）。必须变更时，先在扩展管理页移除旧条目，再修改并重新加载。诊断与修复记录见 [unpacked-duplicate-registration-20261215.md](docs/verification/unpacked-duplicate-registration-20261215.md)。
+手动加载已解压的扩展时，Chromium 优先用 manifest 的 `key` 生成扩展 ID。固定公钥不变时，移动目录通常不会改变 ID，但旧注册仍可能指向原路径。没有 `key` 时，ID 取决于目录路径。给已注册的目录添加、更换或移除 `key` 可能使新旧 ID 指向同一路径，导致浏览器重启后跳过该目录。开发时尽量保持公钥和加载路径稳定。
+
+**移除扩展可能同时删除该 ID 下的本地密码库。** 先分别核对新旧 ID 下的数据，备份需要保留的内容并在隔离环境验证恢复。无法读取旧库、确认数据归属或验证恢复时，保留原注册和数据。详见 [Vivaldi 重复注册排查记录](docs/verification/unpacked-duplicate-registration-20261215.md)。
 
 ## 提交构建标识
 

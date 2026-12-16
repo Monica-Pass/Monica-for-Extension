@@ -353,7 +353,7 @@ docs/releases/ 的发行说明、changelog 与历史阶段记录。
 - [extension-performance-20261118.md](verification/extension-performance-20261118.md) — 当前扩展三个库规模的Edge/Bitwarden性能实测及Sengoku Nadeko代号展示。
 - [bitwarden-sync-optimization-20261118.md](verification/bitwarden-sync-optimization-20261118.md) — 无变化快路径、批次密钥与原生Base64优化；冻结生产链路对照、Edge及剩余整库写入成本。
 - [record-vault-20261118.md](verification/record-vault-20261118.md) — 逐记录加密、旧库迁移、故障恢复及 Bitwarden、KeePass 同步耗时对照。
-- [unpacked-dist-build-20261118.md](verification/unpacked-dist-build-20261118.md) — 暂存构建、失败保留与普通Edge重启的注册/合成库保留；原扩展消失原因后续查明，见[同目录重复注册](verification/unpacked-duplicate-registration-20261215.md)。
+- [unpacked-dist-build-20261118.md](verification/unpacked-dist-build-20261118.md) — 暂存构建、失败保留与普通Edge重启的注册/合成库保留；原 Chrome 个案未确认，另见 [Vivaldi 同目录重复注册案例](verification/unpacked-duplicate-registration-20261215.md)。
 
 docs/verification/ 的功能验证、排查与发布就绪检查。
 
@@ -431,7 +431,7 @@ docs/verification/ 的功能验证、排查与发布就绪检查。
 - [test-cache-cleanup-20261014.md](verification/test-cache-cleanup-20261014.md) — 扩展测试缓存清理验证记录
 - [unified-filters-20261021.md](verification/unified-filters-20261021.md) — 顶部统一筛选交互验证
 - [unpacked-cold-start-20261021.md](verification/unpacked-cold-start-20261021.md) — 解压扩展重启掉加载问题排查
-- [unpacked-duplicate-registration-20261215.md](verification/unpacked-duplicate-registration-20261215.md) — 同一 dist 目录残留旧 ID 注册导致启动时整条路径被跳过；根因、界面修复与重启验收
+- [unpacked-duplicate-registration-20261215.md](verification/unpacked-duplicate-registration-20261215.md) — Vivaldi 同目录重复注册的诊断、密码库备份注意事项与两次重启验收
 - [unpacked-update-flow-20261104.md](verification/unpacked-update-flow-20261104.md) — 解压扩展更新流程与数据保留调查
 - [unused-mock-ui-20261101.md](verification/unused-mock-ui-20261101.md) — 旧 mock 界面清理验证（issue #26）
 - [wallet-create-20261021.md](verification/wallet-create-20261021.md) — 新建分类与卡包入口验证
