@@ -21,6 +21,12 @@ npm run release:check
 
 提交内容不得依赖远程可执行代码。修改 Manifest 权限、CSP、运行时消息、密码库、Passkey、WebDAV、Bitwarden、导入解析或发布脚本时，必须同步增加对应的负向测试和安全文档。
 
+## 解压扩展注册
+
+手动加载已解压的扩展时，Chromium 优先用 manifest 的 `key` 生成扩展 ID。固定公钥不变时，移动目录通常不会改变 ID，但旧注册仍可能指向原路径。没有 `key` 时，ID 取决于目录路径。给已注册的目录添加、更换或移除 `key` 可能使新旧 ID 指向同一路径，导致浏览器重启后跳过该目录。开发时尽量保持公钥和加载路径稳定。
+
+**移除扩展可能同时删除该 ID 下的本地密码库。** 先分别核对新旧 ID 下的数据，备份需要保留的内容并在隔离环境验证恢复。无法读取旧库、确认数据归属或验证恢复时，保留原注册和数据。详见 [Vivaldi 重复注册排查记录](docs/verification/unpacked-duplicate-registration-20261215.md)。
+
 ## 提交构建标识
 
 任何 `src/`、`public/`、依赖锁文件或相关构建配置改动后，在本次要提交的源码上运行 `node scripts/build-identity.mjs`，把生成的 `src/runtime/build-id.json` 一并提交。只提交部分工作区时，须在隔离检出中计算，避免混入其他未提交源码的标识。`npm run verify:build-identity` 是只读检查，CI 两个平台及 `release:check` 均提前执行；过期时不会自动改写源文件。正式打包仍要求受版本控制的工作树干净。
