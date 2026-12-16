@@ -5,7 +5,7 @@ import { hostRust } from "./mdbx2-host-build.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const hostRoot = resolve(root, "native", "mdbx2-host");
-const coreRevision = "7a2f2eb979ab385fb61a5b2b98fcf0d8e9c6c28a";
+const coreRevision = "903920d3fb3f8a7acee25da683b6c5c97f49bb51";
 
 const [manifest, lockfile, toolchain, hostManifest, installer, uninstaller, runtime, windowsHello, contract] = await Promise.all([
   readFile(resolve(hostRoot, "Cargo.toml"), "utf8"),
@@ -23,9 +23,9 @@ if (!manifest.includes('mdbx-ffi = { path = "vendor/mdbx/crates/mdbx-ffi" }') ||
 if (!manifest.includes('uniffi = "=0.31.1"')) throw new Error("MDBX2 Host UniFFI version is not pinned to the Android release version.");
 if (lockfile.includes('git+https://github.com/Monica-Pass/Mdbx')) throw new Error("MDBX2 Host Cargo.lock still resolves an unpatched Git dependency.");
 const provenance = JSON.parse(await readFile(resolve(hostRoot, "ENGINE-PROVENANCE.json"), "utf8"));
-if (provenance.source.commit !== coreRevision || provenance.source.tree !== "90465e7c6161bece6aa0710296cda781a1fce0eb"
+if (provenance.source.commit !== coreRevision || provenance.source.tree !== "757b10400d89d5585d5d6e0df5ee423a6d48c9de"
   || provenance.runtime.writable_storage_format !== "MDBX-3" || provenance.extension_overlays.length !== 10
-  || Object.keys(provenance.files).length !== 193) throw new Error("MDBX3 Host runtime provenance mismatch.");
+  || Object.keys(provenance.files).length !== 215) throw new Error("MDBX3 Host runtime provenance mismatch.");
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const normalize = (path, bytes) => /\.(rs|toml|lock|md|json)$/.test(path) || path === "LICENSE" ? Buffer.from(bytes.toString("utf8").replace(/\r\n/g, "\n")) : bytes;
 const lanProvenance = JSON.parse(await readFile(resolve(hostRoot, "LAN-PROVENANCE.json"), "utf8"));

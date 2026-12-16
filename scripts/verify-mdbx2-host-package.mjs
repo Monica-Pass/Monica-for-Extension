@@ -64,8 +64,8 @@ async function verifyArchive(path, checksumPath, probeRoot) {
   assert(metadata.mdbxFormatVersion === hello.mdbxFormatVersion && metadata.coreRevision === hello.mdbxCoreRevision
     && metadata.runtimeProfile === hello.mdbxRuntimeProfile, "Packaged engine differs from the Native Host handshake.");
   assert(metadata.hostName === "com.monica_pass.mdbx2" && metadata.protocolVersion === 2, "MDBX2 Host metadata identity mismatch.");
-  assert(metadata.coreRevision === "7a2f2eb979ab385fb61a5b2b98fcf0d8e9c6c28a", "MDBX2 Host metadata core revision mismatch.");
-  assert(metadata.runtimeProfile === "mdbx3-7a2f2eb-extension-v1", "MDBX2 Host runtime profile mismatch.");
+  assert(metadata.coreRevision === "903920d3fb3f8a7acee25da683b6c5c97f49bb51", "MDBX2 Host metadata core revision mismatch.");
+  assert(metadata.runtimeProfile === "mdbx3-903920d-extension-v1", "MDBX2 Host runtime profile mismatch.");
   assert(metadata.runtimeProvenanceSha256 === sha256(entries["ENGINE-PROVENANCE.json"]), "MDBX2 Host runtime provenance hash mismatch.");
   assert(metadata.nearbyTransportVersion === 2 && metadata.nearbyProvenanceSha256 === sha256(entries["LAN-PROVENANCE.json"]), "Nearby Host provenance hash mismatch.");
   assert(equalBytes(await readFile(resolve(hostRoot, "LAN-PROVENANCE.json")), entries["LAN-PROVENANCE.json"]), "Packaged nearby provenance differs from source.");

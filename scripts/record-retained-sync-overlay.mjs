@@ -11,7 +11,7 @@ const provenance = JSON.parse(await readFile(provenancePath, 'utf8'));
 const previous = provenance.extension_overlays.filter(row => row.id !== 'retained-sync-disclosure');
 const effective = Object.assign({}, provenance.files, ...previous.map(row => row.files));
 const files = {}, base_files = {}; let patch = '';
-for (const relative of ['crates/mdbx-storage/src/object_disclosure.rs', 'crates/mdbx-ffi/src/object_facade.rs']) {
+for (const relative of ['crates/mdbx-storage-core/src/object_disclosure.rs', 'crates/mdbx-ffi/src/object_facade.rs']) {
   const baseline = resolve(root, '.codex-tasks/android-interop-315/raw/retained-sync-baseline', basename(relative));
   const current = resolve(host, 'vendor/mdbx', relative);
   const before = normalize(await readFile(baseline, 'utf8')), after = normalize(await readFile(current, 'utf8'));

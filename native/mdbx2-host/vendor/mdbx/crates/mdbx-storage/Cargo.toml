@@ -2,6 +2,7 @@
 name = "mdbx-storage"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 
 [features]
@@ -15,35 +16,39 @@ default = [
     "filesystem-blob-store",
 ]
 core = []
-filesystem-blob-store = []
-kdbx-import = []
-kdbx-export = []
-kdbx-binary-import = ["kdbx-import", "dep:keepass"]
-kdbx-binary-export = [
-    "kdbx-export",
-    "dep:keepass",
-    "dep:keepass-argon2",
-    "keepass/save_kdbx4",
+filesystem-blob-store = [
+    "mdbx-storage-core/filesystem-blob-store",
+    "mdbx-storage-blobs/filesystem-blob-store",
 ]
-derived-search-index = []
-benchmarks = ["derived-search-index"]
+kdbx-import = ["dep:mdbx-kdbx", "mdbx-kdbx/kdbx-import"]
+kdbx-export = ["dep:mdbx-kdbx", "mdbx-kdbx/kdbx-export"]
+kdbx-binary-import = ["kdbx-import", "mdbx-kdbx/kdbx-binary-import"]
+kdbx-binary-export = ["kdbx-export", "mdbx-kdbx/kdbx-binary-export"]
+derived-search-index = [
+    "mdbx-storage-core/derived-search-index",
+    "mdbx-storage-recovery/derived-search-index",
+]
+benchmarks = ["derived-search-index", "dep:mdbx-bench"]
 
 [dependencies]
 mdbx-core = { path = "../mdbx-core" }
 mdbx-crypto = { path = "../mdbx-crypto" }
 mdbx-sync = { path = "../mdbx-sync", default-features = false }
-rusqlite = { version = "0.31", features = ["backup", "bundled"] }
+mdbx-storage-core = { path = "../mdbx-storage-core" }
+mdbx-storage-ops = { path = "../mdbx-storage-ops" }
+mdbx-storage-snapshot = { path = "../mdbx-storage-snapshot" }
+mdbx-storage-sync = { path = "../mdbx-storage-sync" }
+mdbx-storage-blobs = { path = "../mdbx-storage-blobs" }
+mdbx-storage-recovery = { path = "../mdbx-storage-recovery" }
+mdbx-kdbx = { path = "../mdbx-kdbx", optional = true }
+mdbx-bench = { path = "../mdbx-bench", optional = true }
 serde = { workspace = true }
-serde_json = { workspace = true }
-chrono = { workspace = true }
-uuid = { workspace = true }
-sha2 = { workspace = true }
-thiserror = { workspace = true }
-unicode-normalization = { workspace = true }
-zeroize = { workspace = true }
-base64 = "0.22"
-tempfile = "3"
-keepass = { version = "0.13.17", default-features = false, optional = true }
-keepass-argon2 = { package = "rust-argon2", version = "3.0", optional = true }
 
 [dev-dependencies]
+chrono = { workspace = true }
+mdbx-storage-core = { path = "../mdbx-storage-core", features = ["test-support"] }
+rusqlite = { version = "0.31", features = ["backup", "bundled"] }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+tempfile = "3"
+uuid = { workspace = true }

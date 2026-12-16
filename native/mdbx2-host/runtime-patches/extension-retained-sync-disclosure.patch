@@ -1,5 +1,5 @@
 diff --git a/crates/mdbx-ffi/src/object_facade.rs b/crates/mdbx-ffi/src/object_facade.rs
-index 93e51f2..812e0f1 100644
+index 93e51f2..4a07359 100644
 --- a/crates/mdbx-ffi/src/object_facade.rs
 +++ b/crates/mdbx-ffi/src/object_facade.rs
 @@ -715,6 +715,27 @@ impl MdbxVault {
@@ -30,10 +30,10 @@ index 93e51f2..812e0f1 100644
      /// MDBX1-compatible complete-payload read. New clients should prefer
      /// `get_object_summary` and an authorized disclosure method.
      pub fn get_object(
-diff --git a/crates/mdbx-storage/src/object_disclosure.rs b/crates/mdbx-storage/src/object_disclosure.rs
+diff --git a/crates/mdbx-storage-core/src/object_disclosure.rs b/crates/mdbx-storage-core/src/object_disclosure.rs
 index f1fb208..2f6a626 100644
---- a/crates/mdbx-storage/src/object_disclosure.rs
-+++ b/crates/mdbx-storage/src/object_disclosure.rs
+--- a/crates/mdbx-storage-core/src/object_disclosure.rs
++++ b/crates/mdbx-storage-core/src/object_disclosure.rs
 @@ -168,10 +168,51 @@ impl ObjectDisclosureService {
          conn: &VaultConnection,
          object_id: &str,

@@ -5,6 +5,14 @@ members = [
     "crates/mdbx-adapter-steam",
     "crates/mdbx-adapter-steam-storage",
     "crates/mdbx-crypto",
+    "crates/mdbx-storage-core",
+    "crates/mdbx-storage-ops",
+    "crates/mdbx-storage-snapshot",
+    "crates/mdbx-storage-sync",
+    "crates/mdbx-storage-blobs",
+    "crates/mdbx-storage-recovery",
+    "crates/mdbx-kdbx",
+    "crates/mdbx-bench",
     "crates/mdbx-storage",
     "crates/mdbx-sync",
     "crates/mdbx-cli",
@@ -14,6 +22,7 @@ members = [
 [workspace.package]
 version = "0.2.0"
 edition = "2021"
+rust-version = "1.86.0"
 license = "MIT OR Apache-2.0"
 
 [workspace.dependencies]
@@ -31,11 +40,76 @@ rand = "0.8"
 unicode-normalization = "0.1"
 zeroize = "1.8"
 
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = 0
+
+# Optimize CPU-bound cryptographic primitives under `cargo test` so Argon2id
+# unlock and Tiga tests execute at native speed without weakening production
+# KDF parameters or slowing down regular `cargo build`.
+[profile.test.package.argon2]
+opt-level = 3
+
+[profile.test.package.blake2]
+opt-level = 3
+
+[profile.test.package.chacha20poly1305]
+opt-level = 3
+
+[profile.test.package.chacha20]
+opt-level = 3
+
+[profile.test.package.poly1305]
+opt-level = 3
+
+[profile.test.package.sha2]
+opt-level = 3
+
+[profile.test.package.hmac]
+opt-level = 3
+
+[profile.test.package.hkdf]
+opt-level = 3
+
+[profile.test.package.blake2b_simd]
+opt-level = 3
+
+[profile.test.package.rust-argon2]
+opt-level = 3
+
 [profile.mdbx3-release]
 inherits = "release"
-opt-level = 3
-lto = "fat"
-codegen-units = 1
+opt-level = "s"
+lto = "thin"
+codegen-units = 16
 strip = "symbols"
 incremental = false
 panic = "unwind"
+
+# Keep cryptographic primitives at maximum optimization even under size-tuned
+# release builds so KDF and AEAD throughput never regress.
+[profile.mdbx3-release.package.argon2]
+opt-level = 3
+
+[profile.mdbx3-release.package.blake2]
+opt-level = 3
+
+[profile.mdbx3-release.package.chacha20poly1305]
+opt-level = 3
+
+[profile.mdbx3-release.package.chacha20]
+opt-level = 3
+
+[profile.mdbx3-release.package.poly1305]
+opt-level = 3
+
+[profile.mdbx3-release.package.sha2]
+opt-level = 3
+
+[profile.mdbx3-release.package.hmac]
+opt-level = 3
+
+[profile.mdbx3-release.package.hkdf]
+opt-level = 3

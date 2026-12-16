@@ -645,11 +645,44 @@ dependencies = [
 name = "mdbx-storage"
 version = "0.2.0"
 dependencies = [
+ "mdbx-core",
+ "mdbx-crypto",
+ "mdbx-storage-blobs",
+ "mdbx-storage-core",
+ "mdbx-storage-ops",
+ "mdbx-storage-recovery",
+ "mdbx-storage-snapshot",
+ "mdbx-storage-sync",
+ "mdbx-sync",
+ "serde",
+]
+
+[[package]]
+name = "mdbx-storage-blobs"
+version = "0.2.0"
+dependencies = [
+ "chrono",
+ "mdbx-core",
+ "mdbx-crypto",
+ "mdbx-storage-core",
+ "mdbx-storage-snapshot",
+ "mdbx-sync",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "uuid",
+]
+
+[[package]]
+name = "mdbx-storage-core"
+version = "0.2.0"
+dependencies = [
  "base64",
  "chrono",
  "mdbx-core",
  "mdbx-crypto",
- "mdbx-sync",
  "rusqlite",
  "serde",
  "serde_json",
@@ -657,6 +690,78 @@ dependencies = [
  "tempfile",
  "thiserror",
  "unicode-normalization",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
+name = "mdbx-storage-ops"
+version = "0.2.0"
+dependencies = [
+ "base64",
+ "chrono",
+ "mdbx-core",
+ "mdbx-crypto",
+ "mdbx-storage-core",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "uuid",
+]
+
+[[package]]
+name = "mdbx-storage-recovery"
+version = "0.2.0"
+dependencies = [
+ "chrono",
+ "mdbx-core",
+ "mdbx-crypto",
+ "mdbx-storage-core",
+ "mdbx-storage-ops",
+ "mdbx-storage-snapshot",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
+name = "mdbx-storage-snapshot"
+version = "0.2.0"
+dependencies = [
+ "base64",
+ "chrono",
+ "mdbx-core",
+ "mdbx-crypto",
+ "mdbx-storage-core",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "uuid",
+]
+
+[[package]]
+name = "mdbx-storage-sync"
+version = "0.2.0"
+dependencies = [
+ "base64",
+ "chrono",
+ "mdbx-core",
+ "mdbx-crypto",
+ "mdbx-storage-core",
+ "mdbx-sync",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
  "uuid",
  "zeroize",
 ]

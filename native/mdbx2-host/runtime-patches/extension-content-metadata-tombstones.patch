@@ -98,10 +98,10 @@ index 5ae2665..93e51f2 100644
      pub fn list_object_label_assignment_summaries_by_label(
          &self,
          label_id: String,
-diff --git a/crates/mdbx-storage/src/repo/object_metadata_summary.rs b/crates/mdbx-storage/src/repo/object_metadata_summary.rs
-index ffeadc3..d836bc1 100644
---- a/crates/mdbx-storage/src/repo/object_metadata_summary.rs
-+++ b/crates/mdbx-storage/src/repo/object_metadata_summary.rs
+diff --git a/crates/mdbx-storage-ops/src/repo/object_metadata_summary.rs b/crates/mdbx-storage-ops/src/repo/object_metadata_summary.rs
+index 6061f99..3af3b1f 100644
+--- a/crates/mdbx-storage-ops/src/repo/object_metadata_summary.rs
++++ b/crates/mdbx-storage-ops/src/repo/object_metadata_summary.rs
 @@ -23,9 +23,12 @@ const MAX_OBJECT_METADATA_SUMMARY_CURSOR_BYTES: usize = 4096;
  #[serde(rename_all = "kebab-case")]
  enum ObjectMetadataSummaryQuery {

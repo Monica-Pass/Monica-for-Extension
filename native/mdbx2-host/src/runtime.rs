@@ -44,7 +44,7 @@ use crate::windows_hello::WindowsHelloStore;
 
 pub const PROTOCOL_VERSION: u32 = 2;
 pub const HOST_NAME: &str = "com.monica_pass.mdbx2";
-pub const MDBX_CORE_REVISION: &str = "7a2f2eb979ab385fb61a5b2b98fcf0d8e9c6c28a";
+pub const MDBX_CORE_REVISION: &str = "903920d3fb3f8a7acee25da683b6c5c97f49bb51";
 pub const MDBX_FORMAT_VERSION: &str = "MDBX-3";
 pub const MAX_BINARY_CHUNK_BYTES: usize = 256 * 1024;
 pub const MAX_INBOUND_FILE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
@@ -770,7 +770,7 @@ impl HostRuntime {
             "nearbyResumeSync": 1,
             "nearbyHotspotAutoConnect": false,
             "supportsCompleteBackup": true,
-            "mdbxRuntimeProfile": "mdbx3-7a2f2eb-extension-v1",
+            "mdbxRuntimeProfile": "mdbx3-903920d-extension-v1",
             "maxBinaryChunkBytes": MAX_BINARY_CHUNK_BYTES,
             "maxInboundFileBytes": MAX_INBOUND_FILE_BYTES,
             "maxActiveTransfers": MAX_ACTIVE_TRANSFERS,

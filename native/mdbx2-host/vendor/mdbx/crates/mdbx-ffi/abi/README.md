@@ -41,6 +41,6 @@ powershell -File scripts/build-mdbx2-android-baseline.ps1 `
   -NdkPath $env:ANDROID_NDK_HOME
 ```
 
-Both scripts apply `llvm-strip --strip-all`, record the Rust/Cargo/NDK/linker
+Both scripts apply `llvm-strip --strip-all --keep-section=.note.gnu.build-id`, record the Rust/Cargo/NDK/linker
 versions and Cargo.lock hash, validate ELF machine types, and write reports only
 under `target/`.

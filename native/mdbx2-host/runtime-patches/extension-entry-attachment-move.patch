@@ -1,8 +1,8 @@
-diff --git a/crates/mdbx-storage/src/repo/attachment.rs b/crates/mdbx-storage/src/repo/attachment.rs
-index 174551f..3fb144e 100644
---- a/crates/mdbx-storage/src/repo/attachment.rs
-+++ b/crates/mdbx-storage/src/repo/attachment.rs
-@@ -404,6 +404,36 @@ impl AttachmentRepo {
+diff --git a/crates/mdbx-storage-core/src/repo/attachment.rs b/crates/mdbx-storage-core/src/repo/attachment.rs
+index 5495d00..f43f570 100644
+--- a/crates/mdbx-storage-core/src/repo/attachment.rs
++++ b/crates/mdbx-storage-core/src/repo/attachment.rs
+@@ -409,6 +409,36 @@ impl AttachmentRepo {
          AttachmentRepo::list_where(conn, "deleted = 0 AND entry_id = ?1", params![entry_id])
      }
  
@@ -39,10 +39,10 @@ index 174551f..3fb144e 100644
      pub fn list_deleted(conn: &VaultConnection) -> StorageResult<Vec<Attachment>> {
          AttachmentRepo::list_where(conn, "deleted = 1", [])
      }
-diff --git a/crates/mdbx-storage/src/repo/entry.rs b/crates/mdbx-storage/src/repo/entry.rs
-index af22b35..fe70fa1 100644
---- a/crates/mdbx-storage/src/repo/entry.rs
-+++ b/crates/mdbx-storage/src/repo/entry.rs
+diff --git a/crates/mdbx-storage-core/src/repo/entry.rs b/crates/mdbx-storage-core/src/repo/entry.rs
+index 8e74b42..cf6ce2f 100644
+--- a/crates/mdbx-storage-core/src/repo/entry.rs
++++ b/crates/mdbx-storage-core/src/repo/entry.rs
 @@ -11,7 +11,7 @@ use crate::crypto_layer::{decrypt_field, encrypt_field, FieldKeyPurpose};
  use crate::error::{StorageError, StorageResult};
  use crate::repo::commit_ctx::CommitContext;
@@ -68,11 +68,11 @@ index af22b35..fe70fa1 100644
              EntryRepo::get_by_id(conn, entry_id)?
                  .ok_or_else(|| StorageError::NotFound(entry_id.to_string()))
          })
-diff --git a/crates/mdbx-storage/src/repo/operation_coordinator.rs b/crates/mdbx-storage/src/repo/operation_coordinator.rs
-index 1c40293..9038166 100644
---- a/crates/mdbx-storage/src/repo/operation_coordinator.rs
-+++ b/crates/mdbx-storage/src/repo/operation_coordinator.rs
-@@ -1767,6 +1767,61 @@ mod tests {
+diff --git a/crates/mdbx-storage-ops/src/repo/operation_coordinator.rs b/crates/mdbx-storage-ops/src/repo/operation_coordinator.rs
+index 916a930..72691eb 100644
+--- a/crates/mdbx-storage-ops/src/repo/operation_coordinator.rs
++++ b/crates/mdbx-storage-ops/src/repo/operation_coordinator.rs
+@@ -1766,6 +1766,61 @@ mod tests {
          assert_eq!(count(&conn, "commits"), commits_before + 1);
      }
  

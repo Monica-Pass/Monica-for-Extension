@@ -4,7 +4,7 @@
 
 Current implementation reference, updated 2026-12-15. The current development changes remain unpublished.
 
-The pinned core is `Monica-Pass/Mdbx` revision `7a2f2eb979ab385fb61a5b2b98fcf0d8e9c6c28a`. `native/mdbx2-host/ENGINE-PROVENANCE.json` records the upstream files and ten extension overlays. The provider kind, Native Messaging name and protocol 2 remain stable; these are independent of the file format.
+The pinned core is `Monica-Pass/Mdbx` revision `903920d3fb3f8a7acee25da683b6c5c97f49bb51`. `native/mdbx2-host/ENGINE-PROVENANCE.json` records the upstream files and ten extension overlays. The provider kind, Native Messaging name and protocol 2 remain stable; these are independent of the file format.
 
 ## Product boundary
 

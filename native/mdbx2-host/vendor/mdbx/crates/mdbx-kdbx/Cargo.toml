@@ -1,0 +1,33 @@
+[package]
+name = "mdbx-kdbx"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[features]
+default = []
+kdbx-import = []
+kdbx-export = []
+kdbx-binary-import = ["kdbx-import", "dep:keepass"]
+kdbx-binary-export = [
+    "kdbx-export",
+    "dep:keepass",
+    "dep:keepass-argon2",
+    "keepass/save_kdbx4",
+]
+
+[dependencies]
+mdbx-core = { path = "../mdbx-core" }
+mdbx-storage-core = { path = "../mdbx-storage-core" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+chrono = { workspace = true }
+uuid = { workspace = true }
+sha2 = { workspace = true }
+zeroize = { workspace = true }
+keepass = { version = "0.13.17", default-features = false, optional = true }
+keepass-argon2 = { package = "rust-argon2", version = "3.0", optional = true }
+
+[dev-dependencies]
+base64 = "0.22"

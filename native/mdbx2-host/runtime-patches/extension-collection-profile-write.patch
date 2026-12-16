@@ -56,10 +56,10 @@ index e2072ef..1caa1e8 100644
              MdbxWriteCommand::RestoreProject {
                  project_id,
                  parent_project_id,
-diff --git a/crates/mdbx-storage/src/repo/operation_coordinator.rs b/crates/mdbx-storage/src/repo/operation_coordinator.rs
-index c157042..f9e8319 100644
---- a/crates/mdbx-storage/src/repo/operation_coordinator.rs
-+++ b/crates/mdbx-storage/src/repo/operation_coordinator.rs
+diff --git a/crates/mdbx-storage-ops/src/repo/operation_coordinator.rs b/crates/mdbx-storage-ops/src/repo/operation_coordinator.rs
+index 246f468..5c3d666 100644
+--- a/crates/mdbx-storage-ops/src/repo/operation_coordinator.rs
++++ b/crates/mdbx-storage-ops/src/repo/operation_coordinator.rs
 @@ -1,7 +1,10 @@
  use std::collections::{BTreeSet, HashMap};
  use std::io::{self, Write};
@@ -72,22 +72,18 @@ index c157042..f9e8319 100644
  use sha2::{Digest, Sha256};
  use uuid::Uuid;
  
-@@ -9,10 +12,10 @@ use crate::connection::VaultConnection;
- use crate::error::{StorageError, StorageResult};
- 
- use super::{
--    AttachmentRepo, CommitChange, CommitContext, CommitOperation, EntryRepo,
--    ObjectLabelAssignmentCreateRequest, ObjectLabelAssignmentRepo, ObjectLabelCreateRequest,
--    ObjectLabelRepo, ObjectRelationCreateRequest, ObjectRelationRepo, OperationExecution,
+@@ -13,8 +16,8 @@ use super::{
+     ObjectLabelRepo, ObjectRelationCreateRequest, ObjectRelationRepo,
+ };
+ use mdbx_storage_core::repo::{
+-    AttachmentRepo, CommitChange, CommitContext, CommitOperation, EntryRepo, OperationExecution,
 -    ProjectRepo,
 +    AttachmentRepo, CollectionProfileRepo, CollectionProfileSpec, CommitChange, CommitContext,
-+    CommitOperation, EntryRepo, ObjectLabelAssignmentCreateRequest, ObjectLabelAssignmentRepo,
-+    ObjectLabelCreateRequest, ObjectLabelRepo, ObjectRelationCreateRequest, ObjectRelationRepo,
-+    OperationExecution, ProjectRepo,
++    CommitOperation, EntryRepo, OperationExecution, ProjectRepo,
  };
  
  pub const DEFAULT_MAX_WRITE_COMMANDS: usize = 256;
-@@ -128,6 +131,20 @@ pub enum WriteCommand {
+@@ -130,6 +133,20 @@ pub enum WriteCommand {
      TrashProjectWithAttachments {
          project_id: String,
      },
@@ -108,7 +104,7 @@ index c157042..f9e8319 100644
  }
  
  impl WriteCommand {
-@@ -145,6 +162,8 @@ impl WriteCommand {
+@@ -147,6 +164,8 @@ impl WriteCommand {
              | Self::MoveProject { .. }
              | Self::DeleteProject { .. }
              | Self::TrashProjectWithAttachments { .. }
@@ -117,7 +113,7 @@ index c157042..f9e8319 100644
              | Self::RestoreProject { .. }
              | Self::DeleteEntry { .. }
              | Self::RestoreEntry { .. }
-@@ -484,10 +503,10 @@ fn validate_resource_usage(
+@@ -486,10 +505,10 @@ fn validate_resource_usage(
      }
      let mut total_payload_bytes = 0usize;
      for command in commands {
@@ -131,7 +127,7 @@ index c157042..f9e8319 100644
          if payload_bytes > limits.max_payload_bytes_per_command {
              return Err(StorageError::ResourceLimit {
                  resource: "write operation command payload bytes".to_string(),
-@@ -591,6 +610,15 @@ pub fn write_operation_changes(commands: &[WriteCommand]) -> Vec<CommitChange> {
+@@ -590,6 +609,15 @@ pub fn write_operation_changes(commands: &[WriteCommand]) -> Vec<CommitChange> {
              WriteCommand::RenameProject { project_id, .. } => {
                  ("project", project_id, "update", &["title"])
              }
@@ -147,7 +143,7 @@ index c157042..f9e8319 100644
              WriteCommand::MoveProject { project_id, .. } => {
                  ("project", project_id, "move", &["group_id"])
              }
-@@ -709,6 +737,13 @@ pub fn write_operation_scope(changes: &[CommitChange]) -> String {
+@@ -708,6 +736,13 @@ pub fn write_operation_scope(changes: &[CommitChange]) -> String {
  
  #[derive(Debug, Clone)]
  enum PreparedWriteCommand {
@@ -161,7 +157,7 @@ index c157042..f9e8319 100644
      CreateProject {
          project_id: String,
          title: String,
-@@ -812,6 +847,8 @@ impl PreparedWriteCommand {
+@@ -811,6 +846,8 @@ impl PreparedWriteCommand {
              Self::RestoreProject { .. } | Self::RestoreEntry { .. } => "restore",
              Self::MoveProject { .. } | Self::MoveEntry { .. } => "move",
              Self::CreateProject { .. }
@@ -170,7 +166,7 @@ index c157042..f9e8319 100644
              | Self::CreateProjectWithParent { .. }
              | Self::RenameProject { .. }
              | Self::DeleteProject { .. }
-@@ -836,6 +873,74 @@ impl TryFrom<&WriteCommand> for PreparedWriteCommand {
+@@ -835,6 +872,74 @@ impl TryFrom<&WriteCommand> for PreparedWriteCommand {
  
      fn try_from(command: &WriteCommand) -> Result<Self, Self::Error> {
          match command {
@@ -245,7 +241,7 @@ index c157042..f9e8319 100644
              WriteCommand::CreateProject { project_id, title } => {
                  validate_uuid(project_id, "project_id")?;
                  Ok(Self::CreateProject {
-@@ -1149,6 +1254,29 @@ fn execute_prepared_commands(
+@@ -1148,6 +1253,29 @@ fn execute_prepared_commands(
  ) -> StorageResult<()> {
      for command in commands {
          match command {

@@ -760,11 +760,7 @@ impl LimitedAttachmentContentWriter {
 
 impl Write for LimitedAttachmentContentWriter {
     fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
-        let actual = self
-            .bytes
-            .len()
-            .checked_add(buffer.len())
-            .unwrap_or(usize::MAX);
+        let actual = self.bytes.len().saturating_add(buffer.len());
         if actual > self.limit {
             self.exceeded_at = Some(actual);
             return Err(io::Error::other("attachment plaintext limit exceeded"));

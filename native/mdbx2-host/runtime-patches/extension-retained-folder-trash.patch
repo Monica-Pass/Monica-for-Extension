@@ -72,11 +72,11 @@ index af19def..e2072ef 100644
          })?;
          let (commit_id, already_committed) = match execution {
              OperationExecution::Applied { commit_id, .. } => (commit_id, false),
-diff --git a/crates/mdbx-storage/src/repo/operation_coordinator.rs b/crates/mdbx-storage/src/repo/operation_coordinator.rs
-index 9038166..c157042 100644
---- a/crates/mdbx-storage/src/repo/operation_coordinator.rs
-+++ b/crates/mdbx-storage/src/repo/operation_coordinator.rs
-@@ -125,6 +125,9 @@ pub enum WriteCommand {
+diff --git a/crates/mdbx-storage-ops/src/repo/operation_coordinator.rs b/crates/mdbx-storage-ops/src/repo/operation_coordinator.rs
+index 72691eb..246f468 100644
+--- a/crates/mdbx-storage-ops/src/repo/operation_coordinator.rs
++++ b/crates/mdbx-storage-ops/src/repo/operation_coordinator.rs
+@@ -127,6 +127,9 @@ pub enum WriteCommand {
      RemoveObjectLabelAssignment {
          assignment_id: String,
      },
@@ -86,7 +86,7 @@ index 9038166..c157042 100644
  }
  
  impl WriteCommand {
-@@ -141,6 +144,7 @@ impl WriteCommand {
+@@ -143,6 +146,7 @@ impl WriteCommand {
              | Self::RenameProject { .. }
              | Self::MoveProject { .. }
              | Self::DeleteProject { .. }
@@ -94,7 +94,7 @@ index 9038166..c157042 100644
              | Self::RestoreProject { .. }
              | Self::DeleteEntry { .. }
              | Self::RestoreEntry { .. }
-@@ -317,6 +321,26 @@ impl PreparedWriteOperation {
+@@ -319,6 +323,26 @@ impl PreparedWriteOperation {
          execute_prepared_commands(conn, ctx, &self.commands)
      }
  
@@ -121,7 +121,7 @@ index 9038166..c157042 100644
      fn commit_operation(&self) -> CommitOperation {
          let mut operation = CommitOperation::new(
              self.operation_id.clone(),
-@@ -570,7 +594,8 @@ pub fn write_operation_changes(commands: &[WriteCommand]) -> Vec<CommitChange> {
+@@ -569,7 +593,8 @@ pub fn write_operation_changes(commands: &[WriteCommand]) -> Vec<CommitChange> {
              WriteCommand::MoveProject { project_id, .. } => {
                  ("project", project_id, "move", &["group_id"])
              }
@@ -131,7 +131,7 @@ index 9038166..c157042 100644
                  ("project", project_id, "delete", &["deleted"])
              }
              WriteCommand::RestoreProject { project_id, .. } => {
-@@ -776,6 +801,9 @@ enum PreparedWriteCommand {
+@@ -775,6 +800,9 @@ enum PreparedWriteCommand {
      RemoveObjectLabelAssignment {
          assignment_id: String,
      },
@@ -141,7 +141,7 @@ index 9038166..c157042 100644
  }
  
  impl PreparedWriteCommand {
-@@ -787,6 +815,7 @@ impl PreparedWriteCommand {
+@@ -786,6 +814,7 @@ impl PreparedWriteCommand {
              | Self::CreateProjectWithParent { .. }
              | Self::RenameProject { .. }
              | Self::DeleteProject { .. }
@@ -149,7 +149,7 @@ index 9038166..c157042 100644
              | Self::CreateEntry { .. }
              | Self::UpdateEntry { .. }
              | Self::DeleteEntry { .. }
-@@ -853,6 +882,12 @@ impl TryFrom<&WriteCommand> for PreparedWriteCommand {
+@@ -852,6 +881,12 @@ impl TryFrom<&WriteCommand> for PreparedWriteCommand {
                      project_id: project_id.clone(),
                  })
              }
@@ -162,7 +162,7 @@ index 9038166..c157042 100644
              WriteCommand::RestoreProject {
                  project_id,
                  parent_project_id,
-@@ -1163,6 +1198,11 @@ fn execute_prepared_commands(
+@@ -1162,6 +1197,11 @@ fn execute_prepared_commands(
                  ensure_project_empty(conn, project_id)?;
                  ProjectRepo::soft_delete(conn, ctx, project_id)?;
              }
@@ -174,7 +174,7 @@ index 9038166..c157042 100644
              PreparedWriteCommand::RestoreProject {
                  project_id,
                  parent_project_id,
-@@ -1418,7 +1458,10 @@ fn ensure_unique_project_title(
+@@ -1417,7 +1457,10 @@ fn ensure_unique_project_title(
      Ok(())
  }
  
@@ -186,7 +186,7 @@ index 9038166..c157042 100644
      if ProjectRepo::list_all(conn)?
          .iter()
          .any(|project| project.group_id.as_deref() == Some(project_id))
-@@ -1432,6 +1475,11 @@ fn ensure_project_empty(conn: &VaultConnection, project_id: &str) -> StorageResu
+@@ -1431,6 +1474,11 @@ fn ensure_project_empty(conn: &VaultConnection, project_id: &str) -> StorageResu
              "a project with active entries cannot be deleted".to_string(),
          ));
      }

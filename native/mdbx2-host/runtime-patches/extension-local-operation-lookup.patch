@@ -17,10 +17,10 @@ index 91602fa..0c066a5 100644
      pub fn list_branches(&self) -> Result<Vec<MdbxBranchInfo>, MdbxFfiError> {
          let conn = self.conn.lock().map_err(MdbxFfiError::from)?;
          Ok(BranchRepo::list(&conn)?
-diff --git a/crates/mdbx-storage/src/repo/commit_history.rs b/crates/mdbx-storage/src/repo/commit_history.rs
-index 40cad56..4b45359 100644
---- a/crates/mdbx-storage/src/repo/commit_history.rs
-+++ b/crates/mdbx-storage/src/repo/commit_history.rs
+diff --git a/crates/mdbx-storage-ops/src/repo/commit_history.rs b/crates/mdbx-storage-ops/src/repo/commit_history.rs
+index 4ebd739..b8da912 100644
+--- a/crates/mdbx-storage-ops/src/repo/commit_history.rs
++++ b/crates/mdbx-storage-ops/src/repo/commit_history.rs
 @@ -41,6 +41,20 @@ struct HistoryCursor {
  pub struct CommitHistoryRepo;
  

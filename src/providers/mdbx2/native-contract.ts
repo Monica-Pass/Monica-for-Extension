@@ -1,6 +1,6 @@
 export const MDBX2_NATIVE_HOST_NAME = "com.monica_pass.mdbx2";
 export const MDBX2_NATIVE_PROTOCOL_VERSION = 2;
-export const MDBX2_CORE_REVISION = "7a2f2eb979ab385fb61a5b2b98fcf0d8e9c6c28a";
+export const MDBX2_CORE_REVISION = "903920d3fb3f8a7acee25da683b6c5c97f49bb51";
 export const MDBX2_ENGINE_VERSION = "0.2.0";
 export const MDBX2_FORMAT_VERSION = "MDBX-3";
 export const MDBX3_RUNTIME_NAME = "MDBX3";

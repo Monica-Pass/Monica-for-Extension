@@ -49,11 +49,11 @@ index 5189fa9..99f3815 100644
      pub fn list_unresolved_conflicts(&self) -> Result<Vec<MdbxConflictRecord>, MdbxFfiError> {
          let conn = self.conn.lock().map_err(MdbxFfiError::from)?;
          Ok(ConflictRepo::list_unresolved(&conn)?
-diff --git a/crates/mdbx-storage/src/repo/conflict.rs b/crates/mdbx-storage/src/repo/conflict.rs
-index 139f630..f7319b9 100644
---- a/crates/mdbx-storage/src/repo/conflict.rs
-+++ b/crates/mdbx-storage/src/repo/conflict.rs
-@@ -27,6 +27,752 @@ use crate::sync_state::{
+diff --git a/crates/mdbx-storage-sync/src/repo/conflict.rs b/crates/mdbx-storage-sync/src/repo/conflict.rs
+index 49deea7..95a47ec 100644
+--- a/crates/mdbx-storage-sync/src/repo/conflict.rs
++++ b/crates/mdbx-storage-sync/src/repo/conflict.rs
+@@ -27,6 +27,752 @@ use mdbx_storage_core::sync_state::{
  /// 后续供 UI 层查询并交由用户手动解决。
  pub struct ConflictRepo;
  
@@ -61,9 +61,9 @@ index 139f630..f7319b9 100644
 +/// the explicit review operation; no payload is added to the conflict queue.
 +pub mod review {
 +    use super::*;
-+    use crate::repo::{CommitChange, CommitOperation, EntryCreateRequest, OperationExecution};
-+    use crate::tiga::TigaService;
-+    use crate::tiga_policy::TigaAuthorizationContext;
++    use mdbx_storage_core::repo::{CommitChange, CommitOperation, EntryCreateRequest, OperationExecution};
++    use mdbx_storage_core::tiga::TigaService;
++    use mdbx_storage_core::tiga_policy::TigaAuthorizationContext;
 +    use mdbx_core::tiga::{TigaOperation, TigaScope};
 +    use serde::{Deserialize, Serialize};
 +    use serde_json::{json, Value};
@@ -538,7 +538,7 @@ index 139f630..f7319b9 100644
 +    #[cfg(test)]
 +    mod tests {
 +        use super::*;
-+        use crate::init::{initialize_vault, VaultInitParams};
++        use mdbx_storage_core::init::{initialize_vault, VaultInitParams};
 +        use mdbx_core::model::{EntryType, UnlockMethodType, VaultSession};
 +        use mdbx_core::tiga::{DeviceAssurance, DeviceContext, SessionAssurance};
 +        use mdbx_crypto::keyring::Keyring;
@@ -753,8 +753,8 @@ index 139f630..f7319b9 100644
 +
 +        #[test]
 +        fn attachments_and_relations_disable_split_and_preserve_links() {
-+            use crate::repo::attachment::AttachmentCreateRequest;
-+            use crate::repo::object_relation::ObjectRelationCreateRequest;
++            use mdbx_storage_core::repo::attachment::AttachmentCreateRequest;
++            use mdbx_storage_ops::repo::object_relation::ObjectRelationCreateRequest;
 +            for with_attachment in [true, false] {
 +                let (mut conn, ctx, id, object) = fixture();
 +                let choice = decision(&mut conn, &id, "keep-both");
@@ -768,7 +768,7 @@ index 139f630..f7319b9 100644
 +                } else {
 +                    let other = EntryRepo::create(&conn, &ctx, &entry.project_id,
 +                        EntryType::Login, Some("Linked"), &json!({"username":"synthetic"})).unwrap();
-+                    crate::repo::ObjectRelationRepo::create(&conn, &ctx,
++                    mdbx_storage_ops::repo::ObjectRelationRepo::create(&conn, &ctx,
 +                        ObjectRelationCreateRequest::new(&object, &other.entry_id,
 +                            RelationKindId::new("com.monica.mail.reply-to").unwrap(), json!({}))).unwrap();
 +                }

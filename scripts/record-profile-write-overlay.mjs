@@ -11,7 +11,7 @@ const provenance = JSON.parse(await readFile(provenancePath, 'utf8'));
 const previous = provenance.extension_overlays.filter(row => row.id !== 'collection-profile-write');
 const effective = Object.assign({}, provenance.files, ...previous.map(row => row.files));
 const files = {}, base_files = {}; let patch = '';
-for (const relative of ['crates/mdbx-storage/src/repo/operation_coordinator.rs', 'crates/mdbx-ffi/src/write_facade.rs']) {
+for (const relative of ['crates/mdbx-storage-ops/src/repo/operation_coordinator.rs', 'crates/mdbx-ffi/src/write_facade.rs']) {
   const baseline = resolve(root, '.codex-tasks/android-interop-315/raw/profile-write-baseline', basename(relative));
   const current = resolve(host, 'vendor/mdbx', relative);
   const before = normalize(await readFile(baseline, 'utf8')), after = normalize(await readFile(current, 'utf8'));

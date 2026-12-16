@@ -23,7 +23,7 @@ Install the updated helper before editing API keys through MDBX2. Extension 0.1.
 `mdbx-ffi`, storage and the shared JSON parser are vendored from `https://github.com/Monica-Pass/Mdbx.git` at revision:
 
 ```text
-7a2f2eb979ab385fb61a5b2b98fcf0d8e9c6c28a
+903920d3fb3f8a7acee25da683b6c5c97f49bb51
 ```
 
 This upstream revision incorporates the earlier Android runtime changes. The four historical 90005c8 patches are not applied to this core. Extension overlays preserve revision preconditions, backup snapshots, attachment ownership, metadata, recovery and conflict review.

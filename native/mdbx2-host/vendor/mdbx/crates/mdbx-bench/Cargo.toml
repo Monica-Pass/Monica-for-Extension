@@ -1,0 +1,17 @@
+[package]
+name = "mdbx-bench"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+mdbx-core = { path = "../mdbx-core" }
+mdbx-storage-core = { path = "../mdbx-storage-core" }
+mdbx-storage-snapshot = { path = "../mdbx-storage-snapshot" }
+mdbx-storage-recovery = { path = "../mdbx-storage-recovery", features = ["derived-search-index"] }
+rusqlite = { version = "0.31", features = ["backup", "bundled"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+uuid = { workspace = true }
+tempfile = "3"
