@@ -6,6 +6,12 @@
 
 ## 待发布 / Unreleased
 
+- 修复首次向全新 MDBX 库的根目录移动项目时，因根目录尚未创建而失败的问题。
+- Fixed the first move into a new MDBX vault failing before the vault had created its root folder.
+
+- 修复 MDBX 多重保护模式下 WebDAV 空闲同步反复解密未变化的条目、持续上传新审计记录的问题。已有审计仍会正常同步。
+- Fixed idle WebDAV sync repeatedly decrypting unchanged entries and uploading new audit events in MDBX Multi mode. Existing audit events still sync normally.
+
 - 管理页、侧栏和工具栏弹窗的主密码框下方会显示大写锁定状态。输入密码前可轻按 Shift 确认。
 - The manager, sidebar and toolbar popup now show Caps Lock status below the master password field. Tap Shift to check before typing your password.
 

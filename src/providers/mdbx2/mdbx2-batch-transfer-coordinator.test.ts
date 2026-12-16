@@ -920,6 +920,29 @@ describe("MDBX2 batch transfer coordinator", () => {
     expect(native.collections.get(TARGET_HANDLE)?.map((item) => item.title)).toEqual(["Target", "Work", "Cloud"]);
   });
 
+  it.each(['empty', 'deleted', 'ambiguous', 'unrecognized'] as const)('checks a %s root before moving into the default collection', async mode => {
+    const { service, target } = await setupVault();
+    const item = await service.upsertItem(createLoginItem({ title: 'First entry', password: 'pw' }));
+    const native = new FakeNative();
+    const root = summary(TARGET_COLLECTION, '.monica-root');
+    native.listCollections = async (_handle: string, input?: { deleted?: boolean }) => ({ items: input?.deleted
+      ? (mode === 'deleted' ? [{ ...root, deleted: true }] : [])
+      : mode === 'ambiguous' ? [root, { ...root, collectionId: SOURCE_COLLECTION }]
+        : mode === 'unrecognized' ? [summary(TARGET_COLLECTION, 'Unknown')] : [] });
+    const coordinator = new Mdbx2BatchTransferCoordinator(service, new EmptyRegistry(), new Mdbx2Provider(native), native, noAttachments);
+    const result = await coordinator.execute({ itemIds: [item.id], targetProviderId: target.id, action: 'move', confirmed: true,
+      preserveCategories: false, operationId: OPERATION_ID, operationCreatedAt: OPERATION_TIME });
+    if (mode === 'empty') {
+      expect(result.completedCount).toBe(1);
+      expect(native.batches).toHaveLength(1);
+      expect((await service.getItem(item.id))?.providerRefs[0].providerId).toBe(target.id);
+    } else {
+      expect(result.failedCount).toBe(1);
+      expect(native.batches).toEqual([]);
+      expect(await service.getItem(item.id)).toEqual(item);
+    }
+  });
+
   it("moves an MDBX2 Object only after target commit and requires confirmation", async () => {
     const { service, target } = await setupVault();
     const sourceProvider: ProviderAccount = { id: "mdbx-source", kind: "mdbx2", name: "Source", enabled: true, isDefaultSaveTarget: false, config: { vaultHandle: SOURCE_HANDLE } };

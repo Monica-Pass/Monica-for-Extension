@@ -2,7 +2,7 @@ import { parseLosslessJson } from "../../core/lossless-json";
 import { preserveLocalPasswordHistory } from '../../core/password-history';
 import { assertPasswordProjectRemovalSyncSafe } from "../../core/password-project-removal-sync";
 import { readMdbx2RestoreBatchJournal } from '../../core/mdbx2-restore-batch-journal';
-import { sha256 } from "hash-wasm";
+import { createSHA256, sha256 } from "hash-wasm";
 import type { ProviderAccount, ProviderReference, ProviderSourceRecord, VaultItem } from "../../core/model";
 import type { ProviderAdapter, ProviderSyncContext, ProviderSyncResult } from "../../core/provider";
 import { createSourceRecord } from "../../core/source-records";
@@ -22,9 +22,10 @@ import type {
   Mdbx2ObjectSummaryPage,
   Mdbx2ObjectUpsertInput,
   Mdbx2ObjectWriteResult,
-  Mdbx2VaultRuntimeStatus
+  Mdbx2VaultRuntimeStatus,
+  Mdbx2WriteRevision
 } from "./native-contract";
-import { MDBX2_MAX_OBJECT_BATCH_INTENT_BYTES, MDBX2_MAX_OBJECT_BATCH_MUTATIONS } from "./native-contract";
+import { MDBX2_MAX_OBJECT_BATCH_INTENT_BYTES, MDBX2_MAX_OBJECT_BATCH_MUTATIONS, Mdbx2NativeHostError } from "./native-contract";
 
 const MAX_SYNC_OBJECTS = 50_000;
 const MAX_SYNC_COLLECTIONS = 10_000;
@@ -33,6 +34,7 @@ const MAX_SYNC_SOURCE_RECORDS = 20_000;
 const MAX_SYNC_WARNINGS = 200;
 
 export interface Mdbx2RuntimeClient {
+  readWriteRevision?(vaultHandle: string): Promise<Mdbx2WriteRevision>;
   vaultStatus(vaultHandle: string): Promise<Mdbx2VaultRuntimeStatus>;
   listCollections(vaultHandle: string, input?: { deleted?: boolean; pageSize?: number; cursor?: string }): Promise<Mdbx2CollectionSummaryPage>;
   listObjects(vaultHandle: string, collectionId: string, input?: { objectTypeId?: string; deleted?: boolean; pageSize?: number; cursor?: string }): Promise<Mdbx2ObjectSummaryPage>;
@@ -72,6 +74,7 @@ interface RemoteObject {
 
 interface Mdbx2ProviderSession {
   vaultHandle: string;
+  idle?: { revision: string; projection: string; syncedAt: string; stateHandle: string };
   payloads: Map<string, Record<string, unknown>>;
   originals: Map<string, VaultItem>;
 }
@@ -124,36 +127,79 @@ export class Mdbx2Provider implements ProviderAdapter {
     if (readMdbx2RestoreBatchJournal(context.mdbx2RestoreBatches).some(row => row.status === 'prepared' && row.members[0].provider.id === account.id))
       throw new Error('此密码源还有待确认的整组恢复操作，请先重试恢复。');
     assertPasswordProjectRemovalSyncSafe(account, context);
+    context.signal?.throwIfAborted();
+    const session = this.session(account);
     const cloud = cloudSyncInput(account);
     const cloudReports: Mdbx2CloudSyncReport[] = [];
     if (cloud) {
       if (!this.cloudSync) throw new Error("MDBX2 WebDAV 同步协调器尚未初始化。");
       cloudReports.push(await this.cloudSync.synchronize(cloud, context.signal));
     }
-    const { result, wrote } = await this.reconcileLocal(account, context);
+    // A Multi disclosure itself creates a syncable audit event. Only skip the
+    // projection when the previous full read was adopted and all branch heads
+    // still match (including label-only commits). Never cache a reveal result
+    // for this shortcut or use it to acknowledge a pending edit.
+    const webDav = cloud && cloud.transport !== 'onedrive' ? cloud : undefined;
+    const previous = session.idle;
+    const revision = webDav && cloudReports[0].pendingLocalChanges === false ? await this.syncRevision(session.vaultHandle) : undefined;
+    if (revision && previous?.revision === revision && previous.stateHandle === webDav?.syncStateHandle
+      && !account.lastError && previous.syncedAt === account.lastSyncAt && !context.pendingMutations?.length
+      && !cloudReports[0].conflicts && !cloudReports[0].appliedCommits && !cloudReports[0].blockedStreams
+      && previous.projection === await projectionDigest(account.id, context.localItems)) {
+      await this.testConnection(account);
+      context.signal?.throwIfAborted();
+      this.assertActive(account, session);
+      if (session.idle === previous)
+        return { unchanged: true, items: context.localItems, conflicts: [], warnings: cloudReportWarnings(cloudReports[0]) };
+    }
+    this.assertActive(account, session);
+    const { result, wrote } = await this.reconcileLocal(account, context, session);
     if (!cloud) return result;
     // Receiving a segment advances the export checkpoint. Scan again only
     // for a pending local change or a write made during reconciliation.
     if (cloud.transport !== "onedrive" && !wrote && !cloudReports[0].pendingLocalChanges) {
+      if (revision && !result.conflicts.length && revision === await this.syncRevision(session.vaultHandle)) {
+        session.idle = { revision, projection: await projectionDigest(account.id, result.items), syncedAt: context.now, stateHandle: cloud.syncStateHandle };
+      }
+      context.signal?.throwIfAborted();
+      this.assertActive(account, session);
       return { ...result, warnings: [...new Set([...result.warnings, ...cloudReportWarnings(cloudReports[0])])] };
     }
     cloudReports.push(await this.cloudSync!.synchronize(cloud, context.signal));
     const finalRemote = await this.loadRemote(account, context.signal);
+    this.assertActive(account, session);
     return materializeCloudResult(account, context.now, result, finalRemote, cloudReports);
+  }
+
+  private assertActive(account: ProviderAccount, session: Mdbx2ProviderSession): void {
+    if (this.sessions.get(account.id) !== session) throw new DOMException('Aborted', 'AbortError');
+  }
+
+  private async syncRevision(handle: string): Promise<string | undefined> {
+    try {
+      const revision = await this.runtime.readWriteRevision?.(handle);
+      return revision && `${revision.vaultId}:${revision.revisionSha256}`;
+    } catch (error) {
+      if (error instanceof Mdbx2NativeHostError && error.code === 'vault-revision-host-update-required') return undefined;
+      throw error;
+    }
   }
 
   async syncLocal(account: ProviderAccount, context: ProviderSyncContext): Promise<ProviderSyncResult> {
     return (await this.reconcileLocal(account, context)).result;
   }
 
-  private async reconcileLocal(account: ProviderAccount, context: ProviderSyncContext) {
+  private async reconcileLocal(account: ProviderAccount, context: ProviderSyncContext, session = this.session(account)) {
     if (readMdbx2RestoreBatchJournal(context.mdbx2RestoreBatches).some(row => row.status === 'prepared' && row.members[0].provider.id === account.id))
       throw new Error('此密码源还有待确认的整组恢复操作，请先重试恢复。');
     assertPasswordProjectRemovalSyncSafe(account, context);
     context.signal?.throwIfAborted();
     await this.testConnection(account);
     const remote = await this.loadRemote(account, context.signal);
-    this.sessions.set(account.id, { vaultHandle: vaultHandleOf(account), payloads: remote.payloads, originals: remote.originals });
+    this.assertActive(account, session);
+    session.idle = undefined;
+    session.payloads = remote.payloads;
+    session.originals = remote.originals;
     const scoped = context.localItems.filter((item) => referenceOf(item, account.id));
     const unrelated = context.localItems.filter((item) => !referenceOf(item, account.id));
     const localByRemote = new Map<string, VaultItem>();
@@ -616,6 +662,15 @@ export class Mdbx2Provider implements ProviderAdapter {
     if (omittedWarnings) warnings.push(`另有 ${omittedWarnings} 条 MDBX2 兼容性提示已省略。`);
     return { active, deleted, warnings, sourceRecords, payloads, originals };
   }
+}
+
+async function projectionDigest(providerId: string, items: VaultItem[]): Promise<string> {
+  const hash = await createSHA256();
+  // Vault merges retain local list order, which can differ from native paging.
+  const scoped = items.filter(item => referenceOf(item, providerId));
+  scoped.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  for (const item of scoped) hash.update(JSON.stringify(item)).update('\n');
+  return hash.digest('hex');
 }
 
 function batchPendingMutations(pending: PendingMutation[]): PendingMutation[][] {

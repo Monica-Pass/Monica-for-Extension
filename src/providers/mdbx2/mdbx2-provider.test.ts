@@ -71,6 +71,47 @@ class FakeRuntime implements Mdbx2RuntimeClient {
 const account: ProviderAccount = { id: "mdbx-provider", kind: "mdbx2", name: "MDBX2", enabled: true, isDefaultSaveTarget: false, config: { vaultHandle: HANDLE } };
 
 describe("MDBX2 provider", () => {
+  it('stops generating disclosure audits on idle WebDAV passes without masking changes or a lock', async () => {
+    class AuditedRuntime extends FakeRuntime {
+      reads = 0;
+      revision = 'branch-1';
+      async readWriteRevision() { return { vaultId: HANDLE, revisionSha256: this.revision }; }
+      async revealObject(handle: string, id: string) {
+        this.reads++;
+        return super.revealObject(handle, id);
+      }
+    }
+    const runtime = new AuditedRuntime();
+    const provider = new Mdbx2Provider(runtime, { async synchronize() {
+      return { uploadedSegments: 0, downloadedSegments: 0, pendingLocalChanges: false, uploadedBlobs: 0, downloadedBlobs: 0, appliedCommits: 0, skippedCommits: 0, conflicts: 0, blockedStreams: 0 };
+    } });
+    const source: ProviderAccount = { ...account, config: { ...account.config, webDavBaseUrl: 'https://vault.test/dav', remotePath: 'main.mdbx', syncStateHandle: COLLECTION } };
+    const now = '2026-08-02T00:01:00Z';
+    const first = await provider.sync(source, { now, localItems: [] });
+    Object.assign(source, first.accountPatch);
+    const context = { now, localItems: structuredClone(first.items).reverse() };
+    expect((await provider.sync(source, context)).unchanged).toBe(true);
+    expect(runtime.reads).toBe(2);
+    runtime.revision = 'label-only-commit';
+    expect((await provider.sync(source, context)).unchanged).not.toBe(true);
+    expect(runtime.reads).toBe(4);
+    provider.lockAccount(source.id);
+    await provider.sync(source, context);
+    expect(runtime.reads).toBe(6);
+    const pending = { id: 'pending', providerId: source.id, itemId: first.items[0].id, operation: 'update' as const, createdAt: now, attempts: 1 };
+    expect((await provider.sync(source, { ...context, pendingMutations: [pending] })).unchanged).not.toBe(true);
+    expect(runtime.reads).toBe(8);
+    const controller = new AbortController();
+    const status = runtime.vaultStatus.bind(runtime);
+    runtime.vaultStatus = async () => { controller.abort(); return status(); };
+    await expect(provider.sync(source, { ...context, signal: controller.signal })).rejects.toMatchObject({ name: 'AbortError' });
+    runtime.vaultStatus = async () => { provider.lock(); return status(); };
+    await expect(provider.sync(source, context)).rejects.toMatchObject({ name: 'AbortError' });
+    runtime.vaultStatus = status;
+    await provider.sync(source, { now, localItems: first.items.map(item => item.kind === 'login' ? { ...item, password: 'changed' } : item) });
+    expect(runtime.writes).toHaveLength(1);
+  });
+
   it('retains local password history through acknowledgement and a fresh provider instance', async () => {
     const runtime = new FakeRuntime(), provider = new Mdbx2Provider(runtime);
     const initial = await provider.sync(account, { now: '2026-10-06T00:00:00Z', localItems: [] });

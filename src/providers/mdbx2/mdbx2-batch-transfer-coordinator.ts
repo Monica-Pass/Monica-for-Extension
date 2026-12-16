@@ -238,7 +238,7 @@ interface PreparedContext {
   conflictIndexes: Map<string, Promise<Map<string, string>>>;
   /** Resolved target collection per (base collection, target path), reused across items. */
   ensuredPaths: Map<string, string | undefined>;
-  rootCollectionId?: Promise<string>;
+  rootCollectionId?: Promise<string | undefined>;
 }
 
 export class Mdbx2BatchTransferCoordinator {
@@ -993,15 +993,22 @@ export class Mdbx2BatchTransferCoordinator {
     }
   }
 
-  private async targetRootCollectionId(account: ProviderAccount): Promise<string> {
-    const roots = (await listMdbx2TransferCollections(this.nativeClient, vaultHandleOf(account), false))
-      .filter(isMdbx2RootCollection);
+  private async targetRootCollectionId(account: ProviderAccount): Promise<string | undefined> {
+    const handle = vaultHandleOf(account);
+    const collections = await listMdbx2TransferCollections(this.nativeClient, handle, false);
+    if (!collections.length) {
+      // A pristine vault has no root until the first native upsert creates it
+      // in the same commit. A trashed root must never be treated as pristine.
+      const trash = await this.nativeClient.listCollections(handle, { deleted: true, excludeRoot: false, pageSize: 1 });
+      if (!trash.items.length && !trash.nextCursor) return undefined;
+    }
+    const roots = collections.filter(isMdbx2RootCollection);
     if (roots.length !== 1) throw new Error("目标 MDBX2 根文件夹无法唯一识别，已阻止移动。");
     return roots[0].collectionId;
   }
 
   /** Resolve the move-to-root conflict target once per operation instead of once per item. */
-  private targetRootCollectionIdCached(context: PreparedContext): Promise<string> {
+  private targetRootCollectionIdCached(context: PreparedContext): Promise<string | undefined> {
     if (!context.rootCollectionId) {
       context.rootCollectionId = this.targetRootCollectionId(context.targetAccount);
       // A transient listing failure must not poison the memo for later items.
