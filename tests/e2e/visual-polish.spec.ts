@@ -197,7 +197,7 @@ test("manager sections remain readable with 200% text", async ({}, testInfo) => 
     const rows = loginCard.locator(".item-card");
     await expect(rows).toHaveCount(2);
     const longRow = rows.filter({ hasText: "非常长的示例工作账号名称用于检查显示" });
-    await expect(longRow.locator(".item-summary-text")).toHaveText("demo-long-user@example.test");
+    await expect(longRow.getByText("demo-long-user@example.test", { exact: true }).filter({ visible: true })).toBeVisible();
     const firstRow = (await rows.first().boundingBox())!;
     const secondRow = (await rows.nth(1).boundingBox())!;
     const firstRowLayout = await rows.first().evaluate((row) => ({
@@ -765,7 +765,7 @@ test("compact login list actions remain fully visible at a 1280px store viewport
     await expect(tableWrap).toBeVisible();
     await expect(page.locator(".vault-list-card table")).toHaveCount(0);
     const row = page.locator(".vault-list-card .item-card");
-    await expect(row.locator(".item-summary-text")).toHaveText("demo@example.test");
+    await expect(row.getByText("demo@example.test", { exact: true }).filter({ visible: true })).toBeVisible();
     expect((await row.boundingBox())!.height).toBeLessThanOrEqual(84);
     const tableLayout = await tableWrap.evaluate((element) => ({ clientWidth: element.clientWidth, scrollWidth: element.scrollWidth, tableWidth: element.querySelector("table")?.getBoundingClientRect().width }));
     expect(tableLayout.scrollWidth, JSON.stringify(tableLayout)).toBeLessThanOrEqual(tableLayout.clientWidth);

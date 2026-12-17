@@ -44,7 +44,14 @@ for (const mode of ['website', 'manual'] as const) test(`flat password lists ign
     await page.screenshot({ path: info.outputPath('all-items.png') });
     await page.getByRole('navigation').getByRole('button', { name: /^登录项/ }).click();
     await expect(cards).toHaveCount(4);
-    expect(await layout()).toEqual(allLayout);
+    const loginLayout = await layout();
+    // Logins place the account under the title instead of in a separate column.
+    expect(allLayout.columns.split(' ')).toHaveLength(4);
+    expect(loginLayout.columns.split(' ')).toHaveLength(3);
+    expect(loginLayout).toEqual({ ...allLayout, columns: expect.stringMatching(/ 44px$/) });
+    const account = page.locator('[data-item-id="personal"] .item-supporting-desktop');
+    await expect(account).toBeVisible();
+    await expect(account).toHaveText('personal@example.test');
     await expect(page.getByRole('combobox', { name: '显示分组', exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: /管理堆叠|设为封面|取消.*封面/ })).toHaveCount(0);
     await expect(page.locator('[data-password-stacks], .manual-stack-dialog, .credential-table')).toHaveCount(0);
