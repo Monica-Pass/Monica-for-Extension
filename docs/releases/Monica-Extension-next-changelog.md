@@ -1,6 +1,6 @@
 # Monica Extension 开发记录 / Development changelog
 
-> 1.0.107 开发期间的改动记录（保留此前开发背景）；本次正式发行范围见 [1.0.107 发行说明](Monica-Extension-1.0.107.md)。 / Development notes through 1.0.107 (including earlier context); see the [1.0.107 release notes](Monica-Extension-1.0.107.md) for this release.
+> 1.0.108 开发期间的改动记录（保留此前开发背景）；本次正式发行范围见 [1.0.108 发行说明](Monica-Extension-1.0.108.md)。 / Development notes through 1.0.108 (including earlier context); see the [1.0.108 release notes](Monica-Extension-1.0.108.md) for this release.
 
 ## 中文
 
