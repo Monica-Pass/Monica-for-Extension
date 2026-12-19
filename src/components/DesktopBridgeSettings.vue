@@ -52,7 +52,7 @@ async function loadState() {
   setBusy(true);
   feedback.value = '';
   try {
-    const next = await vaultClient.desktopBridgeState();
+    const next = await vaultClient.checkDesktopBridge();
     if (active) {
       state.value = next;
       port.value = next.port || DEFAULT_PORT;

@@ -14,7 +14,7 @@ interface App {
   context: BrowserContext;
   manager: Page;
   extensionOrigin: string;
-  bridge: { token: string; port: number; mode: 'ready' | 'expired'; requests: Array<{ path?: string; caller?: string; origin?: string }> };
+  bridge: { token: string; port: number; mode: 'ready' | 'expired' | 'legacy'; requests: Array<{ path?: string; caller?: string; origin?: string; id?: number }> };
   stopBridge(): Promise<void>;
 }
 const test = base.extend<{ app: App }>({
@@ -38,11 +38,15 @@ const test = base.extend<{ app: App }>({
       let body = '';
       request.on('data', chunk => { body += String(chunk); });
       request.on('end', () => {
-        const input = body ? JSON.parse(body) as { origin?: string } : {};
-        bridge.requests.push({ path: request.url, caller, origin: input.origin });
-        if (request.url === '/v1/session/check') response.end('{"ready":true,"protocolVersion":1}');
-        else if (request.url === '/v1/credentials/query') response.end(JSON.stringify({ items: input.origin === siteOrigin
-          ? [{ id: 7, title: 'Desktop account', username: 'desktop@example.test', password, website: siteOrigin }] : [] }));
+        const input = body ? JSON.parse(body) as { origin?: string; id?: number } : {};
+        bridge.requests.push({ path: request.url, caller, origin: input.origin, id: input.id });
+        const account = { id: 7, title: 'Desktop account', username: 'desktop@example.test', website: siteOrigin };
+        if (bridge.mode === 'legacy') { response.writeHead(404); response.end('{}'); return; }
+        if (request.url === '/v2/session/check') response.end('{"ready":true,"protocolVersion":2}');
+        else if (request.url === '/v2/credentials/query') response.end(JSON.stringify({ items: input.origin === siteOrigin
+          ? [account, { ...account, id: 8, title: 'Unselected account', username: 'other@example.test' }] : [] }));
+        else if (request.url === '/v2/credentials/read') response.end(JSON.stringify({ items: input.origin === siteOrigin && input.id === account.id
+          ? [{ ...account, password }] : [] }));
         else { response.writeHead(404); response.end('{"error":"not_found"}'); }
       });
     });
@@ -136,13 +140,17 @@ test('desktop pairing and inline choice keep secrets out of UI/storage and fill 
   expect(panel.text).toContain('桌面端');
   expect(panel.text).not.toContain(password);
   await expect(page.locator('#pass')).toHaveValue('');
+  expect(app.bridge.requests.some(request => request.path === '/v2/credentials/read')).toBe(false);
   const selected = panel.buttons.find(button => button.text.includes('Desktop account'));
   expect(selected).toBeDefined();
   await page.mouse.click(selected!.x, selected!.y);
   await expect(page.locator('#user')).toHaveValue('desktop@example.test');
   await expect(page.locator('#pass')).toHaveValue(password);
   await expect(page.locator('body')).not.toHaveAttribute('data-submitted');
-  expect(app.bridge.requests.filter(request => request.path === '/v1/credentials/query').every(request => request.origin === siteOrigin && request.caller === officialOrigin)).toBe(true);
+  expect(app.bridge.requests).toContainEqual({ path: '/v2/credentials/query', caller: officialOrigin, origin: siteOrigin, id: undefined });
+  expect(app.bridge.requests.filter(request => request.path === '/v2/credentials/read')).toEqual([
+    { path: '/v2/credentials/read', caller: officialOrigin, origin: siteOrigin, id: 7 }
+  ]);
   const local = await send(app.manager, { type: 'VAULT_LIST_LOGIN_SUMMARIES' });
   expect(local.map((item: { id: string }) => item.id)).toEqual(['desktop-fixture-local']);
 });
@@ -160,9 +168,20 @@ test('desktop popup chooses the verified cross-origin login frame', async ({ app
   await expect(row.locator('.row-actions')).toHaveCount(0);
   expect(await popup.locator('body').innerText()).not.toContain(password);
   await popup.screenshot({ path: info.outputPath('desktop-popup-frame.png') });
+  expect(app.bridge.requests.some(request => request.path === '/v2/credentials/read')).toBe(false);
   await row.locator('.login-row-main').click();
-  await expect(page.frameLocator('iframe').locator('#user')).toHaveValue('desktop@example.test');
   await expect(page.frameLocator('iframe').locator('#pass')).toHaveValue(password);
+  expect(app.bridge.requests.filter(request => request.path === '/v2/credentials/read').map(request => request.id)).toEqual([7]);
+  await expect(page.frameLocator('iframe').locator('#user')).toHaveValue('desktop@example.test');
+});
+
+test('legacy desktop prompts for an update without requesting credentials', async ({ app }) => {
+  app.bridge.mode = 'legacy';
+  await app.manager.getByLabel('端口', { exact: true }).fill(String(app.bridge.port));
+  await app.manager.getByLabel('临时令牌', { exact: true }).fill(app.bridge.token);
+  await app.manager.getByRole('button', { name: '连接', exact: true }).click();
+  await expect(app.manager.locator('.bridge-state')).toHaveText('协议不兼容');
+  expect(app.bridge.requests.map(request => request.path)).toEqual(['/v2/session/check']);
 });
 
 test('desktop expiry and offline errors preserve local inline matches and clear revoked tokens', async ({ app }) => {

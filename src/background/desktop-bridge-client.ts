@@ -14,12 +14,10 @@ export interface DesktopBridgePairing {
   port: number;
   token: string;
 }
-export interface DesktopBridgeCredential {
+export interface DesktopBridgeSummary {
   id: string;
   title: string;
   username: string;
-  password: string;
-  website: string;
 }
 export type DesktopBridgeErrorCode =
   | "DESKTOP_BRIDGE_UNPAIRED" | "DESKTOP_BRIDGE_UNSUPPORTED" | "DESKTOP_BRIDGE_UNAVAILABLE"
@@ -97,7 +95,14 @@ export class DesktopBridgeClient {
     const candidate: StoredPairing = { port: input.port, token: input.token, pairingId: crypto.randomUUID() };
     await this.ensureLoaded();
     this.assertCurrent(revision);
-    await this.sessionCheck(candidate);
+    try {
+      await this.sessionCheck(candidate);
+    } catch (error) {
+      this.assertCurrent(revision);
+      if (error instanceof DesktopBridgeError && error.code === "DESKTOP_BRIDGE_INCOMPATIBLE")
+        return { status: "incompatible", port: candidate.port };
+      throw error;
+    }
     this.assertCurrent(revision);
     await this.mutate(async () => {
       this.assertCurrent(revision);
@@ -117,6 +122,8 @@ export class DesktopBridgeClient {
       this.loadError = undefined;
     });
     this.assertCurrent(revision);
+    // Invalidate work that started with the previous pairing while this one was pending.
+    ++this._revision;
     return { status: "ready", port: candidate.port };
   }
 
@@ -166,7 +173,36 @@ export class DesktopBridgeClient {
     });
   }
 
-  async query(origin: string, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<DesktopBridgeCredential[]> {
+  async query(origin: string, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<DesktopBridgeSummary[]> {
+    const { items, pairingId, hostname } = await this.requestItems(origin, timeoutMs);
+    const seen = new Set<number>();
+    return items.map(value => {
+      if (!objectWithKeys(value, ["id", "title", "username", "website"])
+        || typeof value.id !== "number" || !Number.isSafeInteger(value.id) || value.id <= 0 || seen.has(value.id)
+        || typeof value.title !== "string" || typeof value.username !== "string"
+        || typeof value.website !== "string" || !this.websiteMatches(value.website, hostname))
+        throw new DesktopBridgeError("DESKTOP_BRIDGE_INVALID_RESPONSE", "桌面端返回的数据无效。");
+      seen.add(value.id);
+      return { id: `${pairingId}:${value.id}`, title: value.title, username: value.username };
+    });
+  }
+
+  async read(origin: string, candidateId: string): Promise<{ username: string; password: string } | undefined> {
+    const match = /^([\da-f-]{36}):([1-9]\d*)$/.exec(candidateId);
+    const id = Number(match?.[2]);
+    if (!match || !Number.isSafeInteger(id))
+      throw new DesktopBridgeError("DESKTOP_BRIDGE_INVALID_INPUT", "桌面登录项标识无效。");
+    const { items, hostname } = await this.requestItems(origin, DEFAULT_TIMEOUT_MS, { pairingId: match[1]!, id });
+    if (items.length === 0) return undefined;
+    const value = items[0];
+    if (items.length !== 1 || !objectWithKeys(value, ["id", "title", "username", "password", "website"])
+      || value.id !== id || typeof value.title !== "string" || typeof value.username !== "string"
+      || typeof value.password !== "string" || typeof value.website !== "string" || !this.websiteMatches(value.website, hostname))
+      throw new DesktopBridgeError("DESKTOP_BRIDGE_INVALID_RESPONSE", "桌面端返回的数据无效。");
+    return { username: value.username, password: value.password };
+  }
+
+  private async requestItems(origin: string, timeoutMs: number, selection?: { pairingId: string; id: number }) {
     if (!this.isSupported()) throw new DesktopBridgeError("DESKTOP_BRIDGE_UNSUPPORTED", "此浏览器或环境不支持桌面端桥接。");
     let url: URL;
     try { url = new URL(origin); }
@@ -179,27 +215,22 @@ export class DesktopBridgeClient {
     if (this.loadError) throw new DesktopBridgeError("DESKTOP_BRIDGE_STORAGE_ERROR", this.loadError);
     const pairing = this.pairing;
     if (!pairing) throw new DesktopBridgeError("DESKTOP_BRIDGE_UNPAIRED", "请先连接桌面端。");
+    if (selection && selection.pairingId !== pairing.pairingId)
+      throw new DesktopBridgeError("DESKTOP_BRIDGE_CHANGED", "桌面端桥接会话已变化，请重试。");
     const deadline = Number.isFinite(timeoutMs) ? Math.min(5000, Math.max(250, Math.trunc(timeoutMs))) : DEFAULT_TIMEOUT_MS;
     let body: unknown;
-    try { body = await this.request("/v1/credentials/query", pairing, deadline, JSON.stringify({ origin })); }
+    const path = selection ? "/v2/credentials/read" : "/v2/credentials/query";
+    try { body = await this.request(path, pairing, deadline, JSON.stringify({ origin, id: selection?.id })); }
     catch (error) {
       this.assertCurrent(revision);
       if (error instanceof DesktopBridgeError && error.code === "DESKTOP_BRIDGE_EXPIRED") await this.invalidate(pairing);
       throw error;
     }
     this.assertCurrent(revision);
+    if (this.pairing !== pairing) throw new DesktopBridgeError("DESKTOP_BRIDGE_CHANGED", "桌面端桥接会话已变化，请重试。");
     if (!objectWithKeys(body, ["items"]) || !Array.isArray(body.items))
       throw new DesktopBridgeError("DESKTOP_BRIDGE_INVALID_RESPONSE", "桌面端返回的数据无效。");
-    const seen = new Set<number>();
-    return body.items.map(value => {
-      if (!objectWithKeys(value, ["id", "title", "username", "password", "website"])
-        || typeof value.id !== "number" || !Number.isSafeInteger(value.id) || value.id <= 0 || seen.has(value.id)
-        || typeof value.title !== "string" || typeof value.username !== "string" || typeof value.password !== "string"
-        || typeof value.website !== "string" || !this.websiteMatches(value.website, url.hostname))
-        throw new DesktopBridgeError("DESKTOP_BRIDGE_INVALID_RESPONSE", "桌面端返回的数据无效。");
-      seen.add(value.id);
-      return { id: String(value.id), title: value.title, username: value.username, password: value.password, website: value.website };
-    });
+    return { items: body.items as unknown[], pairingId: pairing.pairingId, hostname: url.hostname };
   }
 
   private isSupported(): boolean {
@@ -255,8 +286,8 @@ export class DesktopBridgeClient {
   }
 
   private async sessionCheck(pairing: StoredPairing): Promise<void> {
-    const body = await this.request("/v1/session/check", pairing, DEFAULT_TIMEOUT_MS);
-    if (!objectWithKeys(body, ["ready", "protocolVersion"]) || body.ready !== true || body.protocolVersion !== 1)
+    const body = await this.request("/v2/session/check", pairing, DEFAULT_TIMEOUT_MS);
+    if (!objectWithKeys(body, ["ready", "protocolVersion"]) || body.ready !== true || body.protocolVersion !== 2)
       throw new DesktopBridgeError("DESKTOP_BRIDGE_INCOMPATIBLE", "桌面端桥接协议版本不兼容，请更新桌面端应用。");
   }
 
@@ -269,6 +300,7 @@ export class DesktopBridgeClient {
         body, credentials: "omit", cache: "no-store", redirect: "error", signal: controller.signal
       });
       if (response.status === 401) throw new DesktopBridgeError("DESKTOP_BRIDGE_EXPIRED", "桌面端连接已失效，请重新配对。");
+      if (response.status === 404) throw new DesktopBridgeError("DESKTOP_BRIDGE_INCOMPATIBLE", "桌面端桥接协议版本不兼容，请更新桌面端应用。");
       if (response.status === 413) throw new DesktopBridgeError("DESKTOP_BRIDGE_RESPONSE_TOO_LARGE", "桌面端返回的数据过大。");
       if (!response.ok) throw new DesktopBridgeError("DESKTOP_BRIDGE_HTTP_ERROR", "桌面端请求失败，请重试。");
       return await this.readBody(response);

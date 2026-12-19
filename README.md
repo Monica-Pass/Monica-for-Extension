@@ -53,7 +53,7 @@ Monica 的 Chrome/Edge 与 Firefox 桌面浏览器插件，采用独立的 Manif
 
 ## 连接 Windows 桌面端
 
-Chrome/Edge 可通过本机桥接使用 Monica Avalonia 桌面密码库中的登录项，只读填充，不迁移或同步密码库。Firefox 暂不支持此联动。
+Chrome/Edge 可通过本机桥接使用支持协议 v2 的 Monica Avalonia 桌面端中的登录项，只读填充，不迁移或同步密码库。Firefox 暂不支持此联动。
 
 1. 解锁桌面端，在「设置 → 桌面集成」启用浏览器扩展桥接，确认端口并复制临时令牌。
 2. 解锁正式 Monica 扩展，在「设置与备份 → 连接 Monica 桌面端」填写同一端口（默认 `49152`）和令牌，点击连接。

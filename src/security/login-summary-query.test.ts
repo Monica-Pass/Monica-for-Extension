@@ -96,15 +96,16 @@ it('cancels a desktop fill when the extension locks and unlocks during the deskt
     tabs: { get: vi.fn(async () => ({ active: true })), sendMessage },
     webNavigation: { getFrame: vi.fn(async () => ({ url: 'https://login.example.test', documentId, documentLifecycle: 'active' })) } });
   const desktopBridge = { revision: 1, assertCurrent: vi.fn(), requireCurrentSession: vi.fn(async () => undefined),
-    query: vi.fn(async () => {
+    read: vi.fn(async () => {
       await f.vault.lock();
       await f.vault.unlock('');
-      return [{ id: '7', title: 'Desktop', username: 'alice', password: 'desktop-secret', website: 'https://login.example.test' }];
+      return { username: 'alice', password: 'desktop-secret' };
     }) };
   const runtime = createAutofillRuntime({ service: f.vault, desktopBridge } as unknown as Parameters<typeof createAutofillRuntime>[0]);
   const sender = { id: 'synthetic', url: 'chrome-extension://synthetic/popup.html', origin: 'chrome-extension://synthetic' };
   await expect(runtime.handlers.DESKTOP_FILL_LOGIN({ type: 'DESKTOP_FILL_LOGIN', credentialId: '7', tabId: 4, frameId: 0,
     documentId, expectedOrigin: 'https://login.example.test' }, sender, false)).rejects.toThrow();
+  expect(desktopBridge.read).toHaveBeenCalledOnce();
   expect(sendMessage.mock.calls.some(([, message]) => message.type === 'MONICA_FILL_CREDENTIAL')).toBe(false);
   await f.vault.lock();
 });

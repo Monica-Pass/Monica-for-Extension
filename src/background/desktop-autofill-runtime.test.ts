@@ -33,6 +33,7 @@ function fixture() {
   const desktopBridge = {
     revision: 1,
     query: vi.fn(async () => [credential]),
+    read: vi.fn(async (_origin: string, id: string) => id === credential.id ? credential : undefined),
     assertCurrent: vi.fn((revision: number) => { if (revision !== desktopBridge.revision) throw new Error('Desktop pairing changed'); }),
     requireCurrentSession: vi.fn(async () => undefined)
   };
@@ -58,13 +59,15 @@ describe('desktop read-only autofill trust boundary', () => {
     expect(result).toEqual([{ id: 'desktop:7', source: 'desktop', title: credential.title, username: credential.username,
       favorite: false, uris: [origin], iconOrigin: origin, hasTotp: false }]);
     expect(JSON.stringify(result)).not.toContain(credential.password);
+    expect(f.desktopBridge.read).not.toHaveBeenCalled();
     expect(f.deliveries()).toEqual([]);
   });
 
   it('re-reads the selected desktop record and delivers only to the verified document without submitting', async () => {
     const f = fixture();
     await expect(f.handlers.DESKTOP_FILL_LOGIN(fill, manager, false)).resolves.toEqual({ filledUsername: true, filledPassword: true });
-    expect(f.desktopBridge.query).toHaveBeenCalledWith(origin);
+    expect(f.desktopBridge.query).not.toHaveBeenCalled();
+    expect(f.desktopBridge.read).toHaveBeenCalledWith(origin, credential.id);
     expect(f.desktopBridge.requireCurrentSession).toHaveBeenCalledOnce();
     expect(f.deliveries()).toEqual([[4, { type: 'MONICA_FILL_CREDENTIAL', sessionId: undefined, expectedOrigin: origin,
       credential: { username: credential.username, password: credential.password } }, { documentId }]]);
@@ -81,25 +84,35 @@ describe('desktop read-only autofill trust boundary', () => {
       if (condition === 'site') f.state.blockedHosts = ['login.example.test'];
       if (condition === 'field') f.state.blockedFields = [signature];
       if (condition === 'invalid-id') request = { ...request, credentialId: 'invalid' } as typeof request;
-      if (condition === 'deleted') f.desktopBridge.query.mockResolvedValue([]);
+      if (condition === 'deleted') f.desktopBridge.read.mockResolvedValue(undefined);
       await expect(f.handlers.DESKTOP_FILL_LOGIN(request, manager, false)).rejects.toThrow();
       expect(f.deliveries()).toEqual([]);
     });
 
   it.each(['lock', 'navigation', 'site', 'field', 'disconnect', 'revocation'] as const)('rechecks %s after querying the desktop', async condition => {
       const f = fixture();
-      f.desktopBridge.query.mockImplementation(async () => {
+      f.desktopBridge.read.mockImplementation(async () => {
         if (condition === 'lock') f.state.locked = true;
         if (condition === 'navigation') f.state.documentId = 'replaced';
         if (condition === 'site') f.state.blockedHosts = ['login.example.test'];
         if (condition === 'field') f.state.blockedFields = [signature];
         if (condition === 'disconnect') f.desktopBridge.revision++;
-        return [credential];
+        return credential;
       });
       if (condition === 'revocation') f.desktopBridge.requireCurrentSession.mockRejectedValue(new Error('Desktop locked'));
       await expect(f.handlers.DESKTOP_FILL_LOGIN(fill, manager, false)).rejects.toThrow();
       expect(f.deliveries()).toEqual([]);
     });
+
+  it('cancels a queued fill when pairing changes during vault authorization', async () => {
+    const f = fixture();
+    f.service.dispatchAutofill.mockImplementationOnce(async (_context, dispatch) => {
+      f.desktopBridge.revision++;
+      return dispatch();
+    });
+    await expect(f.handlers.DESKTOP_FILL_LOGIN(fill, manager, false)).rejects.toThrow('Desktop pairing changed');
+    expect(f.deliveries()).toEqual([]);
+  });
 
   it('binds a selected child frame fill to its document instead of the top-level page', async () => {
     const f = fixture();

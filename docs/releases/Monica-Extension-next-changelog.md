@@ -4,6 +4,7 @@
 
 ## 中文
 
+- [PR #35](https://github.com/Monica-Pass/Monica-for-Extension/pull/35)：Windows Chrome/Edge 可配对支持桥接协议 v2 的 Monica 桌面端。双方解锁后，弹窗和表单旁菜单只读取候选摘要，点击后才读取所选账号的密码并填入，表单由用户提交。配对令牌仅在浏览器会话内保留。桌面端锁定或重启后需重新配对。Firefox 暂不支持。
 - 修复短窗口中侧栏顶部的 Monica 标识遮挡菜单的问题。导入 KDBX 时可以取消读取，密码或密钥文件有误时会在预览按钮下方提示，可直接更正或移除所选密钥文件后重试。
 - 密码源卡片统一显示同步队列和冲突操作。WebDAV 有失败任务时会提示处理，KeePass 等待状态返回后再提示重新连接，OneDrive 数据库不再显示 WebDAV 说明。
 
@@ -138,6 +139,7 @@
 
 ## English
 
+- [PR #35](https://github.com/Monica-Pass/Monica-for-Extension/pull/35) adds read-only autofill from Monica Desktop with bridge v2 on Windows Chrome and Edge. With both vaults unlocked, the popup and inline menu request summaries and fetch only the chosen password on click. The user submits the form. Pairing lasts for the browser session and must be renewed after Desktop locks or restarts. Firefox is currently unsupported.
 - Fixed the Monica header covering menu items in short windows. You can now cancel a KDBX read. If the password or key file is incorrect, a message appears below the preview button so you can correct the password, replace or remove the key file, and retry.
 - Source cards share sync queue and conflict controls. WebDAV flags failed jobs, KeePass waits for status before suggesting reconnection, and OneDrive databases no longer show WebDAV instructions.
 
