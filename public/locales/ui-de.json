@@ -3932,6 +3932,8 @@
   "完整备份插件，包括附件文件与连接配置。": "Vollständiges Backup der Erweiterung einschließlich Anhangdateien und Verbindungseinstellungen.",
   "文件为空或超过 64 MB。": "Die Datei ist leer oder größer als 64 MB.",
   "密钥文件超过 1 MB。": "Die Schlüsseldatei ist größer als 1 MB.",
+  "移除密钥文件": "Schlüsseldatei entfernen",
+  "数据库密码或密钥文件不正确，请检查后重试。": "Das Datenbankpasswort oder die Schlüsseldatei ist falsch. Prüfen Sie beides und versuchen Sie es erneut.",
   "读取失败，请检查文件格式和密码。": "Die Datei konnte nicht gelesen werden. Prüfen Sie Dateiformat und Passwort.",
   "导入失败，当前密码库未完成写入，请重新解锁后重试。": "Import fehlgeschlagen. Der Schreibvorgang im aktuellen Tresor wurde nicht abgeschlossen. Entsperren Sie den Tresor erneut und versuchen Sie es noch einmal.",
   "两次输入的文件密码不一致。": "Die Dateipasswörter stimmen nicht überein.",

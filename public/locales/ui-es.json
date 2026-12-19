@@ -3932,6 +3932,8 @@
   "完整备份插件，包括附件文件与连接配置。": "Copia de seguridad completa de la extensión, con los archivos adjuntos y la configuración de conexiones.",
   "文件为空或超过 64 MB。": "El archivo está vacío o supera los 64 MB.",
   "密钥文件超过 1 MB。": "El archivo de clave supera 1 MB.",
+  "移除密钥文件": "Quitar archivo de clave",
+  "数据库密码或密钥文件不正确，请检查后重试。": "La contraseña de la base de datos o el archivo de clave son incorrectos. Compruébalos e inténtalo de nuevo.",
   "读取失败，请检查文件格式和密码。": "No se pudo leer el archivo. Comprueba su formato y la contraseña.",
   "导入失败，当前密码库未完成写入，请重新解锁后重试。": "La importación falló y la bóveda actual no terminó de guardarse. Vuelve a desbloquearla e inténtalo de nuevo.",
   "两次输入的文件密码不一致。": "Las contraseñas del archivo no coinciden.",

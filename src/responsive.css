@@ -71,6 +71,7 @@
   padding: 4px 0 12px;
   scrollbar-width: thin;
   overscroll-behavior: contain;
+  scroll-padding-block: 8px;
 }
 #root .sidebar .nav-title { padding: 8px 12px; }
 #root .sidebar .nav-item {
@@ -243,14 +244,41 @@
 }
 
 @media (max-height: 600px) {
-  #root .sidebar { display: block; overflow-y: auto; overscroll-behavior: contain; }
-  #root .sidebar-brand { position: sticky; top: 0; z-index: 2; min-height: 64px; padding-block: 8px; background: var(--app-bg); }
-  #root .sidebar nav { overflow: visible; }
+  /* Keep the 3-row sidebar grid on short viewports so only <nav> scrolls
+     between the brand header and lock footer, without a sticky overlay block. */
+  #root .shell > .sidebar { padding-block: 10px 12px; }
+  #root .shell > .sidebar > .sidebar-brand {
+    min-height: 48px;
+    margin-block-end: 0;
+    padding-block: 4px 8px;
+  }
+  #root .shell > .sidebar > nav {
+    padding-block: 6px 8px;
+    border-block: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, var(--app-outline)) 48%, transparent);
+  }
+  #root .shell > .sidebar > .sidebar-footer { padding-block-start: 8px; gap: 6px; }
   #root .sidebar-footer .local-badge { display: none; }
   #root .page-appbar { position: static; }
   #root .page-heading { padding-block: 16px 20px; }
   #root .editor-dialog:has(.editor-with-actions) { padding-block: 12px; }
   #root .editor-dialog:has(.editor-with-actions) > header { margin-bottom: 8px; }
+}
+
+@media (max-height: 420px) {
+  /* On ultra-short viewports (e.g. 360px at 200% text), scroll the whole
+     sidebar in normal flow so brand, nav, and lock never pinch or overlap. */
+  #root .shell > .sidebar {
+    display: block;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--app-outline) transparent;
+    scroll-padding-block: 8px;
+  }
+  #root .shell > .sidebar::-webkit-scrollbar { display: block; width: 6px; height: 6px; }
+  #root .shell > .sidebar::-webkit-scrollbar-thumb { background: var(--app-outline); border-radius: 8px; }
+  #root .shell > .sidebar > .sidebar-brand { min-height: 0; padding-block: 2px 8px; }
+  #root .shell > .sidebar > nav { overflow: visible; }
 }
 
 /* Standalone popup pages follow the available viewport. */

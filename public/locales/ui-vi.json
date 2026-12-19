@@ -3932,6 +3932,8 @@
   "完整备份插件，包括附件文件与连接配置。": "Sao lưu đầy đủ tiện ích, gồm tệp đính kèm và cấu hình kết nối.",
   "文件为空或超过 64 MB。": "Tệp trống hoặc vượt quá 64 MB.",
   "密钥文件超过 1 MB。": "Tệp khóa vượt quá 1 MB.",
+  "移除密钥文件": "Bỏ chọn tệp khóa",
+  "数据库密码或密钥文件不正确，请检查后重试。": "Mật khẩu cơ sở dữ liệu hoặc tệp khóa không đúng. Hãy kiểm tra và thử lại.",
   "读取失败，请检查文件格式和密码。": "Không thể đọc tệp. Hãy kiểm tra định dạng tệp và mật khẩu.",
   "导入失败，当前密码库未完成写入，请重新解锁后重试。": "Nhập không thành công, kho hiện tại chưa ghi xong. Hãy mở khóa lại rồi thử lại.",
   "两次输入的文件密码不一致。": "Hai mật khẩu tệp đã nhập không khớp.",

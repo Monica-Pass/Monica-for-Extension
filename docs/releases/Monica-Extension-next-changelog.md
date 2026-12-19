@@ -4,6 +4,7 @@
 
 ## 中文
 
+- 修复短窗口中侧栏顶部的 Monica 标识遮挡菜单的问题。导入 KDBX 时可以取消读取，密码或密钥文件有误时会在预览按钮下方提示，可直接更正或移除所选密钥文件后重试。
 - 密码源卡片统一显示同步队列和冲突操作。WebDAV 有失败任务时会提示处理，KeePass 等待状态返回后再提示重新连接，OneDrive 数据库不再显示 WebDAV 说明。
 
 - 自动填充按当前网站筛选后再复制匹配项，减少动态页面的重复扫描。弹窗遇到无响应的子页面时仍可使用主页面。同步后的刷新失败只重试读取，锁库后忽略迟到的结果。MDBX 状态读取失败时不再误报副本丢失。
@@ -137,6 +138,7 @@
 
 ## English
 
+- Fixed the Monica header covering menu items in short windows. You can now cancel a KDBX read. If the password or key file is incorrect, a message appears below the preview button so you can correct the password, replace or remove the key file, and retry.
 - Source cards share sync queue and conflict controls. WebDAV flags failed jobs, KeePass waits for status before suggesting reconnection, and OneDrive databases no longer show WebDAV instructions.
 
 - Autofill filters logins by site before copying matches and avoids repeated scans on dynamic pages. The popup can use the main page when a frame stalls. After sync, a failed refresh retries only the read. Locking discards late results. Failed MDBX status checks no longer imply a missing copy.

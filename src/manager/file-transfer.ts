@@ -29,6 +29,10 @@ export interface TransferInput { name: string; bytes: Uint8Array; format?: Trans
 const decode = (bytes: Uint8Array) => new TextDecoder('utf-8', { fatal: true }).decode(bytes).replace(/^\uFEFF/, '');
 const portable = { allowPortablePasskeys: true, allowPortableAttachments: true };
 
+export function isKeePassImport({ format = 'auto', name, bytes }: TransferInput): boolean {
+  return format === 'kdbx' || (format === 'auto' && (/\.kdbx$/i.test(name) || (bytes[0] === 3 && bytes[1] === 0xd9)));
+}
+
 export async function previewImport(input: TransferInput): Promise<FileImportPreview> {
   if (!input.bytes.length || input.bytes.length > MAX_IMPORT_BYTES) throw new Error('文件为空或超过 64 MB。');
   if (input.keyFile && input.keyFile.length > 1024 * 1024) throw new Error('密钥文件超过 1 MB。');
@@ -40,7 +44,7 @@ export async function previewImport(input: TransferInput): Promise<FileImportPre
   let format = input.format || 'auto';
   if (format === 'auto') {
     if (encryptionFormat || input.bytes[0] === 0x50 && input.bytes[1] === 0x4b) format = 'zip';
-    else if (/\.kdbx$/i.test(input.name) || input.bytes[0] === 3 && input.bytes[1] === 0xd9) format = 'kdbx';
+    else if (isKeePassImport(input)) format = 'kdbx';
     else if (/^(AUTHENTICATORPRO|AuthenticatorPro)/.test(prefix)) format = 'stratum';
     else if (/\.csv$/i.test(input.name)) format = 'csv';
     else if (/\.(txt|html?)$/i.test(input.name) || /^\s*(otpauth|steam|motp):\/\//i.test(prefix)) format = 'otp';

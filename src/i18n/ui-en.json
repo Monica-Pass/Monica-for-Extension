@@ -3932,6 +3932,8 @@
   "完整备份插件，包括附件文件与连接配置。": "Back up the extension, including attachment files and connection settings.",
   "文件为空或超过 64 MB。": "The file is empty or exceeds 64 MB.",
   "密钥文件超过 1 MB。": "The key file exceeds 1 MB.",
+  "移除密钥文件": "Remove key file",
+  "数据库密码或密钥文件不正确，请检查后重试。": "The database password or key file is incorrect. Check both and try again.",
   "读取失败，请检查文件格式和密码。": "Could not read the file. Check its format and password.",
   "导入失败，当前密码库未完成写入，请重新解锁后重试。": "Import failed. Unlock the vault again and retry.",
   "两次输入的文件密码不一致。": "The file passwords do not match.",

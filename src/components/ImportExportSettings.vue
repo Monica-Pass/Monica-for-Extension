@@ -3,7 +3,8 @@ import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import { tr } from '../i18n';
 import type { VaultItem } from '../core/model';
 import { vaultClient } from '../runtime/client';
-import { createTransferExport, exportableItems, hasExportablePrfPasskey, MAX_IMPORT_BYTES, PRF_EXPORT_REQUIRES_ENCRYPTION, previewImport, type ExportFormat, type FileImportPreview, type TransferFormat } from '../manager/file-transfer';
+import { createTransferExport, exportableItems, hasExportablePrfPasskey, isKeePassImport, MAX_IMPORT_BYTES, PRF_EXPORT_REQUIRES_ENCRYPTION, previewImport, type ExportFormat, type FileImportPreview, type TransferFormat } from '../manager/file-transfer';
+import type { KeePassPreviewResponse } from '../manager/keepass-preview.worker';
 import type { VaultExportResult } from '../security/authenticated-export';
 import { importCategory, selectedFileItems, TRANSFER_CATEGORIES, type TransferCategory } from '../core/transfer-categories';
 import TransferCategoryPicker from './TransferCategoryPicker.vue';
@@ -29,7 +30,11 @@ const counts = computed(() => {
 });
 const selectedItems = computed(() => selectedFileItems(preview.value?.items ?? [], categories.value));
 const canImport = computed(() => selectedItems.value.length > 0 && (!preview.value?.skippedPasskeys || skipInvalidPasskeys.value));
-const busy = ref(false), error = ref(''), status = ref(''), authenticating = ref(false);
+const operation = ref<'read' | 'import' | 'export' | null>(null);
+const busy = computed(() => operation.value !== null);
+const importError = ref(''), importAlert = ref<HTMLElement>();
+const error = ref(''), status = ref(''), authenticating = ref(false);
+const reader = shallowRef<Worker>();
 let active = true;
 const formats: { value: ExportFormat; label: string; hint: string }[] = [
   { value: 'zip', label: 'Monica ZIP', hint: '用于交换项目，不是完整备份；不含附件和连接配置。'  },
@@ -64,41 +69,79 @@ const plaintextExport = computed(() => !protectedFile.value || destinationFormat
 const exportPasswordLabel = computed(() => destinationFormat.value === 'kdbx' ? 'KDBX 文件密码'
   : backupEncryptionFormat.value === 'v2' ? 'ZIP 文件密码（增强 V2 必填）' : containsPrf.value ? 'ZIP 文件密码（必填）' : '文件密码（留空导出明文 ZIP）');
 watch([busy, authenticating], ([processing, verifying]) => emit('busy', processing || verifying));
-watch([sourceFormat, password, keyFile], () => { preview.value = undefined; status.value = ''; }, { flush: 'sync' });
+watch([sourceFormat, password, keyFile], () => { preview.value = undefined; importError.value = status.value = ''; }, { flush: 'sync' });
+watch(importAlert, alert => alert?.scrollIntoView({ block: 'nearest' }));
 watch(destinationFormat, () => { exportPassword.value = exportConfirmation.value = ''; backupEncryptionFormat.value = 'v1'; error.value = ''; });
 watch(backupEncryptionFormat, () => { error.value = ''; });
-onBeforeUnmount(() => { active = false; password.value = exportPassword.value = exportConfirmation.value = ''; preview.value = undefined; file.value = keyFile.value = undefined; emit('busy', false); });
+onBeforeUnmount(() => { active = false; cancelRead(); password.value = exportPassword.value = exportConfirmation.value = ''; preview.value = undefined; file.value = keyFile.value = undefined; emit('busy', false); });
 
 function selectFile(event: Event, key = false) {
   const input = event.target as HTMLInputElement, chosen = input.files?.[0]; input.value = '';
-  preview.value = undefined; error.value = status.value = '';
   if (!chosen) return;
+  preview.value = undefined; importError.value = status.value = '';
   if (key) keyFile.value = chosen;
   else { file.value = chosen; password.value = ''; keyFile.value = undefined; }
+}
+function cancelRead() {
+  if (!reader.value) return;
+  reader.value.terminate();
+  reader.value = undefined;
+  operation.value = null;
+}
+function showPreview(result: FileImportPreview) {
+  password.value = '';
+  keyFile.value = undefined;
+  categories.value = [...TRANSFER_CATEGORIES];
+  preview.value = result;
 }
 async function read() {
   if (busy.value || !file.value) return;
   skipInvalidPasskeys.value = false;
-  busy.value = true; error.value = status.value = ''; preview.value = undefined;
+  operation.value = 'read'; importError.value = status.value = ''; preview.value = undefined;
   try {
     if (file.value.size > MAX_IMPORT_BYTES) throw new Error('文件为空或超过 64 MB。');
     if (keyFile.value && keyFile.value.size > 1024 * 1024) throw new Error('密钥文件超过 1 MB。');
-    const result = await previewImport({ name: file.value.name, bytes: new Uint8Array(await file.value.arrayBuffer()), format: sourceFormat.value,
-      password: password.value, keyFile: keyFile.value ? new Uint8Array(await keyFile.value.arrayBuffer()) : undefined });
-    if (active) { password.value = ''; keyFile.value = undefined; categories.value = [...TRANSFER_CATEGORIES]; preview.value = result; }
-  } catch (cause) { if (active) error.value = cause instanceof Error ? tr(cause.message) : tr('读取失败，请检查文件格式和密码。'); }
-  finally { busy.value = false; }
+    const name = file.value.name, format = sourceFormat.value;
+    const bytes = new Uint8Array(await file.value.arrayBuffer());
+    const key = keyFile.value ? new Uint8Array(await keyFile.value.arrayBuffer()) : undefined;
+    if (!active) return;
+    const input = { name, bytes, format, password: password.value, keyFile: key };
+    if (isKeePassImport(input)) {
+      const worker = new Worker(new URL('../manager/keepass-preview.worker.ts', import.meta.url), { type: 'module' });
+      reader.value = worker;
+      worker.onmessage = ({ data }: MessageEvent<KeePassPreviewResponse>) => {
+        if (reader.value !== worker) return;
+        cancelRead();
+        if ('error' in data) importError.value = tr(data.error);
+        else showPreview(data.preview);
+      };
+      worker.onerror = worker.onmessageerror = () => {
+        if (reader.value !== worker) return;
+        cancelRead();
+        importError.value = tr('读取失败，请检查文件格式和密码。');
+      };
+      worker.postMessage(input, key ? [bytes.buffer, key.buffer] : [bytes.buffer]);
+      return;
+    }
+    const result = await previewImport(input);
+    if (active) showPreview(result);
+  } catch (cause) {
+    cancelRead();
+    if (active) importError.value = cause instanceof Error ? tr(cause.message) : tr('读取失败，请检查文件格式和密码。');
+  } finally {
+    if (!reader.value) operation.value = null;
+  }
 }
 async function commit() {
   if (busy.value || !preview.value || !canImport.value) return;
-  busy.value = true; error.value = '';
+  operation.value = 'import'; importError.value = '';
   try {
     const items = selectedItems.value;
     const count = items.length;
     await vaultClient.importItems(items);
     if (active) { preview.value = undefined; file.value = undefined; status.value = tr('已加密导入 {0} 个密码库项目。', { 0: count }); emit('imported'); }
-  } catch { if (active) error.value = tr('导入失败，当前密码库未完成写入，请重新解锁后重试。'); }
-  finally { busy.value = false; }
+  } catch { if (active) importError.value = tr('导入失败，当前密码库未完成写入，请重新解锁后重试。'); }
+  finally { operation.value = null; }
 }
 function startExport() {
   error.value = status.value = '';
@@ -116,7 +159,7 @@ function closeAuthentication() {
 async function finishExport(result: VaultExportResult) {
   const format = destinationFormat.value;
   if (!active || result.format !== 'plaintext' || busy.value || !format) return;
-  busy.value = true;
+  operation.value = 'export';
   const secret = exportPassword.value, encryptionFormat = backupEncryptionFormat.value;
   exportPassword.value = exportConfirmation.value = '';
   try {
@@ -132,7 +175,7 @@ async function finishExport(result: VaultExportResult) {
       status.value = tr('已导出 {0} 个项目，请妥善保管文件。', { 0: output.count });
     } finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
   } catch (cause) { if (active) error.value = cause instanceof Error ? tr(cause.message) : tr('导出失败，请重试。'); }
-  finally { busy.value = false; }
+  finally { operation.value = null; }
 }
 </script>
 
@@ -152,9 +195,13 @@ async function finishExport(result: VaultExportResult) {
         <template v-if="file">
           <SettingsPasswordField v-model="password" :label="tr('文件密码（如有）')" autocomplete="off" />
           <label v-if="sourceFormat === 'kdbx' || /\.kdbx$/i.test(file.name)" class="file-action transfer-file-picker" :class="{ 'is-selected': Boolean(keyFile) }"><m3e-icon name="key" aria-hidden="true" /><span>{{ keyFile?.name || tr('选择密钥文件（可选）') }}</span><input data-transfer-key type="file" @change="selectFile($event, true)" /></label>
-          <m3e-button variant="tonal" :disabled="busy" @click="read">{{ busy ? tr('正在处理…') : tr('读取并预览') }}</m3e-button>
+          <m3e-button v-if="keyFile" variant="text" :disabled="busy" @click="keyFile = undefined">{{ tr('移除密钥文件') }}</m3e-button>
         </template>
       </fieldset>
+      <div v-if="file" class="transfer-read-actions">
+        <m3e-button variant="tonal" :disabled="busy" @click="read">{{ operation === 'read' ? tr('正在读取…') : tr('读取并预览') }}</m3e-button>
+        <m3e-button v-if="reader" variant="text" @click="cancelRead">{{ tr('取消读取') }}</m3e-button>
+      </div>
       <div v-if="preview" class="transfer-preview" data-transfer-preview>
         <strong>{{ tr('可导入 {0} 个项目', { 0: preview.items.length }) }}</strong>
         <p>{{ tr('导入到 Monica 本地库，新增独立副本。') }}</p>
@@ -166,8 +213,9 @@ async function finishExport(result: VaultExportResult) {
           <input v-model="skipInvalidPasskeys" type="checkbox" :disabled="busy" />
           <span>{{ tr('跳过 {0} 个无效或不兼容的 Passkey，继续导入其余项目。', { 0: preview.skippedPasskeys }) }}</span>
         </label>
-        <m3e-button variant="filled" :disabled="busy || !canImport" @click="commit">{{ tr('导入 {0} 个项目', { 0: selectedItems.length }) }}</m3e-button>
+        <m3e-button variant="filled" :disabled="busy || !canImport" @click="commit">{{ operation === 'import' ? tr('正在处理…') : tr('导入 {0} 个项目', { 0: selectedItems.length }) }}</m3e-button>
       </div>
+      <p v-if="importError" ref="importAlert" class="form-error transfer-error-banner" role="alert"><m3e-icon name="error" aria-hidden="true" /><span>{{ importError }}</span></p>
       <m3e-expansion-panel class="format-guide-disclosure">
         <span slot="header" class="format-guide-header">
           <m3e-icon name="info" aria-hidden="true" />
@@ -210,7 +258,7 @@ async function finishExport(result: VaultExportResult) {
         </template>
         <template v-if="canExport && protectedFile"><SettingsPasswordField v-model="exportPassword" :label="tr(exportPasswordLabel)" autocomplete="new-password" /><SettingsPasswordField v-if="exportPassword" v-model="exportConfirmation" :label="tr('确认文件密码')" autocomplete="new-password" /></template>
         <p v-if="canExport && plaintextExport" class="settings-safety-note transfer-advisory"><m3e-icon name="warning" aria-hidden="true" /><span>{{ tr('明文文件包含密码等敏感信息，请保存到可信位置。') }}<template v-if="destinationFormat === 'csv'"> {{ tr('CSV 保留原始字段值，请勿在电子表格中执行公式。') }}</template></span></p>
-        <m3e-button variant="filled" :disabled="busy || authenticating || !canExport" @click="startExport"><m3e-icon slot="icon" name="fingerprint" aria-hidden="true" />{{ busy ? tr('正在处理…') : tr('验证身份并导出') }}</m3e-button>
+        <m3e-button variant="filled" :disabled="busy || authenticating || !canExport" @click="startExport"><m3e-icon slot="icon" name="fingerprint" aria-hidden="true" />{{ operation === 'export' ? tr('正在导出…') : tr('验证身份并导出') }}</m3e-button>
       </fieldset>
     </section>
     <p v-if="error" class="form-error transfer-error-banner" role="alert"><m3e-icon name="error" aria-hidden="true" /><span>{{ error }}</span></p>
@@ -249,6 +297,7 @@ async function finishExport(result: VaultExportResult) {
   background: transparent;
 }
 .transfer-fields > m3e-button { justify-self: start; }
+.transfer-read-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .transfer-incompatibility { display: grid; gap: 8px; min-width: 0; }
 .transfer-incompatibility > m3e-button { justify-self: start; max-width: 100%; }
 .transfer-file-picker {
@@ -496,6 +545,7 @@ small { color: var(--md-sys-color-on-surface-variant); line-height: 1.4; font-si
   .transfer-section { padding: 14px 16px; }
   .transfer-file-picker { width: 100%; justify-self: stretch; }
   .transfer-fields > m3e-button { width: 100%; }
+  .transfer-read-actions > m3e-button { flex: 1 0 auto; }
   .transfer-backup { padding: 12px 14px; gap: 12px; }
 }
 @media (prefers-reduced-motion: reduce) {
