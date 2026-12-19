@@ -17,6 +17,7 @@ import { KeePassRemoteSessionError } from "../providers/keepass/keepass-remote-s
 import { KeePassWebDavError } from "../providers/keepass/keepass-webdav-client";
 import { KeePassWorkingCopyStoreError } from "../providers/keepass/keepass-working-copy-store";
 import { ProviderTransportError } from "../providers/provider-transport";
+import { DesktopBridgeError } from './desktop-bridge-client';
 import type { ExtensionRequest, ExtensionResponse } from "../runtime/messages";
 import { VaultHelloRequiredError, VaultLockedError } from "../security/secure-vault-service";
 import { configureSessionStorageAccess } from "./startup";
@@ -175,7 +176,7 @@ export function installBackgroundEvents(deps: Dependencies) {
                                 ? "PASSKEY_CANCELLED"
                                 : error instanceof PasskeyCommitUnknownError
                                     ? "PASSKEY_COMMIT_UNKNOWN"
-                                    : error instanceof Mdbx2NativeHostError || error instanceof ProviderAttachmentError || error instanceof BitwardenFolderError || error instanceof BitwardenCollectionError || error instanceof BitwardenSendError || error instanceof KeePassGroupError || error instanceof KeePassHistoryError || error instanceof KeePassRemoteSessionError || error instanceof KeePassWebDavError || error instanceof KeePassWorkingCopyStoreError || error instanceof ProviderTransportError
+                                    : error instanceof DesktopBridgeError || error instanceof Mdbx2NativeHostError || error instanceof ProviderAttachmentError || error instanceof BitwardenFolderError || error instanceof BitwardenCollectionError || error instanceof BitwardenSendError || error instanceof KeePassGroupError || error instanceof KeePassHistoryError || error instanceof KeePassRemoteSessionError || error instanceof KeePassWebDavError || error instanceof KeePassWorkingCopyStoreError || error instanceof ProviderTransportError
                                         ? error.code
                                         : undefined;
             sendResponse({ ok: false, error: error instanceof Error ? error.message : "未知后台错误", code });

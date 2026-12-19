@@ -357,8 +357,10 @@ watch(search, () => {
 async function loadMatches(primaryReady?: () => void) {
   const revision = ++matchRevision;
   const pageUrl = scan.value?.url || tabUrl.value;
-  const fieldSignature = scan.value?.currentField?.signature;
-  const walletKinds = scan.value?.walletKinds || [];
+  const target = scan.value;
+  const currentTabId = tabId.value;
+  const fieldSignature = target?.currentField?.signature;
+  const walletKinds = target?.walletKinds || [];
   const allowFill = isSensitivePageAllowed(pageUrl) && !pageUnsupported.value;
   const unlocked = lifecycle.value === "unlocked";
   const current = () => revision === matchRevision && unlocked === (lifecycle.value === 'unlocked');
@@ -379,13 +381,20 @@ async function loadMatches(primaryReady?: () => void) {
     const blocked = Boolean(fieldSignature && await vaultClient.isAutofillFieldBlocked(fieldSignature));
     if (!current()) return;
     currentFieldBlocked.value = blocked;
+    let localMatches: LoginMatchSummary[] = [];
+    let desktopMatches: LoginMatchSummary[] = [];
+    const publishMatches = () => { matches.value = desktopMatches.length ? [...localMatches, ...desktopMatches] : localMatches; };
     const primary = (allowFill && !blocked ? vaultClient.matchLogins(pageUrl, fieldSignature) : Promise.resolve([])).then(items => {
       if (!current()) return;
-      matches.value = items;
+      localMatches = items;
+      publishMatches();
       primaryReady?.();
     });
     await Promise.all([
       primary,
+      supplement(allowFill && unlocked && !blocked && currentTabId !== null && target && target.origin.startsWith('https://')
+        ? vaultClient.matchDesktopLogins(currentTabId, target.frameId, target.documentId, target.origin, fieldSignature) : Promise.resolve([]),
+        items => { desktopMatches = items; publishMatches(); }),
       supplement(allowFill && unlocked ? vaultClient.matchPasskeys(tabUrl.value) : Promise.resolve([]), items => { passkeys.value = items; }),
       supplement(allowFill && unlocked && !blocked && walletKinds.length ? vaultClient.listWalletItems(walletKinds, pageUrl, fieldSignature) : Promise.resolve([]),
         items => { walletItems.value = items; }),
@@ -484,12 +493,15 @@ function walletIcon(kind: WalletFillKind) {
 }
 
 async function fill(item: LoginMatchSummary) {
-  if (!tabId.value) return;
+  if (!tabId.value || !scan.value) return;
   fillingId.value = item.id;
   status.value = "";
   try {
-    const result = await vaultClient.fillLogin(item.id, tabId.value, selectedFrameId.value, scan.value?.documentId, scan.value?.origin);
-    const fields = [result.filledUsername && tr('用户名'), result.filledPassword && tr('密码'), result.filledTotp && tr('验证码')].filter(Boolean).join("、");
+    const target = scan.value;
+    const result = item.source === 'desktop'
+      ? await vaultClient.fillDesktopLogin(item.id.slice('desktop:'.length), tabId.value, target.frameId, target.documentId, target.origin)
+      : await vaultClient.fillLogin(item.id, tabId.value, target.frameId, target.documentId, target.origin);
+    const fields = [result.filledUsername && tr('用户名'), result.filledPassword && tr('密码'), 'filledTotp' in result && result.filledTotp && tr('验证码')].filter(Boolean).join("、");
     status.value = tr('已填充 {0}{1}', { 0: item.title, 1: fields ? `（${fields}）` : "" });
   } catch (cause) {
     status.value = errorMessage(cause, tr('填充失败，请刷新网页后重试。'));

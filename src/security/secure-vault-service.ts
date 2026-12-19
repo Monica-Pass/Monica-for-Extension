@@ -1283,14 +1283,19 @@ export class SecureVaultService {
     return this.runExclusive(() => this.readAutofillContextInside(selectedItemId));
   }
 
+  /** Session and policy snapshot for external credentials, without copying vault items. */
+  readAutofillPolicyContext(): Promise<AutofillContext> {
+    return this.runExclusive(() => this.readAutofillContextInside(undefined, undefined, false));
+  }
+
   readSiteLogins(pageUrl: string) {
     return this.runExclusive(() => this.readAutofillContextInside(undefined, pageUrl));
   }
 
-  private async readAutofillContextInside(selectedItemId?: string, pageUrl?: string): Promise<AutofillContext> {
+  private async readAutofillContextInside(selectedItemId?: string, pageUrl?: string, includeItems = true): Promise<AutofillContext> {
     // Match inside the vault snapshot before cloning. Group numbering still
     // uses the full active vault and locked reads use only the granted cache.
-    const selectItems = (items: VaultItem[]) => pageUrl === undefined
+    const selectItems = (items: VaultItem[]) => !includeItems ? [] : pageUrl === undefined
       ? autofillContextItems(items, selectedItemId)
       : matchingLogins(items.filter(isLoginItem), pageUrl);
     const envelope = await this.requireEnvelope();
@@ -1300,14 +1305,14 @@ export class SecureVaultService {
     const session = await this.sessions.read();
     if (session && session.expiresAt > this.now()) {
       const state = await this.readDecodedSnapshot(envelope, await importVaultKey(session.rawKey), session);
-      const index = selectedItemId === undefined ? (this.loginIndex ??= createLoginIndex(state.items)) : undefined;
+      const index = includeItems && selectedItemId === undefined ? (this.loginIndex ??= createLoginIndex(state.items)) : undefined;
       const items = index && pageUrl !== undefined ? index.site(pageUrl) : selectItems(state.items);
       const identities = index?.identities ?? {};
       return {
-        locked: false, envelopeVersion, sessionId: session.id, selectedItemId, items: structuredClone(items),
-        credentialIdentities: structuredClone(pageUrl === undefined ? identities : Object.fromEntries(
-          items.filter(item => Object.prototype.hasOwnProperty.call(identities, item.id)).map(item => [item.id, identities[item.id]]))),
-        allowedIds: [...(state.settings.lockedAutofillItemIds || [])], blockedHosts: [...state.settings.autofillBlockedHosts],
+        locked: false, envelopeVersion, sessionId: session.id, selectedItemId, items: includeItems ? structuredClone(items) : items,
+        credentialIdentities: includeItems ? structuredClone(pageUrl === undefined ? identities : Object.fromEntries(
+          items.filter(item => Object.prototype.hasOwnProperty.call(identities, item.id)).map(item => [item.id, identities[item.id]]))) : {},
+        allowedIds: includeItems ? [...(state.settings.lockedAutofillItemIds || [])] : [], blockedHosts: [...state.settings.autofillBlockedHosts],
         blockedFieldSignatures: state.settings.autofillBlockedFieldSignatures.map((record) => record.signature)
       };
     }

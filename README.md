@@ -51,6 +51,17 @@ Monica 的 Chrome/Edge 与 Firefox 桌面浏览器插件，采用独立的 Manif
 
 0.1.27 在相同 Chromium、2,000 条合成登录项和 100 条验证码数据下，登录列表的保留 V8 堆由 59.74 MiB 降至 8.08 MiB，Popup 由 14.07 MiB 降至 5.79 MiB。它们是请求垃圾回收后测得的页面 JavaScript 堆，不代表浏览器总内存；主密码派生仍使用 64 MiB Argon2id。测量范围与复现方式见 [性能说明](docs/PERFORMANCE.md)。
 
+## 连接 Windows 桌面端
+
+Chrome/Edge 可通过本机桥接使用 Monica Avalonia 桌面密码库中的登录项，只读填充，不迁移或同步密码库。Firefox 暂不支持此联动。
+
+1. 解锁桌面端，在「设置 → 桌面集成」启用浏览器扩展桥接，确认端口并复制临时令牌。
+2. 解锁正式 Monica 扩展，在「设置与备份 → 连接 Monica 桌面端」填写同一端口（默认 `49152`）和令牌，点击连接。
+3. 打开 HTTPS 登录页，在表单旁菜单或工具栏 Popup 中选择带「桌面端」标记的账号。只填写用户名和密码，不自动提交。
+4. 桌面端锁定、退出、重启或更改桥接设置后需要重新配对。浏览器会话结束也会清除扩展中的临时令牌；可随时在设置中断开连接。
+
+桌面令牌不会保存到磁盘或备份，网页和候选 UI 不会收到令牌或密码列表。桌面端只允许固定正式扩展 ID；开发者模式必须加载本仓库带固定公钥的构建，旧示例插件不能连接。协议、安全边界及请求大小限制见[桌面桥接协议](https://github.com/Monica-Pass/Monica-by-Avalonia/blob/main/docs/browser-bridge-protocol.md)。
+
 发布与商店材料：
 
 - [隐私政策](docs/PRIVACY.md)

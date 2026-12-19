@@ -9,6 +9,7 @@ import type { MonicaWebDavConfig } from "../providers/webdav/monica-webdav-provi
 import { bytesToBase64 } from "../security/encoding";
 import type { EncryptedVaultBackup } from "../security/secure-vault-service";
 import type { AutofillSitePolicy } from "../autofill/site-policy";
+import type { DesktopBridgeState } from "../background/desktop-bridge-client";
 import type { BlockedFieldSignatureRecord } from "../autofill/field-policy";
 import type { AndroidGeneratorHistoryEntry, BitwardenConnectResult, ExtensionRequest, ExtensionResponse, KeePassFileExport, KeePassGroupMutationResult, KeePassGroupPage, KeePassHistoryDetail, KeePassHistoryFieldValue, KeePassHistoryPage, KeePassHistoryRestoreResult, KeePassOpenInput, KeePassRemoteManagerStatus, KeePassRemoteOpenInput, KeePassRemoteProbeResult, KeePassSessionSummary, KeePassWebDavTestInput, LoginMatchSummary, Mdbx2BatchTransferExecuteResult, Mdbx2BatchTransferPlanResult, Mdbx2BatchTransferRequest, Mdbx2BatchTransferStatus, Mdbx2BootstrapDownloadInput, Mdbx2CollectionMutationResult, Mdbx2CollectionSummaryPage, Mdbx2CommitDiffResult, Mdbx2CommitHistoryPage, Mdbx2CommitRevertResult, Mdbx2ConflictResolutionChoice, Mdbx2ConflictResolutionResult, Mdbx2ConflictSummaryPage, Mdbx2HealthRepairApplyResult, Mdbx2HealthRepairDecision, Mdbx2HealthRepairPlan, Mdbx2HostStatus, Mdbx2ManagedSnapshotPage, Mdbx2ManagerSyncStatus, Mdbx2ObjectDeleteResult, Mdbx2ObjectRecord, Mdbx2ObjectSummaryPage, Mdbx2ObjectUpsertInput, Mdbx2ObjectWriteResult, Mdbx2OneDriveSettingsInput, Mdbx2SnapshotCreateResult, Mdbx2SnapshotDeleteResult, Mdbx2SnapshotPrunePlan, Mdbx2SnapshotPruneResult, Mdbx2SnapshotRestoreResult, Mdbx2SnapshotStructurePage, Mdbx2SnapshotStructureSide, Mdbx2TransferBeginResult, Mdbx2TransferChunkResult, Mdbx2TransferFinishResult, Mdbx2VaultCredential, Mdbx2VaultDiagnosticsReport, Mdbx2VaultInspection, Mdbx2VaultOpenInput, Mdbx2VaultRuntimeStatus, Mdbx2VaultSessionSummary, Mdbx2VaultSource, Mdbx2VaultTigaPosture, Mdbx2WebDavSettingsInput, MdbxImportCommitResult, MdbxImportDetectResult, MdbxImportOperation, MdbxImportPrepareResult, PasskeyMatchSummary, PasskeyVerificationContext, SteamAuthorizedDevice, SteamConfirmation, SteamInventoryOverview, SteamInventoryPage, SteamMarketListingsPage, SteamMarketQuote, SteamMarketSellBatchResult, SteamMarketSellEntry, SteamMiniProfileBackground, SteamPendingLogin, VaultItem, VaultStatusResponse, VaultWindowsHelloStatus, WalletFillKind, WalletFillResult, WalletMatchSummary } from "./messages";
 import type { ProviderAttachmentMutationResult, ProviderAttachmentPage, ProviderAttachmentReadBeginResult, ProviderAttachmentReadChunk, ProviderAttachmentRecoveryStatus, ProviderAttachmentTransferRequest, ProviderAttachmentTransferResult, ProviderAttachmentUploadBeginResult, ProviderAttachmentUploadChunkResult } from "./messages";
@@ -137,6 +138,10 @@ export const vaultClient = {
   browseOneDrive: (input: OneDriveBrowserInput) => send<OneDriveBrowserPage>({ type: "ONEDRIVE_BROWSE", input }),
   openKeePassOneDrive: (input: KeePassOneDriveConnectInput) => send<KeePassOneDriveConnectResult>({ type: "KEEPASS_ONEDRIVE_OPEN", input }),
   status: () => send<VaultStatusResponse>({ type: "VAULT_STATUS" }),
+  desktopBridgeState: () => send<DesktopBridgeState>({ type: "DESKTOP_BRIDGE_STATE" }),
+  pairDesktopBridge: (port: number, token: string) => send<DesktopBridgeState>({ type: "DESKTOP_BRIDGE_PAIR", port, token }),
+  checkDesktopBridge: () => send<DesktopBridgeState>({ type: "DESKTOP_BRIDGE_CHECK" }),
+  disconnectDesktopBridge: () => send<DesktopBridgeState>({ type: "DESKTOP_BRIDGE_DISCONNECT" }),
   getPasskeyPrfCreationEnabled: () => send<boolean>({ type: 'VAULT_PASSKEY_PRF_CREATION_GET' }),
   setPasskeyPrfCreationEnabled: (enabled: boolean) => send<boolean>({ type: 'VAULT_PASSKEY_PRF_CREATION_SET', enabled }),
   getAutoLockMinutes: () => send<number>({ type: 'VAULT_AUTO_LOCK_GET' }),
@@ -216,6 +221,8 @@ export const vaultClient = {
   listPasswordProjectRestores: (operationId?: string) => send<import('../background/password-project-restore').PasswordProjectRestoreStatus[]>({ type: 'VAULT_PASSWORD_PROJECT_RESTORES', ...(operationId ? { operationId } : {}) }),
   resumePasswordProjectRestore: (operationId: string) => send<import('../background/password-project-restore').PasswordProjectRestoreStatus>({ type: 'VAULT_PASSWORD_PROJECT_RESTORE_RESUME', operationId }),
   matchLogins: (pageUrl: string, fieldSignature?: string) => send<LoginMatchSummary[]>({ type: "VAULT_MATCH_LOGINS", pageUrl, fieldSignature }),
+  matchDesktopLogins: (tabId: number, frameId: number, documentId: string, expectedOrigin: string, fieldSignature?: string) =>
+    send<LoginMatchSummary[]>({ type: "DESKTOP_MATCH_LOGINS", tabId, frameId, documentId, expectedOrigin, fieldSignature }),
   listLoginSummaries: () => send<LoginMatchSummary[]>({ type: "VAULT_LIST_LOGIN_SUMMARIES" }),
   queryLoginSummaries: (query: import('../autofill/login-summaries').LoginSummaryQuery) => send<import('../autofill/login-summaries').LoginSummaryPage>({ type: 'VAULT_LIST_LOGIN_SUMMARIES', query }),
   loginSecret: (itemId: string, field: "username" | "password") => send<{ value: string }>({ type: "VAULT_LOGIN_SECRET", itemId, field }),
@@ -225,6 +232,9 @@ export const vaultClient = {
   verifyPasskeyHello: (verificationId: string) => send<{ verified: true }>({ type: "PASSKEY_VERIFY_HELLO", verificationId }),
   cancelPasskeyVerification: (verificationId: string) => send<{ cancelled: true }>({ type: "PASSKEY_CANCEL_VERIFICATION", verificationId }),
   fillLogin: (itemId: string, tabId: number, frameId?: number, documentId?: string, expectedOrigin?: string) => send<{ filledUsername: boolean; filledPassword: boolean; filledTotp: boolean; filledCustomFields: number }>({ type: "VAULT_FILL_LOGIN", itemId, tabId, frameId, documentId, expectedOrigin }),
+  fillDesktopLogin: (credentialId: string, tabId: number, frameId: number, documentId: string, expectedOrigin: string) =>
+    send<{ filledUsername: boolean; filledPassword: boolean }>({ type: "DESKTOP_FILL_LOGIN", credentialId, tabId, frameId, documentId, expectedOrigin }),
+
   listWalletItems: (kinds: WalletFillKind[], pageUrl: string, fieldSignature?: string) => send<WalletMatchSummary[]>({ type: "VAULT_LIST_WALLET_ITEMS", kinds, pageUrl, fieldSignature }),
   fillWallet: (itemId: string, tabId: number, frameId?: number, documentId?: string, expectedOrigin?: string) => send<WalletFillResult>({ type: "VAULT_FILL_WALLET", itemId, tabId, frameId, documentId, expectedOrigin }),
   getAutofillSitePolicy: () => send<AutofillSitePolicy>({ type: "AUTOFILL_SITE_POLICY_GET" }),

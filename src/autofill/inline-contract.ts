@@ -7,9 +7,11 @@ export interface InlineLoginSuggestion {
   username: string;
   hasTotp: boolean;
   allowLockedAutofill: boolean;
+  source?: "desktop";
 }
 
 export interface InlineAutofillResult {
+
   sessionId: string;
   enabled: boolean;
   status: "uninitialized" | "locked" | "unlocked";

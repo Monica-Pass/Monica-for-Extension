@@ -51,6 +51,7 @@ function fill() {
       <span slot="supporting-text" class="popup-item-subtitle">
         <span class="popup-item-account">
           <span class="popup-item-username" :title="item.username || tr('无用户名')">{{ item.username || tr('无用户名') }}</span>
+          <span v-if="item.source === 'desktop'" class="popup-credential-identity">{{ tr('桌面端') }}</span>
           <span v-if="credentialLabel" class="popup-credential-identity">{{ credentialLabel }}</span>
         </span>
         <m3e-icon v-if="showTotp && item.hasTotp" class="popup-totp-icon" name="timer" :title="tr('含验证码')" :aria-label="tr('含验证码')" />
@@ -60,7 +61,7 @@ function fill() {
         <m3e-icon name="arrow_forward" aria-hidden="true" />
       </span>
     </component>
-    <span v-if="copyActions" class="row-actions">
+    <span v-if="copyActions && item.source !== 'desktop'" class="row-actions">
       <m3e-icon-button class="popup-copy-btn" :aria-label="tr('复制用户名')" :title="tr('复制用户名')" @click="emit('copy', item, 'username')">
         <m3e-icon name="content_copy" aria-hidden="true" />
       </m3e-icon-button>

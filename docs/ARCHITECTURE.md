@@ -14,7 +14,13 @@ Background service worker ---- encrypted IndexedDB envelope
 Isolated content script ---- current page DOM
 ```
 
-The page never receives a vault list or provider credentials. The popup receives only match summaries. Password/wallet material is decrypted in the background after an explicit fill command and sent only to the selected active tab and frame.
+The page never receives a vault list or provider credentials. The popup receives only match summaries. Local password/wallet material is decrypted in the background and sent only after an explicit fill command to the selected active tab and frame.
+
+### Optional Windows desktop bridge
+
+Chrome/Edge can pair with the Avalonia desktop bridge from the manager settings. The worker connects only to `127.0.0.1` on the configured port, authenticates a protocol-v1 session, and keeps the token only in trusted-context `chrome.storage.session`. No new manifest permission or Native Messaging host is required. Firefox reports this integration as unsupported while other settings remain available.
+
+Both vaults must be unlocked. The worker resolves the active target frame and document through browser APIs and sends only its HTTPS origin. Protocol v1 returns matching login secrets to the worker; popup and inline menus receive only source-labelled summaries. There is no credential cache or persistent desktop source. A fill re-queries the selected ID, checks the live desktop session, then rechecks the active document, extension unlock, site/field policy and pairing generation before document-bound delivery. Desktop records never enter normal vault export, save, sync, TOTP or Passkey paths. An unavailable desktop must not hide local matches. The bearer token and exact extension-origin allowlist do not authenticate against malware running as the same OS user.
 
 For framed login forms, the popup enumerates frames through `webNavigation`, asks each isolated content script only for field-presence metadata, and identifies the chosen frame by ID. Before filling, the background resolves that frame again and requires the selected login to match either the verified frame URL or top-level URL. TOTP is generated in the background at click time and only the current code is sent to the selected frame.
 
