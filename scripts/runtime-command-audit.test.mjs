@@ -7,8 +7,8 @@ const sources = await readRuntimeAuditSources(fileURLToPath(new URL('..', import
 test('all declared commands have exactly one wired handler', () => {
   const result = auditRuntimeCommands(sources);
   assert.equal(result.handlers.size, result.declaredTypes.size);
-  assert.equal(result.handlers.size, 243);
-  assert.equal(result.wiredModules.size, 19);
+  assert.equal(result.handlers.size, 249);
+  assert.equal(result.wiredModules.size, 20);
 });
 
 for (const [name, key, before, after] of [

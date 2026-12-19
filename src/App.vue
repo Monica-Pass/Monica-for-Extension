@@ -20,6 +20,7 @@ import { conflictTitle, type ProviderQueueStatus } from './manager/provider-card
 import Mdbx2ProviderCard from './components/Mdbx2ProviderCard.vue';
 import WebDavProviderCard from './components/WebDavProviderCard.vue';
 import KeePassProviderCard from './components/KeePassProviderCard.vue';
+import DesktopBridgeSettings from './components/DesktopBridgeSettings.vue';
 const UnifiedBackupDialog = defineAsyncComponent(() => import('./components/UnifiedBackupDialog.vue'));
 const unifiedBackupIntent = ref<'create' | 'restore'>();
 const ImportExportSettings = defineAsyncComponent(() => import('./components/ImportExportSettings.vue'));
@@ -368,6 +369,7 @@ const settingsGroups = computed(() => [
 const paletteNames: Record<string, string> = {nothing: 'Nothing', monica: 'Monica', ocean: '海洋', forest: '森林', sakura: '樱花', amber: '琥珀'};
 const settingsEntries = computed(() => [
   {id: 'wifi-sync', group: 'filling', title: tr('Wi-Fi 同步'), description: tr('附近设备配对、加密传输与同步状态'), icon: 'wifi'},
+  {id: 'desktop-bridge', group: 'filling', title: tr('连接 Monica 桌面端'), description: tr('Windows Chrome 和 Edge 的只读自动填充'), icon: 'computer'},
   {id: 'appearance', group: 'general', title: tr('配色'), description: tr(paletteNames[paletteId.value]), icon: 'palette'},
   {id: 'exclusions', group: 'filling', title: tr('自动填充排除项'), description: tr('自动填充 {0} 个 · 保存提示 {1} 个', {0: autofillSitePolicy.value.blockedHosts.length, 1: autofillSitePolicy.value.saveBlockedHosts.length}), icon: 'domain_disabled'},
   {id: 'protection', group: 'vault', title: tr('解锁与保护'), description: (windowsHelloProtectionMode.value === 'device-key' ? tr('设备密钥') : tr('主密码')) + ' · Windows Hello ' + (windowsHelloStatus.value?.vaultEnrolled ? tr('已注册') : tr('未注册')), icon: 'key_vertical'},
@@ -3665,6 +3667,7 @@ function errorCode(error: unknown): string | undefined {
             <div class="settings-control"><M3eIconBadge class="settings-control-icon" :tone="settingsEntryTone('inline-autofill')" size="42px" icon-size="22px" aria-hidden="true"><m3e-icon name="edit" /></M3eIconBadge><InlineAutofillSettings /></div>
             <div class="settings-control"><M3eIconBadge class="settings-control-icon" :tone="settingsEntryTone('passkey-prf')" size="42px" icon-size="22px" aria-hidden="true"><m3e-icon name="passkey" /></M3eIconBadge><PasskeyPrfSettings /></div>
           </template>
+          <template #desktop-bridge><DesktopBridgeSettings @busy="settingsChildBusy = $event" /></template>
           <template #appearance><AppearancePanel /></template>
           <template #diagnostics><RuntimeDiagnostics /></template>
           <template #updates><ExtensionUpdates /></template>

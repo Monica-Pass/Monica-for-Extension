@@ -220,7 +220,7 @@ export function installInlineAutofill(handlers: Handlers, rootDocument: Document
       }
       const hint = rootDocument.createElement("span");
       hint.className = "hint";
-      i18n.text(hint, () => result.status === "locked" && item.allowLockedAutofill ? tr("免解锁填写") : item.hasTotp ? tr("含验证码") : "↵");
+      i18n.text(hint, () => item.source === "desktop" ? tr("桌面端") : result.status === "locked" && item.allowLockedAutofill ? tr("免解锁填写") : item.hasTotp ? tr("含验证码") : "↵");
       row.append(text, hint);
       row.addEventListener("click", event => { if (event.isTrusted) void act(current, () => handlers.fill(current.id, item.id)); });
       list.append(row);

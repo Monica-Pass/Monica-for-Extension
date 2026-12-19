@@ -18,6 +18,9 @@ import { normalizeBlockedFieldSignature, type BlockedFieldSignatureRecord } from
 import type { AutofillFieldContext } from "../content/field-signature";
 import type { CommandEffects } from './command-effects';
 import type { AutofillPolicyRuntime } from './autofill-policy-runtime';
+import { DesktopBridgeError } from './desktop-bridge-client';
+import type { DesktopBridgeClient, DesktopBridgeSummary } from './desktop-bridge-client';
+import type { SecureVaultService } from '../security/secure-vault-service';
 import { assertWebPageSender } from './request-access';
 import type { CommandHandlers } from './command-router';
 import type { ExtensionRequest } from '../runtime/messages';
@@ -25,10 +28,11 @@ interface Dependencies {
     afterRuntimeRequest: CommandEffects["afterRuntimeRequest"];
     autofillBlocked: AutofillPolicyRuntime["autofillBlocked"];
     dismissInlineMenus: CommandEffects["dismissInlineMenus"];
-    service: Pick<import("../security/secure-vault-service").SecureVaultService, "addAutofillBlockedFieldSignature" | "consumeHotp" | "dispatchAutofill" | "getAutofillSitePolicy" | "getItem" | "isAutofillFieldSignatureBlocked" | "listAutofillBlockedFieldSignatures" | "listItems" | "listLoginSummaries" | "readAutofillContext" | "readSiteLogins" | "readInlineSuggestions" | "readPasskeyContext" | "removeAutofillBlockedFieldSignature" | "setAutofillSitePolicy" | "status">;
+    desktopBridge: Pick<DesktopBridgeClient, "query" | "read" | "revision" | "assertCurrent" | "requireCurrentSession">;
+    service: Pick<SecureVaultService, "addAutofillBlockedFieldSignature" | "consumeHotp" | "dispatchAutofill" | "getAutofillSitePolicy" | "getItem" | "isAutofillFieldSignatureBlocked" | "listAutofillBlockedFieldSignatures" | "listItems" | "listLoginSummaries" | "readAutofillContext" | "readAutofillPolicyContext" | "readSiteLogins" | "readInlineSuggestions" | "readPasskeyContext" | "removeAutofillBlockedFieldSignature" | "setAutofillSitePolicy" | "status">;
 }
 export type AutofillRuntimeRequest = Extract<ExtensionRequest, {
-    type: "AUTOFILL_INLINE_QUERY" | "AUTOFILL_INLINE_FILL" | "AUTOFILL_INLINE_OPEN" | "VAULT_MATCH_LOGINS" | "VAULT_LIST_LOGIN_SUMMARIES" | "VAULT_LOGIN_SECRET" | "VAULT_MATCH_PASSKEYS" | "VAULT_FILL_LOGIN" | "VAULT_LIST_WALLET_ITEMS" | "VAULT_FILL_WALLET" | "AUTOFILL_SITE_POLICY_GET" | "AUTOFILL_SITE_POLICY_SET" | "AUTOFILL_FIELD_POLICY_LIST" | "AUTOFILL_FIELD_POLICY_STATUS" | "AUTOFILL_FIELD_POLICY_SET_CURRENT" | "AUTOFILL_FIELD_POLICY_REMOVE";
+    type: "AUTOFILL_INLINE_QUERY" | "AUTOFILL_INLINE_FILL" | "AUTOFILL_INLINE_OPEN" | "VAULT_MATCH_LOGINS" | "VAULT_LIST_LOGIN_SUMMARIES" | "VAULT_LOGIN_SECRET" | "VAULT_MATCH_PASSKEYS" | "VAULT_FILL_LOGIN" | "DESKTOP_MATCH_LOGINS" | "DESKTOP_FILL_LOGIN" | "VAULT_LIST_WALLET_ITEMS" | "VAULT_FILL_WALLET" | "AUTOFILL_SITE_POLICY_GET" | "AUTOFILL_SITE_POLICY_SET" | "AUTOFILL_FIELD_POLICY_LIST" | "AUTOFILL_FIELD_POLICY_STATUS" | "AUTOFILL_FIELD_POLICY_SET_CURRENT" | "AUTOFILL_FIELD_POLICY_REMOVE";
 }>;
 export function createAutofillRuntime(deps: Dependencies) {
     interface SensitiveFillTarget {
@@ -85,22 +89,100 @@ export function createAutofillRuntime(deps: Dependencies) {
         const status = await deps.service.status();
         if (status === "uninitialized")
             return { sessionId, enabled: true, status, candidates: [], total: 0 };
+        const bridgeRevision = deps.desktopBridge.revision;
+        let desktopCredentials: DesktopBridgeSummary[] = [];
+        if (status === "unlocked" && field.role !== "totp" && target.origin.startsWith("https://")
+            && !await deps.autofillBlocked(target.url) && !await deps.service.isAutofillFieldSignatureBlocked(field.signature)) {
+            try {
+                desktopCredentials = await deps.desktopBridge.query(target.origin, 700);
+                deps.desktopBridge.assertCurrent(bridgeRevision);
+            } catch (error) {
+                if (!(error instanceof DesktopBridgeError)) throw error;
+                desktopCredentials = [];
+            }
+            const currentTarget = await resolveSensitiveFillTarget(source.tabId, source.frameId, source.documentId, source.origin);
+            const currentField = await currentFieldRecord(source.tabId, currentTarget, sessionId);
+            if (currentTarget.url !== target.url || !currentField || currentField.signature !== field.signature)
+                throw new Error("自动填充菜单已失效，请重新选择输入框。");
+        }
+        // Read local candidates after network I/O so a lock or vault replacement
+        // cannot publish an earlier vault's summaries with desktop results.
         return deps.service.readInlineSuggestions(target.url, async context => {
             const blocked = isAutofillBlocked(target.url, { blockedHosts: context.blockedHosts, saveBlockedHosts: [] }) || context.blockedFieldSignatures.includes(field.signature);
             const matches = blocked ? [] : context.items.filter(isLoginItem)
                 .filter(item => field.role !== "totp" || !context.locked && toMatchSummary(item).hasTotp);
+            let desktop = !blocked && !context.locked && field.role !== "totp" ? desktopCredentials : [];
+            if (desktop.length) {
+                try { deps.desktopBridge.assertCurrent(bridgeRevision); }
+                catch (error) {
+                    if (!(error instanceof DesktopBridgeError)) throw error;
+                    desktop = [];
+                }
+            }
+            const candidates = matches.slice(0, INLINE_SUGGESTION_LIMIT).map(item => ({
+                id: item.id, title: item.title.slice(0, 160), username: item.username.slice(0, 160),
+                ...(context.credentialIdentities[item.id] ? { credentialIdentity: context.credentialIdentities[item.id] } : {}),
+                hasTotp: !context.locked && toMatchSummary(item).hasTotp, allowLockedAutofill: context.allowedIds.includes(item.id)
+            }));
             const result: InlineAutofillResult = {
-                sessionId, enabled: !blocked, status: context.locked ? "locked" : "unlocked", total: matches.length,
-                candidates: matches.slice(0, INLINE_SUGGESTION_LIMIT).map(item => ({
-                    id: item.id, title: item.title.slice(0, 160), username: item.username.slice(0, 160),
-                    ...(context.credentialIdentities[item.id] ? { credentialIdentity: context.credentialIdentities[item.id] } : {}),
-                    hasTotp: !context.locked && toMatchSummary(item).hasTotp, allowLockedAutofill: context.allowedIds.includes(item.id)
-                }))
+                sessionId, enabled: !blocked, status: context.locked ? "locked" : "unlocked", total: matches.length + desktop.length,
+                candidates
             };
-            if (!await readInlineAutofillEnabled())
-                result.enabled = false;
+            for (const credential of desktop) {
+                if (result.candidates.length === INLINE_SUGGESTION_LIMIT) break;
+                result.candidates.push({ id: desktopCandidateId(credential.id), title: credential.title.slice(0, 160),
+                    username: credential.username.slice(0, 160), hasTotp: false, allowLockedAutofill: false, source: "desktop" });
+            }
+            if (!await readInlineAutofillEnabled()) return { ...result, enabled: false, candidates: [], total: 0 };
             return result;
         });
+    }
+    function desktopCandidateId(id: string): string { return `desktop:${id}`; }
+    function desktopMatchSummary(credential: DesktopBridgeSummary, origin: string) {
+        return {
+            id: desktopCandidateId(credential.id), source: "desktop" as const, title: credential.title || "Login",
+            username: credential.username, favorite: false, uris: [origin],
+            iconOrigin: origin, hasTotp: false
+        };
+    }
+    async function fillDesktopLogin(credentialId: string, tabId: number, frameId: number, documentId: string, expectedOrigin: string, inlineSessionId?: string) {
+        if (inlineSessionId && !await readInlineAutofillEnabled()) throw new Error("自动填充菜单已失效，请重新选择输入框。");
+        if (await deps.service.status() !== "unlocked") throw new Error("请先解锁扩展密码库，再使用桌面端填充。");
+        const target = await resolveSensitiveFillTarget(tabId, frameId, documentId, expectedOrigin);
+        if (!target.origin.startsWith("https://")) throw new Error("已阻止向不安全的 HTTP 页面填充敏感信息。");
+        const context = await deps.service.readAutofillPolicyContext();
+        if (context.locked || isAutofillBlocked(target.url, { blockedHosts: context.blockedHosts, saveBlockedHosts: [] }))
+            throw new Error("此网站已禁止使用 Monica 自动填充，或扩展密码库已锁定。");
+        const field = await assertCurrentFieldAllowed(tabId, target, context.blockedFieldSignatures, inlineSessionId);
+        if (inlineSessionId && (!field || field.role === "totp")) throw new Error("当前字段不支持从桌面端填入登录凭据。");
+        const bridgeRevision = deps.desktopBridge.revision;
+        const credential = await deps.desktopBridge.read(target.origin, credentialId);
+        if (!credential) throw new Error("桌面端中已找不到此网站的登录项，请刷新候选列表。");
+        deps.desktopBridge.assertCurrent(bridgeRevision);
+        await deps.desktopBridge.requireCurrentSession();
+        deps.desktopBridge.assertCurrent(bridgeRevision);
+        if (inlineSessionId && !await readInlineAutofillEnabled()) throw new Error("自动填充菜单已失效，请重新选择输入框。");
+        const currentTarget = await resolveSensitiveFillTarget(tabId, frameId, documentId, expectedOrigin);
+        if (currentTarget.url !== target.url || currentTarget.documentId !== target.documentId)
+            throw new Error("页面已变化，请重新打开 Monica 后再填充。");
+        const currentContext = await deps.service.readAutofillPolicyContext();
+        if (currentContext.locked || isAutofillBlocked(currentTarget.url, { blockedHosts: currentContext.blockedHosts, saveBlockedHosts: [] }))
+            throw new Error("此网站已禁止使用 Monica 自动填充，或扩展密码库已锁定。");
+        const currentField = await assertCurrentFieldAllowed(tabId, currentTarget, currentContext.blockedFieldSignatures, inlineSessionId);
+        if (inlineSessionId && (!currentField || currentField.signature !== field?.signature || currentField.role === "totp"))
+            throw new Error("自动填充菜单已失效，请重新选择输入框。");
+        if (await deps.service.status() !== "unlocked") throw new Error("请先解锁扩展密码库，再使用桌面端填充。");
+        const messageType = inlineSessionId ? "MONICA_FILL_INLINE_CREDENTIAL" : "MONICA_FILL_CREDENTIAL";
+        const response = await deps.service.dispatchAutofill(context, () => {
+            // The vault may have queued this dispatch while the user disconnected.
+            deps.desktopBridge.assertCurrent(bridgeRevision);
+            return chrome.tabs.sendMessage(tabId, {
+                type: messageType, sessionId: inlineSessionId, expectedOrigin: currentTarget.origin,
+                credential: { username: credential.username, password: credential.password }
+            }, { documentId: currentTarget.documentId });
+        }) as { ok?: boolean; error?: string; filledUsername?: boolean; filledPassword?: boolean };
+        if (!response?.ok) throw new Error(response?.error || "网页拒绝了填充请求。");
+        return { filledUsername: Boolean(response.filledUsername), filledPassword: Boolean(response.filledPassword) };
     }
     async function fillLogin(itemId: string, tabId: number, frameId?: number, documentId?: string, expectedOrigin?: string, inlineSessionId?: string) {
         if (inlineSessionId && !await readInlineAutofillEnabled())
@@ -203,7 +285,9 @@ export function createAutofillRuntime(deps: Dependencies) {
             assertInlineSessionId(request.sessionId);
             if (typeof request.itemId !== "string" || !request.itemId || request.itemId.length > 512)
                 throw new Error("登录项标识无效。");
-            return fillLogin(request.itemId, source.tabId, source.frameId, source.documentId, source.origin, request.sessionId);
+            return request.itemId.startsWith("desktop:")
+                ? fillDesktopLogin(request.itemId.slice("desktop:".length), source.tabId, source.frameId, source.documentId, source.origin, request.sessionId)
+                : fillLogin(request.itemId, source.tabId, source.frameId, source.documentId, source.origin, request.sessionId);
         },
         "AUTOFILL_INLINE_OPEN": async (request, sender) => {
             const source = assertWebPageSender(sender);
@@ -253,6 +337,34 @@ export function createAutofillRuntime(deps: Dependencies) {
         "VAULT_FILL_LOGIN": async (request, sender) => {
             assertExtensionPage(sender);
             return fillLogin(request.itemId, request.tabId, request.frameId, request.documentId, request.expectedOrigin);
+        },
+        "DESKTOP_MATCH_LOGINS": async (request, sender) => {
+            assertExtensionPage(sender);
+            if (await deps.service.status() !== "unlocked") return [];
+            const target = await resolveSensitiveFillTarget(request.tabId, request.frameId, request.documentId, request.expectedOrigin);
+            if (!target.origin.startsWith("https://")) return [];
+            const context = await deps.service.readAutofillPolicyContext();
+            if (context.locked || isAutofillBlocked(target.url, { blockedHosts: context.blockedHosts, saveBlockedHosts: [] })
+                || request.fieldSignature && context.blockedFieldSignatures.includes(request.fieldSignature)) return [];
+            const bridgeRevision = deps.desktopBridge.revision;
+            let credentials: DesktopBridgeSummary[];
+            try {
+                credentials = await deps.desktopBridge.query(target.origin);
+                deps.desktopBridge.assertCurrent(bridgeRevision);
+            } catch (error) {
+                if (error instanceof DesktopBridgeError) return [];
+                throw error;
+            }
+            const currentTarget = await resolveSensitiveFillTarget(request.tabId, request.frameId, request.documentId, request.expectedOrigin);
+            if (currentTarget.url !== target.url || currentTarget.documentId !== target.documentId
+                || await deps.service.status() !== "unlocked" || await deps.autofillBlocked(currentTarget.url)
+                || request.fieldSignature && await deps.service.isAutofillFieldSignatureBlocked(request.fieldSignature)) return [];
+            deps.desktopBridge.assertCurrent(bridgeRevision);
+            return credentials.map(credential => desktopMatchSummary(credential, currentTarget.origin));
+        },
+        "DESKTOP_FILL_LOGIN": async (request, sender) => {
+            assertExtensionPage(sender);
+            return fillDesktopLogin(request.credentialId, request.tabId, request.frameId, request.documentId, request.expectedOrigin);
         },
         "VAULT_LIST_WALLET_ITEMS": async (request, sender) => {
             assertExtensionPage(sender);

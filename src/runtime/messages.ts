@@ -42,6 +42,7 @@ export interface LoginMatchSummary {
   iconOrigin?: string;
   hasTotp: boolean;
   allowLockedAutofill?: boolean;
+  source?: "desktop";
 }
 
 export interface PasskeyMatchSummary {
@@ -372,7 +373,14 @@ export type ExtensionRequest =
   | { type: "VAULT_LOGIN_SECRET"; itemId: string; field: "username" | "password" }
   | { type: "VAULT_MATCH_PASSKEYS"; pageUrl: string }
   | { type: "VAULT_FILL_LOGIN"; itemId: string; tabId: number; frameId?: number; documentId?: string; expectedOrigin?: string }
+  | { type: "DESKTOP_BRIDGE_STATE" }
+  | { type: "DESKTOP_BRIDGE_PAIR"; port: number; token: string }
+  | { type: "DESKTOP_BRIDGE_CHECK" }
+  | { type: "DESKTOP_BRIDGE_DISCONNECT" }
+  | { type: "DESKTOP_MATCH_LOGINS"; tabId: number; frameId: number; documentId: string; expectedOrigin: string; fieldSignature?: string }
+  | { type: "DESKTOP_FILL_LOGIN"; credentialId: string; tabId: number; frameId: number; documentId: string; expectedOrigin: string }
   | { type: "VAULT_LIST_WALLET_ITEMS"; kinds: WalletFillKind[]; pageUrl: string; fieldSignature?: string }
+
   | { type: "VAULT_FILL_WALLET"; itemId: string; tabId: number; frameId?: number; documentId?: string; expectedOrigin?: string }
   | { type: "AUTOFILL_SITE_POLICY_GET" }
   | { type: "AUTOFILL_SITE_POLICY_SET"; policy: AutofillSitePolicy }

@@ -66,6 +66,50 @@ it('isolates manager snapshots from the live vault and refuses reads after lock'
   await expect(vault.itemSnapshot()).rejects.toThrow();
 });
 
+it.each(['lock', 'reunlock', 'policy'] as const)('desktop policy snapshots exclude vault contents and revoke delivery after %s', async change => {
+  const f = await fixture();
+  await f.vault.setAutofillSitePolicy({ blockedHosts: ['example.test'], saveBlockedHosts: [] });
+  const context = await f.vault.readAutofillPolicyContext();
+  expect(context).toMatchObject({ locked: false, items: [], credentialIdentities: {}, allowedIds: [], blockedHosts: ['example.test'] });
+  expect(JSON.stringify(context)).not.toContain('secret-must-stay-in-worker');
+  expect(JSON.stringify(context)).not.toContain('private-note-no-search');
+  context.blockedHosts.push('caller-change.invalid');
+  const current = await f.vault.readAutofillPolicyContext();
+  expect(current.blockedHosts).toEqual(['example.test']);
+  if (change === 'policy') await f.vault.setAutofillSitePolicy({ blockedHosts: [], saveBlockedHosts: [] });
+  else {
+    await f.vault.lock();
+    if (change === 'reunlock') await f.vault.unlock('');
+  }
+  let delivered = false;
+  await expect(f.vault.dispatchAutofill(current, async () => { delivered = true; })).rejects.toThrow();
+  expect(delivered).toBe(false);
+  await f.vault.lock();
+});
+
+it('cancels a desktop fill when the extension locks and unlocks during the desktop query', async () => {
+  const f = await fixture();
+  const documentId = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+  const sendMessage = vi.fn(async (_tab: number, message: { type: string }) => message.type === 'MONICA_GET_FIELD_CONTEXT'
+    ? { ok: false } : { ok: true, filledUsername: true, filledPassword: true });
+  vi.stubGlobal('chrome', { runtime: chrome.runtime,
+    tabs: { get: vi.fn(async () => ({ active: true })), sendMessage },
+    webNavigation: { getFrame: vi.fn(async () => ({ url: 'https://login.example.test', documentId, documentLifecycle: 'active' })) } });
+  const desktopBridge = { revision: 1, assertCurrent: vi.fn(), requireCurrentSession: vi.fn(async () => undefined),
+    read: vi.fn(async () => {
+      await f.vault.lock();
+      await f.vault.unlock('');
+      return { username: 'alice', password: 'desktop-secret' };
+    }) };
+  const runtime = createAutofillRuntime({ service: f.vault, desktopBridge } as unknown as Parameters<typeof createAutofillRuntime>[0]);
+  const sender = { id: 'synthetic', url: 'chrome-extension://synthetic/popup.html', origin: 'chrome-extension://synthetic' };
+  await expect(runtime.handlers.DESKTOP_FILL_LOGIN({ type: 'DESKTOP_FILL_LOGIN', credentialId: '7', tabId: 4, frameId: 0,
+    documentId, expectedOrigin: 'https://login.example.test' }, sender, false)).rejects.toThrow();
+  expect(desktopBridge.read).toHaveBeenCalledOnce();
+  expect(sendMessage.mock.calls.some(([, message]) => message.type === 'MONICA_FILL_CREDENTIAL')).toBe(false);
+  await f.vault.lock();
+});
+
 it('returns only the requested summary page and searches the whole vault across fields', async () => {
   const f = await fixture();
   const fullRead = vi.spyOn(f.vault, 'listItems');

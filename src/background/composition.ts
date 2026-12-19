@@ -29,6 +29,8 @@ import { createPasskeyJournal } from './passkey-journal';
 import { createPasskeyVerificationRuntime } from './passkey-verification-runtime';
 import { createAutofillPickerRuntime } from './autofill-picker-runtime';
 import { createAutofillRuntime } from './autofill-runtime';
+import { DesktopBridgeClient } from './desktop-bridge-client';
+import { createDesktopBridgeSettingsRuntime } from './desktop-bridge-settings-runtime';
 import { createKeePassRuntime } from './keepass-runtime';
 import { createBitwardenRuntime } from './bitwarden-runtime';
 import { createIdentityFlowRuntime } from './identity-flow-runtime';
@@ -88,11 +90,14 @@ export function startBackground() {
         service: service,
         get windowsHelloNativeClient() { return mdbxRuntime.windowsHelloNativeClient; },
     });
+    const desktopBridgeClient = new DesktopBridgeClient();
+    const desktopBridgeSettingsRuntime = createDesktopBridgeSettingsRuntime({ desktopBridge: desktopBridgeClient });
     const autofillPickerRuntime = createAutofillPickerRuntime({
         service: service,
         get afterRuntimeRequest() { return commandEffects.afterRuntimeRequest; },
     });
     const autofillRuntime = createAutofillRuntime({
+        desktopBridge: desktopBridgeClient,
         get afterRuntimeRequest() { return commandEffects.afterRuntimeRequest; },
         autofillBlocked: autofillPolicyRuntime.autofillBlocked,
         get dismissInlineMenus() { return commandEffects.dismissInlineMenus; },
@@ -335,6 +340,7 @@ export function startBackground() {
         ...passkeyVerificationRuntime.handlers,
         ...autofillRuntime.handlers,
         ...autofillPickerRuntime.handlers,
+        ...desktopBridgeSettingsRuntime.handlers,
         ...bitwardenRuntime.handlers,
         ...transferRuntime.handlers,
         ...projectRuntime.handlers,
