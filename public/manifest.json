@@ -44,6 +44,10 @@
         "http://*/*",
         "https://*/*"
       ],
+      "exclude_matches": [
+        "*://challenges.cloudflare.com/*",
+        "*://*/cdn-cgi/challenge-platform/*"
+      ],
       "js": [
         "main-world.js"
       ],
@@ -55,6 +59,10 @@
       "matches": [
         "http://*/*",
         "https://*/*"
+      ],
+      "exclude_matches": [
+        "*://challenges.cloudflare.com/*",
+        "*://*/cdn-cgi/challenge-platform/*"
       ],
       "js": [
         "content.js"

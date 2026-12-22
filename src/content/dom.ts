@@ -1,4 +1,5 @@
 import { segmentedFields } from './segmented-fields';
+import { isVerificationWidget, verificationFocused } from './verification-widget';
 import type { WalletFillKind } from "../runtime/messages";
 import { queryComposedAll } from "./composed-dom";
 import { inputHints, loginFieldRole, loginFieldScope, normalizeHint, type AutofillFormControl } from "./login-field-role";
@@ -41,6 +42,7 @@ export interface LoginFields {
 export const FIELD_LENGTH_ERROR = "网站字段的长度限制与此凭据不符，未填写。";
 
 export function findLoginFields(rootDocument: Document = document): LoginFields {
+  if (verificationFocused(rootDocument)) return { scope: rootDocument };
   const active = deepActiveInput(rootDocument);
   const activeRole = active ? loginFieldRole(active, rootDocument) : "other";
   const focusedRoot = active && activeRole !== "other" ? loginFieldScope(active, rootDocument) : undefined;
@@ -92,8 +94,10 @@ export function fillCredential(credential: FillCredentialInput, rootDocument: Do
     } else targets.push({ input, value, kind });
   }
   const reserved = new Set(targets.map(target => target.input));
-  targets.push(...customFieldTargets(websiteCustomFields(credential.customFields || []), fields, fields.scope)
-    .filter(target => !reserved.has(target.input)).map(target => ({ ...target, kind: 'custom' as const })));
+  if (credential.customFields?.length && !verificationFocused(rootDocument)) {
+    targets.push(...customFieldTargets(websiteCustomFields(credential.customFields), fields, fields.scope)
+      .filter(target => !reserved.has(target.input)).map(target => ({ ...target, kind: 'custom' as const })));
+  }
   if (targets.some(({input,value}) => 'maxLength' in input && input.maxLength >= 0 && value.length > input.maxLength)) return { ok:false,error:FIELD_LENGTH_ERROR };
   if (!targets.length) return { ok: false, error: "当前页面没有与此登录项对应的可填写字段。" };
   const planned = targets.map(target => {
@@ -137,7 +141,7 @@ export function currentInputGuard(input: AutofillFormControl, root: Document): (
   const original = attributes();
   const action = () => input.form ? `${input.form.action}\n${input.form.method}` : '';
   const originalAction = action();
-  return () => input.isConnected && visibleInput(input) && input.form === originalForm && loginFieldScope(input, root) === scope
+  return () => input.isConnected && !verificationFocused(root) && visibleInput(input) && input.form === originalForm && loginFieldScope(input, root) === scope
     && attributes() === original && action() === originalAction
     && (!isSelect(input) || originalOptions.every((option, index) => input.options[index] === option));
 }
@@ -197,6 +201,7 @@ function firstVisibleRole(role: "username" | "current-password" | "totp", root: 
 }
 
 function visibleInput(input: AutofillFormControl): boolean {
+  if (isVerificationWidget(input)) return false;
   const style = input.ownerDocument.defaultView?.getComputedStyle(input);
   const rect = input.getBoundingClientRect();
   return !input.closest('[hidden],[inert],[aria-hidden="true"]')

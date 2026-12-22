@@ -28,6 +28,8 @@ This safe harbor cannot authorize testing against third-party WebDAV/Bitwarden s
 
 ## Security boundaries
 
+Both content scripts exclude Cloudflare challenge documents at registration. On a mixed login page, widget identifiers and frame URLs keep verification controls out of credential capture, picker snapshots and fill targets. Verification focus suspends filling. Widget metadata can only restrict these operations and grants no access to vault data.
+
 Manager snapshots require an unlocked vault and a trusted manager page. Each read copies only the items and locked-autofill IDs. The popup uses separate summaries. Optional query failures can leave valid matches visible, but locking or losing the runtime invalidates pending results. A failed refresh after a confirmed write may retry the read only.
 
 The manager reuses a saved row only when the full snapshot record matches it. An equal timestamp alone cannot suppress a background change. Batch actions validate every selected anchor and expand each explicit password group within its provider and database scope, including archived members but excluding deleted ones.

@@ -1,5 +1,6 @@
 import { labelledSegmentKind } from './segmented-fields';
 import { elementByIdInRoot } from "./composed-dom";
+import { isVerificationWidget } from './verification-widget';
 
 export type LoginFieldRole = "username" | "current-password" | "new-password" | "totp" | "other";
 export type AutofillFormControl = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
@@ -11,6 +12,7 @@ const NEW_PASSWORD_SCOPE = /(signup|sign-up|register|registration|createaccount|
 
 export function loginFieldRole(input: HTMLInputElement, fallbackRoot: ParentNode = input.ownerDocument, mode: 'fill' | 'policy-v1' = 'fill'): LoginFieldRole {
   if (!['text', 'search', 'email', 'tel', 'url', 'number', 'password'].includes(input.type)) return 'other';
+  if (mode === 'fill' && isVerificationWidget(input)) return 'other';
   const autocomplete = autocompleteTokens(input);
   const hints = inputHints(input);
   if (mode === 'fill' && hints.some(hint => /captcha|图形验证码|图片验证码|人机验证/.test(hint))) return 'other';
@@ -28,14 +30,14 @@ export function loginFieldRole(input: HTMLInputElement, fallbackRoot: ParentNode
   if (autocomplete.includes('new-password')) return 'new-password';
   if (autocomplete.includes('current-password') && (input.type === 'password' || mode === 'policy-v1')) return 'current-password';
   if (input.type === "password") {
-    if (hints.some((hint) => NEW_PASSWORD_HINT.test(hint)) || likelyNewPasswordScope(loginFieldScope(input, fallbackRoot))) return "new-password";
+    if (hints.some((hint) => NEW_PASSWORD_HINT.test(hint)) || likelyNewPasswordScope(loginFieldScope(input, fallbackRoot), mode)) return "new-password";
     return "current-password";
   }
   if (autocomplete.some((token) => token === "username" || token === "email" || token === "tel")) return "username";
   if (input.type === "email" || input.type === "tel") return "username";
   if ((input.type === "text" || input.type === "search") && hints.some((hint) => /(user|login|email|phone|mobile|account|用户名|邮箱|手机|账号)/.test(hint))) return "username";
   if (hints.some((hint) => /(username|loginname|email|emailaddress|phone|phonenumber|mobile|accountname|用户名|邮箱|手机号|账号)/.test(hint))) return "username";
-  if (input.type === "text" && isOnlyTextCandidateBeforePassword(input, fallbackRoot)) return "username";
+  if (input.type === "text" && isOnlyTextCandidateBeforePassword(input, fallbackRoot, mode)) return "username";
   return "other";
 }
 
@@ -67,9 +69,9 @@ function autocompleteTokens(input: HTMLInputElement): string[] {
   return input.autocomplete.toLocaleLowerCase().split(/\s+/).filter(Boolean);
 }
 
-function likelyNewPasswordScope(root: ParentNode): boolean {
+function likelyNewPasswordScope(root: ParentNode, mode: 'fill' | 'policy-v1'): boolean {
   const passwords = Array.from(root.querySelectorAll<HTMLInputElement>('input[type="password"]'))
-    .filter((input) => !looksLikeOtpInput(input, autocompleteTokens(input), inputHints(input)));
+    .filter((input) => (mode === 'policy-v1' || !isVerificationWidget(input)) && !looksLikeOtpInput(input, autocompleteTokens(input), inputHints(input)));
   const hasCurrent = passwords.some((input) => autocompleteTokens(input).includes("current-password"));
   if (passwords.length >= 2 && !hasCurrent) return true;
   return registrationContext(root);
@@ -85,10 +87,11 @@ function registrationContext(root: ParentNode): boolean {
   return NEW_PASSWORD_SCOPE.test(semantics);
 }
 
-function isOnlyTextCandidateBeforePassword(input: HTMLInputElement, fallbackRoot: ParentNode): boolean {
+function isOnlyTextCandidateBeforePassword(input: HTMLInputElement, fallbackRoot: ParentNode, mode: 'fill' | 'policy-v1'): boolean {
   const scope = loginFieldScope(input, fallbackRoot);
   const inputs = Array.from(scope.querySelectorAll<HTMLInputElement>("input"));
   const passwordIndex = inputs.findIndex((candidate) => candidate.type === "password"
+    && (mode === 'policy-v1' || !isVerificationWidget(candidate))
     && !autocompleteTokens(candidate).includes("new-password")
     && !looksLikeOtpInput(candidate, autocompleteTokens(candidate), inputHints(candidate)));
   const inputIndex = inputs.indexOf(input);
@@ -97,6 +100,7 @@ function isOnlyTextCandidateBeforePassword(input: HTMLInputElement, fallbackRoot
     !candidate.disabled
     && !candidate.readOnly
     && (candidate.type === "text" || candidate.type === "search" || candidate.type === "email" || candidate.type === "tel")
+    && (mode === 'policy-v1' || !isVerificationWidget(candidate))
     && !inputHints(candidate).some((hint) => OTP_HINT.test(hint) || AMBIGUOUS_CODE_HINT.test(hint))
   );
   return candidates.length === 1 && candidates[0] === input;

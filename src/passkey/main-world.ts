@@ -2,6 +2,7 @@ import { serializeAssertionExtensions } from './assertion-extensions';
 import { serializeRegistrationPrf } from './registration-prf';
 import { publicKeyCredential } from "./credential-response";
 import { OPEN_SHADOW_ROOT_EVENT } from "../content/shadow-bridge";
+import { isVerificationWidget } from '../content/verification-widget';
 import { requestedPasskeyExtensionNames, shouldInterceptPasskeyCreate, shouldInterceptPasskeyGet } from "./interception-policy";
 
 const PAGE_SOURCE = "monica-passkey-page";
@@ -12,7 +13,7 @@ const currentAttachShadow = attachShadowDescriptor?.value as (this: Element, ini
 if (currentAttachShadow && !(currentAttachShadow as typeof currentAttachShadow & { __monicaShadowBridge?: boolean }).__monicaShadowBridge) {
   const bridgedAttachShadow = function (this: Element, init: ShadowRootInit): ShadowRoot {
     const root = currentAttachShadow.call(this, init);
-    if (init.mode === "open") this.dispatchEvent(new CustomEvent(OPEN_SHADOW_ROOT_EVENT, { bubbles: true, composed: true }));
+    if (init.mode === "open" && !isVerificationWidget(this)) this.dispatchEvent(new CustomEvent(OPEN_SHADOW_ROOT_EVENT, { bubbles: true, composed: true }));
     return root;
   };
   Object.defineProperty(bridgedAttachShadow, "__monicaShadowBridge", { value: true });

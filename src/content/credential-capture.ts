@@ -21,8 +21,8 @@ const USERNAME_SELECTORS = [
 
 export function captureCredentialInput(root: ParentNode, rootDocument: Document = document, pageLocation: Location = location, fallbackUsername = ""): CredentialCaptureInput | null {
   const passwordInputs = Array.from(root.querySelectorAll<HTMLInputElement>('input[type="password"]'))
-    .filter((input) => !input.disabled && !input.readOnly && input.value.length > 0
-      && ['current-password', 'new-password'].includes(loginFieldRole(input, root)));
+    .filter((input) => !input.disabled && !input.readOnly
+      && ['current-password', 'new-password'].includes(loginFieldRole(input, root)) && input.value.length > 0);
   if (!passwordInputs.length) return null;
 
   const newPasswordInputs = passwordInputs.filter((input) => loginFieldRole(input, root) === "new-password");
@@ -68,7 +68,7 @@ function choosePassword(inputs: HTMLInputElement[]): string {
 function findUsername(root: ParentNode, passwordInputs: HTMLInputElement[]): HTMLInputElement | undefined {
   for (const selector of USERNAME_SELECTORS) {
     const candidate = Array.from(root.querySelectorAll<HTMLInputElement>(selector)).find((input) =>
-      !passwordInputs.includes(input) && !input.disabled && !input.readOnly && input.value.trim().length > 0 && loginFieldRole(input, root) === "username"
+      !passwordInputs.includes(input) && !input.disabled && !input.readOnly && loginFieldRole(input, root) === "username" && input.value.trim().length > 0
     );
     if (candidate) return candidate;
   }

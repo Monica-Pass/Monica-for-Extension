@@ -27,7 +27,8 @@ Popup 与后台会使用 `chrome.tabs.query/get/sendMessage` 访问当前 HTTP/H
 
 ## Manifest V3 脚本
 
-- 隔离世界 `content.js` 在所有 HTTP/HTTPS frame 中扫描字段、执行明确填充以及显示保存/Passkey 确认 UI。
+- 隔离世界 `content.js` 在适用的 HTTP/HTTPS frame 中扫描字段、执行明确填充以及显示保存/Passkey 确认 UI。
+- 两套脚本都通过 `exclude_matches` 排除 `challenges.cloudflare.com` 及各站点 `/cdn-cgi/challenge-platform/` 下的验证文档。普通登录页上的验证控件按标识单独排除，焦点位于验证控件时暂停填充。
 - MAIN world `main-world.js` 在 document-start 安装 WebAuthn/开放 ShadowRoot 桥接。它不包含密码库、Provider 凭据或 Passkey 私钥。
 - Web-accessible resources 仅包含品牌图 `icons/logo-256.png` 和明确列出的日、韩、德、西、俄、越六个离线语言 JSON，使用动态 URL。语言文件只含应用文案，供网页内提示按需加载，不包含可执行代码、密码库或用户数据。
 - 所有运行时代码随扩展打包；Content Security Policy 禁止远程脚本和任意对象加载。

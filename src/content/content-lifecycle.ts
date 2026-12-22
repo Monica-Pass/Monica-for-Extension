@@ -1,6 +1,7 @@
 import type { CredentialCaptureInput } from "../runtime/messages";
 import { captureCredentialInput, captureRootForEvent, captureUsernameInput } from "./credential-capture";
 import { directShadowRoots } from "./composed-dom";
+import { isVerificationWidget, verificationFocused } from './verification-widget';
 import { OPEN_SHADOW_ROOT_EVENT } from "./shadow-bridge";
 
 export { OPEN_SHADOW_ROOT_EVENT } from "./shadow-bridge";
@@ -56,6 +57,7 @@ export function installCredentialCapture(options: CaptureOptions): () => void {
   };
 
   const capture = (root: ParentNode): void => {
+    if (verificationFocused(rootDocument)) return;
     rememberUsername(root);
     const candidate = captureCredentialInput(root, rootDocument, pageLocation, recentUsername());
     if (candidate) {
@@ -82,7 +84,9 @@ export function installCredentialCapture(options: CaptureOptions): () => void {
       return;
     }
     handledEvents.add(event);
-    const root = captureRootForEvent(deepestEventElement(event, view), rootDocument);
+    const target = deepestEventElement(event, view);
+    if (isVerificationWidget(target) || isVerificationWidget((event as SubmitEvent).submitter)) return;
+    const root = captureRootForEvent(target, rootDocument);
     clearClickFallback(root);
     capture(root);
   };
@@ -93,6 +97,7 @@ export function installCredentialCapture(options: CaptureOptions): () => void {
       handledEvents.add(event);
       return;
     }
+    if (verificationFocused(rootDocument) || isVerificationWidget(deepestEventElement(event, view))) return;
     const target = submissionControl(event, view);
     if (!target || !isCredentialSubmissionControl(target)) return;
     handledEvents.add(event);
@@ -102,14 +107,14 @@ export function installCredentialCapture(options: CaptureOptions): () => void {
     const timer = view.setTimeout(() => {
       activeTimers.delete(timer);
       clickTimers.delete(root);
-      if (!stopped) capture(root);
+      if (!stopped && !isVerificationWidget(target)) capture(root);
     }, 0);
     clickTimers.set(root, timer);
     activeTimers.add(timer);
   };
 
   const registerRoot = (root: Document | ShadowRoot): void => {
-    if (stopped || roots.has(root) || (root instanceof view.ShadowRoot && !root.host.isConnected)) return;
+    if (stopped || roots.has(root) || (root instanceof view.ShadowRoot && (!root.host.isConnected || isVerificationWidget(root.host)))) return;
     roots.add(root);
     root.addEventListener("submit", onSubmit, true);
     root.addEventListener("click", onClick, true);

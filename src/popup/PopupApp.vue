@@ -27,6 +27,7 @@ import { ExtensionRuntimeError, vaultClient } from "../runtime/client";
 import type { LoginMatchSummary, PasskeyMatchSummary, WalletFillKind, WalletMatchSummary } from "../runtime/messages";
 import type { VaultLifecycleStatus } from "../security/secure-vault-service";
 import type { AutofillFieldContext } from "../content/field-signature";
+import { isVerificationDocument } from "../content/verification-widget";
 
 interface PageScan {
   ok: boolean;
@@ -180,9 +181,9 @@ function onSessionChanged(changes: Record<string, chrome.storage.StorageChange>,
 }
 
 async function scanTab(tab: number, url = ""): Promise<PageScan[]> {
-  if (!/^https?:\/\//i.test(url)) return [];
+  if (!/^https?:\/\//i.test(url) || isVerificationDocument(url)) return [];
   const frames = await chrome.webNavigation.getAllFrames({ tabId: tab });
-  const targets = (frames || []).filter(frame => /^https?:\/\//i.test(frame.url));
+  const targets = (frames || []).filter(frame => /^https?:\/\//i.test(frame.url) && !isVerificationDocument(frame.url));
   // One unresponsive document must not block the popup. Only publish a
   // snapshot, never change the chosen frame after the user starts interacting.
   const scans = new Map<number, PageScan>();

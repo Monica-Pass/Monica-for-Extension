@@ -1,4 +1,5 @@
 import { fillWalletCombobox, focusedWalletCombobox } from './wallet-combobox';
+import { isVerificationWidget, verificationFocused } from './verification-widget';
 import type { WalletFieldName, WalletFillKind, WalletFillPayload, WalletFillResult } from "../runtime/messages";
 import { elementByIdInRoot, queryComposedAll } from "./composed-dom";
 import { walletBirthPart, walletPhoneSegment, walletSelectOption } from './wallet-values';
@@ -170,6 +171,7 @@ export function fillWallet(payload: WalletFillPayload, rootDocument: Document = 
 }
 
 function findWalletFields(rootDocument: Document): WalletField[] {
+  if (verificationFocused(rootDocument)) return [];
   const controls = queryComposedAll<WalletControl>(rootDocument, "input,select,textarea");
   const fields: WalletField[] = controls.flatMap((element) => {
     if (!visibleControl(element)) return [];
@@ -199,6 +201,7 @@ export function walletFieldName(element: WalletControl, mode: 'fill' | 'policy-v
 }
 
 function describeWalletField(element: WalletControl, mode: 'fill' | 'policy-v1' = 'fill'): Omit<WalletField, 'element' | 'kinds'> | undefined {
+  if (mode === 'fill' && isVerificationWidget(element)) return;
   const tokens = (element.getAttribute('autocomplete') || '').toLowerCase().trim().split(/\s+/).filter(Boolean);
   let section = '', addressKind = '', contact = '', token: string | undefined, name: WalletFieldName | undefined;
   if (tokens.length && !['on', 'off'].includes(tokens[0])) {
@@ -264,6 +267,7 @@ function normalizeHint(value: string): string {
 }
 
 function visibleControl(element: WalletControl): boolean {
+  if (isVerificationWidget(element)) return false;
   if (element instanceof element.ownerDocument.defaultView!.HTMLSelectElement && element.multiple) return false;
   if (element.matches(':disabled') || element.closest('[inert],[aria-hidden="true"]') || element.disabled || element instanceof element.ownerDocument.defaultView!.HTMLInputElement && (element.readOnly || /^(hidden|password|file|submit|button|checkbox|radio)$/i.test(element.type))) return false;
   if (element instanceof element.ownerDocument.defaultView!.HTMLTextAreaElement && element.readOnly) return false;
@@ -275,7 +279,7 @@ function visibleControl(element: WalletControl): boolean {
 
 function setControlValue(element: WalletControl, requestedValue: string, name: WalletFieldName): boolean {
   const view = element.ownerDocument.defaultView;
-  if (!view) return false;
+  if (!view || verificationFocused(element.ownerDocument)) return false;
   let value = requestedValue;
   let prototype: object;
   if (element instanceof view.HTMLSelectElement) {
@@ -294,6 +298,7 @@ function setControlValue(element: WalletControl, requestedValue: string, name: W
   if (!descriptor?.set) return false;
   try { descriptor.set.call(element, value); } catch { return false; }
   element.dispatchEvent(new view.InputEvent("input", { bubbles: true, inputType: "insertText", data: value }));
+  if (isVerificationWidget(element) || verificationFocused(element.ownerDocument)) return false;
   element.dispatchEvent(new view.Event("change", { bubbles: true }));
   if (!element.isConnected || !visibleControl(element)) return false;
   if (name === 'cardNumber') return element.value.replace(/[ -]/g,'') === value.replace(/[ -]/g,'');

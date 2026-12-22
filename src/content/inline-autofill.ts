@@ -10,6 +10,7 @@ import { inlineMenuPosition } from "./inline-position";
 import { INLINE_AUTOFILL_STYLES } from "./inline-styles";
 import { captureManualFillTarget } from "./manual-fill-target";
 import { createMonicaLogo } from "./brand-logo";
+import { isVerificationWidget } from './verification-widget';
 
 export const INLINE_AUTOFILL_HOST_ID = "monica-inline-autofill-host";
 
@@ -58,6 +59,7 @@ export function installInlineAutofill(handlers: Handlers, rootDocument: Document
   }
 
   function visible(input: HTMLInputElement) {
+    if (isVerificationWidget(input)) return false;
     const rect = input.getBoundingClientRect();
     return input.isConnected && !input.disabled && !input.readOnly && input.type !== "hidden"
       && !input.closest("[inert]") && rect.width > 0 && rect.height > 0

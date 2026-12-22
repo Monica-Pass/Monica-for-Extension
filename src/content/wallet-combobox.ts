@@ -1,5 +1,6 @@
 import type { WalletFieldName, WalletFillPayload } from '../runtime/messages';
 import { elementByIdInRoot } from './composed-dom';
+import { isVerificationWidget, verificationFocused } from './verification-widget';
 import { walletBirthPart, walletOptionMatches } from './wallet-values';
 
 const fields: Record<string, WalletFieldName> = {
@@ -9,6 +10,7 @@ const fields: Record<string, WalletFieldName> = {
 const names: Record<string, string> = { country: 'country', '国家': 'country', '国家或地区': 'country', state: 'address-level1', province: 'address-level1', '省': 'address-level1' };
 
 function visible(el: HTMLElement) {
+  if (isVerificationWidget(el)) return false;
   const rect = el.getBoundingClientRect(), style = el.ownerDocument.defaultView!.getComputedStyle(el);
   return el.isConnected && !el.closest('[inert],[hidden],[aria-hidden="true"],[aria-disabled="true"],:disabled')
     && style.visibility === 'visible' && style.display !== 'none' && rect.width > 0 && rect.height > 0;
@@ -25,7 +27,7 @@ export function walletCombobox(el: Element | null) {
   const id = button.getAttribute('aria-controls')?.trim();
   if (!name || !token || !id || /\s/.test(id)) return;
   const list = elementByIdInRoot(button,id) as HTMLElement | null;
-  if (!list?.matches('[role="listbox"]') || list.closest('form') !== button.closest('form')
+  if (!list?.matches('[role="listbox"]') || isVerificationWidget(list) || list.closest('form') !== button.closest('form')
       || list.getRootNode() !== button.getRootNode() || list.getAttribute('aria-multiselectable') === 'true') return;
   return { button, list, name, token };
 }
@@ -47,7 +49,7 @@ export function fillWalletCombobox(combo: NonNullable<ReturnType<typeof walletCo
   if (!current()) return false;
   if (matches(button.textContent || '')) return true;
   if (button.getAttribute('aria-expanded') !== 'true') button.click();
-  if (!current() || button.getAttribute('aria-expanded') !== 'true' || !visible(list)) return false;
+  if (!current() || verificationFocused(button.ownerDocument) || button.getAttribute('aria-expanded') !== 'true' || !visible(list)) return false;
   const options = [...list.querySelectorAll<HTMLElement>('[role="option"]')].filter(option =>
     option.closest('[role="listbox"]') === list && option.matches('li,div,span,button[type="button"]')
     && !option.closest('a,button:not([type="button"])') && !option.querySelector('button,a,input,select,textarea')
