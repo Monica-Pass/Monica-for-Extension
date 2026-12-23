@@ -4,6 +4,8 @@
 
 ## 中文
 
+- 修复自托管 Vaultwarden 1.38.0 上 V2 加密账号登录时提示客户端版本过低的问题。扩展现在发送服务器要求的浏览器协议版本 `2026.10.1`。[#36](https://github.com/Monica-Pass/Monica-for-Extension/issues/36)
+
 - 改善 Cloudflare Turnstile 登录页兼容性。扩展跳过验证框，在验证控件获得焦点时暂停填充，返回账号或密码框后可继续选择登录项。
 
 - [PR #35](https://github.com/Monica-Pass/Monica-for-Extension/pull/35)：Windows Chrome/Edge 可配对支持桥接协议 v2 的 Monica 桌面端。双方解锁后，弹窗和表单旁菜单只读取候选摘要，点击后才读取所选账号的密码并填入，表单由用户提交。配对令牌仅在浏览器会话内保留。桌面端锁定或重启后需重新配对。Firefox 暂不支持。
@@ -140,6 +142,8 @@
 - 减少无变化时的重复写盘：解锁时若锁定自动填充缓存的内容与密码库摘要都未变，跳过重写；缓存损坏或内容变化仍自动重建，摘要绑定与最小化字段投影不变。自动同步重复失败不再改写密码源记录、不追加完全相同的诊断；队列中有待写修改时的重试计数、恢复回执与成功诊断同事务提交的语义保持不变。重新加载扩展并解锁后，无改动的本地库不再产生额外写入，重复同步失败不再刷穿诊断环形缓冲。
 
 ## English
+
+- Fixed sign-in for V2 accounts on self-hosted Vaultwarden 1.38.0. Monica now sends browser protocol version `2026.10.1` to meet the server's minimum version requirement. [#36](https://github.com/Monica-Pass/Monica-for-Extension/issues/36)
 
 - Improved compatibility with Cloudflare Turnstile. Monica skips challenge frames and pauses autofill while a verification control has focus. Select the username or password field to resume filling.
 

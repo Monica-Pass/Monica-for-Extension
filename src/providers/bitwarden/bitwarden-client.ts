@@ -114,7 +114,8 @@ export interface BitwardenSsoLoginInput extends Omit<BitwardenLoginInput, "twoFa
   organizationIdentifier: string;
 }
 
-const CLIENT_VERSION = "2026.7.0";
+// Vaultwarden 1.38 requires this minimum browser protocol version for V2 accounts.
+const CLIENT_VERSION = "2026.10.1";
 const DEVICE_TYPE = "2";
 const MAX_ATTACHMENT_CIPHERTEXT_BYTES = 100 * 1024 * 1024 + 64;
 const MAX_ATTACHMENT_METADATA_TEXT = 1024 * 1024;

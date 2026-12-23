@@ -3,7 +3,11 @@ import { launchTestContext } from "./fixtures/edge";
 import { expect, test, type BrowserContext, type Route } from "@playwright/test";
 import path from "node:path";
 import fs from "node:fs/promises";
+import { createLoginItem } from "../../src/core/model";
+import { encodeBitwardenCipher } from "../../src/providers/bitwarden/bitwarden-cipher-codec";
 import { BitwardenClient } from "../../src/providers/bitwarden/bitwarden-client";
+import { b64, decodeKey, keyHex } from "../../src/providers/bitwarden/bitwarden-cose";
+import account from "../../src/providers/bitwarden/fixtures/account-v2.json" with { type: "json" };
 import { deriveBitwardenMasterKey, deriveBitwardenMasterKeyWithSalt, deriveBitwardenMasterPasswordHash, stretchBitwardenMasterKey, type BitwardenSymmetricKey } from "../../src/providers/bitwarden/bitwarden-crypto";
 
 const VAULT_URL = "https://bitwarden-auth.example.test";
@@ -292,6 +296,88 @@ test("Bitwarden retains email two-factor verification when the device challenge 
     expect(new Set(tokenRequests.map(form => form.get("deviceIdentifier"))).size).toBe(1);
   } finally {
     await context?.close();
+  }
+});
+
+test("Vaultwarden V2 accepts the browser version and syncs a sealed login", async ({}, testInfo) => {
+  const key = decodeKey(b64(account.decrypted_user_key));
+  const userKeyId = await keyHex(key);
+  const kdfSettings = { kdfType: 0, iterations: 100_000, memory: null, parallelism: null };
+  const master = await deriveBitwardenMasterKey(MASTER_PASSWORD, EMAIL, { type: 0, iterations: kdfSettings.iterations });
+  const stretched = await stretchBitwardenMasterKey(master);
+  const wrapped = await new BitwardenClient().protectVaultKey(key, stretched, crypto.getRandomValues(new Uint8Array(16)));
+  const accountKeys = {
+    signatureKeyPair: { wrappedSigningKey: account.signing_key },
+    securityState: { securityVersion: 2, securityState: account.security_state },
+    publicKeyEncryptionKeyPair: { signedPublicKey: account.signed_public_key, wrappedPrivateKey: account.private_key }
+  };
+  const entry = { title: "V2 login", username: "synthetic-user", password: "synthetic-password", uris: ["https://login.example.test"] };
+  const cipher = await encodeBitwardenCipher(createLoginItem(entry), key);
+  const context = await launchTestContext(testInfo.outputPath("vaultwarden-v2-profile"), {
+    channel: "chromium", headless: true,
+    args: ["--disable-extensions-except=" + extensionPath, "--load-extension=" + extensionPath]
+  });
+  try {
+    let browserVersion = "";
+    await context.route(VAULT_URL + "/**", async route => {
+      const request = route.request();
+      const pathname = new URL(request.url()).pathname;
+      const headers = request.headers();
+      if (pathname === "/identity/accounts/prelogin/password") {
+        return jsonRoute(route, { kdf: 0, kdfIterations: kdfSettings.iterations, kdfSettings, salt: null });
+      }
+      if (pathname === "/identity/connect/token") {
+        const form = new URLSearchParams(request.postData() || "");
+        expect(form.get("client_id")).toBe("browser");
+        expect(form.get("deviceType")).toBe("2");
+        expect(headers["device-type"]).toBe("2");
+        expect(headers["bitwarden-client-name"]).toBe("browser");
+        browserVersion = headers["bitwarden-client-version"];
+        if (!browserVersion) return jsonRoute(route, { error: "version_header_missing" }, 400);
+        expect(browserVersion).toMatch(/^\d+\.\d+\.\d+$/);
+        if (browserVersion.localeCompare("2026.10.1", "en", { numeric: true }) < 0) {
+          return jsonRoute(route, { error: "invalid_client_version" }, 400);
+        }
+        return jsonRoute(route, {
+          access_token: "synthetic-access", refresh_token: "synthetic-refresh", expires_in: 3600,
+          Kdf: 0, KdfIterations: kdfSettings.iterations, Key: wrapped, PrivateKey: account.private_key, AccountKeys: accountKeys,
+          UserDecryptionOptions: {
+            hasMasterPassword: true, userKeyId,
+            masterPasswordUnlock: {
+              kdf: kdfSettings, salt: EMAIL, containedKeyId: userKeyId,
+              masterKeyEncryptedUserKey: wrapped, masterKeyWrappedUserKey: wrapped
+            }
+          }
+        });
+      }
+      if (pathname === "/api/sync") {
+        expect(headers["bitwarden-client-version"]).toBe(browserVersion);
+        return jsonRoute(route, {
+          profile: { id: "synthetic-user", email: EMAIL, accountKeys, privateKey: account.private_key },
+          ciphers: [{ ...cipher, id: "sealed-login", revisionDate: "2026-12-01T00:00:00.000Z" }],
+          folders: [], collections: [], policies: []
+        });
+      }
+      return route.abort("failed");
+    });
+    const worker = context.serviceWorkers()[0] || await context.waitForEvent("serviceworker");
+    const page = await context.newPage();
+    await page.goto("chrome-extension://" + new URL(worker.url()).host + "/index.html");
+    await page.evaluate(() => chrome.storage.local.set({ "monica.sync.preferences.v1": { enabled: false } }));
+    const send = (message: Record<string, unknown>) => page.evaluate(msg => chrome.runtime.sendMessage(msg), message);
+    expect(await send({ type: "VAULT_SETUP", masterPassword: "local vault test password" })).toMatchObject({ ok: true });
+    const login = await send({
+      type: "BITWARDEN_LOGIN", name: "Vaultwarden V2", vaultUrl: VAULT_URL, email: EMAIL,
+      masterPassword: MASTER_PASSWORD, isDefaultSaveTarget: false
+    });
+    expect(login, "Browser " + browserVersion + ": " + (login.error ?? "")).toMatchObject({ ok: true, data: { status: "authenticated" } });
+    const sync = await send({ type: "PROVIDER_SYNC", providerId: login.data.providerId });
+    expect(sync, sync.error).toMatchObject({ ok: true, data: { conflicts: 0 } });
+    const items = await send({ type: "VAULT_LIST_ITEMS" });
+    expect(items).toMatchObject({ ok: true, data: [{ title: entry.title }] });
+    expect(await send({ type: "VAULT_GET_ITEM", itemId: items.data[0].id })).toMatchObject({ ok: true, data: entry });
+  } finally {
+    await context.close();
   }
 });
 
