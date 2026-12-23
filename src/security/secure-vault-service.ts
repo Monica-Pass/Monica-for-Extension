@@ -105,6 +105,7 @@ export interface AutofillContext {
   locked: boolean;
   items: VaultItem[];
   credentialIdentities: Record<string, AutofillCredentialIdentity>;
+  totpLoginIds?: string[];
   allowedIds: string[];
   blockedHosts: string[];
   blockedFieldSignatures: string[];
@@ -1308,17 +1309,23 @@ export class SecureVaultService {
       const index = includeItems && selectedItemId === undefined ? (this.loginIndex ??= createLoginIndex(state.items)) : undefined;
       const items = index && pageUrl !== undefined ? index.site(pageUrl) : selectItems(state.items);
       const identities = index?.identities ?? {};
+      const totpLoginIds = includeItems
+        ? (index
+          ? items.filter((item): item is LoginItem => isLoginItem(item) && index.hasTotp(item.id)).map((item) => item.id)
+          : items.filter((item): item is LoginItem => isLoginItem(item) && Boolean(item.totpSecret || findBoundTotpItem(item, state.items))).map((item) => item.id))
+        : [];
       return {
         locked: false, envelopeVersion, sessionId: session.id, selectedItemId, items: includeItems ? structuredClone(items) : items,
         credentialIdentities: includeItems ? structuredClone(pageUrl === undefined ? identities : Object.fromEntries(
           items.filter(item => Object.prototype.hasOwnProperty.call(identities, item.id)).map(item => [item.id, identities[item.id]]))) : {},
+        totpLoginIds,
         allowedIds: includeItems ? [...(state.settings.lockedAutofillItemIds || [])] : [], blockedHosts: [...state.settings.autofillBlockedHosts],
         blockedFieldSignatures: state.settings.autofillBlockedFieldSignatures.map((record) => record.signature)
       };
     }
     this.clearDecryptedState();
     const cached = await this.lockedAutofill.read(envelope);
-    return { locked: true, envelopeVersion, items: selectItems(cached?.logins || []), credentialIdentities: selectedItemId === undefined ? cached?.credentialIdentities || {} : {}, allowedIds: cached?.logins.map((item) => item.id) || [], blockedHosts: cached?.blockedHosts || [], blockedFieldSignatures: cached?.blockedFieldSignatures || [] };
+    return { locked: true, envelopeVersion, items: selectItems(cached?.logins || []), credentialIdentities: selectedItemId === undefined ? cached?.credentialIdentities || {} : {}, totpLoginIds: [], allowedIds: cached?.logins.map((item) => item.id) || [], blockedHosts: cached?.blockedHosts || [], blockedFieldSignatures: cached?.blockedFieldSignatures || [] };
   }
 
   /** Project only suggestion summaries in one read. The callback uses local matching and

@@ -113,4 +113,28 @@ describe("autofill field signatures", () => {
     expect(batch[0]).toEqual(current);
     expect(batch.map(field => field.role)).toEqual(['username', 'current-password', 'wallet']);
   });
+
+  it('keeps policy-v1 field signatures stable when fill-mode OTP heuristics reclassify fields', async () => {
+    const maskedDom = page('<form><input id="app_totp" type="password"><input id="password" type="password"></form>');
+    const maskedDoc = maskedDom.window.document;
+    for (const el of maskedDoc.querySelectorAll('input')) show(el);
+    focus(maskedDom, '#app_totp');
+    const legacyMasked = 'login.example.com|top-level|new-password@0@0@1|new-password@0@0@1|new-password@1@0@1';
+    expect(await createCurrentFieldContext(maskedDoc, maskedDom.window.location)).toMatchObject({
+      role: 'totp',
+      signature: createHash('sha256').update(legacyMasked).digest('hex')
+    });
+
+    const recoveryDom = page('<form><input id="recovery_code" autocomplete="one-time-code"><input id="password" type="password"></form>');
+    const recoveryDoc = recoveryDom.window.document;
+    for (const el of recoveryDoc.querySelectorAll('input')) show(el);
+    focus(recoveryDom, '#recovery_code');
+    expect(await createCurrentFieldContext(recoveryDoc, recoveryDom.window.location)).toBeUndefined();
+    focus(recoveryDom, '#password');
+    const legacyPassword = 'login.example.com|top-level|current-password@1@0@1|totp@0@0@1|current-password@1@0@1';
+    expect(await createCurrentFieldContext(recoveryDoc, recoveryDom.window.location)).toMatchObject({
+      role: 'current-password',
+      signature: createHash('sha256').update(legacyPassword).digest('hex')
+    });
+  });
 });

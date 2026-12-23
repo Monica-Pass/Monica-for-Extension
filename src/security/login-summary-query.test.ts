@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { createLoginItem } from '../core/model';
+import { createLoginItem, type TotpItem } from '../core/model';
 import { createLoginIndex } from '../autofill/login-summaries';
 import { createAutofillRuntime } from '../background/autofill-runtime';
 import { SecureVaultService } from './secure-vault-service';
@@ -179,3 +179,88 @@ it.each([{ page: -1 }, { page: 1.5 }, { page: Infinity }, { text: 'a'.repeat(102
     await f.vault.lock();
   }
 );
+
+it('reflects bound standalone authenticators and deleted targets consistently in summaries and totp inline queries', async () => {
+  const pageUrl = 'https://otp.example.test/verify';
+  const documentId = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+  const sessionId = '11111111-2222-4333-8444-555555555555';
+  const signature = 'a'.repeat(64);
+  const root = 'chrome-extension://synthetic/';
+  vi.stubGlobal('chrome', {
+    runtime: { id: 'synthetic', getURL: (name: string) => root + name },
+    storage: { local: { get: vi.fn(async () => ({})) } },
+    tabs: {
+      get: vi.fn(async () => ({ active: true })),
+      sendMessage: vi.fn(async () => ({ ok: true, context: { signature, hostname: 'otp.example.test', frameScope: 'top-level', role: 'totp', hints: ['totp'] } }))
+    },
+    webNavigation: { getFrame: vi.fn(async () => ({ url: pageUrl, documentId, documentLifecycle: 'active' })) }
+  });
+  const vault = new SecureVaultService(new MemoryVaultStorage(), new MemoryVaultSessionStore());
+  await vault.setup('');
+  await vault.upsertProvider({ id: 'dav', kind: 'monica-webdav', name: 'Synthetic', enabled: true, isDefaultSaveTarget: false, config: {} });
+  const androidBound = {
+    ...createLoginItem({ title: 'Android bound', username: 'alice', password: 'secret', uris: [pageUrl] }),
+    id: 'login-android-bound',
+    providerRefs: [{ providerId: 'dav', remoteId: 'folders/_root/passwords/password_77_1700000000000.json' }]
+  };
+  const baseTotp: Omit<TotpItem, 'id' | 'title'> = {
+    kind: 'totp',
+    favorite: false,
+    notes: '',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    providerRefs: [],
+    secret: 'JBSWY3DPEHPK3PXP',
+    algorithm: 'SHA1',
+    digits: 6,
+    period: 30,
+    otpType: 'TOTP',
+    counter: 0
+  };
+  const androidTotp: TotpItem = {
+    ...baseTotp,
+    id: 'totp-android-bound',
+    title: 'Android OTP',
+    boundPasswordId: 77,
+    providerRefs: [{ providerId: 'dav' }]
+  };
+  const deletedTotp: TotpItem = {
+    ...baseTotp,
+    id: 'totp-deleted',
+    title: 'Deleted OTP',
+    deletedAt: '2026-01-01T00:00:00.000Z'
+  };
+  const staleBound = {
+    ...createLoginItem({ title: 'Stale bound', username: 'bob', password: 'secret', uris: [pageUrl] }),
+    id: 'login-stale-bound',
+    boundTotpItemId: deletedTotp.id
+  };
+  await vault.importItems([androidBound, androidTotp, deletedTotp, staleBound]);
+  const desktopBridge = { revision: 1, query: vi.fn(async () => []), read: vi.fn(), assertCurrent: vi.fn(), requireCurrentSession: vi.fn() };
+  const runtime = createAutofillRuntime({
+    service: vault,
+    desktopBridge,
+    autofillBlocked: async () => false,
+    dismissInlineMenus: async () => undefined,
+    afterRuntimeRequest: async () => undefined
+  } as unknown as Parameters<typeof createAutofillRuntime>[0]);
+  const popupSender = { id: 'synthetic', url: root + 'popup.html', origin: root.slice(0, -1) };
+  const pageSender = { id: 'synthetic', url: pageUrl, origin: 'https://otp.example.test', tab: { id: 4 }, frameId: 0, documentId } as unknown as chrome.runtime.MessageSender;
+
+  const matched = await runtime.handlers.VAULT_MATCH_LOGINS({ type: 'VAULT_MATCH_LOGINS', pageUrl }, popupSender, false) as Array<{ id: string; hasTotp: boolean }>;
+  expect(matched.find(row => row.id === androidBound.id)?.hasTotp).toBe(true);
+  expect(matched.find(row => row.id === staleBound.id)?.hasTotp).toBe(false);
+
+  const inline = await runtime.handlers.AUTOFILL_INLINE_QUERY({ type: 'AUTOFILL_INLINE_QUERY', sessionId }, pageSender, false) as { candidates: Array<{ id: string; hasTotp: boolean }> };
+  expect(inline.candidates.map(row => ({ id: row.id, hasTotp: row.hasTotp }))).toEqual([{ id: androidBound.id, hasTotp: true }]);
+
+  const listed = await runtime.handlers.VAULT_LIST_LOGIN_SUMMARIES({ type: 'VAULT_LIST_LOGIN_SUMMARIES', query: { page: 1, text: '' } }, popupSender, false) as { items: Array<{ id: string; hasTotp: boolean }> };
+  expect(listed.items.find(row => row.id === androidBound.id)?.hasTotp).toBe(true);
+  expect(listed.items.find(row => row.id === staleBound.id)?.hasTotp).toBe(false);
+
+  // Deleting the linked authenticator must invalidate the cached login index immediately.
+  await vault.upsertItem({ ...androidTotp, deletedAt: '2026-01-02T00:00:00.000Z' });
+  const afterDelete = await runtime.handlers.AUTOFILL_INLINE_QUERY({ type: 'AUTOFILL_INLINE_QUERY', sessionId }, pageSender, false) as { candidates: Array<{ id: string }> };
+  expect(afterDelete.candidates).toEqual([]);
+  await vault.lock();
+});

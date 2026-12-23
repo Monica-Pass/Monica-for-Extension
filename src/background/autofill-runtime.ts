@@ -108,9 +108,11 @@ export function createAutofillRuntime(deps: Dependencies) {
         // Read local candidates after network I/O so a lock or vault replacement
         // cannot publish an earlier vault's summaries with desktop results.
         return deps.service.readInlineSuggestions(target.url, async context => {
+            const hasLoginTotp = (item: Parameters<typeof toMatchSummary>[0]) =>
+                !context.locked && (context.totpLoginIds ? context.totpLoginIds.includes(item.id) : toMatchSummary(item).hasTotp);
             const blocked = isAutofillBlocked(target.url, { blockedHosts: context.blockedHosts, saveBlockedHosts: [] }) || context.blockedFieldSignatures.includes(field.signature);
             const matches = blocked ? [] : context.items.filter(isLoginItem)
-                .filter(item => field.role !== "totp" || !context.locked && toMatchSummary(item).hasTotp);
+                .filter(item => field.role !== "totp" || hasLoginTotp(item));
             let desktop = !blocked && !context.locked && field.role !== "totp" ? desktopCredentials : [];
             if (desktop.length) {
                 try { deps.desktopBridge.assertCurrent(bridgeRevision); }
@@ -122,7 +124,7 @@ export function createAutofillRuntime(deps: Dependencies) {
             const candidates = matches.slice(0, INLINE_SUGGESTION_LIMIT).map(item => ({
                 id: item.id, title: item.title.slice(0, 160), username: item.username.slice(0, 160),
                 ...(context.credentialIdentities[item.id] ? { credentialIdentity: context.credentialIdentities[item.id] } : {}),
-                hasTotp: !context.locked && toMatchSummary(item).hasTotp, allowLockedAutofill: context.allowedIds.includes(item.id)
+                hasTotp: hasLoginTotp(item), allowLockedAutofill: context.allowedIds.includes(item.id)
             }));
             const result: InlineAutofillResult = {
                 sessionId, enabled: !blocked, status: context.locked ? "locked" : "unlocked", total: matches.length + desktop.length,
@@ -309,7 +311,14 @@ export function createAutofillRuntime(deps: Dependencies) {
             if (request.fieldSignature && context.blockedFieldSignatures.includes(request.fieldSignature))
                 return [];
             return context.items.filter(isLoginItem)
-                .map((item) => ({ ...toMatchSummary(item, context.credentialIdentities[item.id]), allowLockedAutofill: context.allowedIds.includes(item.id) }));
+                .map((item) => ({
+                    ...toMatchSummary(
+                        item,
+                        context.credentialIdentities[item.id],
+                        !context.locked && (context.totpLoginIds ? context.totpLoginIds.includes(item.id) : toMatchSummary(item).hasTotp)
+                    ),
+                    allowLockedAutofill: context.allowedIds.includes(item.id)
+                }));
         },
         "VAULT_LIST_LOGIN_SUMMARIES": async (request, sender) => {
             assertExtensionPage(sender);

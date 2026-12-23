@@ -1,5 +1,6 @@
 import { isLoginItem, type LoginItem, type VaultItem } from '../core/model';
 import { customIconProjection } from '../core/custom-icon';
+import { loginIdsWithOtp } from '../core/login-otp';
 import { loginWebsiteOrigin } from '../core/website-icon';
 import { createSiteMatcher } from '../core/matching';
 import { passwordGroupKey } from '../core/password-groups';
@@ -31,15 +32,16 @@ export function normalizeLoginSummaryQuery(input: LoginSummaryQuery): LoginSumma
   return { page, text, passwordLabel, excludeMatchingUrl, excludeIds: excludeIds ? [...excludeIds] : undefined };
 }
 
-export function toMatchSummary(item: LoginItem, credentialIdentity?: LoginMatchSummary['credentialIdentity']): LoginMatchSummary {
+export function toMatchSummary(item: LoginItem, credentialIdentity?: LoginMatchSummary['credentialIdentity'], hasTotp?: boolean): LoginMatchSummary {
   return { id: item.id, title: item.title, username: item.username, favorite: item.favorite, uris: item.uris,
     loginType: item.loginType, iconOrigin: loginWebsiteOrigin(item), ...customIconProjection(item),
-    hasTotp: Boolean(item.totpSecret || item.boundTotpItemId), ...(credentialIdentity ? { credentialIdentity } : {}) };
+    hasTotp: hasTotp ?? Boolean(item.totpSecret || item.boundTotpItemId), ...(credentialIdentity ? { credentialIdentity } : {}) };
 }
 
 /** Runs inside the authenticated read projection. Only the result leaves the vault cache. */
 export function createLoginIndex(items: VaultItem[]) {
   const identities = autofillCredentialIdentities(items);
+  const totpLoginIds = loginIdsWithOtp(items);
   const active = items.filter((item): item is LoginItem => isLoginItem(item) && !item.deletedAt && !item.archivedAt);
   const positions = new Map(active.map((item, index) => [item.id, index]));
   const groups = new Map<string, Set<LoginItem>>();
@@ -77,6 +79,8 @@ export function createLoginIndex(items: VaultItem[]) {
     if (position === undefined) return Boolean(after.deletedAt || after.archivedAt);
     if (active[position] !== before || after.deletedAt || after.archivedAt) return false;
     const prior = active[position];
+    if (prior.totpSecret !== after.totpSecret || prior.boundTotpItemId !== after.boundTotpItemId
+      || JSON.stringify(prior.providerRefs) !== JSON.stringify(after.providerRefs)) return false;
     if (sorted) {
       const old = insertionPoint(sorted, prior);
       if (sorted[old] !== prior) return false;
@@ -120,7 +124,8 @@ export function createLoginIndex(items: VaultItem[]) {
     }
     return text;
   }
-  function summary(item: LoginItem) { return toMatchSummary(item, identities[item.id]); }
+  function hasTotp(id: string) { return totpLoginIds.has(id); }
+  function summary(item: LoginItem) { return toMatchSummary(item, identities[item.id], hasTotp(item.id)); }
   function select(query?: LoginSummaryQuery): LoginMatchSummary[] | LoginSummaryPage {
     sorted ??= [...active].sort(compare);
     if (!query) return sorted.map(summary);
@@ -142,7 +147,7 @@ export function createLoginIndex(items: VaultItem[]) {
     const page = Math.min(query.page || 1, Math.max(1, Math.ceil(total / LOGIN_SUMMARY_PAGE_SIZE)));
     return { page, total, items: last.rows.slice((page - 1) * LOGIN_SUMMARY_PAGE_SIZE, page * LOGIN_SUMMARY_PAGE_SIZE).map(summary) };
   }
-  return { identities, site, select, replace };
+  return { identities, hasTotp, site, select, replace };
 }
 
 export function selectLoginSummaries(items: VaultItem[], query?: LoginSummaryQuery) {
