@@ -522,7 +522,7 @@ function formatDeviceTime(seconds?: number): string {
       <input v-model="search" type="search" autocomplete="off" :disabled="Boolean(busy)" :aria-label="tr('搜索当前分类')" />
     </m3e-form-field>
     <p v-if="notice" class="steam-notice" aria-live="polite"><m3e-icon name="check_circle"></m3e-icon>{{ notice }}</p>
-    <p v-if="error" class="steam-action-error" role="alert"><m3e-icon name="error"></m3e-icon>{{ error }}</p>
+    <p v-if="error && error !== loginStatus" class="steam-action-error" role="alert"><m3e-icon name="error"></m3e-icon>{{ error }}</p>
     <p v-if="activeTab === 'inventory' && inventoryStale || activeTab === 'market' && listingsStale || activeTab === 'approvals' && confirmationsStale"
       class="steam-action-error" role="alert"><m3e-icon name="history" />{{ tr('正在显示旧数据，请刷新后再操作。') }}</p>
 

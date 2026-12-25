@@ -74,7 +74,8 @@ test('Bitwarden standard maFile recovers after download failure and generates St
     await expect(panel).toContainText(STEAM_ID);
     await expect(panel).not.toContainText('SteamID 未识别');
     await panel.getByRole('button', { name: '刷新待批准操作', exact: true }).click();
-    await expect(page.locator('.steam-account-dialog')).toContainText('Steam 项目缺少 access token 或 refresh token');
+    await expect(panel.getByRole('button', { name: '刷新待批准操作', exact: true })).toBeEnabled();
+    await expect(panel.getByRole('alert')).toHaveText(['此验证器没有 Steam 登录会话。']);
     await page.screenshot({ path: info.outputPath('bitwarden-steam-standard-attachment.png') });
     expect(downloaded).toBeGreaterThanOrEqual(2);
     expect(unexpected).toEqual([]); expect(errors).toEqual([]);
