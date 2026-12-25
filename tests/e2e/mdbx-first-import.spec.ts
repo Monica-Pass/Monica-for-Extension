@@ -199,8 +199,10 @@ test("uninitialized manager imports a KeePass KDBX as an existing vault", async 
     const items = await manager.evaluate(async () => chrome.runtime.sendMessage({ type: "VAULT_LIST_ITEMS" }));
     expect(items.data).toEqual(expect.arrayContaining([expect.objectContaining({ title: "ctf.show", username: "alice@example.test", password: "synthetic-secret" })]));
     expect(items.data.find((item: { title: string }) => item.title === "ctf.show").totpSecret).toContain("JBSWY3DPEHPK3PXP");
-    await manager.getByRole("button", { name: /动态验证码/ }).click();
-    await expect(manager.getByText("ctf.show", { exact: true })).toBeVisible();
+    const navigation = manager.getByRole("navigation", { name: "主导航" });
+    await navigation.getByRole("button", { name: /^动态验证码/ }).click();
+    await expect(manager.getByRole("heading", { name: "动态验证码", exact: true })).toBeVisible();
+    await expect(manager.locator(".vault-tile").getByText("ctf.show", { exact: true })).toBeVisible();
     await mkdir("docs/design/first-run-import-20261031", { recursive: true });
     await manager.screenshot({ path: "docs/design/first-run-import-20261031/edge-kdbx-import.png", fullPage: true });
   } finally {

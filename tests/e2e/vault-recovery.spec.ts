@@ -285,7 +285,8 @@ test('an authenticated checkpoint distinguishes a damaged encrypted head from a 
     await page.locator('.vault-recovery input[type=password]').fill(masterPassword);
     page.once('dialog', dialog => dialog.accept());
     await page.getByRole('button', { name: '恢复并解锁' }).click();
-    await expect.poll(() => send(page, 'VAULT_STATUS')).toBe('unlocked');
+    await expect(page.locator('#main-content')).toBeVisible();
+    expect(await send(page, 'VAULT_STATUS')).toBe('unlocked');
     expect((await request(page, 'VAULT_RECOVERY_OPTIONS')).ok).toBe(false);
   } finally { await page.context().close(); }
 });

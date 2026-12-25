@@ -18,11 +18,15 @@ for (const reviewed of [false, true]) test(`retained drafts never generate OTP o
   const common = { favorite: false, notes: '', createdAt: base.createdAt, updatedAt: base.updatedAt, providerRefs: base.providerRefs };
   const totp: VaultItem = { ...common, id: randomUUID(), kind: 'totp', title: 'Draft TOTP', secret: 'JBSWY3DPEHPK3PXP', issuer: 'Synthetic', accountName: 'synthetic', digits: 6, period: 30, algorithm: 'SHA1', otpType: 'TOTP' };
   const hotp: VaultItem = { ...totp, id: randomUUID(), title: 'Draft HOTP', otpType: 'HOTP', counter: '7' };
+  const faceName = 'wallet-draft-face';
   const card: VaultItem = { ...common, id: randomUUID(), kind: 'card', title: 'Draft card', number: '4111111111111111', cardholderName: 'Synthetic', expiryMonth: '12', expiryYear: '2030', securityCode: '123',
-    cardFace: { imageAttachmentName: 'wallet-draft-face', displayMode: 'ALL', showBrandIcon: true } };
+    cardFace: { imageAttachmentName: faceName, displayMode: 'ALL', showBrandIcon: true } };
   const note: VaultItem = { ...common, id: randomUUID(), kind: 'secure-note', title: 'Draft linked note', content: 'Synthetic note', tags: [], isMarkdown: false };
-  let wallet = createWalletContent('BANK_CARD', 'Draft nested card', { cardNumber: '4111111111111111', cardFace: card.cardFace! });
-  wallet = editWalletContent(wallet, { assets: [{ name: 'wallet-draft-face', displayName: 'Synthetic face.png', mimeType: 'image/png', size: 123, role: 'CARD_FACE', sha256: 'a'.repeat(64) }] });
+  const nestedCard = createWalletContent('BANK_CARD', 'Draft nested card', { cardNumber: card.number });
+  const wallet = editWalletContent(nestedCard, {
+    data: { cardFace: card.cardFace },
+    assets: [{ name: faceName, displayName: 'Synthetic face.png', mimeType: 'image/png', size: 123, role: 'CARD_FACE', sha256: 'a'.repeat(64) }]
+  });
   const login = { ...base, boundTotpItemId: hotp.id, boundNoteEntryId: `note:${note.id}`, customFields: putWalletContent([], wallet) };
   const drafts: VaultItem[] = [login, totp, hotp, card, note];
   const journal: Mdbx2LocalWrite = { version: reviewed ? 2 : 1, id, phase: reviewed ? 'reviewed' : 'needs-review', createdAt: base.createdAt,
