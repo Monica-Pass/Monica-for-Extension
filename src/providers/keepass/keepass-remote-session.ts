@@ -10,7 +10,7 @@ import type { KeePassConflictRecoveryStorage } from './keepass-conflict-recovery
 import { isRemoteKeePassSource, type KeePassRemoteSourceMode } from "./keepass-source";
 import { base64ToBytes, bytesToBase64 } from "../../security/encoding";
 import { ProviderTransportError } from "../provider-transport";
-import { normalizeServerUrl } from "../webdav/webdav-client";
+import { normalizeEtag, normalizeServerUrl } from "../webdav/webdav-client";
 import {
   KeePassWebDavClient,
   KeePassWebDavError,
@@ -572,7 +572,10 @@ export class KeePassRemoteSessionService {
         if (!remoteStat) throw new KeePassRemoteSessionError("remote-working-copy-missing", "远端 KeePass 文件不存在。");
 
         if (record.workingSha256 === record.baseSha256) {
-          const sameRemote = Boolean(record.baseEtag && remoteStat.etag && record.baseEtag === remoteStat.etag &&
+          const normalizedBaseEtag = normalizeEtag(record.baseEtag);
+          const normalizedRemoteEtag = normalizeEtag(remoteStat.etag);
+          const sameRemote = Boolean(normalizedBaseEtag && normalizedRemoteEtag && normalizedBaseEtag !== "*" &&
+            normalizedBaseEtag === normalizedRemoteEtag &&
             (record.baseLastModified === undefined || remoteStat.lastModified === undefined || record.baseLastModified === remoteStat.lastModified));
           if (sameRemote) {
             return {

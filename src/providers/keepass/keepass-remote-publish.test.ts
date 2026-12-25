@@ -72,6 +72,22 @@ describe("KeePass remote conditional publication", () => {
     expect(state.expectedEtags).toEqual([]);
   });
 
+  it("treats legacy unquoted baseEtag as unchanged when remote stat returns the matching quoted ETag", async () => {
+    const initialBytes = await buildKeePassFixture({ password: PASSWORD, entries: [{ title: "Same" }] });
+    const bare = "ebcc46c992cb30a23e2bf1d6ae43d1b9bbb7e2b4";
+    const quoted = `"${bare}"`;
+    const state = createRemoteState(initialBytes, bare);
+    const provider = new KeePassProvider();
+    const storage = new MemoryKeePassWorkingCopyStorage();
+    const sessions = new KeePassRemoteSessionService(provider, storage, () => state.client);
+    const account = await openRemote(sessions);
+    state.etag = quoted;
+
+    const published = await sessions.publishWorkingCopy(account, undefined, false);
+
+    expect(published?.status).toBe("unchanged");
+  });
+
   it("uploads the working copy with the stored ETag and reloads the provider", async () => {
     const initialBytes = await buildKeePassFixture({ password: PASSWORD, entries: [{ title: "Before" }] });
     const state = createRemoteState(initialBytes, '"etag-1"');
