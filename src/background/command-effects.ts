@@ -17,6 +17,10 @@ export function createCommandEffects(deps: Dependencies) {
     }
     async function afterRuntimeRequest(request: ExtensionRequest, data?: unknown): Promise<void> {
         const type = request.type;
+        if (request.type === 'VAULT_RECOVER') {
+            deps.publishVaultChanged();
+            return;
+        }
         if (type === 'VAULT_KEEPASS_PROJECT_RESOLVE' || type === 'VAULT_KEEPASS_PROJECT_RESOLUTION_RESUME') {
             const result = data as import('./keepass-project-resolution').KeePassProjectResolutionStatus | undefined;
             if (result?.localAdoptionCompleted) {

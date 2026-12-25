@@ -1,4 +1,5 @@
 export interface VaultDeviceKeyStore {
+  has?(keyId: string): Promise<boolean>;
   read(keyId: string): Promise<string | null>;
   write(keyId: string, rawKey: string): Promise<void>;
   remove(keyId: string): Promise<void>;
@@ -15,6 +16,11 @@ export class ChromeVaultDeviceKeyStore implements VaultDeviceKeyStore {
     // Migrate even when the current vault no longer uses a device key. Old
     // interrupted operations may have left keys in content-readable storage.
     void this.migrateLegacyKeys().catch(() => undefined);
+  }
+
+  async has(keyId: string): Promise<boolean> {
+    await this.migrateLegacyKeys();
+    return await this.withStore('readonly', store => store.getKey(keyId)) === keyId;
   }
 
   async read(keyId: string): Promise<string | null> {
@@ -93,6 +99,7 @@ export class MemoryVaultDeviceKeyStore implements VaultDeviceKeyStore {
   readonly keys = new Map<string, string>();
   suspended = false;
 
+  async has(keyId: string): Promise<boolean> { return this.keys.has(keyId); }
   async read(keyId: string): Promise<string | null> { return this.keys.get(keyId) || null; }
   async write(keyId: string, rawKey: string): Promise<void> { this.keys.set(keyId, rawKey); }
   async remove(keyId: string): Promise<void> { this.keys.delete(keyId); }

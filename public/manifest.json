@@ -15,6 +15,7 @@
     "offscreen",
     "sidePanel",
     "storage",
+    "unlimitedStorage",
     "webNavigation"
   ],
   "host_permissions": [

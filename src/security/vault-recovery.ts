@@ -4,6 +4,11 @@ import type { StoredHead } from './vault-records';
 export interface VaultRecoveryCopy { id: string; createdAt: string; envelope: VaultEnvelope }
 export interface VaultRecoverySummary { id: string; createdAt: string; bytes: number }
 export interface VaultStorageOverview { bytes: number; limit: number; copies: VaultRecoverySummary[] }
+export interface VaultRecoveryOptions {
+  empty: boolean;
+  choices: { id: string; createdAt: string; device: boolean; hello: boolean }[];
+}
+export type VaultRecoverySource = { id: string; password: string } | { backup: import('./secure-vault-service').EncryptedVaultBackup; password: string } | { empty: true };
 export const VAULT_STORAGE_LIMIT = 64 * 1024 * 1024;
 const RECOVERY_INTERVAL = 15 * 60_000;
 export function vaultCiphertextBytes(envelope: StoredHead): number {

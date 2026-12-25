@@ -7,7 +7,7 @@ const sources = await readRuntimeAuditSources(fileURLToPath(new URL('..', import
 test('all declared commands have exactly one wired handler', () => {
   const result = auditRuntimeCommands(sources);
   assert.equal(result.handlers.size, result.declaredTypes.size);
-  assert.equal(result.handlers.size, 249);
+  assert.equal(result.handlers.size, 255);
   assert.equal(result.wiredModules.size, 20);
 });
 
@@ -35,6 +35,9 @@ for (const [name, key, before, after] of [
   ['manual tab cancellation', 'composition', 'chrome.tabs.onRemoved.addListener(autofillPickerRuntime.tabRemoved);', ''],
   ['manual session cancellation', 'composition', 'chrome.storage.onChanged.addListener(autofillPickerRuntime.storageChanged);', ''],
   ['session cancellation', './events', "deps.nearbyOwner.close('session-changed');", 'void 0;'],
+  ['recovery confirmation', './vault-runtime', "request.confirmed !== true) throw new Error('请确认恢复操作。')", "false) throw new Error('请确认恢复操作。')"],
+  ['directory confirmation', './vault-runtime', "request.confirmed !== true || typeof request.token", "typeof request.token"],
+  ['directory access', './vault-runtime', '"VAULT_DIRECTORY_STATUS": async (request, sender) => {', '"VAULT_DIRECTORY_STATUS": async (request, sender) => { void sender;'],
   ['manager restriction', './attachment-runtime', 'assertManagerPage(sender);', 'void sender;'],
   ['synchronization manager restriction', './provider-sync-runtime', 'assertManagerPage(sender);', 'void sender;'],
   ['manager import', './credential-runtime', "from './request-access'", "from './unsafe-access'"],

@@ -1,3 +1,4 @@
+import { validateKdfParameters } from './vault-kdf-parameters';
 import type { VaultEnvelope } from "./vault-crypto";
 import { strictWriteTransaction } from './strict-idb';
 import type { Blocks, RecordHead, RecordWrite, StoredHead } from './vault-records';
@@ -10,6 +11,44 @@ export interface VaultEnvelopeStorage {
   clear(): Promise<void>;
   recoveryCopies?(): Promise<VaultRecoveryCopy[]>;
   clearRecoveryCopies?(): Promise<void>;
+  inspectDamage?(failedHead?: StoredHead): Promise<DamagedVault>;
+  recover?(snapshot: DamagedVault, envelope: VaultEnvelope): Promise<void>;
+  acknowledgeMissing?(): Promise<void>;
+}
+
+export class VaultRecoveryRequiredError extends Error {
+  constructor() { super('检测到原密码库缺失或损坏，请检查恢复选项。'); }
+}
+
+export interface DamagedVault {
+  primary?: StoredHead;
+  active: unknown;
+  count: number;
+  copies: VaultRecoveryCopy[];
+}
+
+const historyKey = 'monica.vault.initialized.v1';
+const vaultIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+// Status checks also run on large legacy envelopes. Leave decoding and
+// authentication of the ciphertext to the vault reader.
+function plausibleCiphertext(value: string) {
+  if (typeof value !== 'string' || value.length % 4 === 1) return false;
+  const padding = value.endsWith('==') ? 2 : value.endsWith('=') ? 1 : 0;
+  const bytes = Math.floor((value.length - padding) * 3 / 4);
+  return (!padding || value.length % 4 === 0) && bytes >= 16 && bytes <= VAULT_STORAGE_LIMIT;
+}
+
+export function recognizableHead(primary: StoredHead | undefined): primary is StoredHead {
+  if (!primary || primary.cipher !== 'AES-256-GCM' || typeof primary.updatedAt !== 'string' ||
+      typeof primary.iv !== 'string' || !/^[A-Za-z0-9+/]{16}$/.test(primary.iv) || !plausibleCiphertext(primary.ciphertext)) return false;
+  try { validateKdfParameters(primary.kdf); } catch { return false; }
+  return primary.version === 1 || (primary.version === 2 && typeof primary.vaultId === 'string' && vaultIdPattern.test(primary.vaultId) &&
+    Number.isSafeInteger(primary.bytes) && primary.bytes >= 18 && primary.bytes <= VAULT_STORAGE_LIMIT);
+}
+
+function validHeader(primary: StoredHead | undefined, active: unknown) {
+  return recognizableHead(primary) && (primary.version === 2 ? active === true : active === undefined);
 }
 
 export interface RecordBackend {
@@ -29,25 +68,75 @@ export class IndexedDbVaultStorage implements VaultEnvelopeStorage {
   private readonly databaseName = "monica-extension-secure-vault";
   private readonly storeName = "vault";
   private readonly recordKey = "primary";
+  private observed = false;
+  private markerSaved = false;
+  // Keep the exact stored recovery value for the transaction's revision check,
+  // even when a damaged value could not be exposed as a list of candidates.
+  private readonly inspectedHistory = new WeakMap<DamagedVault, unknown>();
+
+  constructor(private readonly history?: Pick<chrome.storage.StorageArea, 'get' | 'set' | 'remove'>) {}
+
+  historyChanged(changes: Record<string, chrome.storage.StorageChange>, area: string) {
+    if (area !== 'local' || !changes[historyKey] || changes[historyKey].newValue === true) return;
+    this.markerSaved = false;
+    // Clearing extension preferences must not erase the history of a live vault.
+    // A deliberate acknowledgement has no remaining primary to mark.
+    void this.read().catch(() => undefined);
+  }
+
+  private async remember() {
+    this.observed = true;
+    if (!this.history || this.markerSaved) return;
+    this.markerSaved = true;
+    try { await this.history.set({ [historyKey]: true }); }
+    catch { this.markerSaved = false; }
+  }
+
+  private async previouslyInitialized() {
+    if (this.observed) return true;
+    if (!this.history) return false;
+    const marker = (await this.history.get(historyKey))[historyKey];
+    if (marker === undefined) return false;
+    this.observed = true;
+    this.markerSaved = marker === true;
+    return true;
+  }
+
+  private async forget() {
+    // onChanged can fire before remove() resolves. Do not restore our own
+    // marker unless another writer has already put records back in the store.
+    this.observed = false;
+    this.markerSaved = false;
+    try { await this.history?.remove(historyKey); }
+    catch (error) { this.observed = true; throw error; }
+  }
 
   async read(): Promise<StoredHead | null> {
-    return this.withStore<StoredHead | null>("readonly", (store, resolve, reject) => {
+    const result = await this.withStore<StoredHead | null | 'damaged'>("readonly", (store, resolve, reject) => {
       const request = store.get(this.recordKey), active = store.get('records-active');
       active.onsuccess = () => {
-        if (Boolean(active.result) !== (request.result?.version === 2)) return reject(new Error('Encrypted vault header is missing or invalid'));
-        resolve(request.result || null);
+        if (validHeader(request.result, active.result)) return resolve(request.result);
+        const count = store.count();
+        count.onsuccess = () => resolve(count.result ? 'damaged' : null);
       };
       request.onerror = () => reject(request.error);
     });
+    if (result === null && !await this.previouslyInitialized()) return null;
+    await this.remember();
+    if (!result || result === 'damaged') throw new VaultRecoveryRequiredError();
+    return result;
   }
 
   async write(envelope: VaultEnvelope, expected?: StoredHead | null): Promise<void> {
+    if (!recognizableHead(envelope)) throw new Error('Vault envelope is invalid or unsupported');
+    const known = expected == null && await this.previouslyInitialized();
     const commit = (retain: boolean) => this.withStore<void>('readwrite', (store, resolve, reject) => {
       const previous = store.get(this.recordKey), history = store.get('recovery');
-      let loaded = 0;
-      const ready = () => {
-        if (++loaded !== 2) return;
+      const active = store.get('records-active');
+      const count = store.count();
+      count.onsuccess = () => {
         try {
+          if (!validHeader(previous.result, active.result) && (count.result || known)) throw new VaultRecoveryRequiredError();
           if (expected !== undefined) assertExpected(previous.result, expected);
           if (previous.result?.version === 2 && expected === undefined) throw new Error('Replacing record storage requires the authenticated revision');
           const copies = retain && previous.result?.version === 1 ? nextRecoveryCopies(previous.result, envelope, history.result || []) : [];
@@ -63,8 +152,6 @@ export class IndexedDbVaultStorage implements VaultEnvelopeStorage {
           store.transaction.abort(); reject(error);
         }
       };
-      previous.onsuccess = ready; history.onsuccess = ready;
-      previous.onerror = () => reject(previous.error); history.onerror = () => reject(history.error);
     });
     try { await commit(true); }
     catch (error) {
@@ -72,6 +159,75 @@ export class IndexedDbVaultStorage implements VaultEnvelopeStorage {
       // Checkpoints must not make an otherwise valid primary write impossible.
       await commit(false);
     }
+    await this.remember();
+  }
+
+  async inspectDamage(failedHead?: StoredHead): Promise<DamagedVault> {
+    const snapshot = await this.withStore<DamagedVault>('readonly', (store, done, fail) => {
+      const head = store.get('primary'), active = store.get('records-active');
+      const history = store.get('recovery'), count = store.count();
+      count.onsuccess = () => {
+        if (validHeader(head.result, active.result) && (!failedHead || JSON.stringify(failedHead) !== JSON.stringify(head.result))) {
+          return fail(new Error('密码库状态已变化，请重试。'));
+        }
+        const damage = { primary: head.result, active: active.result, count: count.result,
+          copies: Array.isArray(history.result) ? history.result : [] };
+        this.inspectedHistory.set(damage, history.result);
+        done(damage);
+      };
+    });
+    if (!snapshot.count && !await this.previouslyInitialized()) throw new Error('密码库状态已变化，请重试。');
+    await this.remember();
+    return snapshot;
+  }
+
+  async acknowledgeMissing(): Promise<void> {
+    if ((await this.inspectDamage()).count) throw new VaultRecoveryRequiredError();
+    await this.forget();
+    // The independent marker and IndexedDB cannot share a transaction. If a
+    // writer raced the removal, read() re-arms the marker before we return.
+    if (await this.read()) throw new Error('密码库状态已变化，请重试。');
+  }
+
+  async recover(snapshot: DamagedVault, envelope: VaultEnvelope) {
+    if (!recognizableHead(envelope)) throw new Error('Vault envelope is invalid or unsupported');
+    if (!this.inspectedHistory.has(snapshot) || (!snapshot.count && !await this.previouslyInitialized())) {
+      throw new Error('密码库状态已变化，请重试。');
+    }
+    await this.withStore<void>('readwrite', (store, done, fail) => {
+      const head = store.get('primary'), active = store.get('records-active');
+      const history = store.get('recovery'), count = store.count();
+      count.onsuccess = () => {
+        try {
+          assertExpected(head.result, snapshot.primary ?? null);
+          if (JSON.stringify(active.result) !== JSON.stringify(snapshot.active) || count.result !== snapshot.count ||
+              JSON.stringify(history.result) !== JSON.stringify(this.inspectedHistory.get(snapshot))) {
+            throw new Error('密码库状态已变化，请重试。');
+          }
+          // Move the damaged generation, including all ciphertext and checkpoints,
+          // in the same strict transaction. Quota failure rolls back the entire move.
+          const generation = crypto.randomUUID();
+          const cursor = store.openCursor();
+          cursor.onsuccess = () => {
+            try {
+              const row = cursor.result;
+              if (!row) {
+                store.add(envelope, 'primary');
+                done();
+                return;
+              }
+              if (!Array.isArray(row.key) || row.key[0] !== 'retained') {
+                store.add(row.value, ['retained', generation, row.key]);
+                row.delete();
+              }
+              row.continue();
+            } catch (error) { fail(error); }
+          };
+        } catch (error) { fail(error); }
+      };
+    });
+    this.inspectedHistory.delete(snapshot);
+    await this.remember();
   }
 
   readonly records: RecordBackend = {
@@ -115,11 +271,16 @@ export class IndexedDbVaultStorage implements VaultEnvelopeStorage {
     })
   };
 
-  private guarded(expected: StoredHead, action: (store: IDBObjectStore, guard: (fn: () => void) => void) => void): Promise<void> {
+  private guarded(expected: StoredHead | undefined, action: (store: IDBObjectStore, guard: (fn: () => void) => void) => void): Promise<void> {
     return this.withStore('readwrite', (store, done, fail) => {
-      const guard = (fn: () => void) => { try { fn(); } catch (err) { store.transaction.abort(); fail(err); } };
-      const req = store.get('primary');
-      req.onsuccess = () => guard(() => { assertExpected(req.result, expected); action(store, guard); done(); });
+      const guard = (fn: () => void) => { try { fn(); } catch (err) { fail(err); } };
+      const req = store.get('primary'), active = store.get('records-active');
+      active.onsuccess = () => guard(() => {
+        if (!validHeader(req.result, active.result)) throw new VaultRecoveryRequiredError();
+        if (expected !== undefined) assertExpected(req.result, expected);
+        action(store, guard);
+        done();
+      });
     });
   }
 
@@ -129,9 +290,9 @@ export class IndexedDbVaultStorage implements VaultEnvelopeStorage {
     });
   }
   async clearRecoveryCopies(): Promise<void> {
-    return this.withStore<void>('readwrite', (store, resolve, reject) => {
+    return this.guarded(undefined, store => {
       store.delete('checkpoint-at');
-      const request = store.delete('recovery'); request.onsuccess = () => resolve(); request.onerror = () => reject(request.error);
+      store.delete('recovery');
     });
   }
 
@@ -141,6 +302,7 @@ export class IndexedDbVaultStorage implements VaultEnvelopeStorage {
       request.onsuccess = () => resolve();
       request.onerror = () => reject(request.error);
     });
+    await this.forget();
   }
 
   private async withStore<T>(mode: IDBTransactionMode, action: (store: IDBObjectStore, resolve: (value: T) => void, reject: (reason?: unknown) => void) => void): Promise<T> {
@@ -169,7 +331,8 @@ export class IndexedDbVaultStorage implements VaultEnvelopeStorage {
         database.close();
         if (!failed) resolve(result!);
       };
-      transaction.onerror = () => fail(transaction.error);
+      // A failed request bubbles before transaction.error has been populated.
+      transaction.onerror = event => fail((event.target as IDBRequest)?.error ?? transaction.error ?? new Error('Vault transaction failed'));
       transaction.onabort = () => fail(transaction.error || new Error("Vault transaction aborted"));
     });
   }
@@ -178,10 +341,20 @@ export class IndexedDbVaultStorage implements VaultEnvelopeStorage {
     return new Promise((resolve, reject) => {
       // Old builds explicitly open version 1. Fence out their unconditional primary writes.
       const request = indexedDB.open(this.databaseName, 2);
+      let blocked = false;
+      request.onblocked = () => {
+        blocked = true;
+        reject(new Error('密码库状态已变化，请重试。'));
+      };
       request.onupgradeneeded = () => {
+        if (blocked) return request.transaction?.abort();
         if (!request.result.objectStoreNames.contains(this.storeName)) request.result.createObjectStore(this.storeName);
       };
-      request.onsuccess = () => resolve(request.result);
+      request.onsuccess = () => {
+        if (blocked) return request.result.close();
+        request.result.onversionchange = () => request.result.close();
+        resolve(request.result);
+      };
       request.onerror = () => reject(request.error);
     });
   }

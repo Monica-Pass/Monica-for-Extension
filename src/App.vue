@@ -48,6 +48,8 @@ import ClipboardSettings from './components/ClipboardSettings.vue';
 import AutoLockSettings from './components/AutoLockSettings.vue';
 import ProtectionModeCard from './components/ProtectionModeCard.vue';
 import WindowsHelloCard from './components/WindowsHelloCard.vue';
+import VaultDirectoryPanel from './components/VaultDirectoryPanel.vue';
+import VaultRecoveryPanel from './components/VaultRecoveryPanel.vue';
 import VaultStoragePanel from './components/VaultStoragePanel.vue';
 import RuntimeDiagnostics from './components/RuntimeDiagnostics.vue';
 import ExtensionUpdates from './components/ExtensionUpdates.vue';
@@ -238,6 +240,7 @@ const loading = ref(true);
 const authBusy = ref(false);
 const authError = ref("");
 const startupFailed = ref(false);
+const recoveryRequired = ref(false);
 type FirstRunAction = "start" | "create" | "mdbx" | "restore" | "wifi";
 const firstRunWifi = ref(new URL(location.href).searchParams.get("onboarding") === "wifi");
 const authAction = ref<FirstRunAction>("start");
@@ -336,6 +339,9 @@ const settingsChildBusy = ref(false);
 const autofillSitePolicy = ref<{ blockedHosts: string[]; saveBlockedHosts: string[] }>({ blockedHosts: [], saveBlockedHosts: [] });
 const selectedEncryptedBackup = ref<EncryptedVaultBackup | null>(null);
 const selectedEncryptedBackupName = ref("");
+let backupSelectionRevision = 0;
+const backupUnlockHint = computed(() => selectedEncryptedBackup.value?.envelope.kdf?.name === 'DEVICE-KEY'
+  ? undefined : tr('恢复后，备份密码将成为此密码库的新主密码。'));
 const exportBackupDialogOpen = ref(false);
 const exportFormat = ref<'plaintext' | 'encrypted'>('encrypted');
 const exportRecoveryId = ref<string>();
@@ -381,7 +387,7 @@ const settingsEntries = computed(() => [
 watch(settingsPage, (_page, previous) => {
   securityError.value = '';
   if (previous === 'protection') { passwordChange.currentPassword = ''; passwordChange.newPassword = ''; passwordChange.confirmation = ''; }
-  if (previous === 'backup') { restoreForm.backupPassword = ''; restoreForm.currentPassword = ''; selectedEncryptedBackup.value = null; selectedEncryptedBackupName.value = ''; }
+  if (previous === 'backup') clearBackupSelection();
 });
 
 
@@ -617,6 +623,17 @@ const tileOtpPeriod = computed(() => {
   return periods.size === 1 ? [...periods][0] : undefined;
 });
 onMounted(initialize);
+onMounted(() => {
+  if (typeof navigator.storage?.persist !== 'function') return;
+  // Only a window can request persistence. Coordinate simultaneous manager tabs.
+  const key = 'monica.vault.persistenceRequestedVersion';
+  const request = async () => {
+    if ((await chrome.storage.local.get(key))[key] === runtimeInfo.version) return;
+    await chrome.storage.local.set({ [key]: runtimeInfo.version });
+    if (!await navigator.storage.persisted()) await navigator.storage.persist();
+  };
+  void (navigator.locks?.request(key, request) ?? request()).catch(() => undefined);
+});
 let liveVault: ReturnType<typeof connectLiveVault> | undefined;
 let retryItemRefresh = false;
 watch(editorOpen, open => { if (!open) { editingCredentialSnapshot.value = undefined; editingCredentialFormSnapshot = ""; removalRequest.value = undefined; removalReview.value = false; keePassEditorBinding.value = undefined; } });
@@ -637,6 +654,7 @@ onMounted(() => {
     if (revision !== vaultViewRevision) return;
     removalRevision.value++;
   }, error => {
+    if (error instanceof ExtensionRuntimeError && error.code === 'VAULT_RECOVERY_REQUIRED') handleAuthError(error);
     if (error instanceof ExtensionRuntimeError && error.code === "VAULT_LOCKED") clearVaultView();
   });
 });
@@ -815,6 +833,7 @@ async function initialize() {
   runtimeReloadRequired.value = false;
   authError.value = "";
   startupFailed.value = false;
+  recoveryRequired.value = false;
   readPersistedProtectionMode();
   loading.value = true;
   try {
@@ -830,7 +849,7 @@ async function initialize() {
     // expose the empty initial arrays as a successfully loaded password vault.
     lifecycle.value = status;
   } catch (error) {
-    if (revision !== vaultViewRevision) return;
+    if (revision !== vaultViewRevision && errorCode(error) !== 'VAULT_RECOVERY_REQUIRED') return;
     clearVaultView();
     startupFailed.value = true;
     handleAuthError(error);
@@ -861,7 +880,7 @@ function rememberProtectionMode(mode: "master-password" | "device-key") {
 async function chooseFirstRunAction(action: FirstRunAction) {
   if (lifecycle.value !== 'uninitialized' || authBusy.value || securityBusy.value || firstRunImportBusy.value) return;
   auth.masterPassword = auth.confirmation = '';
-  restoreForm.backupPassword = restoreForm.currentPassword = '';
+  clearBackupSelection();
   authError.value = securityError.value = '';
   authAction.value = action;
   await nextTick();
@@ -869,6 +888,7 @@ async function chooseFirstRunAction(action: FirstRunAction) {
 }
 
 function submitAuthForm() {
+  if (authBusy.value || securityBusy.value || windowsHelloBusy.value === 'verify') return;
   if (lifecycle.value === "uninitialized") {
     if (authAction.value === "create" || authAction.value === "wifi") return setupVault();
     return;
@@ -986,13 +1006,11 @@ function clearVaultView() {
   editingCredentialSnapshot.value = undefined;
   filterDialogOpen.value = false;
   settingsPage.value = 'home';
-  selectedEncryptedBackup.value = null;
-  selectedEncryptedBackupName.value = "";
+  clearBackupSelection();
   query.value = "";
   clearManagerFilters();
   Object.assign(form, emptyLoginForm());
   Object.assign(passwordChange, { currentPassword: "", newPassword: "", confirmation: "" });
-  Object.assign(restoreForm, { backupPassword: "", currentPassword: "" });
   auth.masterPassword = auth.confirmation = "";
   webDavForm.password = webDavForm.backupPassword = "";
   bitwardenForm.masterPassword = bitwardenForm.twoFactorCode = bitwardenForm.newDeviceOtp = "";
@@ -1052,16 +1070,20 @@ async function refreshWindowsHelloStatus() {
 }
 
 async function unlockVaultWithWindowsHello() {
+  const revision = vaultViewRevision;
   windowsHelloBusy.value = "verify";
   authError.value = "";
   windowsHelloError.value = "";
   try {
-    vaultItems.value = await vaultClient.unlockWithWindowsHello();
-    lifecycle.value = "unlocked";
-    rememberProtectionMode("device-key");
+    const items = await vaultClient.unlockWithWindowsHello();
+    if (revision !== vaultViewRevision) return;
+    vaultItems.value = items;
     await Promise.all([refreshItems(), refreshProviders(), refreshWindowsHelloStatus()]);
+    if (revision !== vaultViewRevision) return;
+    rememberProtectionMode("device-key");
+    lifecycle.value = "unlocked";
   } catch (error) {
-    handleAuthError(error);
+    if (revision === vaultViewRevision || errorCode(error) === 'VAULT_RECOVERY_REQUIRED') handleAuthError(error);
   } finally {
     windowsHelloBusy.value = "";
   }
@@ -3253,29 +3275,38 @@ function finishAuthenticatedExport(result: VaultExportResult) {
   }
 }
 
+function clearBackupSelection() {
+  backupSelectionRevision++;
+  selectedEncryptedBackup.value = null;
+  selectedEncryptedBackupName.value = '';
+  restoreForm.backupPassword = restoreForm.currentPassword = '';
+}
+
 async function selectEncryptedBackup(event: Event) {
   const input = event.target as HTMLInputElement;
   const file = input.files?.[0];
   input.value = "";
   securityError.value = "";
-  if (!file) return;
+  if (!file || securityBusy.value) return;
+  clearBackupSelection();
+  const selection = backupSelectionRevision;
   if (file.size > 96 * 1024 * 1024) return void (securityError.value = tr('加密备份文件过大。'));
   try {
     const parsed = JSON.parse(await file.text()) as EncryptedVaultBackup;
+    if (selection !== backupSelectionRevision) return;
     if (parsed.magic !== "MONICA_EXTENSION_BACKUP" || parsed.version !== 1 || !parsed.envelope) throw new Error(tr('格式无效'));
     selectedEncryptedBackup.value = parsed;
     selectedEncryptedBackupName.value = file.name;
-    restoreForm.backupPassword = "";
-    restoreForm.currentPassword = "";
   } catch {
-    selectedEncryptedBackup.value = null;
-    selectedEncryptedBackupName.value = "";
+    if (selection !== backupSelectionRevision) return;
     securityError.value = tr('所选文件不是受支持的 Monica 加密整库备份。');
   }
 }
 
 async function restoreEncryptedVault() {
-  if (!selectedEncryptedBackup.value) return void (securityError.value = tr('请先选择加密整库备份。'));
+  if (securityBusy.value || authBusy.value || windowsHelloBusy.value === 'verify') return;
+  const backup = selectedEncryptedBackup.value;
+  if (!backup) return void (securityError.value = tr('请先选择加密整库备份。'));
   if (!restoreForm.backupPassword) return void (securityError.value = tr('请输入备份时使用的独立备份密码。'));
   const replacing = lifecycle.value !== "uninitialized";
   // DEVICE-KEY vaults do not have a master password, so an empty currentPassword
@@ -3286,25 +3317,28 @@ async function restoreEncryptedVault() {
     return void (securityError.value = tr('替换当前主密码库需要验证当前主密码。'));
   }
   if (replacing && !window.confirm(tr('恢复会完整替换当前本地密码库。确定继续吗？'))) return;
+  const revision = vaultViewRevision;
   securityBusy.value = "restore";
   securityError.value = "";
   try {
-    vaultItems.value = await vaultClient.restoreEncryptedBackup(selectedEncryptedBackup.value, restoreForm.backupPassword, replacing, replacing ? restoreForm.currentPassword : undefined);
-    lifecycle.value = "unlocked";
+    const items = await vaultClient.restoreEncryptedBackup(backup, restoreForm.backupPassword, replacing, replacing ? restoreForm.currentPassword : undefined);
+    if (revision !== vaultViewRevision) return;
+    vaultItems.value = items;
     // New portable backups are password-derived. Legacy DEVICE-KEY envelopes may
     // still restore on the same device and must keep that protection mode.
-    const restoredMode = selectedEncryptedBackup.value.envelope.kdf.name === "DEVICE-KEY" ? "device-key" : "master-password";
+    const restoredMode = backup.envelope.kdf.name === "DEVICE-KEY" ? "device-key" : "master-password";
     rememberProtectionMode(restoredMode);
-    selectedEncryptedBackup.value = null;
-    selectedEncryptedBackupName.value = "";
-    restoreForm.backupPassword = "";
-    restoreForm.currentPassword = "";
+    clearBackupSelection();
     auth.masterPassword = "";
     auth.confirmation = "";
+    void refreshWindowsHelloStatus();
     await Promise.all([refreshItems(), refreshProviders()]);
+    if (revision !== vaultViewRevision) return;
+    lifecycle.value = "unlocked";
     showNotice(tr('加密整库备份已完成原子恢复。'));
   } catch (error) {
-    securityError.value = errorMessage(error);
+    if (errorCode(error) === 'VAULT_RECOVERY_REQUIRED') handleAuthError(error);
+    else if (revision === vaultViewRevision) securityError.value = errorMessage(error);
   } finally {
     securityBusy.value = "";
   }
@@ -3341,6 +3375,11 @@ function showNotice(message: string) {
 }
 
 function handleAuthError(error: unknown) {
+  if (errorCode(error) === 'VAULT_RECOVERY_REQUIRED') {
+    clearVaultView();
+    recoveryRequired.value = true;
+    return;
+  }
   if (errorCode(error) === "RUNTIME_RELOAD_REQUIRED") {
     clearVaultView();
     runtimeReloadRequired.value = true;
@@ -3385,6 +3424,7 @@ function errorCode(error: unknown): string | undefined {
             <p class="supporting">{{ tr('请先保存其他 Monica 窗口中的修改。重新加载后，再打开 Monica。') }}</p>
             <m3e-button variant="filled" type="button" @click="reloadRuntime">{{ tr('重新加载扩展') }}</m3e-button>
           </div>
+          <VaultRecoveryPanel v-else-if="recoveryRequired" @retry="initialize" />
           <div v-else-if="startupFailed" class="stack vault-startup-error" role="alert">
             <h1>{{ tr('操作失败，请重试。') }}</h1>
             <p class="supporting">{{ authError }}</p>
@@ -3412,23 +3452,24 @@ function errorCode(error: unknown): string | undefined {
           <p v-if="lifecycle === 'uninitialized'" class="settings-safety-note">{{ auth.masterPassword ? tr('主密码保护：每次解锁需要主密码。请保存独立加密备份，忘记密码后无法直接找回。') : tr('设备密钥保护：依赖当前浏览器与操作系统，使用此浏览器配置的人可解锁。创建后可绑定 Windows Hello；请保存独立加密备份以便迁移或恢复。') }}</p>
           </template>
           <div v-if="lifecycle === 'locked' && windowsHelloStatus?.unlockAvailable" class="hello-unlock-action">
-            <m3e-button variant="tonal" type="button" :disabled="Boolean(windowsHelloBusy) || authBusy" @click="unlockVaultWithWindowsHello"><m3e-icon slot="icon" name="fingerprint"></m3e-icon>{{ windowsHelloBusy === 'verify' ? tr('正在等待 Windows Hello…') : tr('使用 Windows Hello 解锁') }}</m3e-button>
+            <m3e-button variant="tonal" type="button" :disabled="Boolean(windowsHelloBusy) || authBusy || Boolean(securityBusy)" @click="unlockVaultWithWindowsHello"><m3e-icon slot="icon" name="fingerprint"></m3e-icon>{{ windowsHelloBusy === 'verify' ? tr('正在等待 Windows Hello…') : tr('使用 Windows Hello 解锁') }}</m3e-button>
           </div>
           <p v-else-if="lifecycle === 'locked' && windowsHelloStatus?.vaultEnrolled && !windowsHelloStatus.bindingConsistent" class="supporting hello-status-note">{{ tr('Windows Hello 绑定不可用。') }}</p>
           <p v-else-if="lifecycle === 'locked' && windowsHelloStatus?.vaultEnrolled && !windowsHelloStatus.native.available" class="supporting hello-status-note">{{ tr('Windows Hello 暂不可用。') }}</p>
           <p v-else-if="lifecycle === 'locked' && windowsHelloError" class="supporting hello-status-note">{{ tr('Windows Hello 状态检查失败。') }}</p>
           <p v-if="authError" class="form-error" role="alert">{{ authError }}</p>
           <p v-if="authError && lifecycle === 'locked'" class="supporting">{{ tr('请先检查输入法、大小写和主密码后重试。若仍无法解锁，可展开备份恢复；恢复前请保留当前数据与原始备份。') }}</p>
-          <m3e-button v-if="lifecycle !== 'uninitialized' || authAction === 'create' || authAction === 'wifi'" variant="filled" type="submit" :disabled="authBusy">{{ authBusy ? tr('处理中…') : lifecycle === 'uninitialized' ? authAction === 'wifi' ? tr('继续到 Wi-Fi 接收') : tr('创建并解锁') : tr('解锁') }}</m3e-button>
+          <m3e-button v-if="lifecycle !== 'uninitialized' || authAction === 'create' || authAction === 'wifi'" variant="filled" type="submit" :disabled="authBusy || Boolean(securityBusy) || windowsHelloBusy === 'verify'">{{ authBusy ? tr('处理中…') : lifecycle === 'uninitialized' ? authAction === 'wifi' ? tr('继续到 Wi-Fi 接收') : tr('创建并解锁') : tr('解锁') }}</m3e-button>
           <FirstRunMdbxImport v-if="lifecycle === 'uninitialized' && authAction === 'mdbx'" @completed="finishFirstRunMdbx" @busy-change="firstRunImportBusy = $event" />
           <div v-if="lifecycle === 'uninitialized' && authAction === 'restore' || lifecycle === 'locked' && (windowsHelloStatus?.vaultEnrolled || authError)" class="recovery-panel stack">
             <m3e-button v-if="lifecycle === 'uninitialized'" variant="filled" type="button" @click="unifiedBackupIntent = 'restore'"><m3e-icon slot="icon" name="restore" aria-hidden="true" />{{ tr('选择备份并恢复') }}</m3e-button>
-            <details class="legacy-backup-options legacy-backup-card"><summary class="legacy-backup-summary"><m3e-icon name="restore_page" aria-hidden="true" /><span>{{ tr('旧版整库备份恢复') }}</span></summary><div class="legacy-backup-inner"><p class="supporting">{{ tr('用于恢复旧版 JSON 备份。请保留原文件，确认后才会写入。') }}</p>
-            <label class="file-action"><m3e-icon name="upload" aria-hidden="true"></m3e-icon><span>{{ tr('选择加密整库备份') }}</span><input type="file" :aria-label="tr('选择加密整库备份')" accept="application/json,.json" @change="selectEncryptedBackup" /></label>
+            <details class="legacy-backup-options legacy-backup-card"><summary class="legacy-backup-summary"><m3e-icon name="restore_page" aria-hidden="true" /><span>{{ tr('从加密 JSON 文件恢复') }}</span></summary><div class="legacy-backup-inner">
+            <label class="file-action"><m3e-icon name="upload" aria-hidden="true"></m3e-icon><span>{{ tr('选择加密整库备份') }}</span><input type="file" :aria-label="tr('选择加密整库备份')" accept="application/json,.json" :disabled="Boolean(securityBusy)" @change="selectEncryptedBackup" /></label>
             <template v-if="selectedEncryptedBackup">
               <p class="supporting legacy-backup-picked">{{ tr('已选择：{0}', { 0: selectedEncryptedBackupName }) }}</p>
-              <m3e-form-field v-field-label variant="filled" hide-required-marker class="field"><label slot="label">{{ tr('备份密码') }}</label><input v-model="restoreForm.backupPassword" type="password" autocomplete="current-password" /></m3e-form-field>
-              <m3e-button variant="tonal" type="button" :disabled="Boolean(securityBusy)" @click="restoreEncryptedVault">{{ securityBusy === 'restore' ? tr('正在恢复…') : lifecycle === 'locked' ? tr('验证备份并替换恢复') : tr('恢复并解锁') }}</m3e-button>
+              <SettingsPasswordField v-model="restoreForm.backupPassword" :label="tr('备份密码')" autocomplete="current-password" :hint="backupUnlockHint" />
+              <SettingsPasswordField v-if="lifecycle === 'locked' && protectionMode !== 'device-key'" v-model="restoreForm.currentPassword" :label="tr('恢复前的当前主密码')" autocomplete="current-password" :hint="restoreCurrentPasswordHint" />
+              <m3e-button variant="tonal" type="button" :disabled="Boolean(securityBusy) || authBusy || windowsHelloBusy === 'verify'" @click="restoreEncryptedVault">{{ securityBusy === 'restore' ? tr('正在恢复…') : lifecycle === 'locked' ? tr('验证备份并替换恢复') : tr('恢复并解锁') }}</m3e-button>
             </template>
             <p v-if="securityError" class="form-error" role="alert">{{ securityError }}</p></div></details>
           </div>
@@ -3716,17 +3757,18 @@ function errorCode(error: unknown): string | undefined {
                   <m3e-button variant="tonal" type="button" @click="unifiedBackupIntent = 'restore'"><m3e-icon slot="icon" name="restore" aria-hidden="true" />{{ tr('从备份恢复') }}</m3e-button>
                 </div>
               </div>
+              <VaultDirectoryPanel :mode="windowsHelloProtectionMode" :hello-available="Boolean(windowsHelloStatus?.unlockAvailable)" />
               <details class="legacy-backup-options backup-legacy-disclosure">
                 <summary><m3e-icon class="backup-disclosure-icon" name="restore_page" aria-hidden="true" /><span>{{ tr('其他备份格式与本机恢复') }}</span><m3e-icon class="backup-disclosure-chevron" name="expand_more" aria-hidden="true" /></summary>
                 <div class="backup-legacy-body">
                   <section class="settings-content" aria-labelledby="settings-backup-heading"><h2 id="settings-backup-heading">{{ tr('加密整库备份') }}</h2><p class="supporting">{{ tr('使用独立密码加密备份。') }}</p>
                     <div class="source-actions">
                       <m3e-button variant="tonal" :aria-label="tr('导出加密整库备份')" :disabled="Boolean(securityBusy)" @click="openExportBackupDialog"><m3e-icon slot="icon" name="encrypted" aria-hidden="true"></m3e-icon>{{ securityBusy === 'export' ? tr('正在导出…') : tr('导出备份') }}</m3e-button>
-                      <label class="file-action"><m3e-icon name="upload" aria-hidden="true"></m3e-icon><span>{{ tr('选择加密整库备份') }}</span><input type="file" accept="application/json,.json" @change="selectEncryptedBackup" /></label>
+                      <label class="file-action"><m3e-icon name="upload" aria-hidden="true"></m3e-icon><span>{{ tr('选择加密整库备份') }}</span><input type="file" accept="application/json,.json" :disabled="Boolean(securityBusy)" @change="selectEncryptedBackup" /></label>
                     </div>
                     <template v-if="selectedEncryptedBackup">
                       <p class="supporting">{{ tr('已选择：{0}', { 0: selectedEncryptedBackupName }) }}</p>
-                      <SettingsPasswordField v-model="restoreForm.backupPassword" :label="tr('备份密码')" autocomplete="current-password" />
+                      <SettingsPasswordField v-model="restoreForm.backupPassword" :label="tr('备份密码')" autocomplete="current-password" :hint="backupUnlockHint" />
                       <SettingsPasswordField v-model="restoreForm.currentPassword" :label="tr('恢复前的当前主密码')" autocomplete="current-password" :hint="restoreCurrentPasswordHint" />
                       <m3e-button variant="filled" :disabled="Boolean(securityBusy)" @click="restoreEncryptedVault">{{ securityBusy === 'restore' ? tr('正在验证并恢复…') : tr('验证并替换当前密码库') }}</m3e-button>
                     </template><p v-if="securityError" class="form-error" role="alert">{{ securityError }}</p></section>

@@ -19,6 +19,8 @@ import { KeePassWorkingCopyStoreError } from "../providers/keepass/keepass-worki
 import { ProviderTransportError } from "../providers/provider-transport";
 import { DesktopBridgeError } from './desktop-bridge-client';
 import type { ExtensionRequest, ExtensionResponse } from "../runtime/messages";
+import { VaultRecoveryRequiredError } from '../security/vault-storage';
+import { VaultRecordIntegrityError } from '../security/vault-records';
 import { VaultHelloRequiredError, VaultLockedError } from "../security/secure-vault-service";
 import { configureSessionStorageAccess } from "./startup";
 import { AUTO_SYNC_PREFERENCES_KEY } from "../providers/sync-preferences";
@@ -98,6 +100,8 @@ export function installBackgroundEvents(deps: Dependencies) {
             deps.nearbyOwner.sessionChanged(next ? { id: next.id, expiresAt: next.expiresAt } : null);
     });
     chrome.runtime.onInstalled.addListener(() => {
+        // Record pre-existing installations on upgrade, even before opening the manager.
+        void deps.service.protectionModeForRuntime().catch(() => undefined);
         void chrome.alarms.create(deps.AUTO_LOCK_ALARM, { periodInMinutes: 1 });
         void chrome.alarms.create(deps.AUTO_SYNC_ALARM, { periodInMinutes: 1 });
         void deps.purgeExpiredPasskeySessionState().catch(() => undefined);
@@ -115,7 +119,8 @@ export function installBackgroundEvents(deps: Dependencies) {
             void deps.providerSync.reconcile().catch(() => undefined);
         if (alarm.name === deps.AUTO_LOCK_ALARM) {
             void deps.purgeExpiredPasskeySessionState().catch(() => undefined);
-            void deps.service.status().then((status) => {
+            void deps.service.status().catch(() => 'locked').then((status) => {
+                if (status === 'unlocked') deps.service.scheduleDirectorySave();
                 if (status !== 'unlocked')
                     deps.nearbyOwner.close('vault-locked');
                 if (status !== "unlocked")
@@ -158,13 +163,15 @@ export function installBackgroundEvents(deps: Dependencies) {
             .then((data) => {
             if (["VAULT_BATCH_MUTATE", "VAULT_DELETE_ITEM", "VAULT_DELETE_PASSWORD_GROUP", "VAULT_CONSUME_HOTP", "VAULT_UNARCHIVE_ITEM", "VAULT_DELETE_PASSWORD_HISTORY", "VAULT_UPSERT_ITEM", "VAULT_SAVE_PASSWORD_GROUP", "VAULT_SET_PASSWORD_COVER", "VAULT_SET_PASSWORD_STACK", "VAULT_PASSWORD_PROJECT_REMOVE", "VAULT_PASSWORD_PROJECT_REMOVAL_RESUME", "VAULT_PASSWORD_PROJECT_REMOVAL_CANCEL", "VAULT_KEEPASS_PROJECT_REMOVE", "VAULT_KEEPASS_PROJECT_REMOVAL_RESUME", "VAULT_KEEPASS_PROJECT_REMOVAL_CANCEL", "VAULT_PASSWORD_PROJECT_RESTORE", "VAULT_PASSWORD_PROJECT_RESTORE_RESUME"].includes(message.type))
                 void deps.dismissInlineMenus("items-changed");
-            else if (["VAULT_SET_LOCKED_AUTOFILL", "VAULT_RESTORE_ENCRYPTED", "AUTOFILL_SITE_POLICY_SET", "AUTOFILL_FIELD_POLICY_SET_CURRENT", "AUTOFILL_FIELD_POLICY_REMOVE"].includes(message.type))
+            else if (["VAULT_SET_LOCKED_AUTOFILL", "VAULT_RESTORE_ENCRYPTED", "VAULT_RECOVER", "AUTOFILL_SITE_POLICY_SET", "AUTOFILL_FIELD_POLICY_SET_CURRENT", "AUTOFILL_FIELD_POLICY_REMOVE"].includes(message.type))
                 void deps.dismissInlineMenus();
             sendResponse({ ok: true, data });
             void deps.afterRuntimeRequest(message, data).catch(() => undefined);
         })
             .catch((error: unknown) => {
-            const code = error instanceof PasswordProjectRemovalNotStagedError || error instanceof PasswordProjectRestoreNotStagedError ? error.code : error instanceof VaultLockedError
+            const code = error instanceof VaultRecoveryRequiredError || error instanceof VaultRecordIntegrityError
+                ? 'VAULT_RECOVERY_REQUIRED'
+                : error instanceof PasswordProjectRemovalNotStagedError || error instanceof PasswordProjectRestoreNotStagedError ? error.code : error instanceof VaultLockedError
                 ? "VAULT_LOCKED"
                 : error instanceof VaultHelloRequiredError
                     ? "VAULT_HELLO_REQUIRED"

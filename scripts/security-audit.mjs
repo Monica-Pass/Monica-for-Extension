@@ -16,7 +16,7 @@ if (manifest.externally_connectable || manifest.optional_host_permissions || JSO
 // explicit popup click and does not grant a webpage access to the manager.
 // offscreen runs the bundled MDBX Worker. Its URL and background sender are
 // authenticated; neither the document nor engine files are web-accessible.
-if (JSON.stringify(manifest.permissions) !== JSON.stringify(["alarms", "cookies", "favicon", "identity", "nativeMessaging", "offscreen", "sidePanel", "storage", "webNavigation"])) throw new Error("Release manifest permission set changed without a security review.");
+if (JSON.stringify(manifest.permissions) !== JSON.stringify(["alarms", "cookies", "favicon", "identity", "nativeMessaging", "offscreen", "sidePanel", "storage", "unlimitedStorage", "webNavigation"])) throw new Error("Release manifest permission set changed without a security review.");
 if (manifest.side_panel?.default_path !== "index.html?surface=sidepanel" || manifest.action?.default_popup !== "popup.html") throw new Error("Side panel must reuse the reviewed manager without replacing the action popup.");
 if (JSON.stringify(manifest.host_permissions) !== JSON.stringify(["http://*/*", "https://*/*"])) throw new Error("Release manifest host access changed without a security review.");
 const csp = manifest.content_security_policy?.extension_pages || "";

@@ -227,14 +227,14 @@ export function auditRuntimeCommands(sources) {
   for (const type of handlers.keys()) if (!declaredTypes.has(type)) fail(`undeclared handler ${type}`);
   for (const type of webTypes) if (!declaredTypes.has(type)) fail(`undeclared web command ${type}`);
   for (const [type, implementation] of handlers) {
-    if (/^(?:MDBX2_|PROVIDER_ATTACHMENT_|BITWARDEN_SEND_|KEEPASS_|VAULT_PASSWORD_PROJECT_|VAULT_KEEPASS_PROJECT_)/.test(type)
+    if (/^(?:VAULT_DIRECTORY_|VAULT_RECOVER$|VAULT_RECOVERY_OPTIONS$|MDBX2_|PROVIDER_ATTACHMENT_|BITWARDEN_SEND_|KEEPASS_|VAULT_PASSWORD_PROJECT_|VAULT_KEEPASS_PROJECT_)/.test(type)
       || ['VAULT_BATCH_MUTATE', 'VAULT_AUTHENTICATED_EXPORT', 'VAULT_STORAGE_OVERVIEW', 'VAULT_RECOVERY_CLEAR',
         'BITWARDEN_PENDING_TRANSFERS', 'BITWARDEN_CANCEL_UNWRITTEN_TRANSFER', 'BITWARDEN_KEEP_BOTH_TRANSFER',
         'PROVIDER_SYNC', 'PROVIDER_SYNC_CANCEL', 'BITWARDEN_SYNC_ALL'].includes(type)) {
       if (webTypes.has(type) || !/^\s*\{?\s*assertManagerPage\(sender\);/.test(implementation)) fail(`${type} must require the manager before side effects`);
     }
   }
-  for (const type of ['VAULT_RECOVERY_CLEAR', 'VAULT_PASSWORD_PROJECT_REMOVE', 'VAULT_PASSWORD_PROJECT_RESTORE',
+  for (const type of ['VAULT_RECOVER', 'VAULT_DIRECTORY_SET', 'VAULT_DIRECTORY_DISABLE', 'VAULT_RECOVERY_CLEAR', 'VAULT_PASSWORD_PROJECT_REMOVE', 'VAULT_PASSWORD_PROJECT_RESTORE',
     'VAULT_KEEPASS_PROJECT_REMOVE', 'VAULT_KEEPASS_PROJECT_RESOLVE', 'VAULT_KEEPASS_PROJECT_RECOVERY_DELETE',
     'PROVIDER_ATTACHMENT_DELETE', 'BITWARDEN_SEND_DELETE', 'BITWARDEN_SEND_REMOVE_PASSWORD']) {
     if (!handlers.get(type)?.includes('request.confirmed !== true')) fail(`${type} explicit confirmation missing`);

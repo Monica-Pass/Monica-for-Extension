@@ -162,6 +162,13 @@ export const vaultClient = {
   checkUnifiedBackup: (token: string) => send<true>({ type: 'VAULT_UNIFIED_BACKUP_CHECK', token }),
   restoreIndependentBackup: (backup: EncryptedVaultBackup, backupPassword: string) => send<VaultItem[]>({ type: 'VAULT_RESTORE_ENCRYPTED', backup, backupPassword, independent: true }),
   authenticatedExport: (input: import('../security/authenticated-export').VaultExportInput) => send<import('../security/authenticated-export').VaultExportResult>({ type: 'VAULT_AUTHENTICATED_EXPORT', input }),
+  recoveryOptions: () => send<import('../security/vault-recovery').VaultRecoveryOptions>({ type: 'VAULT_RECOVERY_OPTIONS' }),
+  recoverVault: (source: import('../security/vault-recovery').VaultRecoverySource) => send<void>({ type: 'VAULT_RECOVER', source, confirmed: true }),
+  vaultDirectoryStatus: () => send<import('../security/vault-directory').VaultDirectoryStatus>({ type: 'VAULT_DIRECTORY_STATUS' }),
+  setVaultDirectory: (token: string, backupPassword: string, masterPassword?: string) =>
+    send<import('../security/vault-directory').VaultDirectoryStatus>({ type: 'VAULT_DIRECTORY_SET', token, backupPassword, masterPassword, confirmed: true }),
+  flushVaultDirectory: () => send<import('../security/vault-directory').VaultDirectoryStatus>({ type: 'VAULT_DIRECTORY_FLUSH' }),
+  disableVaultDirectory: () => send<void>({ type: 'VAULT_DIRECTORY_DISABLE', confirmed: true }),
   storageOverview: () => send<import('../security/vault-recovery').VaultStorageOverview>({ type: 'VAULT_STORAGE_OVERVIEW' }),
   clearRecoveryCopies: () => send<void>({ type: 'VAULT_RECOVERY_CLEAR', confirmed: true }),
   restoreEncryptedBackup: (backup: EncryptedVaultBackup, backupPassword: string, replaceExisting = false, currentPassword?: string) =>

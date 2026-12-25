@@ -17,6 +17,7 @@ import { MonicaWebDavProvider } from "../providers/webdav/monica-webdav-provider
 import { ChromeVaultSessionStore } from "../security/vault-session";
 import { SecureVaultService } from "../security/secure-vault-service";
 import { IndexedDbVaultStorage } from "../security/vault-storage";
+import { ExternalVault } from '../security/external-vault';
 import { ChromeVaultDeviceKeyStore } from "../security/vault-device-key";
 import { IndexedDbLockedAutofillStorage, LockedAutofillCache } from "../security/locked-autofill";
 import { NearbyManagerOwner } from './nearby-owner';
@@ -54,7 +55,8 @@ export function startBackground() {
     const AUTO_LOCK_ALARM = "monica-vault-auto-lock";
     const AUTO_SYNC_ALARM = "monica-provider-auto-sync";
     const vaultSessions = new ChromeVaultSessionStore();
-    const service = new SecureVaultService(new IndexedDbVaultStorage(), vaultSessions, () => Date.now(), new ChromeVaultDeviceKeyStore(), new LockedAutofillCache(new IndexedDbLockedAutofillStorage()));
+    const storage = new IndexedDbVaultStorage(chrome.storage.local);
+    const service = new SecureVaultService(storage, vaultSessions, () => Date.now(), new ChromeVaultDeviceKeyStore(), new LockedAutofillCache(new IndexedDbLockedAutofillStorage()), new ExternalVault());
     const providers = new ProviderRegistry();
     const monicaWebDavProvider = new MonicaWebDavProvider();
     const bitwardenProvider = new BitwardenProvider();
@@ -362,6 +364,7 @@ export function startBackground() {
     chrome.webNavigation.onReferenceFragmentUpdated.addListener(autofillPickerRuntime.navigationCommitted);
     chrome.tabs.onRemoved.addListener(autofillPickerRuntime.tabRemoved);
     chrome.tabs.onActivated.addListener(autofillPickerRuntime.tabActivated);
+    chrome.storage.onChanged.addListener((changes, area) => storage.historyChanged(changes, area));
     chrome.storage.onChanged.addListener(autofillPickerRuntime.storageChanged);
     installBackgroundEvents({
         AUTO_LOCK_ALARM,

@@ -53,7 +53,10 @@ import { bytesToBase64, randomBytes } from "./encoding";
 import type { VaultSessionRecord, VaultSessionStore } from "./vault-session";
 import { indexPayload, prepareRecords, readRecords, VaultRecordIntegrityError, type RecordIndex, type StoredHead } from './vault-records';
 import { decryptVaultPayload, validateVaultPayload } from './vault-crypto';
-import type { VaultEnvelopeStorage } from "./vault-storage";
+import { recognizableHead, VaultRecoveryRequiredError, type DamagedVault, type VaultEnvelopeStorage } from "./vault-storage";
+import type { VaultRecoveryOptions, VaultRecoverySource } from './vault-recovery';
+import type { VaultDirectoryStatus } from './vault-directory';
+import type { ExternalVault } from './external-vault';
 import { MemoryVaultDeviceKeyStore, type VaultDeviceKeyStore } from "./vault-device-key";
 import { LockedAutofillCache, supportsLockedAutofill } from "./locked-autofill";
 import type { AutofillCredentialIdentity } from "../autofill/credential-identity";
@@ -187,28 +190,182 @@ export class SecureVaultService {
     private readonly sessions: VaultSessionStore,
     private readonly now: () => number = () => Date.now(),
     private readonly deviceKeys: VaultDeviceKeyStore = new MemoryVaultDeviceKeyStore(),
-    private readonly lockedAutofill: LockedAutofillCache = new LockedAutofillCache()
+    private readonly lockedAutofill: LockedAutofillCache = new LockedAutofillCache(),
+    private readonly directory?: ExternalVault
   ) {}
+
+  private damagedHead?: StoredHead;
+  private checkedFailure = false;
+  private directorySaveQueued = false;
+  private lockRevision = 0;
+
+  // A worker can stop while the user is choosing a backup. Only a digest of
+  // the failed generation survives suspension, never a key or authorization.
+  private async failedHeadDigest(envelope: StoredHead) {
+    const bytes = new TextEncoder().encode(JSON.stringify(envelope));
+    return bytesToBase64(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)));
+  }
+
+  private async detectFailedHead(envelope: StoredHead) {
+    if (this.damagedHead && !sameVaultEnvelope(this.damagedHead, envelope)) this.damagedHead = undefined;
+    if (!this.checkedFailure) {
+      const digest = await this.sessions.readFailedHead?.();
+      if (digest && digest === await this.failedHeadDigest(envelope)) this.damagedHead = envelope;
+      this.checkedFailure = true;
+    }
+    if (this.damagedHead) return true;
+    return envelope.kdf.name === 'DEVICE-KEY' && this.deviceKeys.has && !await this.deviceKeys.has(envelope.kdf.keyId);
+  }
+
+  private async markFailedHead(envelope: StoredHead) {
+    this.damagedHead = envelope;
+    this.clearDecryptedState();
+    await this.sessions.clear();
+    if (this.sessions.rememberFailedHead) {
+      const digest = await this.failedHeadDigest(envelope);
+      await this.sessions.rememberFailedHead(digest).catch(() => undefined);
+    }
+  }
+
+  private async inspectDamage() {
+    if (!this.storage.inspectDamage || !this.storage.recover) throw new VaultRecoveryRequiredError();
+    let failed: StoredHead | undefined;
+    try {
+      const head = await this.readHead();
+      if (head && await this.detectFailedHead(head)) failed = head;
+    } catch (error) {
+      if (!(error instanceof VaultRecoveryRequiredError)) throw error;
+    }
+    const damage = await this.storage.inspectDamage(failed);
+    if (this.damagedHead && (!damage.primary || !sameVaultEnvelope(this.damagedHead, damage.primary))) {
+      this.damagedHead = undefined;
+    }
+    return damage;
+  }
+
+  private recoveryCandidates(damage: DamagedVault) {
+    const candidates = new Map<string, { envelope: StoredHead; createdAt: string }>();
+    if (recognizableHead(damage.primary) && !this.damagedHead) {
+      candidates.set('primary', { envelope: damage.primary, createdAt: damage.primary.updatedAt });
+    }
+    for (const copy of damage.copies) {
+      if (typeof copy?.id === 'string' && /^[a-f0-9-]{36}$/.test(copy.id) && typeof copy.createdAt === 'string' &&
+          copy.envelope?.version === 1 && recognizableHead(copy.envelope)) candidates.set(copy.id, copy);
+    }
+    return candidates;
+  }
+
+  async recoveryOptions(): Promise<VaultRecoveryOptions> {
+    return this.runExclusive(async () => {
+      const damage = await this.inspectDamage();
+      const choices: VaultRecoveryOptions['choices'] = [];
+      for (const [id, { envelope, createdAt }] of this.recoveryCandidates(damage)) {
+        const device = envelope.kdf.name === 'DEVICE-KEY' ? envelope.kdf : undefined;
+        if (device && this.deviceKeys.has && !await this.deviceKeys.has(device.keyId)) continue;
+        choices.push({ id, createdAt, device: Boolean(device), hello: Boolean(device?.windowsHelloBindingId) });
+      }
+      return { empty: damage.count === 0, choices };
+    });
+  }
+
+  async recoverVault(source: VaultRecoverySource, verifyHello: (bindingId: string, challenge: string) => Promise<void>) {
+    const revision = this.lockRevision;
+    const check = () => { if (revision !== this.lockRevision) throw new VaultLockedError(); };
+    return this.runExclusive(async () => {
+      const damage = await this.inspectDamage();
+      if (await this.sessions.read()) throw new VaultLockedError();
+      if (!source || typeof source !== 'object') throw new VaultRecoveryRequiredError();
+      if ('empty' in source) {
+        if (source.empty !== true || damage.count || !this.storage.acknowledgeMissing) throw new VaultRecoveryRequiredError();
+        check();
+        await this.directory?.disable();
+        check();
+        await this.storage.acknowledgeMissing();
+        return;
+      }
+      if (typeof source.password !== 'string' || source.password.length > 4096) throw new VaultUnlockError();
+      if ('backup' in source) {
+        const backup = validateEncryptedBackup(source.backup);
+        if (backup.envelope.kdf?.name === 'DEVICE-KEY') throw new VaultUnlockError();
+        await this.restoreBackup(backup, source.password, {}, damage, check);
+        return;
+      }
+      const candidate = this.recoveryCandidates(damage).get(source.id);
+      if (!candidate) throw new VaultRecoveryRequiredError();
+      const { envelope } = candidate;
+      const { kdf } = envelope;
+      const verifyDevice = async (bindingId: string) => {
+        const challenge = bytesToBase64(randomBytes(32)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+        await verifyHello(bindingId, challenge);
+        check();
+      };
+      if (kdf.name === 'DEVICE-KEY' && kdf.windowsHelloBindingId) await verifyDevice(kdf.windowsHelloBindingId);
+      let key: CryptoKey;
+      let state: VaultState;
+      try {
+        key = kdf.name === 'DEVICE-KEY' ? await this.deviceKey(kdf) : (await deriveVaultKey(source.password, kdf)).key;
+        state = await this.decode(envelope, key);
+      } catch { throw new VaultUnlockError(); }
+      if (kdf.name === 'DEVICE-KEY') {
+        const binding = state.settings.windowsHello;
+        if (kdf.windowsHelloBindingId && binding?.bindingId !== kdf.windowsHelloBindingId) throw new VaultHelloRequiredError();
+        if (binding) {
+          if (binding.rpId !== 'monica-extension.local') throw new VaultHelloRequiredError();
+          if (!kdf.windowsHelloBindingId) await verifyDevice(binding.bindingId);
+        }
+      }
+      // A historical queue must not replay automatically against live providers.
+      pauseRestoredProviders(state);
+      state.settings.lockedAutofillItemIds = [];
+      const restored = await encryptVaultState(state, key, kdf);
+      check();
+      await this.directory?.disable();
+      check();
+      await this.storage.recover!(damage, restored);
+      this.damagedHead = undefined;
+      await this.refreshLockedAutofill(state, restored);
+      check();
+      await this.startSession(key, state.settings.autoLockMinutes);
+      await this.deviceKeys.setAutoUnlockSuspended(false);
+    });
+  }
+
+  private async readHead() {
+    try { return await this.storage.read(); }
+    catch (error) {
+      if (error instanceof VaultRecoveryRequiredError) {
+        this.clearDecryptedState();
+        await this.sessions.clear();
+      }
+      throw error;
+    }
+  }
 
   async status(): Promise<VaultLifecycleStatus> {
     return this.runExclusive(async () => {
-    const envelope = await this.storage.read();
+    const envelope = await this.readHead();
     if (!envelope) { this.clearDecryptedState(); return "uninitialized"; }
     const session = await this.sessions.read();
     if (!session) {
       this.clearDecryptedState();
-      if (envelope.kdf.name !== "DEVICE-KEY" || await this.deviceKeys.isAutoUnlockSuspended()) return "locked";
+      if (this.storage.inspectDamage && await this.detectFailedHead(envelope)) throw new VaultRecoveryRequiredError();
+      if (envelope.kdf.name !== "DEVICE-KEY") return "locked";
+      if (await this.deviceKeys.isAutoUnlockSuspended()) return "locked";
       if (envelope.kdf.windowsHelloBindingId) return "locked";
+      let key: CryptoKey | undefined;
+      let state: VaultState | undefined;
       try {
-        const key = await this.deviceKey(envelope.kdf);
-        const state = await this.decode(envelope, key);
+        key = await this.deviceKey(envelope.kdf);
+        state = await this.decode(envelope, key);
         if (state.settings.windowsHello) {
           await this.storage.write(await encryptVaultState(state, key, withWindowsHelloBindingId(envelope.kdf, state.settings.windowsHello.bindingId)), envelope);
           return "locked";
         }
         await this.startSession(key, state.settings.autoLockMinutes);
         return "unlocked";
-      } catch {
+      } catch (error) {
+        if (error instanceof VaultRecordIntegrityError) throw error;
+        if (key && !state) await this.checkDamagedHead(envelope, key);
         return "locked";
       }
     }
@@ -253,7 +410,7 @@ export class SecureVaultService {
     assertActive?.();
     const envelope = await this.requireEnvelope();
     if (envelope.kdf.name === "DEVICE-KEY" && envelope.kdf.windowsHelloBindingId) throw new VaultHelloRequiredError();
-    let key: CryptoKey;
+    let key: CryptoKey | undefined;
     let state: VaultState;
     try {
       key = envelope.kdf.name === "DEVICE-KEY" ? await this.deviceKey(envelope.kdf) : (await deriveVaultKey(masterPassword, envelope.kdf)).key;
@@ -262,6 +419,7 @@ export class SecureVaultService {
       this.clearDecryptedState();
       await this.sessions.clear();
       if (error instanceof VaultRecordIntegrityError) throw error;
+      if (key) await this.checkDamagedHead(envelope, key);
       throw new VaultUnlockError();
     }
     if (envelope.kdf.name === "DEVICE-KEY" && state.settings.windowsHello) {
@@ -296,11 +454,15 @@ export class SecureVaultService {
   }
 
   async lock(): Promise<void> {
+    this.lockRevision++;
     return this.runExclusive(async () => {
-      const envelope = await this.storage.read();
-      if (envelope?.kdf.name === "DEVICE-KEY") await this.deviceKeys.setAutoUnlockSuspended(true);
-      this.clearDecryptedState();
-      await this.sessions.clear();
+      try {
+        const envelope = await this.storage.read();
+        if (envelope?.kdf.name === "DEVICE-KEY") await this.deviceKeys.setAutoUnlockSuspended(true);
+      } finally {
+        this.clearDecryptedState();
+        await this.sessions.clear();
+      }
     });
   }
 
@@ -321,9 +483,11 @@ export class SecureVaultService {
         try {
           key = await this.deviceKey(deviceKdf);
           state = await this.decode(envelope, key);
-        } catch {
+        } catch (error) {
           this.clearDecryptedState();
           await this.sessions.clear();
+          if (error instanceof VaultRecordIntegrityError) throw error;
+          if (key) await this.checkDamagedHead(envelope, key);
           throw new VaultUnlockError();
         }
         const legacyBinding = state.settings.windowsHello;
@@ -341,9 +505,11 @@ export class SecureVaultService {
       try {
         key ||= await this.deviceKey(deviceKdf);
         state ||= await this.decode(envelope, key);
-      } catch {
+      } catch (error) {
         this.clearDecryptedState();
         await this.sessions.clear();
+        if (error instanceof VaultRecordIntegrityError) throw error;
+        if (key) await this.checkDamagedHead(envelope, key);
         throw new VaultUnlockError();
       }
       const binding = state.settings.windowsHello;
@@ -505,9 +671,10 @@ export class SecureVaultService {
   }
 
   /** Authentication runs outside the mutation queue so locking can cancel it. */
-  async authenticatedExport(input: VaultExportInput, verifyHello?: (bindingId: string, challenge: string) => Promise<void>): Promise<VaultExportResult> {
+  async authenticatedExport(input: VaultExportInput, verifyHello?: (bindingId: string, challenge: string) => Promise<void>, directoryToken?: string): Promise<VaultExportResult> {
     validateExportInput(input);
     if (input.format === 'encrypted') validateMasterPassword(input.backupPassword!);
+    const lockRevision = this.lockRevision;
     const captured = await this.runExclusive(async () => {
       const { envelope, session, key } = await this.unlockedContext();
       const state = await this.readDecodedSnapshot(envelope, key, session);
@@ -538,6 +705,7 @@ export class SecureVaultService {
       const state = captured.recovery ? await this.decode(captured.recovery, key) : currentState;
       if (input.format === 'plaintext') return { format: 'plaintext', version: 1, items: state.items.filter(item => !item.deletedAt && !item.archivedAt) };
       validateMasterPassword(input.backupPassword!);
+      if (directoryToken) pauseRestoredProviders(state);
       const backupEnvelope = await encryptVaultState(state, backupKey!.key, backupKey!.kdf);
       let unified: import('./unified-backup').UnifiedBackupCapture | undefined;
       if (input.unified) {
@@ -560,7 +728,11 @@ export class SecureVaultService {
         this.unifiedBackupLeases.clear();
         this.unifiedBackupLeases.set(unified.token, { envelope, sessionId: captured.sessionId, expiresAt: this.now() + 5 * 60_000 });
       }
-      return { format: 'encrypted', ...(unified ? { unified } : {}), backup: { magic: 'MONICA_EXTENSION_BACKUP', version: 1, exportedAt: new Date(this.now()).toISOString(), envelope: backupEnvelope } };
+      const backup: EncryptedVaultBackup = { magic: 'MONICA_EXTENSION_BACKUP', version: 1, exportedAt: new Date(this.now()).toISOString(), envelope: backupEnvelope };
+      if (directoryToken && this.directory) {
+        await this.directory.connect(directoryToken, backup, backupKey!.key, key, envelope.iv, this.directoryGuard(session, lockRevision, envelope));
+      }
+      return { format: 'encrypted', ...(unified ? { unified } : {}), backup };
     });
   }
 
@@ -599,87 +771,97 @@ export class SecureVaultService {
     backupPassword: string,
     options: RestoreEncryptedVaultOptions = {}
   ): Promise<VaultState> {
-    return this.runExclusive(async () => {
-      const backup = validateEncryptedBackup(input);
-      const existing = await this.storage.read();
-      if (existing && (options.independent || !options.replaceExisting)) throw new Error("当前已存在密码库；替换恢复需要明确确认。");
-      const replacedDeviceKeyId = existing?.kdf.name === "DEVICE-KEY" ? existing.kdf.keyId : undefined;
+    return this.runExclusive(() => this.restoreBackup(validateEncryptedBackup(input), backupPassword, options));
+  }
 
-      let restoredState: VaultState;
-      let backupKey: CryptoKey;
+  private async restoreBackup(backup: EncryptedVaultBackup, backupPassword: string, options: RestoreEncryptedVaultOptions,
+    damaged?: DamagedVault, check?: () => void): Promise<VaultState> {
+    const existing = damaged ? null : await this.storage.read();
+    if (existing && (options.independent || !options.replaceExisting)) throw new Error("当前已存在密码库；替换恢复需要明确确认。");
+    const replacedDeviceKeyId = existing?.kdf.name === "DEVICE-KEY" ? existing.kdf.keyId : undefined;
+
+    let restoredState: VaultState;
+    let backupKey: CryptoKey;
+    try {
+      backupKey = backup.envelope.kdf.name === "DEVICE-KEY" ? await this.deviceKey(backup.envelope.kdf) : (await deriveVaultKey(backupPassword, backup.envelope.kdf)).key;
+      restoredState = await decryptVaultState(backup.envelope, backupKey);
+    } catch {
+      throw new VaultUnlockError();
+    }
+
+    if (damaged) pauseRestoredProviders(restoredState);
+    if (options.independent) {
+      const { prepareIndependentRestore } = await import('./unified-backup');
+      prepareIndependentRestore(restoredState);
+    }
+
+    // New exports are always password-derived. A restored device-key vault
+    // must therefore become a password-protected local vault rather than
+    // advertising a device key that does not exist on this installation.
+    if (backup.envelope.kdf.name !== "DEVICE-KEY") restoredState.settings.protectionMode = "master-password";
+    // Windows Hello is bound to the current Windows profile and vault
+    // envelope; portable backups must never advertise a foreign binding.
+    delete restoredState.settings.windowsHello;
+    // A portable restore is another device/replica. Retain content receipts,
+    // but require a new nearby identity and explicit pairing on this device.
+    delete restoredState.nearbyPreferences;
+    delete restoredState.nearbyNativeJournal;
+    const { invalidateNearbyReplayForRestore, readNearbyRetainedLocals } = await import('../nearby/local-adoption');
+    const unreplicated = new Set(readNearbyRetainedLocals(restoredState.nearbyRetainedLocals).map(id => id.slice('local:'.length)));
+    delete restoredState.nearbyRetainedLocals;
+    // Consent belongs to the original transport replica, which is not part of
+    // a portable projection backup. The original encrypted backup/profile is
+    // retained; the restored installation must pair and review fresh content.
+    delete restoredState.nearbyReceiveStates;
+    restoredState.schemaVersion = requiredVaultSchema(restoredState);
+    if (unreplicated.size) {
+      const live = new Set(restoredState.items.map(item => item.id));
+      restoredState.localItemAttachments = (restoredState.localItemAttachments ?? []).filter(file => !unreplicated.has(file.itemId) || live.has(file.itemId));
+    }
+    invalidateNearbyReplayForRestore(restoredState);
+    // A portable backup cannot grant device-local access on another installation.
+    restoredState.settings.lockedAutofillItemIds = [];
+
+    if (existing) {
       try {
-        backupKey = backup.envelope.kdf.name === "DEVICE-KEY" ? await this.deviceKey(backup.envelope.kdf) : (await deriveVaultKey(backupPassword, backup.envelope.kdf)).key;
-        restoredState = await decryptVaultState(backup.envelope, backupKey);
+        const currentKey = existing.kdf.name === "DEVICE-KEY" ? await this.deviceKey(existing.kdf) : (await deriveVaultKey(options.currentPassword || "", existing.kdf)).key;
+        await this.decode(existing, currentKey);
       } catch {
         throw new VaultUnlockError();
       }
+    }
 
-      if (options.independent) {
-        const { prepareIndependentRestore } = await import('./unified-backup');
-        prepareIndependentRestore(restoredState);
-      }
-
-      // New exports are always password-derived. A restored device-key vault
-      // must therefore become a password-protected local vault rather than
-      // advertising a device key that does not exist on this installation.
-      if (backup.envelope.kdf.name !== "DEVICE-KEY") restoredState.settings.protectionMode = "master-password";
-      // Windows Hello is bound to the current Windows profile and vault
-      // envelope; portable backups must never advertise a foreign binding.
-      delete restoredState.settings.windowsHello;
-      // A portable restore is another device/replica. Retain content receipts,
-      // but require a new nearby identity and explicit pairing on this device.
-      delete restoredState.nearbyPreferences;
-      delete restoredState.nearbyNativeJournal;
-      const { invalidateNearbyReplayForRestore, readNearbyRetainedLocals } = await import('../nearby/local-adoption');
-      const unreplicated = new Set(readNearbyRetainedLocals(restoredState.nearbyRetainedLocals).map(id => id.slice('local:'.length)));
-      delete restoredState.nearbyRetainedLocals;
-      // Consent belongs to the original transport replica, which is not part of
-      // a portable projection backup. The original encrypted backup/profile is
-      // retained; the restored installation must pair and review fresh content.
-      delete restoredState.nearbyReceiveStates;
-      restoredState.schemaVersion = requiredVaultSchema(restoredState);
-      if (unreplicated.size) {
-        const live = new Set(restoredState.items.map(item => item.id));
-        restoredState.localItemAttachments = (restoredState.localItemAttachments ?? []).filter(file => !unreplicated.has(file.itemId) || live.has(file.itemId));
-      }
-      invalidateNearbyReplayForRestore(restoredState);
-      // A portable backup cannot grant device-local access on another installation.
-      restoredState.settings.lockedAutofillItemIds = [];
-
-      if (existing) {
-        try {
-          const currentKey = existing.kdf.name === "DEVICE-KEY" ? await this.deviceKey(existing.kdf) : (await deriveVaultKey(options.currentPassword || "", existing.kdf)).key;
-          await this.decode(existing, currentKey);
-        } catch {
-          throw new VaultUnlockError();
-        }
-      }
-
-      let restoredEnvelope = await encryptVaultState(restoredState, backupKey, withoutWindowsHelloBindingId(backup.envelope.kdf));
-      if (restoredEnvelope.kdf.name !== "DEVICE-KEY" && vaultKdfNeedsUpgrade(restoredEnvelope.kdf)) {
-        try {
-          const upgraded = await deriveVaultKey(backupPassword);
-          restoredEnvelope = await encryptVaultState(restoredState, upgraded.key, upgraded.kdf);
-          backupKey = upgraded.key;
-        } catch {
-          // Preserve compatibility if the runtime cannot complete the optional KDF upgrade.
-        }
-      }
-      await this.storage.write(restoredEnvelope, existing);
-      await this.refreshLockedAutofill(restoredState, restoredEnvelope);
+    let restoredEnvelope = await encryptVaultState(restoredState, backupKey, withoutWindowsHelloBindingId(backup.envelope.kdf));
+    if (restoredEnvelope.kdf.name !== "DEVICE-KEY" && vaultKdfNeedsUpgrade(restoredEnvelope.kdf)) {
       try {
-        await this.startSession(backupKey, restoredState.settings.autoLockMinutes);
-        await this.deviceKeys.setAutoUnlockSuspended(false);
+        const upgraded = await deriveVaultKey(backupPassword);
+        restoredEnvelope = await encryptVaultState(restoredState, upgraded.key, upgraded.kdf);
+        backupKey = upgraded.key;
       } catch {
-        this.clearDecryptedState();
-        await this.sessions.clear();
-        throw new Error("加密备份已恢复，但无法继续当前会话；请使用备份密码重新解锁。");
+        // Preserve compatibility if the runtime cannot complete the optional KDF upgrade.
       }
-      if (replacedDeviceKeyId && (restoredEnvelope.kdf.name !== "DEVICE-KEY" || restoredEnvelope.kdf.keyId !== replacedDeviceKeyId)) {
-        try { await this.deviceKeys.remove(replacedDeviceKeyId); } catch { /* The replaced vault is already durable; stale key cleanup is best effort. */ }
-      }
-      return restoredState;
-    });
+    }
+    if (damaged) {
+      check?.();
+      await this.directory?.disable();
+      check?.();
+      await this.storage.recover!(damaged, restoredEnvelope);
+    } else await this.storage.write(restoredEnvelope, existing);
+    this.damagedHead = undefined;
+    await this.refreshLockedAutofill(restoredState, restoredEnvelope);
+    try {
+      check?.();
+      await this.startSession(backupKey, restoredState.settings.autoLockMinutes);
+      await this.deviceKeys.setAutoUnlockSuspended(false);
+    } catch {
+      this.clearDecryptedState();
+      await this.sessions.clear();
+      throw new Error("加密备份已恢复，但无法继续当前会话；请使用备份密码重新解锁。");
+    }
+    if (replacedDeviceKeyId && (restoredEnvelope.kdf.name !== "DEVICE-KEY" || restoredEnvelope.kdf.keyId !== replacedDeviceKeyId)) {
+      try { await this.deviceKeys.remove(replacedDeviceKeyId); } catch { /* The replaced vault is already durable; stale key cleanup is best effort. */ }
+    }
+    return restoredState;
   }
 
   async readState(activity = false): Promise<VaultState> {
@@ -754,6 +936,56 @@ export class SecureVaultService {
   readProviderSyncSchedule() {
     return this.readProjection(state => ({ providers: state.providers,
       mutationQueue: state.mutationQueue.map(row => ({ providerId: row.providerId, lastError: row.lastError })) }));
+  }
+
+  private directoryGuard(session: VaultSessionRecord, revision: number, envelope: StoredHead) {
+    return async () => {
+      if (!sameVaultEnvelope(envelope, await this.requireEnvelope())) throw new VaultLockedError();
+      await this.assertSessionCurrent(session);
+      if (revision !== this.lockRevision) throw new VaultLockedError();
+    };
+  }
+
+  async directoryStatus(): Promise<VaultDirectoryStatus> {
+    return this.runExclusive(async () => {
+      const { envelope, session } = await this.unlockedContext();
+      const status = await this.directory?.status(envelope.iv);
+      await this.assertSessionCurrent(session);
+      return status ?? { enabled: false };
+    });
+  }
+
+  async disableDirectory() {
+    return this.runExclusive(async () => {
+      await this.unlockedContext();
+      await this.directory?.disable();
+    });
+  }
+
+  async flushDirectory(manual = true): Promise<VaultDirectoryStatus> {
+    const revision = this.lockRevision;
+    return this.runExclusive(async () => {
+      if (!manual) this.directorySaveQueued = false;
+      if (!manual && !await this.directory?.configured()) return { enabled: false };
+      const { envelope, key, session } = await this.unlockedContext();
+      if (!this.directory) return { enabled: false };
+      const check = this.directoryGuard(session, revision, envelope);
+      const status = await this.directory.flush(envelope.iv, key, async () => {
+        const state = await this.decode(envelope, key);
+        pauseRestoredProviders(state);
+        return state;
+      }, check, manual);
+      if (manual) await check();
+      return status;
+    });
+  }
+
+  scheduleDirectorySave() {
+    if (!this.directory || this.directorySaveQueued) return;
+    this.directorySaveQueued = true;
+    // Coalesce queued edits. The alarm and next unlock retry any revision that
+    // wasn't published before MV3 suspended the worker.
+    void this.flushDirectory(false).catch(() => undefined);
   }
 
   async storageOverview(): Promise<VaultStorageOverview> {
@@ -4495,9 +4727,37 @@ export class SecureVaultService {
     return this.storage.records;
   }
 
+  // Authentication failure alone may mean a mistyped password. Only offer
+  // recovery when a checkpoint under the very same protection verifies the key.
+  private async checkDamagedHead(envelope: StoredHead, key: CryptoKey) {
+    if (!this.storage.inspectDamage) return;
+    const copies = await this.storage.recoveryCopies?.();
+    if (!Array.isArray(copies)) return;
+    for (const copy of copies) {
+      if (JSON.stringify(copy?.envelope?.kdf) !== JSON.stringify(envelope.kdf)) continue;
+      try { await decryptVaultState(copy.envelope, key); }
+      catch { continue; }
+      await this.markFailedHead(envelope);
+      throw new VaultRecoveryRequiredError();
+    }
+  }
+
   private async decode(envelope: StoredHead, key: CryptoKey): Promise<VaultState> {
     if (envelope.version === 1) return decryptVaultState(envelope, key);
-    return validateVaultPayload(indexPayload(await readRecords(envelope, key, this.recordBackend().blocks)));
+    return validateVaultPayload(indexPayload(await this.readIndex(envelope, key)));
+  }
+
+  private async readIndex(envelope: Extract<StoredHead, { version: 2 }>, key: CryptoKey) {
+    try {
+      const index = await readRecords(envelope, key, this.recordBackend().blocks);
+      this.damagedHead = undefined;
+      return index;
+    } catch (error) {
+      if (error instanceof VaultRecordIntegrityError && sameVaultEnvelope(envelope, await this.requireEnvelope())) {
+        await this.markFailedHead(envelope);
+      }
+      throw error;
+    }
   }
 
   private async assertSessionCurrent(session: VaultSessionRecord) {
@@ -4542,8 +4802,15 @@ export class SecureVaultService {
       && sameVaultEnvelope(cached.envelope, envelope);
     if (!same) this.clearDecryptedState();
     const epoch = this.snapshotEpoch;
-    const index = !same && envelope.version === 2 ? await readRecords(envelope, key, this.recordBackend().blocks) : undefined;
-    const state = same ? cached.state : index ? validateVaultPayload(indexPayload(index)) : await this.decode(envelope, key);
+    let index: RecordIndex | undefined;
+    let state: VaultState;
+    try {
+      if (!same && envelope.version === 2) index = await this.readIndex(envelope, key);
+      state = same ? cached.state : index ? validateVaultPayload(indexPayload(index)) : await this.decode(envelope, key);
+    } catch (error) {
+      if (!(error instanceof VaultRecordIntegrityError)) await this.checkDamagedHead(envelope, key);
+      throw error;
+    }
     if (session.expiresAt <= this.now()) { this.clearDecryptedState(); throw new VaultLockedError(); }
     if (epoch !== this.snapshotEpoch) throw new VaultLockedError();
     if (index) this.recordIndex = index;
@@ -4677,6 +4944,7 @@ export class SecureVaultService {
       await this.storage.write(envelope, base.head);
       this.clearDecryptedState();
     }
+    this.scheduleDirectorySave();
     try {
       if (activity) await this.touchSession(state.settings.autoLockMinutes);
     } catch {
@@ -4687,7 +4955,7 @@ export class SecureVaultService {
   }
 
   private async requireEnvelope(): Promise<StoredHead> {
-    const envelope = await this.storage.read();
+    const envelope = await this.readHead();
     if (!envelope) { this.clearDecryptedState(); throw new Error("Vault is not initialized"); }
     return envelope;
   }
@@ -4716,6 +4984,7 @@ export class SecureVaultService {
 
   private async startSession(key: CryptoKey, autoLockMinutes: number): Promise<void> {
     this.clearDecryptedState();
+    this.damagedHead = undefined;
     this.migrationDeferred = false;
     const now = this.now();
     await this.sessions.write({
@@ -4725,6 +4994,7 @@ export class SecureVaultService {
       expiresAt: now + autoLockMinutes * 60_000
     });
     void this.drainMdbx2LocalWriteAcks();
+    this.scheduleDirectorySave();
   }
 
   private async touchSession(autoLockMinutes: number): Promise<void> {
@@ -5206,6 +5476,15 @@ function sameVaultItem(left: VaultItem | undefined, right: VaultItem | undefined
 
 function referencesProvider(providerId: string, ...items: Array<VaultItem | undefined>): boolean {
   return items.some((item) => item?.providerRefs.some((reference) => reference.providerId === providerId));
+}
+
+function pauseRestoredProviders(state: VaultState) {
+  const local = state.providers.find(provider => provider.kind === 'local');
+  for (const provider of state.providers) {
+    if (provider.kind !== 'local') provider.enabled = false;
+    provider.isDefaultSaveTarget = provider === local;
+  }
+  if (local) state.settings.defaultProviderId = local.id;
 }
 
 function validateEncryptedBackup(input: unknown): EncryptedVaultBackup {

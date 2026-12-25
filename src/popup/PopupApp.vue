@@ -54,6 +54,7 @@ const supplementError = ref('');
 const loginPageError = ref('');
 const error = ref("");
 const runtimeReloadRequired = ref(false);
+const recoveryRequired = ref(false);
 const masterPassword = ref("");
 const showMasterPassword = ref(false);
 const showUnlockHelp = ref(false);
@@ -209,6 +210,7 @@ async function scanTab(tab: number, url = ""): Promise<PageScan[]> {
 
 async function initialize(preserveTarget = false) {
   runtimeReloadRequired.value = false;
+  recoveryRequired.value = false;
   const revision = ++initializeRevision;
   matchRevision += 1;
   clearMatches();
@@ -237,6 +239,7 @@ async function initialize(preserveTarget = false) {
     });
   } catch (cause) {
     if (revision === initializeRevision) {
+      if (showRecovery(cause)) return;
       runtimeReloadRequired.value = cause instanceof ExtensionRuntimeError && cause.code === "RUNTIME_RELOAD_REQUIRED";
       if (runtimeReloadRequired.value) {
         masterPassword.value = "";
@@ -250,15 +253,18 @@ async function initialize(preserveTarget = false) {
 }
 
 async function unlock() {
+  const revision = initializeRevision;
   unlocking.value = true;
   status.value = "";
   try {
     await vaultClient.unlock(masterPassword.value);
+    if (revision !== initializeRevision) return;
     masterPassword.value = "";
     showMasterPassword.value = false;
     showUnlockHelp.value = false;
     await initialize(true);
   } catch (cause) {
+    if (revision !== initializeRevision || showRecovery(cause)) return;
     if (cause instanceof ExtensionRuntimeError && cause.code === "RUNTIME_RELOAD_REQUIRED") {
       masterPassword.value = "";
       showMasterPassword.value = false;
@@ -268,6 +274,20 @@ async function unlock() {
   } finally {
     unlocking.value = false;
   }
+}
+
+function showRecovery(cause: unknown): boolean {
+  if (!(cause instanceof ExtensionRuntimeError) || cause.code !== 'VAULT_RECOVERY_REQUIRED') return false;
+  matchRevision++;
+  clearMatches();
+  matchesLoading.value = false;
+  lifecycle.value = 'locked';
+  status.value = masterPassword.value = search.value = '';
+  showMasterPassword.value = false;
+  websiteIconCache.clear();
+  recoveryRequired.value = true;
+  error.value = tr('检测到原密码库缺失或损坏，请检查恢复选项。');
+  return true;
 }
 
 function clearMatches() {
@@ -294,6 +314,7 @@ function invalidatesMatches(cause: unknown) {
 }
 
 function failMatches(cause: unknown) {
+  if (showRecovery(cause)) return;
   matchRevision++;
   clearMatches();
   matchesLoading.value = false;
@@ -590,9 +611,16 @@ function isSensitivePageAllowed(raw: string): boolean {
         <M3eIconBadge class="popup-state-badge" tone="error" size="52px" icon-size="24px" :animate-on-hover="false" aria-hidden="true">
           <m3e-icon :name="runtimeReloadRequired ? 'restart_alt' : 'block'" />
         </M3eIconBadge>
-        <strong>{{ runtimeReloadRequired ? tr('重新加载扩展') : tr('当前页面不可用') }}</strong>
+        <strong v-if="recoveryRequired">{{ tr('检查密码库') }}</strong>
+        <strong v-else>{{ runtimeReloadRequired ? tr('重新加载扩展') : tr('当前页面不可用') }}</strong>
         <small>{{ runtimeReloadRequired ? tr('Monica 已更新，请重新加载扩展后再解锁。') : error }}</small>
-        <template v-if="runtimeReloadRequired">
+        <div v-if="recoveryRequired" class="popup-state-actions">
+          <m3e-button variant="filled" type="button" @click="openManager">
+            <m3e-icon slot="icon" name="restore" aria-hidden="true" />
+            {{ tr('打开密码库管理') }}
+          </m3e-button>
+        </div>
+        <template v-else-if="runtimeReloadRequired">
           <small>{{ tr('请先保存其他 Monica 窗口中的修改。重新加载后，再打开 Monica。') }}</small>
           <div class="popup-state-actions">
             <m3e-button variant="filled" type="button" @click="reloadRuntime">

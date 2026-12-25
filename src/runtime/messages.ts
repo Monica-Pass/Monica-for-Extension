@@ -311,6 +311,12 @@ export type ExtensionRequest =
   | { type: "VAULT_EXPORT_ENCRYPTED"; backupPassword: string }
   | { type: "VAULT_AUTHENTICATED_EXPORT"; input: import('../security/authenticated-export').VaultExportInput }
   | { type: "VAULT_STORAGE_OVERVIEW" }
+  | { type: "VAULT_RECOVERY_OPTIONS" }
+  | { type: "VAULT_RECOVER"; source: import('../security/vault-recovery').VaultRecoverySource; confirmed: true }
+  | { type: "VAULT_DIRECTORY_STATUS" }
+  | { type: "VAULT_DIRECTORY_SET"; token: string; backupPassword: string; masterPassword?: string; confirmed: true }
+  | { type: "VAULT_DIRECTORY_FLUSH" }
+  | { type: "VAULT_DIRECTORY_DISABLE"; confirmed: true }
   | { type: "VAULT_RECOVERY_CLEAR"; confirmed: true }
   | { type: "VAULT_UNIFIED_BACKUP_CHECK"; token: string }
   | { type: "VAULT_RESTORE_ENCRYPTED"; independent?: boolean; backup: EncryptedVaultBackup; backupPassword: string; replaceExisting?: boolean; currentPassword?: string }

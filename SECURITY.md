@@ -28,6 +28,10 @@ This safe harbor cannot authorize testing against third-party WebDAV/Bitwarden s
 
 ## Security boundaries
 
+Vault startup checks the primary record, activation flag, residual rows and a separate initialization marker. New vault creation repeats the check in its write transaction. Only the manager may inspect recovery metadata or confirm recovery. Recovered checkpoints require authenticated decryption and any bound Windows Hello verification. Recovery retains the damaged generation in the same transaction and pauses external providers. A missing-store acknowledgement is accepted only for an empty store.
+
+The optional directory mirror requires the authenticated export flow, a password-derived backup key and explicit folder access. The extension stores the wrapped key and directory handle in extension-origin IndexedDB. Writes compare the previous ciphertext digest, stage changes with a writable stream, recheck the session before close and verify the published bytes. The browser working copy is authoritative. Changes made by other applications require review. Directory saves resume on unlock or an alarm, subject to permission and key availability.
+
 Both content scripts exclude Cloudflare challenge documents at registration. On a mixed login page, widget identifiers and frame URLs keep verification controls out of credential capture, picker snapshots and fill targets. Verification focus suspends filling. Widget metadata can only restrict these operations and grants no access to vault data.
 
 Manager snapshots require an unlocked vault and a trusted manager page. Each read copies only the items and locked-autofill IDs. The popup uses separate summaries. Optional query failures can leave valid matches visible, but locking or losing the runtime invalidates pending results. A failed refresh after a confirmed write may retry the read only.

@@ -22,7 +22,7 @@ test('strict intent and native catalog writes retain the prior generation on uns
     const page = await context.newPage(); await page.goto(url);
     const result = await page.evaluate(async () => {
       const { vault, blocks } = (globalThis as any).fixture;
-      const envelope = (ciphertext: string) => ({ version: 1, kdf: { name: 'DEVICE-KEY', keyId: 'synthetic' }, cipher: 'AES-256-GCM', iv: 'synthetic', ciphertext, updatedAt: new Date().toISOString() });
+      const envelope = (ciphertext: string) => ({ version: 1, kdf: { name: 'DEVICE-KEY', keyId: '00000000-0000-4000-8000-000000000001' }, cipher: 'AES-256-GCM', iv: 'AAAAAAAAAAAAAAAA', ciphertext, updatedAt: new Date().toISOString() });
       const empty = await blocks.readHead();
       const next = { ...empty, generation: 1 };
       const originalTransaction = IDBDatabase.prototype.transaction;
@@ -47,11 +47,11 @@ test('strict intent and native catalog writes retain the prior generation on uns
       };
       const rejected: boolean[] = [];
       try {
-        await vault.write(envelope('AAAA'));
+        await vault.write(envelope('AAAAAAAAAAAAAAAAAAAAAAAA'));
         await blocks.commit({ previous: empty, next, blocks: [] });
         for (const mode of ['unsupported', 'abort']) {
           fault = mode;
-          try { await vault.write(envelope('BBBB')); rejected.push(false); } catch { rejected.push(true); }
+          try { await vault.write(envelope('BBBBBBBBBBBBBBBBBBBBBBBB')); rejected.push(false); } catch { rejected.push(true); }
           try { await blocks.commit({ previous: next, next: { ...next, generation: 2 }, blocks: [] }); rejected.push(false); } catch { rejected.push(true); }
         }
         fault = '';
@@ -61,13 +61,13 @@ test('strict intent and native catalog writes retain the prior generation on uns
     expect(result.rejected).toEqual([true, true, true, true]);
     expect(result.policies.length).toBeGreaterThanOrEqual(6);
     expect(result.policies.every(value => value === 'strict')).toBe(true);
-    expect(result.primary).toBe('AAAA'); expect(result.copies).toEqual([]); expect(result.generation).toBe(1);
+    expect(result.primary).toBe('AAAAAAAAAAAAAAAAAAAAAAAA'); expect(result.copies).toEqual([]); expect(result.generation).toBe(1);
     await context.close();
     context = await launchEdgeContext(profile, options);
     const reopened = await context.newPage(); await reopened.goto(url);
     expect(await reopened.evaluate(async () => {
       const { vault, blocks } = (globalThis as any).fixture;
       return { ciphertext: (await vault.read()).ciphertext, generation: (await blocks.readHead()).generation };
-    })).toEqual({ ciphertext: 'AAAA', generation: 1 });
+    })).toEqual({ ciphertext: 'AAAAAAAAAAAAAAAAAAAAAAAA', generation: 1 });
   } finally { await context.close(); }
 });

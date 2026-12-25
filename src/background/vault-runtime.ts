@@ -29,11 +29,11 @@ interface Dependencies {
     mdbx2Provider: Pick<MdbxRuntime["mdbx2Provider"], "lock">;
     nearbyOwner: Pick<import("./nearby-owner").NearbyManagerOwner, "close">;
     providerSync: Pick<ReturnType<typeof createProviderSyncRuntime>, "abortAll">;
-    service: Pick<import("../security/secure-vault-service").SecureVaultService, "checkUnifiedBackup" | "authenticatedExport" | "changeMasterPassword" | "getAutoLockMinutes" | "setAutoLockMinutes" | "getPasskeyPrfCreationEnabled" | "setPasskeyPrfCreationEnabled" | "clearRecoveryCopies" | "enrollWindowsHello" | "lock" | "protectionModeForRuntime" | "restoreEncryptedBackup" | "revokeWindowsHello" | "setup" | "status" | "storageOverview" | "unlock" | "unlockWithWindowsHello" | "windowsHelloBindingIdForRuntime">;
+    service: Pick<import("../security/secure-vault-service").SecureVaultService, "recoveryOptions" | "recoverVault" | "directoryStatus" | "flushDirectory" | "disableDirectory" | "checkUnifiedBackup" | "authenticatedExport" | "changeMasterPassword" | "getAutoLockMinutes" | "setAutoLockMinutes" | "getPasskeyPrfCreationEnabled" | "setPasskeyPrfCreationEnabled" | "clearRecoveryCopies" | "enrollWindowsHello" | "lock" | "protectionModeForRuntime" | "restoreEncryptedBackup" | "revokeWindowsHello" | "setup" | "status" | "storageOverview" | "unlock" | "unlockWithWindowsHello" | "windowsHelloBindingIdForRuntime">;
     windowsHelloNativeClient: Pick<MdbxRuntime["windowsHelloNativeClient"], "enrollWindowsHello" | "revokeWindowsHello" | "verifyWindowsHello" | "windowsHelloStatus">;
 }
 export type VaultRuntimeRequest = Extract<ExtensionRequest, {
-    type: "VAULT_UNIFIED_BACKUP_CHECK" | "RUNTIME_INFO" | "CLIPBOARD_ARM" | "VAULT_STATUS" | "VAULT_AUTO_LOCK_GET" | "VAULT_AUTO_LOCK_SET" | "VAULT_PASSKEY_PRF_CREATION_GET" | "VAULT_PASSKEY_PRF_CREATION_SET" | "VAULT_UNLOCK_HELLO" | "VAULT_HELLO_STATUS" | "VAULT_HELLO_ENROLL" | "VAULT_HELLO_REVOKE" | "VAULT_SETUP" | "VAULT_UNLOCK" | "VAULT_LOCK" | "VAULT_CHANGE_MASTER_PASSWORD" | "VAULT_EXPORT_ENCRYPTED" | "VAULT_AUTHENTICATED_EXPORT" | "VAULT_STORAGE_OVERVIEW" | "VAULT_RECOVERY_CLEAR" | "VAULT_RESTORE_ENCRYPTED";
+    type: "VAULT_RECOVERY_OPTIONS" | "VAULT_RECOVER" | "VAULT_DIRECTORY_STATUS" | "VAULT_DIRECTORY_SET" | "VAULT_DIRECTORY_FLUSH" | "VAULT_DIRECTORY_DISABLE" | "VAULT_UNIFIED_BACKUP_CHECK" | "RUNTIME_INFO" | "CLIPBOARD_ARM" | "VAULT_STATUS" | "VAULT_AUTO_LOCK_GET" | "VAULT_AUTO_LOCK_SET" | "VAULT_PASSKEY_PRF_CREATION_GET" | "VAULT_PASSKEY_PRF_CREATION_SET" | "VAULT_UNLOCK_HELLO" | "VAULT_HELLO_STATUS" | "VAULT_HELLO_ENROLL" | "VAULT_HELLO_REVOKE" | "VAULT_SETUP" | "VAULT_UNLOCK" | "VAULT_LOCK" | "VAULT_CHANGE_MASTER_PASSWORD" | "VAULT_EXPORT_ENCRYPTED" | "VAULT_AUTHENTICATED_EXPORT" | "VAULT_STORAGE_OVERVIEW" | "VAULT_RECOVERY_CLEAR" | "VAULT_RESTORE_ENCRYPTED";
 }>;
 export function createVaultRuntime(deps: Dependencies) {
     const LEGACY_VAULT_KEY = "monica.extension.credentials.v1";
@@ -61,6 +61,22 @@ export function createVaultRuntime(deps: Dependencies) {
                 })
             ];
         });
+    }
+    function prepareRestore() {
+        deps.nearbyOwner.close('vault-restored');
+        deps.clearTransferSessions();
+        deps.providerSync.abortAll();
+        void deps.mdbx2LocalFileExports.clear();
+        deps.mdbx2NativeClient.close();
+        deps.mdbx2Provider.lock();
+        deps.keePassProvider.lock();
+        deps.clearKeePassPendingPersistence();
+        deps.attachmentRuntime.clear();
+        deps.bitwardenSendRuntime.clear();
+    }
+    async function verifyHello(bindingId: string, challenge: string) {
+        const result = await deps.windowsHelloNativeClient.verifyWindowsHello(bindingId, challenge);
+        if (!result.verified) throw new Error('Windows Hello 未确认用户身份。');
     }
     const handlers: CommandHandlers<VaultRuntimeRequest> = {
         "RUNTIME_INFO": async () => {
@@ -161,11 +177,9 @@ export function createVaultRuntime(deps: Dependencies) {
             deps.attachmentRuntime.clear();
             deps.bitwardenSendRuntime.clear();
             deps.clearCredentialCaptures();
-            await deps.clearPendingUsernameContexts();
-            await deps.clearPendingPasskeyRequests();
             deps.clearTransferStatuses();
             deps.clearTransferSessions();
-            return deps.service.lock();
+            await Promise.all([deps.service.lock(), deps.clearPendingUsernameContexts(), deps.clearPendingPasskeyRequests()]);
         },
         "VAULT_CHANGE_MASTER_PASSWORD": async (request, sender) => {
             assertExtensionPage(sender);
@@ -182,11 +196,41 @@ export function createVaultRuntime(deps: Dependencies) {
         },
         "VAULT_AUTHENTICATED_EXPORT": async (request, sender) => {
             assertManagerPage(sender);
-            return deps.service.authenticatedExport(request.input, async (bindingId, challenge) => {
-                const result = await deps.windowsHelloNativeClient.verifyWindowsHello(bindingId, challenge);
-                if (!result.verified)
-                    throw new Error('Windows Hello 未确认用户身份。');
-            });
+            return deps.service.authenticatedExport(request.input, verifyHello);
+        },
+        "VAULT_RECOVERY_OPTIONS": async (request, sender) => {
+            assertManagerPage(sender);
+            return deps.service.recoveryOptions();
+        },
+        "VAULT_RECOVER": async (request, sender) => {
+            assertManagerPage(sender);
+            if (request.confirmed !== true) throw new Error('请确认恢复操作。');
+            prepareRestore();
+            deps.clearCredentialCaptures();
+            await deps.clearPendingUsernameContexts();
+            await deps.clearPendingPasskeyRequests();
+            return deps.service.recoverVault(request.source, verifyHello);
+        },
+        "VAULT_DIRECTORY_STATUS": async (request, sender) => {
+            assertManagerPage(sender);
+            return deps.service.directoryStatus();
+        },
+        "VAULT_DIRECTORY_SET": async (request, sender) => {
+            assertManagerPage(sender);
+            if (request.confirmed !== true || typeof request.token !== 'string' || !/^[a-f0-9-]{36}$/.test(request.token))
+                throw new Error('请重新选择密码库目录。');
+            await deps.service.authenticatedExport({ format: 'encrypted', confirmed: true,
+                backupPassword: request.backupPassword, masterPassword: request.masterPassword }, verifyHello, request.token);
+            return deps.service.directoryStatus();
+        },
+        "VAULT_DIRECTORY_FLUSH": async (request, sender) => {
+            assertManagerPage(sender);
+            return deps.service.flushDirectory();
+        },
+        "VAULT_DIRECTORY_DISABLE": async (request, sender) => {
+            assertManagerPage(sender);
+            if (request.confirmed !== true) throw new Error('请确认停用外部目录。');
+            return deps.service.disableDirectory();
         },
         "VAULT_STORAGE_OVERVIEW": async (request, sender) => {
             assertManagerPage(sender);
@@ -200,17 +244,8 @@ export function createVaultRuntime(deps: Dependencies) {
         },
         "VAULT_RESTORE_ENCRYPTED": async (request, sender) => {
             assertExtensionPage(sender);
-            deps.nearbyOwner.close('vault-restored');
-            deps.clearTransferSessions();
             const replacedHelloBindingId = request.replaceExisting ? await deps.service.windowsHelloBindingIdForRuntime() : undefined;
-            deps.providerSync.abortAll();
-            void deps.mdbx2LocalFileExports.clear();
-            deps.mdbx2NativeClient.close();
-            deps.mdbx2Provider.lock();
-            deps.keePassProvider.lock();
-            deps.clearKeePassPendingPersistence();
-            deps.attachmentRuntime.clear();
-            deps.bitwardenSendRuntime.clear();
+            prepareRestore();
             const state = await deps.service.restoreEncryptedBackup(request.backup, request.backupPassword, {
                 independent: request.independent === true,
                 replaceExisting: request.replaceExisting,

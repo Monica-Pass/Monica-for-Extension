@@ -16,8 +16,8 @@ test('real IndexedDB commits primary and recovery atomically and drops checkpoin
     await page.goto(`chrome-extension://${new URL(worker.url()).host}/index.html`);
     const result=await page.evaluate(async()=>{
       const storage=(globalThis as any).fixtureStorage;
-      const envelope=(ciphertext:string)=>({version:1,kdf:{name:'DEVICE-KEY',keyId:'synthetic'},cipher:'AES-256-GCM',iv:'synthetic',ciphertext,updatedAt:new Date().toISOString()});
-      await storage.write(envelope('AAAA'));await storage.write(envelope('BBBB'));
+      const envelope=(ciphertext:string)=>({version:1,kdf:{name:'DEVICE-KEY',keyId:'00000000-0000-4000-8000-000000000001'},cipher:'AES-256-GCM',iv:'AAAAAAAAAAAAAAAA',ciphertext,updatedAt:new Date().toISOString()});
+      await storage.write(envelope('AAAAAAAAAAAAAAAAAAAAAAAA'));await storage.write(envelope('BBBBBBBBBBBBBBBBBBBBBBBB'));
       const first=(await storage.recoveryCopies()).length;
       const original=IDBObjectStore.prototype.put;
       let inject='quota',attempts=0;
@@ -26,15 +26,15 @@ test('real IndexedDB commits primary and recovery atomically and drops checkpoin
         return original.call(this,value,key!);
       };
       try {
-        await storage.write(envelope('CCCC'));
+        await storage.write(envelope('CCCCCCCCCCCCCCCCCCCCCCCC'));
         const afterQuota={primary:(await storage.read()).ciphertext,copies:(await storage.recoveryCopies()).length,attempts};
         inject='other';let rejected=false;
-        try {await storage.write(envelope('DDDD'));}catch{rejected=true;}
+        try {await storage.write(envelope('DDDDDDDDDDDDDDDDDDDDDDDD'));}catch{rejected=true;}
         const afterFailure={primary:(await storage.read()).ciphertext,copies:(await storage.recoveryCopies()).length,rejected};
         await storage.clear();
         return {first,afterQuota,afterFailure,cleared:await storage.read(),remaining:await storage.recoveryCopies()};
       } finally {IDBObjectStore.prototype.put=original;}
     });
-    expect(result).toEqual({first:1,afterQuota:{primary:'CCCC',copies:0,attempts:1},afterFailure:{primary:'CCCC',copies:0,rejected:true},cleared:null,remaining:[]});
+    expect(result).toEqual({first:1,afterQuota:{primary:'CCCCCCCCCCCCCCCCCCCCCCCC',copies:0,attempts:1},afterFailure:{primary:'CCCCCCCCCCCCCCCCCCCCCCCC',copies:0,rejected:true},cleared:null,remaining:[]});
   } finally {await context.close();}
 });

@@ -4,6 +4,9 @@
 
 ## 中文
 
+- 密码库主记录缺失或损坏时检查残留数据和独立初始化标记，阻止新库覆盖。可验证并恢复内部副本或加密 JSON 文件，保留原始密文并暂停外部同步。增加浏览器持久存储保护。
+- 在支持目录选择的浏览器中，可在“设置与备份”中指定外部目录。扩展保留浏览器工作副本，自动保存独立密码加密的扩展库和最多三份历史版本。可重新授权或停用，外部文件发生冲突时停止覆盖。
+
 - 修复自托管 Vaultwarden 1.38.0 上 V2 加密账号登录时提示客户端版本过低的问题。扩展现在发送服务器要求的浏览器协议版本 `2026.10.1`。[#36](https://github.com/Monica-Pass/Monica-for-Extension/issues/36)
 
 - 改善 Cloudflare Turnstile 登录页兼容性。扩展跳过验证框，在验证控件获得焦点时暂停填充，返回账号或密码框后可继续选择登录项。
@@ -142,6 +145,9 @@
 - 减少无变化时的重复写盘：解锁时若锁定自动填充缓存的内容与密码库摘要都未变，跳过重写；缓存损坏或内容变化仍自动重建，摘要绑定与最小化字段投影不变。自动同步重复失败不再改写密码源记录、不追加完全相同的诊断；队列中有待写修改时的重试计数、恢复回执与成功诊断同事务提交的语义保持不变。重新加载扩展并解锁后，无改动的本地库不再产生额外写入，重复同步失败不再刷穿诊断环形缓冲。
 
 ## English
+
+- Missing or damaged vaults now trigger checks for surviving data and a separate initialization marker. Setup cannot overwrite the remaining records. Recover from a verified checkpoint or encrypted JSON file while preserving the original ciphertext and pausing external sync. Added browser storage protection.
+- In supported browsers, choose a folder in Settings and backup. Monica keeps its browser working copy and automatically saves a separately encrypted extension vault and up to three previous versions. You can renew access or disable saving. File conflicts stop replacement.
 
 - Fixed sign-in for V2 accounts on self-hosted Vaultwarden 1.38.0. Monica now sends browser protocol version `2026.10.1` to meet the server's minimum version requirement. [#36](https://github.com/Monica-Pass/Monica-for-Extension/issues/36)
 
