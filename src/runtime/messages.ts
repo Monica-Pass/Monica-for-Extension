@@ -19,7 +19,7 @@ import type { KeePassHistoryDetail, KeePassHistoryFieldValue, KeePassHistoryPage
 import type { MonicaWebDavConfig } from "../providers/webdav/monica-webdav-provider";
 import type { AndroidGeneratorHistoryEntry } from "../providers/webdav/android-backup-codec";
 import type { SteamInventoryOverview, SteamInventoryPage, SteamMarketListingsPage, SteamMarketQuote, SteamMarketSellBatchResult, SteamMarketSellEntry, SteamMiniProfileBackground } from "../providers/steam/steam-market";
-import type { SteamAuthorizedDevice } from "../providers/steam/steam-network";
+import type { SteamAuthorizedDevice, SteamConfirmation, SteamPendingLogin } from "../providers/steam/steam-network";
 import type { EncryptedVaultBackup, VaultLifecycleStatus } from "../security/secure-vault-service";
 import type { Mdbx2ConflictDecision } from '../providers/mdbx2/native-contract';
 import type { AutofillSitePolicy } from "../autofill/site-policy";
@@ -88,24 +88,7 @@ export interface WalletFillResult {
   filledFields: WalletFieldName[];
 }
 
-export interface SteamConfirmation {
-  id: string;
-  nonce: string;
-  type: string;
-  headline: string;
-  summary: string;
-  imageUrl: string;
-  creationTime: number;
-}
-
-export interface SteamPendingLogin {
-  clientId: number;
-  version: number;
-  ip: string;
-  city: string;
-  country: string;
-  deviceName: string;
-}
+export type { SteamConfirmation, SteamPendingLogin };
 
 export type PasskeyRequest =
   | { operation: "create"; challenge: string; rpId?: string; rpName: string; userId: string; userName: string; userDisplayName: string; algorithms: number[]; excludeCredentialIds: string[]; discoverable?: boolean; userVerificationRequired?: boolean; credProps?: boolean; prf?: PasskeyRegistrationPrf; timeoutMs?: number }
@@ -395,9 +378,10 @@ export type ExtensionRequest =
   | { type: "AUTOFILL_FIELD_POLICY_SET_CURRENT"; blocked: boolean; tabId: number; frameId?: number; documentId?: string; expectedOrigin?: string }
   | { type: "AUTOFILL_FIELD_POLICY_REMOVE"; signature: string }
   | { type: "STEAM_LIST_CONFIRMATIONS"; itemId: string }
-  | { type: "STEAM_RESPOND_CONFIRMATION"; itemId: string; confirmation: SteamConfirmation; accept: boolean }
+  | { type: "STEAM_GET_CONFIRMATION_DETAILS"; itemId: string; confirmationId: string }
+  | { type: "STEAM_RESPOND_CONFIRMATION"; itemId: string; confirmation: SteamConfirmation; accept: boolean; confirmed: true }
   | { type: "STEAM_LIST_PENDING_LOGINS"; itemId: string }
-  | { type: "STEAM_RESPOND_LOGIN"; itemId: string; login: Pick<SteamPendingLogin, "clientId" | "version">; approve: boolean }
+  | { type: "STEAM_RESPOND_LOGIN"; itemId: string; login: Pick<SteamPendingLogin, "clientId" | "version">; approve: boolean; rememberDevice: boolean; confirmed: true }
   | { type: "STEAM_LIST_AUTHORIZED_DEVICES"; itemId: string }
   | { type: "STEAM_GET_INVENTORY_OVERVIEW"; itemId: string }
   | { type: "STEAM_LIST_INVENTORY_ITEMS"; itemId: string; appId: number; contextId: string; language?: string; startAssetId?: string; count?: number }
@@ -548,7 +532,7 @@ export type ExtensionRequest =
   | { type: "KEEPASS_REMOTE_STATUS"; providerId: string }
   | { type: "KEEPASS_STATUS"; providerId: string }
   | { type: "KEEPASS_GROUP_LIST"; providerId: string; includeRecycleBin?: boolean; pageSize?: number; cursor?: string }
-  | { type: "KEEPASS_GROUP_CREATE"; providerId: string; operationId: string; name: string; parentGroupId?: string }
+  | { type: "KEEPASS_GROUP_CREATE"; providerId: string; operationId: string; name: string; parentGroupId?: string; defaultAutoTypeSequence?: string }
   | { type: "KEEPASS_GROUP_RENAME"; providerId: string; operationId: string; groupId: string; name: string }
   | { type: "KEEPASS_GROUP_MOVE"; providerId: string; operationId: string; groupId: string; targetParentGroupId?: string }
   | { type: "KEEPASS_GROUP_DELETE"; providerId: string; operationId: string; groupId: string; confirmed: boolean }

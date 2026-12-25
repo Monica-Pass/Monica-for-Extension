@@ -60,6 +60,7 @@ async function readAttachment(client: AttachmentReader, providerId: string, item
     cursor = page.nextCursor;
   } while (cursor);
   if (matches.length !== 1) throw new Error(matches.length ? "附件名称重复，未打开。" : "附件或 Blob 缺失，原内容未修改。");
+  if (expected && (expected.name !== name || matches[0].fileName !== name)) throw new Error('副本附件清单无效。');
   let handle: string | undefined;
   try {
     // Other manager windows can temporarily use the remaining backend slots.
@@ -76,13 +77,14 @@ async function readAttachment(client: AttachmentReader, providerId: string, item
       }
     }
     handle = start.readHandle; check();
+    if (start.attachmentId !== matches[0].attachmentId || start.fileName !== matches[0].fileName) throw new Error('附件分段校验失败。');
     if (!handle || !Number.isSafeInteger(start.sizeBytes) || start.sizeBytes < 0 || start.sizeBytes > PREVIEW_MAX_BYTES) throw new Error("预览上限为 64 MiB，请使用附件管理下载。");
     if (expected && start.sizeBytes !== expected.size) throw new Error("附件大小不匹配，未打开。");
     const bytes = new Uint8Array(start.sizeBytes); let offset = 0;
     do {
       const chunk = await client.readProviderAttachmentChunk(providerId, handle, offset); check();
       const data = base64ToBytes(chunk.dataBase64);
-      if (chunk.readHandle !== handle || chunk.attachmentId !== start.attachmentId || chunk.sizeBytes !== bytes.length || chunk.offset !== offset || chunk.nextOffset !== offset + data.length || chunk.nextOffset > bytes.length || (!data.length && bytes.length > 0) || chunk.eof !== (chunk.nextOffset === bytes.length)) throw new Error("附件分段校验失败。");
+      if (chunk.readHandle !== handle || chunk.attachmentId !== start.attachmentId || chunk.fileName !== start.fileName || chunk.sizeBytes !== bytes.length || chunk.offset !== offset || chunk.nextOffset !== offset + data.length || chunk.nextOffset > bytes.length || (!data.length && bytes.length > 0) || chunk.eof !== (chunk.nextOffset === bytes.length)) throw new Error("附件分段校验失败。");
       bytes.set(data, offset); offset = chunk.nextOffset;
     } while (offset < bytes.length);
     const sha256 = await attachmentSha256(bytes); check();

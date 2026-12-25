@@ -357,6 +357,7 @@ describe("extension runtime client commands", () => {
 
     await vaultClient.listKeePassGroups(providerId, { includeRecycleBin: true, pageSize: 50, cursor: "next" });
     await vaultClient.createKeePassGroup(providerId, operationId, "Work", parentGroupId);
+    await vaultClient.createKeePassGroup(providerId, operationId, "Projects", parentGroupId, " {USERNAME}{TAB} ");
     await vaultClient.renameKeePassGroup(providerId, operationId, groupId, "Archive");
     await vaultClient.moveKeePassGroup(providerId, operationId, groupId, parentGroupId);
     await vaultClient.deleteKeePassGroup(providerId, operationId, groupId);
@@ -365,6 +366,7 @@ describe("extension runtime client commands", () => {
     expect(sendMessage.mock.calls.map(([message]) => message)).toEqual([
       { type: "KEEPASS_GROUP_LIST", providerId, includeRecycleBin: true, pageSize: 50, cursor: "next" },
       { type: "KEEPASS_GROUP_CREATE", providerId, operationId, name: "Work", parentGroupId },
+      { type: "KEEPASS_GROUP_CREATE", providerId, operationId, name: "Projects", parentGroupId, defaultAutoTypeSequence: " {USERNAME}{TAB} " },
       { type: "KEEPASS_GROUP_RENAME", providerId, operationId, groupId, name: "Archive" },
       { type: "KEEPASS_GROUP_MOVE", providerId, operationId, groupId, targetParentGroupId: parentGroupId },
       { type: "KEEPASS_GROUP_DELETE", providerId, operationId, groupId, confirmed: true },

@@ -9,7 +9,7 @@ Monica 的单一用途是安全管理并按用户明确操作保存、同步和�
 | `storage` | 使用仅可信扩展上下文可访问的 `chrome.storage.session` 临时保存解锁会话密钥、校验失败的库头摘要、桌面桥接配对令牌及 MDBX WebDAV 限流冷却时间（按服务源与用户名的散列区分）；在 `chrome.storage.local` 保存界面语言、上次检查持久存储的扩展版本和曾初始化密码库的布尔标记，以及读取并删除旧原型数据以完成一次性安全迁移。 | 不持久化桌面令牌，不使用同步存储上传密码库。 |
 | `alarms` | 每分钟检查解锁会话是否到期，并为用户配置的密码源安排自动同步和重试已授权的目录写入；锁定后清除待保存密码、Passkey 请求并停止同步。自动同步可在设置中关闭。 | 不用于后台遥测，不向用户未配置的密码源上传密码库。 |
 | `favicon` | 为用户保存的登录网址读取 Chrome／Edge 本地缓存的网站图标，显示于列表、详情与 Popup。 | 不枚举浏览历史，不使用第三方图标服务。未命中时的网站图标请求范围见隐私政策。 |
-| `cookies` | 仅在用户明确刷新或处理 Steam 登录/交易确认时，临时设置 Steam Mobile Confirmation 所需 Cookie；请求结束后恢复用户原有 Cookie。 | 不读取、上传或修改其他网站 Cookie，也不会长期保留 Steam 会话 Cookie。 |
+| `cookies` | 用户切换 Steam 账号、刷新或操作确认、库存和市场时，按需临时设置 `steamcommunity.com` 的会话 Cookie。同一 Cookie 存储中的请求串行处理，成功或失败后均尝试恢复原值。 | 不读取或修改其他网站的 Cookie。Steam API 请求不携带浏览器 Cookie。 |
 | `identity` | 为用户明确发起的 Bitwarden 企业 SSO 和 WebAuthn 两步验证打开官方 OAuth/connector 窗口，并接收一次性回调。 | 不读取其他扩展的身份数据，不保存 OAuth code、PKCE verifier 或 WebAuthn token。 |
 | `nativeMessaging` | 保留已有本机助手中的 MDBX 工作副本，以及 Windows Hello 等可选本机能力。新建或导入 MDBX 使用内置浏览器引擎，无需安装助手。Host 清单只授权精确插件 ID。 | 不自动移动或转换旧工作副本，不向 Host 暴露网页来源；不再连接 CLI 宿主。 |
 | `offscreen` | 在受控后台文档中运行内置 MDBX 专用 Worker，以支持数据库、附件、备份和重启恢复。 | 文档先认证自身上下文，连接只接受本扩展后台；普通页面不能接管，脚本和 WASM 不对网站开放。 |
@@ -20,7 +20,7 @@ Monica 的单一用途是安全管理并按用户明确操作保存、同步和�
 | 权限 | 使用目的 |
 | --- | --- |
 | `http://*/*` | 在用户访问的 HTTP 网页/frame 中检测字段、显示保存/Passkey 确认 UI；支持本地 WebDAV、Bitwarden 开发服务，以及用户配对后固定 `127.0.0.1` 地址上的 Monica 桌面桥接。桌面填充目标和远端密码源要求 HTTPS。 |
-| `https://*/*` | 在 HTTPS 网页/frame 中检测和填充字段，并连接用户选择的 WebDAV、Bitwarden US/EU 或自托管服务。 |
+| `https://*/*` | 在 HTTPS 网页/frame 中检测和填充字段，连接用户选择的 WebDAV、Bitwarden US/EU 或自托管服务。用户操作 Steam 账号时，按需访问 Steam API、社区和静态资源，详见[隐私政策](PRIVACY.md#steam可选)。 |
 
 广泛的 HTTP/HTTPS 主机范围是密码管理器跨网站工作的必要条件。插件不会因为拥有主机权限就把完整密码库注入网页；Content Script 只能扫描字段、提交候选并接收用户单次选择后的填充载荷。
 

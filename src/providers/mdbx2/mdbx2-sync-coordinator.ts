@@ -43,6 +43,7 @@ import {
 
 const MAX_SEGMENTS_PER_SYNC = 10_000;
 const MAX_RECEIVE_PASSES = 4;
+const WEBDAV_HISTORY_BATCH_SIZE = 4;
 
 export type { Mdbx2OneDriveSyncConfig, Mdbx2RemoteClientFactory, Mdbx2RemoteSyncConfig, Mdbx2WebDavSyncConfig } from "./mdbx2-remote-client";
 
@@ -560,22 +561,55 @@ async function listRemoteSegments({ remote, remotePath, input, status }: Prepare
   const streamsRoot = mdbx2StreamsRoot(remotePath);
   // WebDAV list already treats a missing collection as empty. Graph requires a separate check.
   const graph = input.transport === "onedrive";
-  if (graph && !(await remote.stat(streamsRoot, signal))?.isDirectory) return [];
+  const batchSize = graph ? 1 : WEBDAV_HISTORY_BATCH_SIZE;
+  signal?.throwIfAborted();
+  if (graph) {
+    const root = await remote.stat(streamsRoot, signal);
+    signal?.throwIfAborted();
+    if (!root?.isDirectory) return [];
+  }
+  const roots = await remote.list(streamsRoot, signal);
+  signal?.throwIfAborted();
+  const devices = roots.filter(device => device.isDirectory &&
+    normalizeMdbx2RemoteComponent(device.path.slice(streamsRoot.length + 1)) !== status.deviceId);
+
+  const stop = new AbortController();
+  const batchSignal = graph ? signal : signal ? AbortSignal.any([signal, stop.signal]) : stop.signal;
+  async function listBatch(paths: string[], checkExistence = false) {
+    signal?.throwIfAborted();
+    try {
+      const listings = await Promise.all(paths.map(async path => {
+        if (checkExistence && !(await remote.stat(path, signal))?.isDirectory) return [];
+        batchSignal?.throwIfAborted();
+        return remote.list(path, batchSignal);
+      }));
+      signal?.throwIfAborted();
+      return listings;
+    } catch (error) {
+      stop.abort();
+      throw error;
+    }
+  }
+
   const descriptors: Mdbx2RemoteSegmentDescriptor[] = [];
-  for (const device of await remote.list(streamsRoot, signal)) {
-    if (!device.isDirectory) continue;
-    if (normalizeMdbx2RemoteComponent(device.path.slice(`${streamsRoot}/`.length)) === status.deviceId) continue;
-    for (const generation of await remote.list(device.path, signal)) {
-      if (!generation.isDirectory) continue;
-      normalizeMdbx2RemoteComponent(generation.path.slice(`${device.path}/`.length));
-      const segmentsPath = `${generation.path}/segments`;
-      if (graph && !(await remote.stat(segmentsPath, signal))?.isDirectory) continue;
-      for (const segment of await remote.list(segmentsPath, signal)) {
-        if (segment.isDirectory) continue;
-        const descriptor = parseMdbx2RemoteSegmentPath(remotePath, segment.path);
-        if (!descriptor) continue;
-        descriptors.push(descriptor);
-        if (descriptors.length > MAX_SEGMENTS_PER_SYNC) throw new Error(`MDBX2 远端增量段超过单次同步上限 ${MAX_SEGMENTS_PER_SYNC}。`);
+  for (let offset = 0; offset < devices.length; offset += batchSize) {
+    const group = devices.slice(offset, offset + batchSize);
+    const generations = await listBatch(group.map(device => device.path));
+    // Share the same limit across devices, including those with only one generation.
+    const paths = generations.flatMap((entries, index) => entries.filter(entry => entry.isDirectory).map(generation => {
+      normalizeMdbx2RemoteComponent(generation.path.slice(group[index].path.length + 1));
+      return `${generation.path}/segments`;
+    }));
+    for (let start = 0; start < paths.length; start += batchSize) {
+      const listings = await listBatch(paths.slice(start, start + batchSize), graph);
+      for (const segments of listings) {
+        for (const segment of segments) {
+          if (segment.isDirectory) continue;
+          const descriptor = parseMdbx2RemoteSegmentPath(remotePath, segment.path);
+          if (!descriptor) continue;
+          descriptors.push(descriptor);
+          if (descriptors.length > MAX_SEGMENTS_PER_SYNC) throw new Error(`MDBX2 远端增量段超过单次同步上限 ${MAX_SEGMENTS_PER_SYNC}。`);
+        }
       }
     }
   }

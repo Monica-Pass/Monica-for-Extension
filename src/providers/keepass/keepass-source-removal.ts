@@ -7,6 +7,7 @@ import { assertMdbx2TransferOperationId, mdbx2TransferOperationScope as hash } f
 import { readKeePassEntries } from './keepass-vault';
 import { keePassTransferContentHash } from './keepass-transfer-file';
 import { keePassFieldText, keePassFieldValue } from './keepass-login-codec';
+import { CARD_PRESENTATION_PREFIX, readKeePassCardPresentation } from './keepass-secure-item-codec';
 import { buildKeePassReferenceContext, normalizeUuid, resolveKeePassReferenceValue } from './keepass-field-reference';
 import { isInRecycleBin } from './keepass-groups';
 import { removeKeePassEntry, validateKeePassEntryRemoval } from './keepass-writer';
@@ -106,7 +107,12 @@ export function assertKeePassRemovalClosure(database: kdbxweb.Kdbx, account: Pro
       const raw = keePassFieldValue(entry.fields, field);
       if (!raw) continue;
       let payload: Record<string, unknown>;
-      try { payload = JSON.parse(raw); } catch { throw relationError(); }
+      try {
+        if (field === 'MonicaItemData' && raw.startsWith(CARD_PRESENTATION_PREFIX) && keePassFieldValue(entry.fields, 'MonicaItemType') === 'BANK_CARD') {
+          payload = readKeePassCardPresentation(entry.fields);
+          if (Object.keys(payload).some(key => key !== 'cardFace' && key !== 'editorSectionOrder')) throw relationError();
+        } else payload = JSON.parse(raw);
+      } catch { throw relationError(); }
       if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw relationError();
       for (const name of ['boundPasswordId', 'boundNoteId', 'boundNoteEntryId', 'boundTotpItemId'])
         if (payload[name] != null && payload[name] !== '') throw relationError();

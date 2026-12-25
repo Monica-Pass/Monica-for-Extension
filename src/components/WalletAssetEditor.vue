@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, ref } from "vue";
 import type { VaultItem } from "../core/model";
 import type { WalletAsset } from "../core/password-content";
 import { vaultClient } from "../runtime/client";
+import { cardFaceImageType } from "../manager/card-face-images";
 import { attachmentSha256, PREVIEW_MAX_BYTES, readVerifiedAttachment } from "../manager/attachment-reader";
 import { materialSelectTag, materialOptionTag } from "../lib/material-controls";
 import type { EditorIconName } from "../lib/editor-icons";
@@ -33,8 +34,8 @@ function formatSize(bytes: number) {
 let controller: AbortController | undefined;
 onBeforeUnmount(() => controller?.abort());
 async function upload() {
-  const selected = file.value, providerId = props.owner?.providerRefs[0]?.providerId;
-  if (!selected || !props.owner || !providerId || busy.value) return;
+  const selected = file.value, providerId = props.owner?.providerRefs[0]?.providerId || "local";
+  if (!selected || !props.owner || busy.value) return;
   if (selected.size > PREVIEW_MAX_BYTES) { error.value = tr("附件最大为 64 MiB。"); return; }
   if (role.value === "CARD_FACE" && !/^image\/(png|jpeg|webp|gif)$/.test(selected.type)) { error.value = tr("卡面请选择 PNG、JPEG、WebP 或 GIF 图片。"); return; }
   if (!window.confirm(tr("文件将立即添加为当前项目的独立附件。取消后续编辑不会删除它，可在附件管理中移除。继续上传？"))) return;
@@ -42,6 +43,9 @@ async function upload() {
   busy.value = true; error.value = ""; notice.value = ""; let transferId: string | undefined; let committed = false; let bytes: Uint8Array | undefined;
   try {
     bytes = new Uint8Array(await selected.arrayBuffer()); check();
+    if (role.value === "CARD_FACE" && cardFaceImageType(bytes) !== selected.type) {
+      throw new Error(tr("卡面请选择 PNG、JPEG、WebP 或 GIF 图片。"));
+    }
     const asset: WalletAsset = { name: `wallet-${crypto.randomUUID()}`, displayName: selected.name, mimeType: selected.type || "application/octet-stream", role: role.value, size: bytes.length, sha256: await attachmentSha256(bytes) }; check();
     const operationId = crypto.randomUUID();
     const start = await vaultClient.beginProviderAttachmentUpload(providerId, props.owner.id, { fileName: asset.name, mediaType: asset.mimeType, sizeBytes: asset.size, sha256: asset.sha256, replaceExisting: false, operationId }); transferId = start.transferId; check();

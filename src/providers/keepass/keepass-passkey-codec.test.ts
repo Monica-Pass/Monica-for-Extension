@@ -358,14 +358,23 @@ describe("keePassPasskeyToVaultItem", () => {
 });
 
 describe("buildKeePassPasskeyFields", () => {
-  it("appends the [Passkey] suffix KeePassDX expects and writes Password as a protected empty string", () => {
+  it("uses the current Android suffix and writes Password as a protected empty string", () => {
     const written = buildKeePassPasskeyFields({ item: passkey() });
 
-    expect(written.get("Title")).toBe("GitHub [Passkey]");
+    expect(written.get("Title")).toBe("GitHub(Passkey)");
     expect(written.get("UserName")).toBe("alice");
     expect(written.get("URL")).toBe("https://github.com");
     expect(keePassFieldText(written.get("Password"))).toBe("");
     expect(written.get("Password")).toBeInstanceOf(kdbxweb.ProtectedValue);
+  });
+
+  it.each([
+    ["GitHub [Passkey]", "", "GitHub"],
+    ["GitHub (Passkey)", " · PK", "GitHub · PK"],
+    ["GitHub · PK", " · PK", "GitHub · PK"],
+    ["GitHub", "{TITLE}", "GitHub(Passkey)"]
+  ])("creates %s using suffix %s", (title, titleSuffix, expected) => {
+    expect(buildKeePassPasskeyFields({ item: passkey({ title }), titleSuffix }).get("Title")).toBe(expected);
   });
 
   it("leaves the URL blank rather than writing a bare https:// for a credential with no rp id", () => {
@@ -485,11 +494,11 @@ describe("buildKeePassPasskeyPatch", () => {
       "KeePassXC Browser Settings": "{}"
     });
 
-    const updated = applyKeePassFieldPatch(existing, buildKeePassPasskeyPatch({ item: passkey() }));
+    const updated = applyKeePassFieldPatch(existing, buildKeePassPasskeyPatch({ item: passkey({ title: "old" }), existingFields: existing }));
 
     expect(updated.get("_etm_template")).toBe("1");
     expect(updated.get("KeePassXC Browser Settings")).toBe("{}");
-    expect(updated.get("Title")).toBe("GitHub [Passkey]");
+    expect(updated.get("Title")).toBe("old [Passkey]");
   });
 
   it("overwrites a stale credential id in both conventions, so no client keeps the old one", () => {

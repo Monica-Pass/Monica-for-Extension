@@ -32,6 +32,7 @@ const mode = ref<GroupMode>("");
 const createOpen = ref(false);
 const createName = ref("");
 const createParentGroupId = ref("");
+const createSequence = ref("");
 const renameName = ref("");
 const moveParentGroupId = ref("");
 const restoreParentGroupId = ref("");
@@ -92,6 +93,7 @@ async function loadGroups(reset: boolean) {
 async function openCreate() {
   createOpen.value = true;
   createName.value = "";
+  createSequence.value = "";
   createParentGroupId.value = selectedGroup.value && !selectedGroup.value.inRecycleBin ? selectedGroup.value.groupId : "";
   error.value = "";
   await nextTick();
@@ -119,19 +121,25 @@ async function showMode(nextMode: GroupMode) {
   dialogRoot.value?.querySelector<HTMLElement>(selector)?.focus();
 }
 
+function closeCreate() {
+  createOpen.value = false;
+  createName.value = "";
+  createSequence.value = "";
+  retryOperation = undefined;
+}
+
 async function createGroup() {
   const name = createName.value.trim();
   if (!name) return focusError(tr('请输入分组名称。'), createNameInput.value);
+  const parentGroupId = createParentGroupId.value || undefined;
+  const sequence = createSequence.value || undefined;
   await runMutation(
-    `create:${createParentGroupId.value || "root"}:${name}`,
+    JSON.stringify(["create", parentGroupId, name, sequence]),
     "create",
-    (operationId) => vaultClient.createKeePassGroup(props.provider.id, operationId, name, createParentGroupId.value || undefined),
+    (operationId) => vaultClient.createKeePassGroup(props.provider.id, operationId, name, parentGroupId, sequence),
     (result) => result.changed ? tr('{0} 已创建。', { 0: name }) : tr('{0} 已经存在，没有重复创建。', { 0: result.group.name })
   );
-  if (!error.value) {
-    createOpen.value = false;
-    createName.value = "";
-  }
+  if (!error.value) closeCreate();
 }
 
 async function renameGroup() {
@@ -290,7 +298,14 @@ function errorMessage(cause: unknown): string {
         <span class="keepass-group-form-icon"><m3e-icon name="create_new_folder"></m3e-icon></span>
         <m3e-form-field v-field-label variant="filled" hide-required-marker><label slot="label">{{ tr('分组名称') }}</label><input ref="createNameInput" v-model="createName" autocomplete="off" :disabled="interactionLocked" /></m3e-form-field>
         <m3e-form-field v-field-label variant="filled" hide-required-marker><label slot="label">{{ tr('父分组') }}</label><component :is="materialSelectTag" @input="createParentGroupId = ($event.target as HTMLElement &amp; { value: string }).value"  :disabled="interactionLocked"><component :is="materialOptionTag" :selected.prop="String(createParentGroupId ?? '') === String('')" value="">{{ tr('{0} 根目录', { 0: rootName }) }}</component><component :is="materialOptionTag" :selected.prop="String(createParentGroupId ?? '') === String(group.groupId)" v-for="group in activeGroups" :key="group.groupId" :value="group.groupId">{{ group.displayPath }}</component></component></m3e-form-field>
-        <div><m3e-button variant="text" type="button" :disabled="interactionLocked" @click="createOpen = false; retryOperation = undefined">{{ tr('取消') }}</m3e-button><m3e-button variant="tonal" type="submit" :disabled="interactionLocked">{{ busy === 'create' ? tr('创建中…') : tr('创建') }}</m3e-button></div>
+        <m3e-expansion-panel class="group-advanced" :disabled="interactionLocked">
+          <span slot="header">{{ tr('高级选项') }}</span>
+          <m3e-form-field v-field-label variant="filled" hide-subscript="always">
+            <label slot="label">{{ tr('默认自动输入序列') }}</label>
+            <textarea v-model="createSequence" rows="2" autocomplete="off" autocapitalize="off" spellcheck="false" :disabled="interactionLocked"></textarea>
+          </m3e-form-field>
+        </m3e-expansion-panel>
+        <div><m3e-button variant="text" type="button" :disabled="interactionLocked" @click="closeCreate">{{ tr('取消') }}</m3e-button><m3e-button variant="tonal" type="submit" :disabled="interactionLocked">{{ busy === 'create' ? tr('创建中…') : tr('创建') }}</m3e-button></div>
       </form>
 
       <div v-if="!recycleBinEnabled" class="keepass-groups-warning" role="status"><m3e-icon name="warning"></m3e-icon><span>{{ tr('此 KDBX 关闭了回收站。浏览器仍允许查看和整理分组，但会拒绝不可恢复的分组删除。') }}</span></div>
@@ -355,6 +370,8 @@ function errorMessage(cause: unknown): string {
 .keepass-group-form-icon, .keepass-group-icon { width: 40px; height: 40px; border-radius: 999px; display: grid; place-items: center; color: var(--md-sys-color-on-secondary-container, var(--app-primary)); background: var(--md-sys-color-secondary-container, var(--app-surface-high)); }
 .keepass-group-icon.recycle { color: var(--md-sys-color-on-error-container, var(--app-primary)); background: var(--md-sys-color-error-container, var(--app-surface-high)); }
 .keepass-group-create m3e-form-field, .keepass-group-action-form m3e-form-field { width: 100%; min-width: 0; }
+.keepass-group-create .group-advanced { grid-column: 2 / -1; min-width: 0; --m3e-expansion-panel-content-padding: 0 8px 8px; }
+#root .group-advanced textarea { margin-block-start: max(0px, var(--_form-field-label-line-height, 1rem) - 16px); }
 .keepass-group-create > div, .keepass-group-action-form > div, .keepass-group-delete-confirmation > div { grid-column: 2 / -1; display: flex; justify-content: flex-end; gap: 8px; }
 .keepass-groups-status { min-height: 24px; margin: 0 0 8px; color: var(--md-sys-color-on-surface-variant, var(--app-muted)); }
 .keepass-groups-list-shell { border: 0; border-radius: 20px; overflow: hidden; background: var(--md-sys-color-surface-container-low, var(--app-surface)); }
@@ -384,7 +401,7 @@ function errorMessage(cause: unknown): string {
   .keepass-groups-toolbar { align-items: stretch; flex-direction: column; }
   .keepass-groups-toolbar > m3e-button { width: 100%; }
   .keepass-group-create { grid-template-columns: 40px minmax(0, 1fr); align-items: stretch; }
-  .keepass-group-create > m3e-form-field, .keepass-group-create > div { grid-column: 1 / -1; }
+  .keepass-group-create > m3e-form-field, .keepass-group-create > .group-advanced, .keepass-group-create > div { grid-column: 1 / -1; }
   .keepass-group-row { grid-template-columns: 40px minmax(0, 1fr) 24px; }
   .keepass-group-state { grid-column: 2; max-width: none; text-align: left; }
   .keepass-group-action-form, .keepass-group-delete-confirmation { grid-template-columns: 32px minmax(0, 1fr); align-items: stretch; }

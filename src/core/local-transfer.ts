@@ -1,5 +1,6 @@
 import type { ProviderAccount, ProviderSourceRecord, VaultItem, VaultState } from './model';
 import { sameProviderBinding } from './provider';
+import { assertWalletAttachments } from './wallet-attachments';
 import { passwordGroupKey } from './password-groups';
 import { rebaseProjectCredentialFields } from './project-credentials';
 import { boundNoteLogicalId, boundNoteScope, resolveBoundNote } from './bound-notes';
@@ -183,6 +184,7 @@ function detach(item: VaultItem, id: string, now: string, copy: boolean): VaultI
   delete next.mdbxDatabaseId; delete next.mdbxFolderId;
   delete next.keepassDatabaseId; delete next.keepassEntryUuid; delete next.keepassGroupPath; delete next.keepassGroupUuid;
   if (next.kind === 'login') {
+    delete next.keepassPasskey;
     delete next.bitwardenCipherId; delete next.bitwardenCustomFieldsVersion; delete next.bitwardenSshKeyMode;
   }
   if (next.kind === 'passkey' && next.sourceMode !== 'android-metadata-only') next.sourceMode = 'browser-local';
@@ -260,6 +262,7 @@ export async function prepareLocalTransferBatch(state: VaultState, input: LocalT
     } else if (base) { next.categoryId = base.categoryId; next.categoryName = base.categoryName; }
     const files = local ? (state.localItemAttachments || []).filter(row => row.itemId === item.id) : resource!.attachments;
     await validateLocalAttachments(files, item.id);
+    assertWalletAttachments(item, files);
     if (item.imagePaths?.length && !files.length) throw new Error('来源图片无法读取，不能生成丢失附件的副本。');
     for (const file of files) attachments.push({ ...file, itemId: next.id,
       attachmentId: request.action === 'move' ? file.attachmentId : await uuid(request.operationId, `local-attachment:${item.id}:${file.attachmentId}`) });

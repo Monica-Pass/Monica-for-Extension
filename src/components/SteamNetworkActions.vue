@@ -2,7 +2,8 @@
 import { materialSelectTag, materialOptionTag } from "../lib/material-controls";
 import { tr, locale } from '../i18n';
 
-import { computed, ref } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { filterSteamConfirmations, filterSteamInventory, steamConfirmationType, submitSteamReview } from '../providers/steam/steam-review';
 import type { TotpItem } from "../core/model";
 import { resolveSteamSellerReceive, type SteamBatchPriceMode } from "../providers/steam/steam-market";
 import { vaultClient } from "../runtime/client";
@@ -10,13 +11,14 @@ import type { SteamAuthorizedDevice, SteamConfirmation, SteamInventoryOverview, 
 import TotpCodeCell from "./TotpCodeCell.vue";
 import { parseSteamQrChallenge } from "../core/steam-qr";
 
-type SteamTab = "approvals" | "inventory" | "market" | "devices";
+export type SteamTab = "approvals" | "inventory" | "market" | "devices";
 type InventoryItem = SteamInventoryPage["items"][number];
 type MarketListing = SteamMarketListingsPage["items"][number];
 
 const props = defineProps<{ item: TotpItem; query?: string; compactHeader?: boolean }>();
-const activeTab = ref<SteamTab>("approvals");
+const activeTab = defineModel<SteamTab>("activeTab", { default: "approvals" });
 const busy = ref("");
+const writing = computed(() => ["decision", "sell", "cancel-listings"].includes(busy.value) || busy.value.startsWith("revoke:"));
 const error = ref("");
 const notice = ref("");
 
@@ -49,15 +51,35 @@ const profileLoaded = ref(false);
 const revokeTarget = ref<SteamAuthorizedDevice>();
 const revokeAccountName = ref(props.item.accountName || "");
 const revokePassword = ref("");
-const qrBusy = ref(false);
+const search = ref('');
+const tradableOnly = ref(false);
+const marketableOnly = ref(false);
+const inventoryStale = ref(false);
+const listingsStale = ref(false);
+const confirmationsStale = ref(false);
+const loginStatus = ref('');
+const loginFailed = ref(false);
+const confirmationType = ref('');
+const selectedConfirmations = ref<string[]>([]);
+const reviewRows = ref<SteamConfirmation[]>([]);
+const loginReview = ref<Pick<SteamPendingLogin, 'clientId' | 'version'> & Partial<SteamPendingLogin>>();
+const rememberDevice = ref(false);
+const details = ref('');
+const loadingDetails = ref(false);
+let reviewRevision = 0;
+let active = true;
 
-const needle = computed(() => (props.query || "").trim().toLocaleLowerCase());
+const needle = computed(() => (search.value || props.query || '').trim().toLocaleLowerCase());
 const selectedGame = computed(() => inventoryOverview.value?.games.find((game) => gameKey(game.appId, game.contextId) === selectedGameKey.value));
-const selectedInventoryItems = computed(() => inventoryItems.value.filter((item) => selectedAssetIds.value.includes(item.assetId)));
-const filteredConfirmations = computed(() => confirmations.value.filter((entry) => matches(`${entry.headline} ${entry.summary} ${entry.type}`)));
+const selectedInventoryItems = computed(() => filteredInventory.value.filter(item => item.marketable && selectedAssetIds.value.includes(item.assetId)));
+const confirmationResults = computed(() => filterSteamConfirmations(confirmations.value, needle.value, confirmationType.value));
+const filteredConfirmations = computed(() => confirmationResults.value.items);
+const selectedRows = computed(() => filteredConfirmations.value.filter(row => selectedConfirmations.value.includes(row.id)));
+const reviewing = computed(() => Boolean(loginReview.value || reviewRows.value.length));
+const accountLabel = computed(() => [props.item.accountName || props.item.title, props.item.steamId].filter(Boolean).join(' · '));
 const filteredLogins = computed(() => pendingLogins.value.filter((entry) => matches(`${entry.deviceName} ${entry.ip} ${entry.city} ${entry.country}`)));
 const filteredDevices = computed(() => devices.value.filter((entry) => matches(`${entry.description} ${entry.firstSeen?.location || ""} ${entry.lastSeen?.location || ""}`)));
-const filteredInventory = computed(() => inventoryItems.value.filter((entry) => matches(`${entry.name} ${entry.marketHashName} ${entry.type}`)));
+const filteredInventory = computed(() => filterSteamInventory(inventoryItems.value, needle.value, tradableOnly.value, marketableOnly.value));
 const filteredListings = computed(() => listings.value.filter((entry) => matches(`${entry.name} ${entry.marketHashName} ${entry.listingId}`)));
 
 function matches(value: string): boolean {
@@ -68,63 +90,161 @@ function gameKey(appId: number, contextId: string): string {
   return `${appId}:${contextId}`;
 }
 
+function closeReview() {
+  reviewRevision++;
+  loginReview.value = undefined;
+  reviewRows.value = [];
+  details.value = '';
+  loadingDetails.value = rememberDevice.value = false;
+}
+
+function clearSelection() {
+  selectedConfirmations.value = [];
+  selectedListingIds.value = [];
+  selectedAssetIds.value = [];
+  autoConfirm.value = false;
+  closeReview();
+}
+
+watch([needle, confirmationType, tradableOnly, marketableOnly], clearSelection, { flush: 'sync' });
+watch(needle, () => { confirmationType.value = ''; });
+onBeforeUnmount(() => {
+  active = false;
+  clearSelection();
+  closeDeviceRevocation();
+});
+
 function selectTab(tab: SteamTab) {
+  if (busy.value || tab === activeTab.value) return;
+  clearSelection();
+  closeDeviceRevocation();
   activeTab.value = tab;
-  error.value = "";
-  notice.value = "";
-  if (tab === "approvals" && !approvalsLoaded.value) void loadApprovals();
-  if (tab === "inventory" && !inventoryLoaded.value) void loadInventoryOverview();
-  if (tab === "market" && !listingsLoaded.value) void loadListings(true);
-  if (tab === "devices" && !devicesLoaded.value) void loadDevices();
+  clearFeedback();
+  loadTab(tab);
 }
 
-async function loadApprovals() {
-  busy.value = "approvals";
+function loadTab(tab: SteamTab) {
+  if (!active || busy.value) return;
+  if (tab === 'approvals' && (!approvalsLoaded.value || confirmationsStale.value)) void loadApprovals();
+  if (tab === 'inventory' && (!inventoryLoaded.value || inventoryStale.value)) void loadInventoryOverview();
+  if (tab === 'market' && (!listingsLoaded.value || listingsStale.value)) void loadListings(true);
+  if (tab === 'devices' && !devicesLoaded.value) void loadDevices();
+}
+
+defineExpose({ writing, loadActiveTab: () => loadTab(activeTab.value) });
+
+async function loadApprovals(checkLoginOnly = false) {
+  if (busy.value) return;
+  busy.value = checkLoginOnly ? 'login-status' : 'approvals';
   clearFeedback();
+  clearSelection();
   try {
+    // Read independently: an OTP item may support login checks but lack mobile confirmations.
+    try {
+      pendingLogins.value = await vaultClient.listSteamPendingLogins(props.item.id);
+      loginStatus.value = tr('已登录');
+      loginFailed.value = false;
+    } catch (cause) {
+      pendingLogins.value = [];
+      loginFailed.value = true;
+      loginStatus.value = cause instanceof Error && [tr('Steam 登录已过期，请重新登录。'), tr('此验证器没有 Steam 登录会话。')].includes(cause.message)
+        ? cause.message : tr('无法验证 Steam 登录状态，请检查网络后重试。');
+    }
+    if (!active || checkLoginOnly) return;
     confirmations.value = await vaultClient.listSteamConfirmations(props.item.id);
-    pendingLogins.value = await vaultClient.listSteamPendingLogins(props.item.id);
+    confirmationsStale.value = false;
+    confirmationType.value = '';
     approvalsLoaded.value = true;
-  } catch (cause) { setError(cause, tr('无法读取 Steam 待批准操作。')); }
-  finally { busy.value = ""; }
+  } catch (cause) {
+    confirmationsStale.value = confirmations.value.length > 0;
+    setError(cause, tr('无法读取 Steam 待批准操作。'));
+  } finally { busy.value = ''; }
 }
 
-async function respondConfirmation(confirmation: SteamConfirmation, accept: boolean) {
-  busy.value = `confirmation:${confirmation.id}`;
+function toggleConfirmation(id: string) {
+  selectedConfirmations.value = selectedConfirmations.value.includes(id)
+    ? selectedConfirmations.value.filter(value => value !== id) : [...selectedConfirmations.value, id];
+}
+
+async function reviewConfirmations(rows: SteamConfirmation[]) {
+  if (busy.value || confirmationsStale.value || !rows.length) return;
+  closeReview();
   clearFeedback();
+  reviewRows.value = [...rows];
+  if (rows.length !== 1) return;
+  const revision = reviewRevision;
+  loadingDetails.value = true;
   try {
-    if (!await vaultClient.respondSteamConfirmation(props.item.id, confirmation, accept)) throw new Error(tr('Steam 没有接受该确认操作。'));
-    confirmations.value = confirmations.value.filter((entry) => entry.id !== confirmation.id);
-    notice.value = accept ? tr('交易确认已允许。') : tr('交易确认已取消。');
-  } catch (cause) { setError(cause, tr('Steam 交易操作失败。')); }
-  finally { busy.value = ""; }
+    const text = await vaultClient.getSteamConfirmationDetails(props.item.id, rows[0].id);
+    if (revision === reviewRevision) details.value = text || '';
+  } catch {
+    // Keep the authenticated list summary visible when Steam has no readable detail page.
+  } finally {
+    if (revision === reviewRevision) loadingDetails.value = false;
+  }
 }
 
-async function respondLogin(login: SteamPendingLogin, approve: boolean) {
-  busy.value = `login:${login.clientId}`;
+async function decideReview(accept: boolean) {
+  if (busy.value || loadingDetails.value || !reviewing.value) return;
+  const { id: itemId, steamId } = props.item;
+  const rows = reviewRows.value;
+  const login = loginReview.value;
+  const revision = reviewRevision;
+  const current = () => active && revision === reviewRevision && itemId === props.item.id && steamId === props.item.steamId;
+  if (!login && (confirmationsStale.value || !rows.every(row => filteredConfirmations.value.includes(row)))) return;
+  const count = login ? 1 : rows.length;
+  const prompt = accept ? tr('确定批准账号 {0} 的 {1} 项请求吗？', { 0: accountLabel.value, 1: count })
+    : tr('确定拒绝账号 {0} 的 {1} 项请求吗？', { 0: accountLabel.value, 1: count });
+  if (!window.confirm(prompt) || !current()) return;
+  busy.value = 'decision';
   clearFeedback();
+  let completed = 0;
   try {
-    if (!await vaultClient.respondSteamLogin(props.item.id, { clientId: login.clientId, version: login.version }, approve)) throw new Error(tr('Steam 没有接受该登录操作。'));
-    pendingLogins.value = pendingLogins.value.filter((entry) => entry.clientId !== login.clientId);
-    notice.value = approve ? tr('登录请求已批准。') : tr('登录请求已拒绝。');
-  } catch (cause) { setError(cause, tr('Steam 登录操作失败。')); }
-  finally { busy.value = ""; }
+    if (login) {
+      const input = { clientId: login.clientId, version: login.version };
+      if (!await vaultClient.respondSteamLogin(itemId, input, accept, accept && rememberDevice.value)) {
+        throw new Error(tr('Steam 没有接受该登录操作。'));
+      }
+      pendingLogins.value = pendingLogins.value.filter(row => row.clientId !== login.clientId);
+      notice.value = accept ? tr('登录请求已批准。') : tr('登录请求已拒绝。');
+    } else {
+      const success = await submitSteamReview(rows, current,
+        row => vaultClient.respondSteamConfirmation(itemId, row, accept),
+        row => {
+          confirmations.value = confirmations.value.filter(entry => entry.id !== row.id);
+          completed++;
+        });
+      if (!success) throw new Error(tr('Steam 没有接受该确认操作。'));
+      notice.value = tr('已处理 {0} 项 Steam 确认。', { 0: completed });
+    }
+  } catch (cause) {
+    if (login) {
+      pendingLogins.value = [];
+      setError(cause, tr('Steam 登录操作失败。'));
+    } else {
+      confirmationsStale.value = true;
+      notice.value = tr('已处理 {0} 项 Steam 确认。', { 0: completed });
+      setError(cause, tr('Steam 交易操作失败。'));
+    }
+  } finally {
+    if (current()) clearSelection();
+    busy.value = '';
+  }
 }
 
-async function approveQrLogin() {
+function reviewLogin(login: Pick<SteamPendingLogin, 'clientId' | 'version'> & Partial<SteamPendingLogin>) {
+  clearSelection();
+  clearFeedback();
+  loginReview.value = login;
+}
+
+function approveQrLogin() {
   const raw = window.prompt(tr('粘贴 Steam 登录二维码链接'));
   if (!raw?.trim()) return;
   const challenge = parseSteamQrChallenge(raw);
   if (!challenge) return void (error.value = tr('无法识别 Steam 登录二维码链接。'));
-  if (!window.confirm(tr('批准 Steam 登录请求（客户端 {0}）吗？', { 0: challenge.clientId }))) return;
-  qrBusy.value = true;
-  clearFeedback();
-  try {
-    if (!await vaultClient.respondSteamLogin(props.item.id, challenge, true)) throw new Error(tr('Steam 没有接受该登录操作。'));
-    notice.value = tr('二维码登录请求已批准。');
-    if (approvalsLoaded.value) await loadApprovals();
-  } catch (cause) { setError(cause, tr('Steam 二维码登录操作失败。')); }
-  finally { qrBusy.value = false; }
+  const pending = pendingLogins.value.find(row => row.clientId === challenge.clientId && row.version === challenge.version);
+  reviewLogin(pending ?? challenge);
 }
 
 async function loadDevices() {
@@ -138,46 +258,74 @@ async function loadDevices() {
 }
 
 async function loadInventoryOverview() {
-  busy.value = "inventory-overview";
+  busy.value = 'inventory-overview';
   clearFeedback();
+  clearSelection();
+  quotes.value = {};
   try {
-    inventoryOverview.value = await vaultClient.getSteamInventoryOverview(props.item.id);
+    const overview = await vaultClient.getSteamInventoryOverview(props.item.id);
+    if (!active) return;
+    const game = overview.games.find(row => gameKey(row.appId, row.contextId) === selectedGameKey.value) ?? overview.games[0];
+    const key = game ? gameKey(game.appId, game.contextId) : '';
+    if (key !== selectedGameKey.value || !game) resetInventory();
+    inventoryOverview.value = overview;
+    selectedGameKey.value = key;
     inventoryLoaded.value = true;
-    const first = inventoryOverview.value.games[0];
-    selectedGameKey.value = first ? gameKey(first.appId, first.contextId) : "";
-    if (first) await loadInventoryItems(true);
-  } catch (cause) { setError(cause, tr('无法读取 Steam 库存。')); }
-  finally { busy.value = ""; }
+    if (game) await loadInventoryItems(true);
+  } catch (cause) {
+    inventoryStale.value = inventoryLoaded.value;
+    setError(cause, tr('无法读取 Steam 库存。'));
+  } finally { busy.value = ''; }
 }
 
-async function changeInventoryGame() {
-  selectedAssetIds.value = [];
+function resetInventory() {
+  clearSelection();
   quotes.value = {};
+  inventoryItems.value = [];
+  inventoryStale.value = inventoryHasMore.value = false;
+  inventoryCursor.value = undefined;
+}
+
+async function changeInventoryGame(event: Event) {
+  if (busy.value) return;
+  selectedGameKey.value = (event.target as HTMLSelectElement).value;
+  resetInventory();
   await loadInventoryItems(true);
 }
 
 async function loadInventoryItems(reset: boolean) {
   const game = selectedGame.value;
   if (!game) return;
-  busy.value = "inventory-items";
+  busy.value = 'inventory-items';
   clearFeedback();
   try {
     const page = await vaultClient.listSteamInventoryItems(props.item.id, {
       appId: game.appId,
       contextId: game.contextId,
+      language: locale.value,
       startAssetId: reset ? undefined : inventoryCursor.value,
       count: 100
     });
-    inventoryItems.value = reset ? page.items : mergeInventoryItems(inventoryItems.value, page.items);
+    if (!active || game !== selectedGame.value) return;
+    inventoryItems.value = mergeInventoryItems(reset ? [] : inventoryItems.value, page.items);
     inventoryCursor.value = page.lastAssetId;
     inventoryHasMore.value = page.hasMore;
-  } catch (cause) { setError(cause, tr('无法读取 Steam 库存项目。')); }
-  finally { busy.value = ""; }
+    inventoryStale.value = false;
+  } catch (cause) {
+    inventoryStale.value = Boolean(inventoryItems.value.length);
+    clearSelection();
+    setError(cause, tr('无法读取 Steam 库存项目。'));
+  } finally { busy.value = ''; }
 }
 
 function mergeInventoryItems(existing: InventoryItem[], incoming: InventoryItem[]): InventoryItem[] {
   const known = new Set(existing.map((entry) => entry.assetId));
-  return [...existing, ...incoming.filter((entry) => !known.has(entry.assetId))];
+  const result = [...existing];
+  for (const item of incoming) {
+    if (!known.has(item.assetId)) result.push(item);
+    known.add(item.assetId);
+  }
+  return result;
 }
 
 function toggleAsset(assetId: string) {
@@ -185,12 +333,14 @@ function toggleAsset(assetId: string) {
 }
 
 async function loadSelectedQuotes() {
+  if (busy.value || inventoryStale.value) return;
   const wallet = inventoryOverview.value?.wallet;
   if (!wallet || !selectedInventoryItems.value.length) return void (error.value = tr('请先选择可出售的库存项目。'));
   busy.value = "quotes";
   clearFeedback();
   try {
     for (const item of selectedInventoryItems.value) {
+      if (!active) return;
       quotes.value = { ...quotes.value, [item.assetId]: await vaultClient.getSteamMarketQuote(props.item.id, { appId: item.appId, marketHashName: item.marketHashName, currency: wallet.currency }) };
     }
     notice.value = tr('已读取 {0} 项市场报价。', { 0: selectedInventoryItems.value.length });
@@ -199,6 +349,7 @@ async function loadSelectedQuotes() {
 }
 
 async function sellSelectedItems() {
+  if (busy.value || inventoryStale.value) return;
   const wallet = inventoryOverview.value?.wallet;
   if (!wallet || !selectedInventoryItems.value.length) return void (error.value = tr('请先选择可出售的库存项目。'));
   const entries = selectedInventoryItems.value.flatMap((item) => {
@@ -212,26 +363,38 @@ async function sellSelectedItems() {
   clearFeedback();
   try {
     const result = await vaultClient.sellSteamMarketItems(props.item.id, entries, autoConfirm.value);
+    listingsStale.value = listingsLoaded.value;
+    confirmationsStale.value = approvalsLoaded.value;
     const succeeded = new Set(result.items.filter((entry) => entry.success).map((entry) => entry.assetId));
     inventoryItems.value = inventoryItems.value.filter((entry) => !succeeded.has(entry.assetId));
     selectedAssetIds.value = selectedAssetIds.value.filter((assetId) => !succeeded.has(assetId));
     const failed = result.items.length - succeeded.size;
     notice.value = tr('已提交 {0} 项出售{1}。', { 0: succeeded.size, 1: result.approvedConfirmationIds.length ? tr('，自动批准 {0} 项市场确认', { 0: result.approvedConfirmationIds.length }) : "" });
     if (failed) error.value = tr('{0} 项出售失败，请检查价格或重新加载库存。', { 0: failed });
-  } catch (cause) { setError(cause, tr('Steam 批量出售失败。')); }
+  } catch (cause) {
+    inventoryStale.value = true;
+    clearSelection();
+    setError(cause, tr('Steam 批量出售失败。'));
+  }
   finally { busy.value = ""; }
 }
 
 async function loadListings(reset: boolean) {
+  if (reset) selectedListingIds.value = [];
   busy.value = "listings";
   clearFeedback();
   try {
-    const page = await vaultClient.listSteamMarketListings(props.item.id, { start: reset ? 0 : listingsStart.value, count: 100 });
+    const page = await vaultClient.listSteamMarketListings(props.item.id, { start: reset ? 0 : listingsStart.value, language: locale.value, count: 100 });
+    listingsStale.value = false;
     listings.value = reset ? page.items : [...listings.value, ...page.items.filter((entry) => !listings.value.some((known) => known.listingId === entry.listingId))];
     listingsStart.value = page.nextStart;
     listingsHasMore.value = page.hasMore;
     listingsLoaded.value = true;
-  } catch (cause) { setError(cause, tr('无法读取 Steam 市场挂单。')); }
+  } catch (cause) {
+    listingsStale.value = listingsLoaded.value;
+    selectedListingIds.value = [];
+    setError(cause, tr('无法读取 Steam 市场挂单。'));
+  }
   finally { busy.value = ""; }
 }
 
@@ -240,19 +403,28 @@ function toggleListing(listingId: string) {
 }
 
 async function cancelSelectedListings() {
-  if (!selectedListingIds.value.length) return;
+  if (busy.value || listingsStale.value || !selectedListingIds.value.length) return;
+  const { id: itemId, steamId } = props.item;
   const requestedCount = selectedListingIds.value.length;
   if (!window.confirm(tr('确定撤销 {0} 个 Steam 市场挂单吗？', { 0: requestedCount }))) return;
   busy.value = "cancel-listings";
   clearFeedback();
   try {
     const cancelled: string[] = [];
-    for (const listingId of selectedListingIds.value) if (await vaultClient.cancelSteamMarketListing(props.item.id, listingId)) cancelled.push(listingId);
+    for (const listingId of selectedListingIds.value) {
+      if (!active || itemId !== props.item.id || steamId !== props.item.steamId) return;
+      if (await vaultClient.cancelSteamMarketListing(itemId, listingId)) cancelled.push(listingId);
+    }
+    inventoryStale.value = inventoryLoaded.value;
     listings.value = listings.value.filter((entry) => !cancelled.includes(entry.listingId));
     selectedListingIds.value = selectedListingIds.value.filter((listingId) => !cancelled.includes(listingId));
     notice.value = tr('已撤销 {0} 个市场挂单。', { 0: cancelled.length });
     if (cancelled.length < requestedCount) error.value = tr('部分挂单撤销失败，请刷新后重试。');
-  } catch (cause) { setError(cause, tr('Steam 挂单撤销失败。')); }
+  } catch (cause) {
+    listingsStale.value = true;
+    selectedListingIds.value = [];
+    setError(cause, tr('Steam 挂单撤销失败。'));
+  }
   finally { busy.value = ""; }
 }
 
@@ -324,6 +496,12 @@ function formatDeviceTime(seconds?: number): string {
         <span class="steam-account-label">Steam Guard</span>
         <h2 v-if="!compactHeader">{{ item.title }}</h2>
         <small class="steam-account-id">{{ item.steamId || tr('SteamID 未识别') }}</small>
+        <div class="steam-row-actions">
+          <m3e-button variant="text" :disabled="Boolean(busy) || reviewing" @click="loadApprovals(true)">
+            <m3e-icon slot="icon" name="sync" />{{ busy === 'login-status' ? tr('正在检查…') : tr('检查登录状态') }}
+          </m3e-button>
+          <small v-if="loginStatus" :role="loginFailed ? 'alert' : 'status'">{{ loginStatus }}</small>
+        </div>
       </div>
       <div class="steam-account-visual">
         <div class="steam-code-well">
@@ -335,65 +513,187 @@ function formatDeviceTime(seconds?: number): string {
     </header>
 
     <m3e-tabs variant="primary" stretch class="steam-tabs-m3" :aria-label="tr('Steam 账号功能')">
-      <m3e-tab v-for="tab in ([['approvals', 'approval', '批准'], ['inventory', 'inventory_2', '库存'], ['market', 'storefront', '市场'], ['devices', 'devices', '设备']] as const)" :key="tab[0]" :selected.prop="activeTab === tab[0]" @input="selectTab(tab[0])"><m3e-icon slot="icon" :name="tab[1]"></m3e-icon><span>{{ tr(tab[2]) }}</span></m3e-tab>
+      <m3e-tab v-for="tab in ([['approvals', 'approval', '批准'], ['inventory', 'inventory_2', '库存'], ['market', 'storefront', '市场'], ['devices', 'devices', '设备']] as const)" :key="tab[0]" :disabled="Boolean(busy)" :selected.prop="activeTab === tab[0]" @input="selectTab(tab[0])"><m3e-icon slot="icon" :name="tab[1]"></m3e-icon><span>{{ tr(tab[2]) }}</span></m3e-tab>
     </m3e-tabs>
 
+    <m3e-form-field v-if="!reviewing" v-field-label variant="filled" hide-required-marker hide-subscript="always" class="steam-field">
+      <label slot="label">{{ tr('搜索当前分类') }}</label>
+      <m3e-icon slot="prefix" name="search" aria-hidden="true" />
+      <input v-model="search" type="search" autocomplete="off" :disabled="Boolean(busy)" :aria-label="tr('搜索当前分类')" />
+    </m3e-form-field>
+    <p v-if="notice" class="steam-notice" aria-live="polite"><m3e-icon name="check_circle"></m3e-icon>{{ notice }}</p>
+    <p v-if="error" class="steam-action-error" role="alert"><m3e-icon name="error"></m3e-icon>{{ error }}</p>
+    <p v-if="activeTab === 'inventory' && inventoryStale || activeTab === 'market' && listingsStale || activeTab === 'approvals' && confirmationsStale"
+      class="steam-action-error" role="alert"><m3e-icon name="history" />{{ tr('正在显示旧数据，请刷新后再操作。') }}</p>
+
     <section v-if="activeTab === 'approvals'" class="steam-tab-panel" role="tabpanel">
-      <div class="steam-panel-toolbar">
-        <div class="steam-toolbar-copy">
-          <h3>{{ tr('待批准操作') }}</h3>
-          <small>{{ tr('{0} 项交易确认 · {1} 项登录请求', { 0: confirmations.length, 1: pendingLogins.length }) }}</small>
+      <section v-if="reviewing" class="steam-card-group steam-review" aria-labelledby="steam-review-title">
+        <header class="steam-card-group-head">
+          <m3e-icon name="verified_user" aria-hidden="true" />
+          <h4 id="steam-review-title">{{ loginReview ? tr('登录请求') : tr('核对所选请求') }}</h4>
+          <m3e-icon-button :aria-label="tr('关闭')" :disabled="Boolean(busy)" @click="closeReview"><m3e-icon name="close" /></m3e-icon-button>
+        </header>
+        <strong>{{ accountLabel }}</strong>
+        <template v-if="loginReview">
+          <span>{{ loginReview.deviceName || tr('Steam 登录设备') }} · #{{ loginReview.clientId }}</span>
+          <span v-if="loginReview.ip || loginReview.city || loginReview.country">{{ [loginReview.ip, loginReview.city, loginReview.country].filter(Boolean).join(' · ') }}</span>
+          <label v-choice-label class="steam-toggle">
+            <m3e-checkbox :checked.prop="rememberDevice" :disabled="Boolean(busy)" @input="rememberDevice = ($event.target as HTMLInputElement).checked" />
+            <span>{{ tr('记住此设备') }}</span>
+          </label>
+        </template>
+        <ul v-else class="steam-item-list">
+          <li v-for="row in reviewRows" :key="row.id">
+            <span class="steam-list-copy">
+              <strong>{{ row.headline || tr('待确认操作') }}</strong>
+              <small>{{ steamConfirmationType(row) }} · #{{ row.id }} · {{ formatDeviceTime(row.creationTime) }}</small>
+              <span v-if="row.summary">{{ row.summary }}</span>
+              <template v-if="reviewRows.length === 1">
+                <small v-if="loadingDetails" role="status">{{ tr('正在加载…') }}</small>
+                <small v-else-if="!details">{{ tr('Steam 暂未提供可显示的详情。') }}</small>
+                <span v-else-if="details !== row.summary">{{ details }}</span>
+              </template>
+            </span>
+          </li>
+        </ul>
+        <small>{{ tr('仅批准你本人发起并已核对的请求。') }}</small>
+        <div class="steam-row-actions">
+          <m3e-button variant="filled" :disabled="Boolean(busy) || loadingDetails" @click="decideReview(true)">{{ tr('批准请求') }}</m3e-button>
+          <m3e-button variant="tonal" :disabled="Boolean(busy) || loadingDetails" @click="decideReview(false)">{{ tr('拒绝') }}</m3e-button>
+          <m3e-button variant="text" :disabled="Boolean(busy)" @click="closeReview">{{ tr('取消') }}</m3e-button>
         </div>
-        <div class="steam-toolbar-actions">
-          <m3e-button class="steam-qr-action" variant="tonal" :disabled="Boolean(busy) || qrBusy" @click="approveQrLogin"><m3e-icon slot="icon" name="qr_code_scanner"></m3e-icon>{{ tr('粘贴二维码') }}</m3e-button>
-          <m3e-icon-button :aria-label="tr('刷新待批准操作')" :disabled="Boolean(busy) || qrBusy" @click="loadApprovals"><m3e-icon name="refresh"></m3e-icon></m3e-icon-button>
+      </section>
+      <template v-else>
+        <div class="steam-panel-toolbar">
+          <div class="steam-toolbar-copy">
+            <h3>{{ tr('待批准操作') }}</h3>
+            <small v-if="approvalsLoaded">{{ tr('{0} 项交易确认 · {1} 项登录请求', { 0: confirmations.length, 1: pendingLogins.length }) }}</small>
+          </div>
+          <div class="steam-toolbar-actions">
+            <m3e-button class="steam-qr-action" variant="tonal" :disabled="Boolean(busy)" @click="approveQrLogin"><m3e-icon slot="icon" name="qr_code_scanner" />{{ tr('粘贴二维码') }}</m3e-button>
+            <m3e-icon-button :aria-label="tr('刷新待批准操作')" :disabled="Boolean(busy)" @click="loadApprovals()"><m3e-icon name="refresh" /></m3e-icon-button>
+          </div>
         </div>
-      </div>
-      <div v-if="busy === 'approvals'" class="steam-loading" aria-live="polite">{{ tr('正在读取 Steam 待批准操作…') }}</div>
-      <div v-else class="steam-split-list">
-        <section class="steam-card-group">
-          <header class="steam-card-group-head">
-            <m3e-icon name="receipt_long" aria-hidden="true" />
-            <h4>{{ tr('交易确认') }}</h4>
-            <span class="steam-count-pill">{{ filteredConfirmations.length }}</span>
-          </header>
-          <ul v-if="filteredConfirmations.length" class="steam-item-list"><li v-for="confirmation in filteredConfirmations" :key="confirmation.id"><span class="steam-list-icon"><m3e-icon name="receipt_long"></m3e-icon></span><span class="steam-list-copy"><strong>{{ confirmation.headline || tr('Steam 交易') }}</strong><small>{{ confirmation.summary || tr('待确认操作') }}</small></span><span class="steam-row-actions"><m3e-button variant="tonal" :disabled="Boolean(busy)" @click="respondConfirmation(confirmation, true)">{{ tr('允许') }}</m3e-button><m3e-button variant="text" :disabled="Boolean(busy)" @click="respondConfirmation(confirmation, false)">{{ tr('取消') }}</m3e-button></span></li></ul>
-          <p v-else class="steam-empty">{{ tr('暂无匹配的交易确认') }}</p>
-        </section>
-        <section class="steam-card-group">
-          <header class="steam-card-group-head">
-            <m3e-icon name="login" aria-hidden="true" />
-            <h4>{{ tr('登录请求') }}</h4>
-            <span class="steam-count-pill">{{ filteredLogins.length }}</span>
-          </header>
-          <ul v-if="filteredLogins.length" class="steam-item-list"><li v-for="login in filteredLogins" :key="login.clientId"><span class="steam-list-icon"><m3e-icon name="login"></m3e-icon></span><span class="steam-list-copy"><strong>{{ login.deviceName || tr('Steam 登录设备') }}</strong><small>{{ [login.ip, login.city, login.country].filter(Boolean).join(' · ') || tr('待批准登录') }}</small></span><span class="steam-row-actions"><m3e-button variant="tonal" :disabled="Boolean(busy)" @click="respondLogin(login, true)">{{ tr('批准') }}</m3e-button><m3e-button variant="text" :disabled="Boolean(busy)" @click="respondLogin(login, false)">{{ tr('拒绝') }}</m3e-button></span></li></ul>
-          <p v-else class="steam-empty">{{ tr('暂无匹配的登录请求') }}</p>
-        </section>
-      </div>
+        <div v-if="busy === 'approvals'" class="steam-loading" aria-live="polite">{{ tr('正在读取 Steam 待批准操作…') }}</div>
+        <div v-else class="steam-split-list">
+          <section class="steam-card-group">
+            <header class="steam-card-group-head">
+              <m3e-icon name="receipt_long" aria-hidden="true" />
+              <h4>{{ tr('交易确认') }}</h4>
+              <span class="steam-count-pill">{{ filteredConfirmations.length }}</span>
+            </header>
+            <m3e-form-field v-if="confirmations.length" v-field-label variant="filled" hide-required-marker hide-subscript="always" class="steam-field">
+              <label slot="label">{{ tr('确认类型') }}</label>
+              <component :is="materialSelectTag" :disabled="Boolean(busy)" @change="confirmationType = ($event.target as HTMLSelectElement).value">
+                <component :is="materialOptionTag" value="" :selected.prop="!confirmationResults.activeType">{{ tr('全部类型') }} ({{ confirmationResults.total }})</component>
+                <component :is="materialOptionTag" v-for="[type, count] in confirmationResults.counts" :key="type" :value="type" :selected.prop="type === confirmationResults.activeType">{{ type }} ({{ count }})</component>
+              </component>
+            </m3e-form-field>
+            <div v-if="filteredConfirmations.length && !confirmationsStale" class="steam-row-actions">
+              <m3e-button variant="text" :disabled="Boolean(busy)" @click="selectedConfirmations = selectedRows.length === filteredConfirmations.length ? [] : filteredConfirmations.map(row => row.id)">
+                {{ selectedRows.length === filteredConfirmations.length ? tr('取消选择当前结果') : tr('全选当前结果') }}
+              </m3e-button>
+              <m3e-button v-if="selectedRows.length" variant="tonal" :disabled="Boolean(busy)" @click="reviewConfirmations(selectedRows)">{{ tr('核对所选请求') }} ({{ selectedRows.length }})</m3e-button>
+            </div>
+            <ul v-if="filteredConfirmations.length" class="steam-item-list">
+              <li v-for="row in filteredConfirmations" :key="row.id">
+                <label v-choice-label class="steam-select-control">
+                  <m3e-checkbox :checked.prop="selectedConfirmations.includes(row.id)" :disabled="Boolean(busy) || confirmationsStale"
+                    :aria-label="tr('选择{0}', { 0: row.headline || row.id })" @input="toggleConfirmation(row.id)" />
+                </label>
+                <span class="steam-list-copy"><strong>{{ row.headline || tr('待确认操作') }}</strong><small>{{ steamConfirmationType(row) }} · {{ row.summary || '#' + row.id }}</small></span>
+                <m3e-button variant="tonal" :disabled="Boolean(busy) || confirmationsStale" @click="reviewConfirmations([row])">{{ tr('查看详情') }}</m3e-button>
+              </li>
+            </ul>
+            <p v-else class="steam-empty">{{ approvalsLoaded ? tr('暂无匹配的交易确认') : tr('刷新待批准操作') }}</p>
+          </section>
+          <section class="steam-card-group">
+            <header class="steam-card-group-head">
+              <m3e-icon name="login" aria-hidden="true" />
+              <h4>{{ tr('登录请求') }}</h4>
+              <span class="steam-count-pill">{{ filteredLogins.length }}</span>
+            </header>
+            <ul v-if="filteredLogins.length" class="steam-item-list">
+              <li v-for="login in filteredLogins" :key="login.clientId">
+                <span class="steam-list-icon"><m3e-icon name="login" /></span>
+                <span class="steam-list-copy"><strong>{{ login.deviceName || tr('Steam 登录设备') }}</strong><small>{{ [login.ip, login.city, login.country].filter(Boolean).join(' · ') || tr('待批准登录') }}</small></span>
+                <m3e-button variant="tonal" :disabled="Boolean(busy)" @click="reviewLogin(login)">{{ tr('查看详情') }}</m3e-button>
+              </li>
+            </ul>
+            <p v-else class="steam-empty">{{ !loginStatus || loginFailed ? tr('检查登录状态') : tr('暂无匹配的登录请求') }}</p>
+          </section>
+        </div>
+      </template>
     </section>
 
     <section v-else-if="activeTab === 'inventory'" class="steam-tab-panel" role="tabpanel">
       <div class="steam-panel-toolbar"><div class="steam-toolbar-copy"><h3>{{ tr('库存') }}</h3><small>{{ tr('{0} 个游戏 · {1} 个已加载项目', { 0: inventoryOverview?.games.length || 0, 1: inventoryItems.length }) }}</small></div><m3e-icon-button :aria-label="tr('刷新 Steam 库存')" :disabled="Boolean(busy)" @click="loadInventoryOverview"><m3e-icon name="refresh"></m3e-icon></m3e-icon-button></div>
       <div v-if="inventoryOverview?.games.length" class="steam-inventory-controls">
-        <m3e-form-field v-field-label variant="filled" hide-required-marker class="steam-field"><label slot="label">{{ tr('游戏与库存') }}</label><component :is="materialSelectTag" @input="selectedGameKey = ($event.target as HTMLElement &amp; { value: string }).value"  :disabled="Boolean(busy)" @change="changeInventoryGame"><component :is="materialOptionTag" :selected.prop="String(selectedGameKey ?? '') === String(gameKey(game.appId, game.contextId))" v-for="game in inventoryOverview.games" :key="gameKey(game.appId, game.contextId)" :value="gameKey(game.appId, game.contextId)">{{ game.name }} · {{ game.contextName }}（{{ game.itemCount }}）</component></component></m3e-form-field>
+        <m3e-form-field v-field-label variant="filled" hide-required-marker class="steam-field">
+          <label slot="label">{{ tr('游戏与库存') }}</label>
+          <component :is="materialSelectTag" :disabled="Boolean(busy)" @change="changeInventoryGame">
+            <component :is="materialOptionTag" v-for="game in inventoryOverview.games" :key="gameKey(game.appId, game.contextId)"
+              :selected.prop="selectedGameKey === gameKey(game.appId, game.contextId)" :value="gameKey(game.appId, game.contextId)">
+              {{ game.name }} · {{ game.contextName }}（{{ game.itemCount }}）
+            </component>
+          </component>
+        </m3e-form-field>
         <m3e-form-field v-field-label variant="filled" hide-required-marker class="steam-field"><label slot="label">{{ tr('定价方式') }}</label><component :is="materialSelectTag" @input="priceMode = ($event.target as HTMLElement &amp; { value: SteamBatchPriceMode }).value"  :disabled="Boolean(busy)"><component :is="materialOptionTag" :selected.prop="String(priceMode ?? '') === String('lowest-listing')" value="lowest-listing">{{ tr('最低挂单价') }}</component><component :is="materialOptionTag" :selected.prop="String(priceMode ?? '') === String('median')" value="median">{{ tr('中位价') }}</component><component :is="materialOptionTag" :selected.prop="String(priceMode ?? '') === String('recent-high')" value="recent-high">{{ tr('近期最高价') }}</component><component :is="materialOptionTag" :selected.prop="String(priceMode ?? '') === String('recent-low')" value="recent-low">{{ tr('近期最低价') }}</component><component :is="materialOptionTag" :selected.prop="String(priceMode ?? '') === String('manual')" value="manual">{{ tr('手动实收价') }}</component></component></m3e-form-field>
         <m3e-form-field v-field-label variant="filled" hide-required-marker v-if="priceMode === 'manual'" class="steam-field"><label slot="label">{{ tr('卖家实收') }}</label><input v-model.number="manualReceive" type="number" inputmode="numeric" min="1" step="1" /></m3e-form-field>
-        <label v-choice-label class="steam-toggle"><m3e-checkbox :checked.prop="autoConfirm" @input="autoConfirm = ($event.target as HTMLElement &amp; { checked: boolean }).checked"   /><span>{{ tr('自动批准新市场确认') }}</span></label>
+        <div class="steam-row-actions steam-inventory-filters">
+          <label v-choice-label class="steam-toggle">
+            <m3e-checkbox :checked.prop="tradableOnly" :disabled="Boolean(busy)" @input="tradableOnly = ($event.target as HTMLInputElement).checked" />
+            <span>{{ tr('可交易') }}</span>
+          </label>
+          <label v-choice-label class="steam-toggle">
+            <m3e-checkbox :checked.prop="marketableOnly" :disabled="Boolean(busy)" @input="marketableOnly = ($event.target as HTMLInputElement).checked" />
+            <span>{{ tr('可上架') }}</span>
+          </label>
+        </div>
+        <label v-choice-label class="steam-toggle"><m3e-checkbox :checked.prop="autoConfirm" :disabled="Boolean(busy) || inventoryStale" @input="autoConfirm = ($event.target as HTMLInputElement).checked" /><span>{{ tr('自动批准新市场确认') }}</span></label>
       </div>
       <div v-if="selectedAssetIds.length" class="steam-selection-bar"><strong>{{ tr('已选择 {0} 项', { 0: selectedAssetIds.length }) }}</strong><span class="steam-row-actions"><m3e-button variant="tonal" :disabled="Boolean(busy)" @click="loadSelectedQuotes"><m3e-icon slot="icon" name="query_stats"></m3e-icon>{{ busy === 'quotes' ? tr('正在报价…') : tr('读取报价') }}</m3e-button><m3e-button variant="filled" :disabled="Boolean(busy)" @click="sellSelectedItems"><m3e-icon slot="icon" name="sell"></m3e-icon>{{ busy === 'sell' ? tr('正在提交…') : tr('出售选中项') }}</m3e-button></span></div>
       <div v-if="busy === 'inventory-overview' || busy === 'inventory-items'" class="steam-loading" aria-live="polite">{{ tr('正在读取 Steam 库存…') }}</div>
-      <ul v-else-if="filteredInventory.length" class="steam-item-list steam-inventory-list"><li v-for="entry in filteredInventory" :key="entry.assetId"><label v-choice-label class="steam-select-control"><m3e-checkbox  :checked="selectedAssetIds.includes(entry.assetId)" :disabled="!entry.marketable || Boolean(busy)" :aria-label="tr('选择{0}', { 0: entry.name })" @change="toggleAsset(entry.assetId)" /></label><img v-if="entry.iconUrl" :src="entry.iconUrl" alt="" loading="lazy" width="48" height="48" /><span v-else class="steam-list-icon"><m3e-icon name="category"></m3e-icon></span><span class="steam-list-copy"><strong>{{ entry.name || entry.marketHashName }}</strong><small>{{ [entry.type, entry.amount > 1 ? tr('数量 {0}', { 0: entry.amount }) : '', entry.marketable ? tr('可出售') : tr('不可出售'), entry.tradable ? tr('可交易') : tr('不可交易')].filter(Boolean).join(' · ') }}</small><small v-if="quotes[entry.assetId]?.price">{{ tr('最低 {0} · 中位 {1}', { 0: quotes[entry.assetId].price?.lowestPrice || '—', 1: quotes[entry.assetId].price?.medianPrice || '—' }) }}</small></span></li></ul>
+      <ul v-else-if="filteredInventory.length" class="steam-item-list steam-inventory-list">
+        <li v-for="entry in filteredInventory" :key="entry.assetId">
+          <label v-choice-label class="steam-select-control">
+            <m3e-checkbox :checked.prop="selectedAssetIds.includes(entry.assetId)" :disabled="!entry.marketable || Boolean(busy) || inventoryStale"
+              :aria-label="tr('选择{0}', { 0: entry.name || entry.marketHashName })" @change="toggleAsset(entry.assetId)" />
+          </label>
+          <img v-if="entry.iconUrl" :src="entry.iconUrl" alt="" loading="lazy" width="48" height="48" />
+          <span v-else class="steam-list-icon"><m3e-icon name="category" /></span>
+          <span class="steam-list-copy">
+            <strong>{{ entry.name || entry.marketHashName }}</strong>
+            <small>{{ [entry.type, entry.exterior, entry.amount > 1 ? tr('数量 {0}', { 0: entry.amount }) : '', entry.marketable ? tr('可上架') : tr('不可上架'), entry.tradable ? tr('可交易') : tr('不可交易')].filter(Boolean).join(' · ') }}</small>
+            <small v-if="entry.wear !== undefined">{{ tr('磨损值 {0}', { 0: entry.wear }) }}</small>
+            <small v-if="quotes[entry.assetId]?.price">{{ tr('最低 {0} · 中位 {1}', { 0: quotes[entry.assetId].price?.lowestPrice || '—', 1: quotes[entry.assetId].price?.medianPrice || '—' }) }}</small>
+          </span>
+        </li>
+      </ul>
       <p v-else class="steam-empty steam-empty--card">{{ inventoryLoaded ? tr('暂无匹配的库存项目') : tr('选择刷新以读取库存') }}</p>
-      <m3e-button v-if="inventoryHasMore" class="steam-load-more" variant="text" :disabled="Boolean(busy)" @click="loadInventoryItems(false)">{{ tr('加载更多库存') }}</m3e-button>
+      <m3e-button v-if="inventoryHasMore" class="steam-load-more" variant="text" :disabled="Boolean(busy) || inventoryStale" @click="loadInventoryItems(false)">{{ tr('加载更多库存') }}</m3e-button>
     </section>
 
     <section v-else-if="activeTab === 'market'" class="steam-tab-panel" role="tabpanel">
       <div class="steam-panel-toolbar"><div class="steam-toolbar-copy"><h3>{{ tr('当前挂单') }}</h3><small>{{ tr('{0} 个已加载挂单', { 0: listings.length }) }}</small></div><m3e-icon-button :aria-label="tr('刷新 Steam 市场挂单')" :disabled="Boolean(busy)" @click="loadListings(true)"><m3e-icon name="refresh"></m3e-icon></m3e-icon-button></div>
       <div v-if="selectedListingIds.length" class="steam-selection-bar"><strong>{{ tr('已选择 {0} 项', { 0: selectedListingIds.length }) }}</strong><m3e-button variant="tonal" :disabled="Boolean(busy)" @click="cancelSelectedListings"><m3e-icon slot="icon" name="remove_shopping_cart"></m3e-icon>{{ busy === 'cancel-listings' ? tr('正在撤销…') : tr('撤销选中挂单') }}</m3e-button></div>
       <div v-if="busy === 'listings'" class="steam-loading" aria-live="polite">{{ tr('正在读取 Steam 市场挂单…') }}</div>
-      <ul v-else-if="filteredListings.length" class="steam-item-list"><li v-for="listing in filteredListings" :key="listing.listingId"><label v-choice-label class="steam-select-control"><m3e-checkbox  :checked="selectedListingIds.includes(listing.listingId)" :disabled="Boolean(busy)" :aria-label="tr('选择{0}', { 0: listing.name })" @change="toggleListing(listing.listingId)" /></label><img v-if="listing.iconUrl" :src="listing.iconUrl" alt="" loading="lazy" width="48" height="48" /><span v-else class="steam-list-icon"><m3e-icon name="sell"></m3e-icon></span><span class="steam-list-copy"><strong>{{ listing.name || listing.marketHashName }}</strong><small>{{ tr('实收 {0} · 手续费 {1} · 买家支付 {2}', { 0: listing.sellerReceives, 1: listing.fee, 2: listing.buyerPrice }) }}</small><small>{{ tr('挂单号 {0}', { 0: listing.listingId }) }}</small></span></li></ul>
+      <ul v-else-if="filteredListings.length" class="steam-item-list">
+        <li v-for="listing in filteredListings" :key="listing.listingId">
+          <label v-choice-label class="steam-select-control">
+            <m3e-checkbox :checked.prop="selectedListingIds.includes(listing.listingId)" :disabled="Boolean(busy) || listingsStale" :aria-label="tr('选择{0}', { 0: listing.name })" @change="toggleListing(listing.listingId)" />
+          </label>
+          <img v-if="listing.iconUrl" :src="listing.iconUrl" alt="" loading="lazy" width="48" height="48" />
+          <span v-else class="steam-list-icon"><m3e-icon name="sell" /></span>
+          <span class="steam-list-copy">
+            <strong>{{ listing.name || listing.marketHashName }}</strong>
+            <small>{{ tr('实收 {0} · 手续费 {1} · 买家支付 {2}', { 0: listing.sellerReceives, 1: listing.fee, 2: listing.buyerPrice }) }}</small>
+            <small>{{ tr('挂单号 {0}', { 0: listing.listingId }) }}</small>
+          </span>
+        </li>
+      </ul>
       <p v-else class="steam-empty steam-empty--card">{{ listingsLoaded ? tr('暂无匹配的市场挂单') : tr('选择刷新以读取市场挂单') }}</p>
-      <m3e-button v-if="listingsHasMore" class="steam-load-more" variant="text" :disabled="Boolean(busy)" @click="loadListings(false)">{{ tr('加载更多挂单') }}</m3e-button>
+      <m3e-button v-if="listingsHasMore" class="steam-load-more" variant="text" :disabled="Boolean(busy) || listingsStale" @click="loadListings(false)">{{ tr('加载更多挂单') }}</m3e-button>
     </section>
 
     <section v-else class="steam-tab-panel" role="tabpanel">
@@ -408,8 +708,6 @@ function formatDeviceTime(seconds?: number): string {
       </form>
     </section>
 
-    <p v-if="notice" class="steam-notice" aria-live="polite"><m3e-icon name="check_circle"></m3e-icon>{{ notice }}</p>
-    <p v-if="error" class="steam-action-error" role="alert"><m3e-icon name="error"></m3e-icon>{{ error }}</p>
   </article>
 </template>
 
@@ -719,6 +1017,18 @@ function formatDeviceTime(seconds?: number): string {
   font-size: 0.78125rem;
   line-height: 1.4;
   overflow-wrap: anywhere;
+}
+.steam-review {
+  overflow-wrap: anywhere;
+  font-size: .9rem;
+}
+.steam-review .steam-list-copy {
+  white-space: pre-line;
+  unicode-bidi: plaintext;
+}
+.steam-inventory-filters {
+  grid-column: 1 / -1;
+  gap: 12px;
 }
 .steam-account-panel .steam-inventory-controls {
   display: grid;

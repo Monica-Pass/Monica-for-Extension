@@ -40,7 +40,10 @@ async function fixture(mode: 'local-file' | 'webdav' | 'onedrive' = 'local-file'
     credentialId: generated.credentialId, privateKeyPkcs8: generated.privateKeyPkcs8, publicKey: generated.publicKeySpki,
     rpId: 'example.test', rpName: 'Synthetic', userHandle: 'BQYH', userName: 'user', userDisplayName: 'User', algorithm: -7, signCount: 0,
     sourceMode: 'browser-local', discoverable: true, backupEligible: true, backupState: false };
-  createKeePassEntry(opened.database, keyItem);
+  // Model a portable, untagged legacy entry. Native tags on standalone
+  // Passkeys are covered by the refusal test in bitwarden-keepass-source.
+  const { entry } = createKeePassEntry(opened.database, keyItem);
+  entry.tags = [];
   const original = new Uint8Array(await opened.database.save()), originalHash = await digest(original);
   let remoteBytes = original.slice(), remoteSha = originalHash, remoteVersion = 1, publicationWrites = 0;
   const source: ProviderAccount = { id: 'source', kind: 'keepass', name: 'Synthetic source', enabled: true, isDefaultSaveTarget: false,

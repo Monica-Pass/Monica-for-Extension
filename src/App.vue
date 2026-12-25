@@ -78,6 +78,10 @@ import { managerPasskeyInspector } from './manager/passkey-capability';
 import OtpTileCountdown from "./components/OtpTileCountdown.vue";
 import TotpCodeCell from "./components/TotpCodeCell.vue";
 import { selectAuthenticatorItems } from './manager/authenticator-items';
+import WalletBrowser from './components/WalletBrowser.vue';
+import PasswordTags from './components/PasswordTags.vue';
+import { nativeKeePassTags, passwordProjectTags } from './core/password-tags';
+import { orderedWallet, reorderWallet, walletKind, walletKinds, type WalletKind, type WalletView } from './core/wallet-order';
 import VaultItemDetail from "./components/VaultItemDetail.vue";
 import type { EditableVaultKind } from './components/VaultItemEditor.vue';
 const VaultItemEditor = defineAsyncComponent(() => import('./components/VaultItemEditor.vue'));
@@ -99,6 +103,7 @@ import { putApiKeyFields, putGpgFields, readGpgFields } from "./core/credential-
 import { createProjectPassword } from "./manager/project-password-create";
 import { indexPasswordGroups, passwordGroupKey, passwordGroupMembers } from "./core/password-groups";
 import type { M3eListActionElement } from '@m3e/web/list';
+import { cardFaceImageType } from "./manager/card-face-images";
 import { readVerifiedAttachment } from "./manager/attachment-reader";
 import { readVerifiedMdbxExport } from "./manager/mdbx-export-reader";
 import { preserveLoginFormSource } from "./manager/login-edit-projection";
@@ -214,6 +219,24 @@ let managerScopesRestored = false;
 const databaseSourceFilter = ref('all');
 const folderFilter = ref('all');
 const kindFilter = ref<VaultItemKind>();
+const selectedTags = ref<string[]>([]);
+const walletView = ref<WalletView>('grid');
+const walletOrder = shallowRef<string[]>([]);
+let savingWalletOrder = false;
+const preferredWalletKind = ref<WalletKind>();
+const currentWalletId = ref('');
+const detailFocus = ref<'otp' | 'passkey'>();
+watch([databaseSourceFilter, folderFilter, activeSection], () => { selectedTags.value = []; }, { flush: 'sync' });
+watch(kindFilter, kind => {
+  if (!managerScopesRestored || activeSection.value !== 'wallet') return;
+  const next = walletKind(kind);
+  if (preferredWalletKind.value === next) return;
+  preferredWalletKind.value = next;
+  const revision = vaultViewRevision;
+  void vaultClient.setHomePreferences({ walletKind: next ?? 'all' }).catch(error => {
+    if (revision === vaultViewRevision && preferredWalletKind.value === next) showNotice(errorMessage(error));
+  });
+});
 const selectingItems = ref(false);
 const selectedItemIds = ref(new Set<string>());
 const selectionBusy = ref(false);
@@ -501,6 +524,37 @@ const credentialGroups = vaultDerived(() => {
   return { size: indexedGroups.groups.size, byId: indexedGroups.byId };
 });
 const credentialGroupSize = (item: LoginItem) => credentialGroups.value.byId.get(item.id)?.length ?? 0;
+const projectTagsById = vaultDerived(() => {
+  const result = new Map<string, string[]>();
+  for (const item of vaultItems.value) {
+    if (item.kind === 'login' || !item.keepassEntryUuid) continue;
+    const tags = nativeKeePassTags(item);
+    if (tags.length) result.set(item.id, tags);
+  }
+  for (const [id, group] of credentialGroups.value.byId) {
+    if (group[0]?.id !== id) continue;
+    const tags = passwordProjectTags(group);
+    if (tags.length) for (const member of group) result.set(member.id, tags);
+  }
+  return result;
+});
+const availableTags = vaultDerived(() => {
+  if (activeSection.value !== 'passwords' && activeSection.value !== 'vault') return [];
+  const options = new Set<string>();
+  for (const item of activeSection.value === 'vault' ? vaultItems.value : credentials.value) {
+    const tags = projectTagsById.value.get(item.id);
+    if (tags && matchesManagerFolder(item, folderFilter.value, databaseSourceFilter.value, providers.value)) {
+      for (const tag of tags) options.add(tag);
+    }
+  }
+  return [...options].sort((a, b) => a.localeCompare(b, locale.value));
+});
+watch(availableTags, tags => {
+  if (selectedTags.value.some(tag => !tags.includes(tag))) selectedTags.value = selectedTags.value.filter(tag => tags.includes(tag));
+});
+function toggleTag(tag: string) {
+  selectedTags.value = selectedTags.value.includes(tag) ? selectedTags.value.filter(value => value !== tag) : [...selectedTags.value, tag];
+}
 const walletItems = vaultDerived(() => vaultItems.value.filter((item) => itemSection(item) === "wallet"));
 const noteItems = vaultDerived(() => vaultItems.value.filter((item) => itemSection(item) === "notes"));
 const totpItems = vaultDerived(() => vaultItems.value.filter((item): item is TotpItem => item.kind === "totp"));
@@ -545,7 +599,8 @@ const sectionSearch = vaultDerived(() => {
   const section = activeSection.value;
   if (!["vault", "passwords", "wallet", "notes", "totp", "api-tokens", "passkeys"].includes(section)) return undefined;
   const groups = section === 'vault' || section === 'passwords' ? credentialGroups.value.byId : undefined;
-  return createSectionSearch(vaultItems.value, item => itemMatchesManagerSection(item, section) && matchesManagerFilters(item), groups, searchText.value);
+  const items = section === 'wallet' ? orderedWallet(walletItems.value, walletOrder.value) : vaultItems.value;
+  return createSectionSearch(items, item => itemMatchesManagerSection(item, section) && matchesManagerFilters(item), groups, searchText.value);
 });
 const filteredSectionItems = vaultDerived(() => {
   const matching = sectionSearch.value?.(query.value) ?? [];
@@ -596,12 +651,49 @@ const listTotal = computed(() => {
   }
 });
 // Shared by pagination reset and selection clearing so new filter dimensions only extend one key.
-const managerFilterKey = () => JSON.stringify([activeSection.value, query.value, databaseSourceFilter.value, folderFilter.value, activeQuickFilters.value, kindFilter.value]);
+const managerFilterKey = () => JSON.stringify([activeSection.value, query.value, databaseSourceFilter.value, folderFilter.value, activeQuickFilters.value, kindFilter.value, selectedTags.value]);
 const listPagination = useListPagination(() => listTotal.value, managerFilterKey);
-const visibleTileItems = computed(() => listPagination.slice(activeSection.value === "steam" ? filteredSteamItems.value : filteredSectionItems.value));
+const visibleTileItems = vaultDerived(() => listPagination.slice(activeSection.value === "steam" ? filteredSteamItems.value : filteredSectionItems.value));
+function changeWalletView(view: WalletView) {
+  walletView.value = view;
+  const revision = vaultViewRevision;
+  void vaultClient.setHomePreferences({ walletView: view }).catch(error => {
+    if (revision === vaultViewRevision && walletView.value === view) showNotice(errorMessage(error));
+  });
+}
+async function saveWalletOrder(lastSaved: string[]) {
+  if (savingWalletOrder) return;
+  savingWalletOrder = true;
+  const revision = vaultViewRevision;
+  // Rapid moves update the UI immediately. Persist the latest order after each
+  // write settles, rolling back only to an order that was actually saved.
+  while (revision === vaultViewRevision && walletOrder.value !== lastSaved) {
+    const pending = walletOrder.value;
+    try {
+      await vaultClient.setHomePreferences({ walletOrder: pending });
+      lastSaved = pending;
+    } catch (error) {
+      if (revision !== vaultViewRevision || walletOrder.value !== pending) continue;
+      walletOrder.value = lastSaved;
+      showNotice(errorMessage(error));
+    }
+  }
+  if (revision === vaultViewRevision) savingWalletOrder = false;
+}
+function moveWalletCard(from: string, to: string) {
+  if (activeSection.value !== 'wallet' || selectingItems.value) return;
+  // Preserve slots from temporarily unavailable databases, too.
+  const previous = walletOrder.value;
+  const order = [...new Set([...previous, ...walletItems.value.map(item => item.id)])];
+  const moved = reorderWallet(order, visibleTileItems.value.map(item => item.id), from, to);
+  if (moved === order) return;
+  currentWalletId.value = from;
+  walletOrder.value = moved;
+  void saveWalletOrder(previous);
+}
 const selectionAvailable = computed(() => ['vault', 'passwords', 'wallet', 'notes', 'totp', 'api-tokens', 'steam', 'passkeys'].includes(activeSection.value));
-const selectionViewItems = computed(() => activeSection.value === 'steam' ? filteredSteamItems.value : filteredSectionItems.value);
-const selectablePageItems = computed(() => listPagination.slice(selectionViewItems.value).filter(item => item.kind !== 'opaque'));
+const selectionViewItems = vaultDerived(() => activeSection.value === 'steam' ? filteredSteamItems.value : filteredSectionItems.value);
+const selectablePageItems = vaultDerived(() => listPagination.slice(selectionViewItems.value).filter(item => item.kind !== 'opaque'));
 const allSelectionPageItems = computed(() => selectablePageItems.value.length > 0 && selectablePageItems.value.every(item => selectedItemIds.value.has(item.id)));
 watch(managerFilterKey, () => clearItemSelection(), { flush: 'sync' });
 watch(vaultItems, items => {
@@ -974,6 +1066,9 @@ function clearVaultView() {
   retryItemRefresh = false;
   inheritedDraftChanges.value = false;
   managerScopesRestored = false; managerScopes.value = {};
+  savingWalletOrder = false;
+  walletView.value = 'grid'; walletOrder.value = []; preferredWalletKind.value = undefined;
+  currentWalletId.value = ''; selectedTags.value = []; detailFocus.value = undefined;
   mdbxExportAbort?.abort();
   editingCredentialFormSnapshot = "";
   vaultViewRevision++;
@@ -1195,6 +1290,10 @@ async function refreshItems(): Promise<void> {
   snapshotRevision = snapshot.revision ?? '';
   if (!managerScopesRestored && displayPreferences) {
     managerScopes.value = displayPreferences.managerScopes || {};
+    walletView.value = displayPreferences.walletView ?? 'grid';
+    walletOrder.value = displayPreferences.walletOrder ?? [];
+    preferredWalletKind.value = walletKind(displayPreferences.walletKind);
+    if (activeSection.value === 'wallet') kindFilter.value = preferredWalletKind.value;
     const scope = readManagerScope(managerScopes.value,activeSection.value);
     databaseSourceFilter.value = scope.source; folderFilter.value = scope.folder;
     managerScopesRestored = true;
@@ -1313,7 +1412,7 @@ const noConflicts: ProviderConflictSummary[] = [];
 
 function navigate(section: Section) {
   settingsPage.value = 'home';
-  if (section !== activeSection.value) kindFilter.value = undefined;
+  if (section !== activeSection.value) kindFilter.value = section === 'wallet' ? preferredWalletKind.value : undefined;
   if (section !== activeSection.value) {
     const scope = readManagerScope(managerScopes.value, section);
     databaseSourceFilter.value = scope.source;
@@ -1327,6 +1426,7 @@ function navigate(section: Section) {
 }
 
 function clearManagerFilters() {
+  selectedTags.value = [];
   databaseSourceFilter.value = "all";
   folderFilter.value = "all";
   activeQuickFilters.value = [];
@@ -1365,7 +1465,7 @@ function hasAndroidFilter(filter: AndroidQuickFilter): boolean {
   return activeQuickFilters.value.includes(filter);
 }
 
-const hasActiveManagerFilter = computed(() => databaseSourceFilter.value !== "all" || folderFilter.value !== "all" || activeQuickFilters.value.length > 0 || Boolean(kindFilter.value));
+const hasActiveManagerFilter = computed(() => selectedTags.value.length > 0 || databaseSourceFilter.value !== "all" || folderFilter.value !== "all" || activeQuickFilters.value.length > 0 || Boolean(kindFilter.value));
 const searchableSection = computed(() => filterableSection.value || activeSection.value === "sends");
 const externalProviderCount = computed(() => providers.value.filter((provider) => provider.kind !== "local" && provider.enabled).length);
 const providerAttentionCount = computed(() => providerConflicts.value.length + providers.value.filter((provider) => provider.enabled && Boolean(provider.lastError)).length);
@@ -1391,6 +1491,9 @@ const activeFilterChips = computed(() => {
     const label = folderFilter.value === "uncategorized" ? tr("未分类") : databaseFolders.value.find((folder) => folder.key === folderFilter.value)?.label;
     if (label) chips.push({ id: `folder:${folderFilter.value}`, label, icon: "folder", clear: () => { folderFilter.value = "all"; } });
   }
+  for (const tag of selectedTags.value) {
+    chips.push({ id: 'tag:' + tag, label: tag, icon: 'label', clear: () => toggleTag(tag) });
+  }
   for (const option of managerQuickFilterOptions.value) {
     if (hasAndroidFilter(option.key)) {
       chips.push({ id: `quick:${option.key}`, label: option.label, icon: option.icon, clear: () => toggleAndroidQuickFilter(option.key) });
@@ -1402,11 +1505,12 @@ const managerFilterSummary = computed(() => activeFilterChips.value.map((chip) =
 
 function matchesManagerFilters(item: VaultItem): boolean {
   if (kindFilter.value && item.kind !== kindFilter.value) return false;
+  if (selectedTags.value.length && !selectedTags.value.every(tag => projectTagsById.value.get(item.id)?.includes(tag))) return false;
   if (!matchesManagerFolder(item, folderFilter.value, databaseSourceFilter.value, providers.value)) return false;
   if (hasAndroidFilter("favorite") && !item.favorite) return false;
   if (hasAndroidFilter("two-fa") && !itemCarriesAuthenticator(item)) return false;
   if (hasAndroidFilter("notes") && itemSection(item) !== "notes") return false;
-  if (hasAndroidFilter("passkey") && itemSection(item) !== "passkeys") return false;
+  if (hasAndroidFilter("passkey") && itemSection(item) !== "passkeys" && !(item.kind === "login" && item.keepassPasskey)) return false;
   if (hasAndroidFilter("uncategorized") && !matchesManagerFolder(item, "uncategorized", databaseSourceFilter.value, providers.value)) return false;
   if (hasAndroidFilter("local-only") && !isLocalItem(item)) return false;
   if (hasAndroidFilter("attachments") && !(item.imagePaths?.length || item.boundNoteId !== undefined || item.boundNoteEntryId)) return false;
@@ -1726,7 +1830,9 @@ function openVaultEdit(item: VaultItem) {
   vaultEditorOpen.value = true;
 }
 
-function openVaultDetail(item: VaultItem) {
+function openVaultDetail(item: VaultItem, focus?: 'otp' | 'passkey') {
+  detailFocus.value = focus;
+  if (activeSection.value === 'wallet') currentWalletId.value = item.id;
   const previous = vaultDetailItem.value;
   const switchingPassword = previous?.kind === 'login' && item.kind === 'login'
     && previous.id !== item.id && passwordGroupKey(previous) === passwordGroupKey(item);
@@ -2043,11 +2149,12 @@ async function saveVaultItem(item: VaultItem) {
   const revision = vaultViewRevision;
   const original = item.kind === "api-token" ? apiTokenEditorItem.value : vaultEditorItem.value;
   if ('cardFace' in item && item.cardFace?.imageAttachmentName && item.cardFace.imageAttachmentName !== (original && 'cardFace' in original ? original.cardFace?.imageAttachmentName : undefined)) {
-    const providerId = original?.providerRefs[0]?.providerId;
-    if (!original || !providerId) throw new Error("请先保存项目并上传卡面附件，再重新编辑选择附件名称。");
+    const providerId = original?.providerRefs[0]?.providerId || "local";
+    if (!original) throw new Error("请先保存项目并上传卡面附件，再重新编辑选择附件名称。");
     const checked = await readVerifiedAttachment(vaultClient, providerId, original.id, item.cardFace.imageAttachmentName);
-    if (!/^image\/(png|jpeg|webp|gif)$/.test(checked.mediaType)) { checked.bytes.fill(0); throw new Error("卡面附件必须是可安全显示的图片。"); }
+    const imageType = cardFaceImageType(checked.bytes);
     checked.bytes.fill(0);
+    if (!imageType) throw new Error("卡面附件必须是可安全显示的图片。");
   }
   if (revision !== vaultViewRevision) return;
   const saved = await vaultClient.upsertItem(item, undefined, original?.id === item.id ? original.updatedAt : undefined);
@@ -3523,7 +3630,7 @@ function errorCode(error: unknown): string | undefined {
             <m3e-search-bar v-if="searchableSection" class="appbar-search" clearable :clear-label="tr('清除搜索')" @clear="query = ''"><m3e-icon slot="leading" name="search"></m3e-icon><input v-release-search slot="input" v-model="query" type="search" autocomplete="off" :spellcheck="false" :aria-label="tr('搜索密码库')" :placeholder="tr('搜索')" /></m3e-search-bar>
             <div class="appbar-actions">
               <m3e-button v-if="activeSection === 'providers' && syncableBitwardenProviders.length > 1" variant="tonal" :disabled="syncingAllBitwarden || Boolean(webDavBusy)" @click="syncAllBitwarden"><m3e-icon slot="icon" name="sync"></m3e-icon>{{ syncingAllBitwarden ? tr('正在同步') : tr('同步全部') }}</m3e-button>
-              <m3e-button v-if="filterableSection" class="appbar-filter" variant="tonal" :title="managerFilterSummary || tr('筛选')" :aria-label="tr('筛选')" @click="filterDialogOpen = true"><m3e-icon slot="icon" name="tune"></m3e-icon><span class="appbar-action-label">{{ tr('筛选') }}</span><span v-if="hasActiveManagerFilter" class="filter-count">{{ (databaseSourceFilter !== 'all' ? 1 : 0) + (folderFilter !== 'all' ? 1 : 0) + activeQuickFilters.length + (kindFilter ? 1 : 0) }}</span></m3e-button>
+              <m3e-button v-if="filterableSection" class="appbar-filter" variant="tonal" :title="managerFilterSummary || tr('筛选')" :aria-label="tr('筛选')" @click="filterDialogOpen = true"><m3e-icon slot="icon" name="tune"></m3e-icon><span class="appbar-action-label">{{ tr('筛选') }}</span><span v-if="hasActiveManagerFilter" class="filter-count">{{ (databaseSourceFilter !== 'all' ? 1 : 0) + (folderFilter !== 'all' ? 1 : 0) + activeQuickFilters.length + selectedTags.length + (kindFilter ? 1 : 0) }}</span></m3e-button>
               <m3e-button v-if="activeSection === 'passkeys'" variant="filled" @click="passkeyGuideOpen = true"><m3e-icon slot="icon" name="help" />{{ tr('如何添加通行密钥') }}</m3e-button>
               <CreateSplitButton v-else-if="filterableSection" :context="activeSection" :current-type="currentCreateType" :label="createButtonLabel" @primary="selectCreateType(currentCreateType ?? 'PASSWORD')" @browse="openCreateDialog" @select="selectCreateType" />
             </div>
@@ -3556,12 +3663,14 @@ function errorCode(error: unknown): string | undefined {
         <section v-if="activeSection === 'wallet' || activeSection === 'totp' || activeSection === 'steam'" class="tile-page" :aria-label="sectionTitle(activeSection)">
           <m3e-button-group v-if="activeSection === 'wallet'" class="wallet-kind-filter" variant="connected" size="small" disable-role role="group" :aria-label="tr('项目类型')">
             <m3e-button :variant="!kindFilter ? 'filled' : 'tonal'" toggle :selected.prop="!kindFilter" @beforeinput.prevent @click="kindFilter = undefined">{{ tr('全部类型') }}</m3e-button>
-            <m3e-button v-for="kind in (['card','identity','billing-address','payment-account'] as VaultItemKind[])" :key="kind" :variant="kindFilter === kind ? 'filled' : 'tonal'" toggle :selected.prop="kindFilter === kind" @beforeinput.prevent @click="kindFilter = kind">{{ itemKindLabel(kind) }}</m3e-button>
+            <m3e-button v-for="kind in walletKinds" :key="kind" :variant="kindFilter === kind ? 'filled' : 'tonal'" toggle :selected.prop="kindFilter === kind" @beforeinput.prevent @click="kindFilter = kind">{{ itemKindLabel(kind) }}</m3e-button>
           </m3e-button-group>
           <OtpTileCountdown v-if="tileOtpPeriod" :period="tileOtpPeriod" />
-          <div v-if="visibleTileItems.length" class="vault-tile-grid" :class="{ 'vault-tile-grid--wallet': activeSection === 'wallet' }">
-            <VaultItemTile v-for="item in visibleTileItems" :key="item.id" :item="item" :selection="itemSelection(item)" :selected="selectedItemIds.has(item.id)" :group-size="item.kind==='login'?credentialGroupSize(item):undefined" :provider-label="providerName(item)" :shared-period="tileOtpPeriod" :has-attachments="Boolean(attachmentProvidersFor(item).length)" :has-history="Boolean(keePassHistoryProvidersFor(item).length)" :consume-otp="advanceHotpItem" @open="openTile(item)" @details="runTileAction('details', item)" @edit="runTileAction('edit', item)" @remove="runTileAction('remove', item)" @attachments="runTileAction('attachments', item)" @history="runTileAction('history', item)" />
-          </div>
+          <WalletBrowser v-if="visibleTileItems.length" v-slot="{ item }" v-model:current="currentWalletId"
+            :active="activeSection === 'wallet'" :items="visibleTileItems" :view="walletView" :selecting="selectingItems"
+            @view="changeWalletView" @move="moveWalletCard">
+            <VaultItemTile :item="item" :selection="itemSelection(item)" :selected="selectedItemIds.has(item.id)" :group-size="item.kind==='login'?credentialGroupSize(item):undefined" :provider-label="providerName(item)" :shared-period="tileOtpPeriod" :has-attachments="Boolean(attachmentProvidersFor(item).length)" :has-history="Boolean(keePassHistoryProvidersFor(item).length)" :consume-otp="advanceHotpItem" @open="openTile(item)" @details="runTileAction('details', item)" @edit="runTileAction('edit', item)" @remove="runTileAction('remove', item)" @attachments="runTileAction('attachments', item)" @history="runTileAction('history', item)" />
+          </WalletBrowser>
           <div v-else class="empty-state tile-page-empty"><M3eIconBadge class="empty-state-badge" :tone="emptyStateTone(activeSection)" size="72px" icon-size="32px" aria-hidden="true"><m3e-icon :name="activeSection === 'steam' ? 'sports_esports' : activeSection === 'wallet' ? 'wallet' : 'timer'" /></M3eIconBadge><h2>{{ query || hasActiveManagerFilter ? tr('没有匹配项目') : activeSection === 'steam' ? tr('还没有 Steam 验证器') : tr('还没有{0}', { 0: sectionTitle(activeSection) }) }}</h2><p>{{ query ? tr('换一个关键词试试。') : hasActiveManagerFilter ? tr('调整分类或快捷筛选条件。')  : tr('从密码源同步，或使用右上角的添加操作。') }}</p><m3e-button v-if="activeSection === 'steam' && !query && !hasActiveManagerFilter" variant="filled" :aria-label="tr('添加 Steam Guard 验证器')" @click="openVaultCreate('totp')">{{ tr('添加 Steam') }}</m3e-button></div>
         </section>
         <GeneratorPanel v-else-if="activeSection === 'generator'" :providers="webDavProviders" />
@@ -3595,7 +3704,15 @@ function errorCode(error: unknown): string | undefined {
                 <m3e-focus-ring :for="vaultRowDomId(item.id)" class="vault-row-focus" inward />
                 <m3e-list-action :id="vaultRowDomId(item.id)" role="presentation" class="item-card-main" v-list-action="selectingItems ? tr('选择或取消选择 {0}', {0: item.title}) : tr('查看{0}详情', { 0: item.title })" @click.stop="openVaultDetail(item)"><M3eIconBadge slot="leading" class="vault-row-badge" :tone="vaultItemTone(item.kind, item.kind === 'totp' && item.otpType === 'STEAM')" :active="selectedItemIds.has(item.id)" size="38px" icon-size="20px"><WebsiteIcon class="row-icon" :item="item" :fallback="itemIcon(item.kind)" /></M3eIconBadge><strong :title="item.title">{{ item.title }}</strong><small slot="supporting-text" class="item-supporting-desktop">{{ activeSection === 'passwords' && item.kind === 'login' ? homeItemSummary(item) : item.kind === 'passkey' ? vaultItemStatus(item) : itemKindLabel(item.kind) }}<template v-if="item.kind === 'login' && credentialGroupSize(item) > 1"> · {{ tr('{0} 条密码', { 0: credentialGroupSize(item) }) }}</template><template v-if="item.favorite"> · {{ tr('已收藏') }}</template></small><small slot="supporting-text" class="item-supporting-narrow">{{ item.kind === 'passkey' ? vaultItemStatus(item) : (homeItemSummary(item) || itemKindLabel(item.kind)) }}<template v-if="item.kind === 'login' && credentialGroupSize(item) > 1"> · {{ tr('{0} 条密码', { 0: credentialGroupSize(item) }) }}</template></small><span v-if="item.kind === 'login' && lockedAutofillIds.includes(item.id)" slot="supporting-text" class="locked-autofill-badge"><m3e-icon name="lock_open" />{{ tr('免解锁填写') }}</span></m3e-list-action>
                 <div v-if="activeSection !== 'passwords' || item.kind !== 'login' || itemCarriesAuthenticator(item)" class="item-card-summary" :class="{ 'item-card-summary--otp': itemCarriesAuthenticator(item) }"><template v-if="itemCarriesAuthenticator(item)"><span class="item-card-otp" data-selection-ignore :inert="selectingItems" @click.stop><TotpCodeCell :item="item" allow-use :consume-code="advanceHotpItem" /></span></template><span v-else class="item-summary-text" :title="homeItemSummary(item)">{{ homeItemSummary(item) }}</span></div>
-                <div class="item-card-meta"><PasskeyStatus v-if="item.kind === 'passkey'" :item="item" :providers="providers" /><span v-if="databaseSources.length || item.providerRefs.length" :title="providerName(item)">{{ providerName(item) }}</span><time :datetime="item.updatedAt">{{ new Date(item.updatedAt).toLocaleDateString(locale) }}</time></div>
+                <div class="item-card-meta">
+                  <div v-if="projectTagsById.has(item.id) || (item.kind === 'login' && (item.keepassPasskey || (item.keepassEntryUuid && item.totpSecret)))" class="login-extras">
+                    <PasswordTags v-if="projectTagsById.has(item.id)" compact :tags="projectTagsById.get(item.id)!" />
+                    <div v-if="!selectingItems && item.kind === 'login' && item.keepassEntryUuid && (item.totpSecret || item.keepassPasskey)" class="login-links" data-selection-ignore @click.stop @keydown.stop>
+                      <m3e-icon-button v-if="item.totpSecret" :aria-label="tr('动态验证码')" @click="openVaultDetail(item, 'otp')"><m3e-icon name="timer" /></m3e-icon-button>
+                      <m3e-icon-button v-if="item.keepassPasskey" aria-label="Passkey" @click="openVaultDetail(item, 'passkey')"><m3e-icon name="key_vertical" /></m3e-icon-button>
+                    </div>
+                  </div>
+                  <PasskeyStatus v-if="item.kind === 'passkey'" :item="item" :providers="providers" /><span v-if="databaseSources.length || item.providerRefs.length" :title="providerName(item)">{{ providerName(item) }}</span><time :datetime="item.updatedAt">{{ new Date(item.updatedAt).toLocaleDateString(locale) }}</time></div>
                 <ItemSelectionCheck v-if="selectingItems" :title="item.title" :selected="selectedItemIds.has(item.id)" :disabled="item.kind === 'opaque' || selectionBusy" />
                 <div v-else class="item-card-actions" @click.stop><m3e-icon-button class="item-card-more" type="button" :aria-label="tr('更多操作：{0}', { 0: item.title })" :title="tr('更多操作')" aria-haspopup="menu" :aria-expanded="contextMenu?.item.id === item.id" @click="openItemMoreMenu($event, item)"><m3e-icon name="more_vert"></m3e-icon></m3e-icon-button></div>
               </article>
@@ -3809,13 +3926,13 @@ function errorCode(error: unknown): string | undefined {
     <CreateItemDialog v-else-if="createDialogOpen" @cancel="createDialogOpen = false" @select="selectCreateType" />
     <ApiTokenEditor v-else-if="apiTokenEditorOpen" :initial-draft="apiTokenCreateDraft" :inherited-changes="inheritedDraftChanges" @switch-type="switchCredentialCreate" :item="apiTokenEditorItem" :providers="providers" :save-item="saveVaultItem" @cancel="apiTokenEditorOpen = false; apiTokenEditorItem = undefined" />
 
-    <SteamAccountDialog v-else-if="selectedSteamItem" :key="selectedSteamItem.id" :item="selectedSteamItem" @close="steamAccountId = undefined" @details="showSteamItemDetails" />
+    <SteamAccountDialog v-else-if="lifecycle === 'unlocked' && selectedSteamItem" :item="selectedSteamItem" :accounts="steamItems" @select="steamAccountId = $event" @close="steamAccountId = undefined" @details="showSteamItemDetails" />
 
     <VaultItemDetail v-else-if="nativeReviewDraftItem" :key="'draft:' + nativeReviewDraftItem.id" :item="nativeReviewDraftItem" :items="nativeReviewDraft" :providers="providers" :consume-otp="refuseDraftOtp" draft read-only @close="closeNativeDraft" @open="nativeReviewDraftItem = $event">
       <template #notice><section class="detail-section" data-native-draft><h3>{{ tr('保留草稿（只读）') }}</h3><p>{{ tr('此处显示原草稿，不代表已完整保存。附件请从当前数据库项目查看。') }}</p><div class="conflict-actions"><m3e-button v-for="item in nativeReviewDraft" :key="item.id" variant="text" @click="nativeReviewDraftItem = item">{{ item.title }}</m3e-button></div></section></template>
     </VaultItemDetail>
 
-    <VaultItemDetail v-else-if="vaultDetailItem" :key="vaultDetailItem.id" side-sheet :item="vaultDetailItem" :items="[...vaultItems, ...archivedItems]" :providers="providers" :consume-otp="advanceHotpItem" :delete-history="deletePasswordHistory" @close="vaultDetailItem = undefined" @edit="editFromDetail" @open="openVaultDetail" @detach="requestPasswordDetach" />
+    <VaultItemDetail v-else-if="vaultDetailItem" :key="vaultDetailItem.id" side-sheet :initial-focus="detailFocus" :item="vaultDetailItem" :items="[...vaultItems, ...archivedItems]" :providers="providers" :consume-otp="advanceHotpItem" :delete-history="deletePasswordHistory" @close="vaultDetailItem = undefined" @edit="editFromDetail" @open="openVaultDetail" @detach="requestPasswordDetach" />
 
     <VaultItemEditor v-else-if="vaultEditorOpen" side-sheet :item="vaultEditorItem" :initial-kind="vaultEditorKind" :initial-wallet-template="vaultEditorTemplate" :providers="providers" :save-item="saveVaultItem" @cancel="vaultEditorOpen = false" />
 
@@ -3883,7 +4000,7 @@ function errorCode(error: unknown): string | undefined {
                   <label slot="label">{{ tr('项目类型') }}</label>
                   <component :is="materialSelectTag" @input="kindFilter = ($event.target as HTMLElement &amp; { value: string }).value === 'all' ? undefined : ($event.target as HTMLElement &amp; { value: string }).value as VaultItemKind">
                     <component :is="materialOptionTag" :selected.prop="!kindFilter" value="all">{{ tr('全部类型') }}</component>
-                    <component :is="materialOptionTag" v-for="kind in (['login','api-token','card','identity','billing-address','payment-account','secure-note','totp','passkey'] as VaultItemKind[])" :key="kind" :selected.prop="kindFilter === kind" :value="kind">{{ itemKindLabel(kind) }}</component>
+                    <component :is="materialOptionTag" v-for="kind in activeSection === 'wallet' ? walletKinds : (['login','api-token','card','identity','billing-address','payment-account','secure-note','totp','passkey'] as VaultItemKind[])" :key="kind" :selected.prop="kindFilter === kind" :value="kind">{{ itemKindLabel(kind) }}</component>
                   </component>
                 </m3e-form-field>
                 <m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="field filter-source-field">
@@ -3895,6 +4012,10 @@ function errorCode(error: unknown): string | undefined {
                   </component>
                 </m3e-form-field>
               </div>
+            </section>
+            <section v-if="availableTags.length" class="filter-section filter-tags" aria-labelledby="filter-tags-title">
+              <h3 id="filter-tags-title">{{ tr('标签') }}</h3>
+              <PasswordTags :tags="availableTags" :selected="selectedTags" @toggle="toggleTag" />
             </section>
             <section class="filter-section filter-folders" aria-labelledby="filter-folders-title">
               <h3 id="filter-folders-title">{{ tr('文件夹') }}</h3>

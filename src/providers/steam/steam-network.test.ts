@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { TotpItem } from "../../core/model";
-import { listSteamAuthorizedDevices, listSteamConfirmations, respondToSteamConfirmation, respondToSteamLogin, steamCommunityText } from "./steam-network";
+import { listSteamAuthorizedDevices, listSteamConfirmations, requireSteamId, respondToSteamConfirmation, respondToSteamLogin, steamCommunityText } from "./steam-network";
 
 const item: TotpItem = {
   id: "steam-item",
@@ -26,6 +26,12 @@ const item: TotpItem = {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("Steam network services", () => {
+  it("rejects the zero account even when a legacy maFile supplies it as a fallback", () => {
+    const placeholder = "76561197960265728";
+    expect(() => requireSteamId({ ...item, steamId: placeholder })).toThrow("SteamID64");
+    expect(() => requireSteamId({ ...item, steamId: undefined, steamRawJson: JSON.stringify({ steamid: placeholder }) })).toThrow("SteamID64");
+  });
+
   it("fetches mobile confirmations with the Android confirmation signature", async () => {
     const jar = installSteamCookieJar({});
     let staged: Record<string, string> = {};

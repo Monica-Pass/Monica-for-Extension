@@ -7,6 +7,7 @@ import { buildKeePassFixture, keePassCredentials } from "../../src/providers/kee
 import { expectNoHorizontalOverflow } from "./fixtures/layout";
 
 const kdbxRuntime = ((kdbxweb as unknown as { default?: typeof kdbxweb }).default ?? kdbxweb);
+const GROUP_SEQUENCE = " {USERNAME}{TAB}{PASSWORD}{ENTER} ";
 const DATABASE_PASSWORD = "keepass group fixture password";
 const VAULT_PASSWORD = "keepass group manager password";
 
@@ -93,6 +94,10 @@ test("KeePass groups preserve nested KDBX data through create rename move recycl
     const createForm = dialog.locator(".keepass-group-create");
     await createForm.getByLabel("分组名称").fill("Projects");
     await chooseOption(createForm.getByLabel("父分组"), { label: "Accounts > Work" });
+    await expect(createForm.locator(".group-advanced")).toHaveJSProperty("open", false);
+    await createForm.getByText("高级选项", { exact: true }).click();
+    await createForm.getByLabel("默认自动输入序列").fill(GROUP_SEQUENCE);
+    await expectNoHorizontalOverflow(dialog);
     await createForm.getByRole("button", { name: "创建", exact: true }).click();
     await expect(groupRow(dialog, "Projects")).toContainText("Accounts > Work > Projects");
 
@@ -213,7 +218,7 @@ async function assertExportedDatabase(bytes: Buffer, fixture: GroupFixture): Pro
   expect(work.entries).toHaveLength(1);
   expect(work.entries[0].history).toHaveLength(1);
   expect([...binaryBytes(work.entries[0].binaries.get("document.bin")!)]).toEqual([1, 2, 3, 4]);
-  expect(archive.groups.map((group) => group.name)).toContain("Client Projects");
+  expect(archive.groups.find(group => group.name === "Client Projects")?.defaultAutoTypeSeq).toBe(GROUP_SEQUENCE);
   const recycleBin = database.getGroup(database.meta.recycleBinUuid!);
   expect(recycleBin?.groups.map((group) => group.uuid.toString())).not.toContain(fixture.workUuid);
 }

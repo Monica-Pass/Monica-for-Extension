@@ -226,9 +226,11 @@ export function createKeePassRuntime(deps: Dependencies) {
                 return keePassDurableSync.synchronize(await reconcileKeePassRemoteAccount(account), signal, { checkOnly });
             }
             signal.throwIfAborted();
-            const snapshot = (await deps.service.readState()).items;
+            const state = await deps.service.readState();
+            const snapshot = state.items;
             const result = await keePassProvider.sync(account, {
                 signal,
+                keePassPasskeyTitleSuffix: state.settings.home?.keePassPasskeyTitleSuffix,
                 now: new Date().toISOString(),
                 localItems: structuredClone(snapshot)
             });

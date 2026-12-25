@@ -1,3 +1,5 @@
+import { putPasswordTags, readPasswordTags, PASSWORD_TAGS_FIELD } from '../../core/password-tags';
+import { writeKeePassEntry } from './keepass-writer';
 import { describe, expect, it } from "vitest";
 import * as kdbxweb from "kdbxweb";
 import {
@@ -242,6 +244,35 @@ describe("entry dispatch precedence", () => {
     expect(login).toMatchObject({ username: "alice", password: "hunter2" });
     expect(login.totpSecret).toContain("secret=JBSWY3DPEHPK3PXP");
     expect(login.totpSecret).toContain("period=60");
+  });
+
+  it('keeps native tag punctuation and groups login, OTP and only the passkey summary through edits', async () => {
+    const snapshot = await openFixture([{
+      title: 'Combined', tags: ['project:internal', 'work'],
+      fields: { UserName: 'alice', [KEEPASSDX_PASSKEY_FIELDS.username]: 'alice', [KEEPASSDX_PASSKEY_FIELDS.relyingParty]: 'example.org' },
+      protectedFields: { Password: 'synthetic', otp: 'otpauth://totp/Example?secret=JBSWY3DPEHPK3PXP',
+        [KEEPASSDX_PASSKEY_FIELDS.privateKey]: pem(P256_PKCS8), [KEEPASSDX_PASSKEY_FIELDS.credentialId]: 'Y3JlZC1vbmU',
+        [KEEPASSDX_PASSKEY_FIELDS.userHandle]: 'dXNlci1oYW5kbGU' }
+    }]);
+    const login = itemOfKind(snapshot.items, 'login');
+    expect(snapshot.items).toHaveLength(1);
+    expect(login.totpSecret).toContain('otpauth://');
+    expect(login.keepassPasskey).toEqual({ rpId: 'example.org', rpName: 'Combined', userName: 'alice', userDisplayName: 'alice', algorithm: -7 });
+    expect(JSON.stringify(login)).not.toContain(P256_PKCS8);
+    expect(readPasswordTags(login.customFields)).toEqual(['project:internal', 'work']);
+    const entry = snapshot.entriesByUuid.get(login.keepassEntryUuid!)!;
+    const update = (tags: string[]) => writeKeePassEntry(snapshot.database, entry, { ...login, customFields: putPasswordTags(login.customFields, tags, true) });
+    expect(() => update(['invalid;tag'])).toThrow();
+    expect(entry.history).toHaveLength(0);
+    update(['project:internal', 'new']);
+    expect(entry.fields.has(PASSWORD_TAGS_FIELD)).toBe(false);
+    const reopened = await openKeePassVault(new Uint8Array(await snapshot.database.save()), { password: PASSWORD, databaseId: 7, providerId: 'kp-1' });
+    const saved = itemOfKind(reopened.items, 'login');
+    expect(saved.keepassPasskey).toEqual(login.keepassPasskey);
+    expect(readPasswordTags(saved.customFields)).toEqual(['project:internal', 'new']);
+    expect(reopened.entriesByUuid.get(entry.uuid.toString())!.history[0].tags).toEqual(['project:internal', 'work']);
+    update([]);
+    expect(entry.tags).toEqual([]);
   });
 
   it("decodes a passkey entry that carries nothing but its credential", async () => {

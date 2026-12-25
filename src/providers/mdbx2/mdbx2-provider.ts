@@ -900,6 +900,8 @@ function materializeCloudResult(
   return {
     ...result,
     items,
+    pendingMergeUpload: !result.conflicts.length && Boolean(reports[reports.length - 1]?.pendingLocalChanges)
+      && reports.every(report => !report.conflicts && !report.blockedStreams),
     accountPatch: result.conflicts.length
       ? { ...result.accountPatch, lastError: `发现 ${result.conflicts.length} 个 MDBX2 同步冲突。` }
       : { ...result.accountPatch, lastSyncAt: now, lastError: undefined },

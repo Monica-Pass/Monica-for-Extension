@@ -1,6 +1,91 @@
 import { describe, expect, it } from "vitest";
+import { strToU8, zipSync } from "fflate";
+import { previewImport } from "../manager/file-transfer";
 import type { TotpItem } from "./model";
-import { exportSteamMaFile, parseSteamMaFile, parseSteamMaFileBundle } from "./steam-mafile";
+import { assertSteamMaFileImport, exportSteamMaFile, parseSteamMaFile, parseSteamMaFileBundle } from "./steam-mafile";
+
+describe("Steam maFile import identity", () => {
+  const first = "76561198000000001";
+  const second = "76561198000000002";
+  const placeholder = "76561197960265728";
+  const shared = btoa("x".repeat(20));
+  const raw = (fields: Record<string, unknown>) => JSON.stringify({ shared_secret: shared, ...fields });
+  const imported = (fields: Record<string, unknown>, name = "sample.maFile") => parseSteamMaFile(raw(fields), name, "import");
+
+  it("compares adjacent numeric SteamIDs without rounding, including aliases in both sessions", () => {
+    const numeric = '{"shared_secret":"' + shared + '","steamid":' + first + ',"Session":{"SteamID":' + second + '}}';
+    expect(() => parseSteamMaFile(numeric, "", "import")).toThrow("SteamID");
+    const stored = parseSteamMaFile("  " + numeric + "\n");
+    expect(stored.steamId).toBe(first);
+    expect(stored.rawJson).toBe("  " + numeric + "\n");
+    for (const key of ["steamid", "steam_id", "SteamID", "steam64", "steam_id64", "steamID64", "SteamID64", "sbeamid", "steamId", "steamID", "steamId64", "steamid64"]) {
+      expect(imported({ steamid: 0, Session: { [key]: first } }).steamId).toBe(first);
+      expect(() => imported({ [key]: first, session: { steamID: second } })).toThrow("SteamID");
+    }
+    expect(() => imported({ steamid: first, steamID64: second })).toThrow("SteamID");
+    expect(() => imported({ Session: { steamId: first }, session: { steam_id64: second } })).toThrow("SteamID");
+  });
+
+  it("rejects conflicting previews and skips only the conflicting ZIP entry", async () => {
+    const conflict = strToU8(raw({ steamid: first, session: { steamId: second } }));
+    await expect(previewImport({ name: "invalid.maFile", bytes: conflict })).rejects.toThrow("SteamID");
+    const valid = strToU8(raw({ steamid: placeholder, sbeamid: first, unknown: true }));
+    const bytes = zipSync({ "invalid.maFile": conflict, "valid.maFile": valid });
+    const preview = await previewImport({ name: "accounts.zip", bytes });
+    expect(preview.skipped).toBe(1);
+    expect(preview.items).toHaveLength(1);
+    const item = preview.items[0] as TotpItem;
+    expect(item.steamId).toBe(first);
+    expect(JSON.parse(exportSteamMaFile(item))).toMatchObject({ steamid: first, sbeamid: first, unknown: true });
+  });
+
+  it("checks every login alias and normalizes encoded separators", async () => {
+    for (const key of ["SteamLoginSecure", "steamLoginSecure", "steam_login_secure"]) {
+      const login = first + "%7c%7Csynthetic";
+      const parsed = imported({ [key]: login });
+      expect(parsed.steamId).toBe(first);
+      expect(parsed.accessToken).toBe("synthetic");
+      expect(parsed.steamLoginSecure).toBe(first + "||synthetic");
+      expect(() => imported({ steamid: second, Session: { [key]: login } })).toThrow("SteamID");
+    }
+    const content = raw({ Session: { SteamLoginSecure: first + "||one", steam_login_secure: second + "%7C%7Ctwo" } });
+    await expect(parseSteamMaFileBundle([{ name: "sample.maFile", content }])).rejects.toThrow("SteamID");
+    expect(imported({ SteamLoginSecure: first }).steamId).toBeUndefined();
+  });
+
+  it("leaves zero-account imports unlinked after re-reading while retaining old records", () => {
+    const fields = { steamid: placeholder, Session: { SteamLoginSecure: placeholder + "||synthetic" }, unknown: true };
+    const unlinked = imported(fields, placeholder + ".maFile");
+    expect(unlinked.steamId).toBeUndefined();
+    expect(parseSteamMaFile(unlinked.rawJson).steamId).toBeUndefined();
+    expect(JSON.parse(unlinked.rawJson).unknown).toBe(true);
+    expect(parseSteamMaFile(raw(fields)).steamId).toBe(placeholder);
+    expect(imported({ steamid: placeholder, Session: { SteamID: first } }).steamId).toBe(first);
+    expect(imported({ steamid: 0, steam64: second }).steamId).toBe(second);
+    expect(imported({ steamid: first }, second + ".maFile").steamId).toBe(first);
+    expect(imported({}, first + "/sample.maFile").steamId).toBeUndefined();
+    const named = imported({}, "account-" + first + ".maFile");
+    expect(parseSteamMaFile(named.rawJson).steamId).toBe(first);
+  });
+
+  it("guards both the draft and saved account before replacing a Steam authenticator", () => {
+    const saved: TotpItem = {
+      id: "entry", kind: "totp", title: "Steam", favorite: false, notes: "", createdAt: "", updatedAt: "", providerRefs: [],
+      secret: shared, steamSharedSecretBase64: shared, otpType: "STEAM", algorithm: "SHA1", digits: 5, period: 30, steamId: first
+    };
+    const value = imported({ steamid: first });
+    expect(() => assertSteamMaFileImport(value, first, saved)).not.toThrow();
+    expect(() => assertSteamMaFileImport(value, second)).toThrow("SteamID");
+    expect(() => assertSteamMaFileImport(imported({ steamid: second }), second, saved)).toThrow("SteamID");
+    expect(() => assertSteamMaFileImport(imported({}), "", saved)).toThrow("SteamID");
+    for (const change of [
+      { steamSharedSecretBase64: btoa("z".repeat(20)) }, { steamIdentitySecret: "synthetic" },
+      { steamAccessToken: "synthetic" }, { steamRefreshToken: "synthetic" }
+    ]) {
+      expect(() => assertSteamMaFileImport(value, first, { ...saved, ...change })).toThrow("会话");
+    }
+  });
+});
 
 describe("Steam maFile codec", () => {
   it("parses aliases and preserves unknown fields for export", () => {

@@ -1,3 +1,4 @@
+import { DEFAULT_KEEPASS_PASSKEY_SUFFIX, isValidKeePassPasskeySuffix } from "../../core/home-preferences";
 import { parsePortablePasskeyMaterial, unpackPasskeyMaterial } from '../../passkey/extension-material';
 import { passkeyKeyMaterialHint } from '../../passkey/private-key-portability';
 import * as kdbxweb from "kdbxweb";
@@ -30,7 +31,7 @@ export const KEEPASS_PASSKEY_FIELDS = {
   mode: "MonicaPasskeyMode"
 } as const;
 
-const PASSKEY_TITLE_SUFFIX = " [Passkey]";
+const LEGACY_PASSKEY_TITLE_SUFFIX = " [Passkey]";
 const KEEPASS_COMPAT_MODE = "KEEPASS_COMPAT";
 const PEM_BEGIN = "-----BEGIN PRIVATE KEY-----";
 const PEM_END = "-----END PRIVATE KEY-----";
@@ -238,24 +239,34 @@ export function keePassPasskeyToVaultItem(
 }
 
 export interface KeePassPasskeyWriteInput {
+  titleSuffix?: string;
   item: PasskeyItem;
   /** The entry being updated, whose `KPEX_PASSKEY_FLAG_*` and private key are reused when unchanged. */
   existingFields?: KeePassEntryFields;
 }
 
-/**
- * `buildPasskeyFields`. The title carries the ` [Passkey]` suffix Android appends and KeePassDX
- * expects, and `Password` is written as a protected empty string so the entry never looks like a login.
- */
+/** Counter updates must preserve the native title and its protection flag. */
 export function buildKeePassPasskeyFields(input: KeePassPasskeyWriteInput): Map<string, KeePassEntryFieldValue> {
   const { item } = input;
   const existing = (name: string) => (input.existingFields ? keePassFieldValue(input.existingFields, name) : "");
   const backupEligible = item.backupEligible ?? (existing(KEEPASSDX_PASSKEY_FIELDS.flagBe) ? booleanField(existing(KEEPASSDX_PASSKEY_FIELDS.flagBe)) : true);
   const backupState = backupEligible && (item.backupState ?? (existing(KEEPASSDX_PASSKEY_FIELDS.flagBs) ? booleanField(existing(KEEPASSDX_PASSKEY_FIELDS.flagBs)) : false));
-  const readableTitle = stripPasskeySuffix(item.title) || item.rpName || item.rpId || "Passkey";
   const fields = new Map<string, KeePassEntryFieldValue>();
 
-  fields.set("Title", `${readableTitle}${PASSKEY_TITLE_SUFFIX}`);
+  if (!input.existingFields) {
+    const suffix = isValidKeePassPasskeySuffix(input.titleSuffix) ? input.titleSuffix : DEFAULT_KEEPASS_PASSKEY_SUFFIX;
+    const site = item.title || item.rpName || item.rpId || "Passkey";
+    const name = stripPasskeySuffix(site) || site;
+    fields.set("Title", suffix.trim() && name.endsWith(suffix) ? name : name + suffix);
+  } else {
+    const title = existing("Title");
+    const site = stripPasskeySuffix(title);
+    if (item.title !== (site || item.rpName || item.rpId)) {
+      const renamed = item.title + title.slice(site.length);
+      fields.set("Title", input.existingFields.get("Title") instanceof kdbxweb.ProtectedValue
+        ? kdbxweb.ProtectedValue.fromString(renamed) : renamed);
+    }
+  }
   fields.set("UserName", item.userName || item.userDisplayName);
   fields.set("Password", kdbxweb.ProtectedValue.fromString(""));
   fields.set("URL", passkeyUrlFor(item.rpId));
@@ -338,7 +349,8 @@ function booleanField(value: string): boolean {
 }
 
 export function stripPasskeySuffix(title: string): string {
-  return title.endsWith(PASSKEY_TITLE_SUFFIX) ? title.slice(0, -PASSKEY_TITLE_SUFFIX.length) : title;
+  if (title.endsWith(DEFAULT_KEEPASS_PASSKEY_SUFFIX)) return title.slice(0, -DEFAULT_KEEPASS_PASSKEY_SUFFIX.length).trimEnd();
+  return title.endsWith(LEGACY_PASSKEY_TITLE_SUFFIX) ? title.slice(0, -LEGACY_PASSKEY_TITLE_SUFFIX.length) : title;
 }
 
 /**

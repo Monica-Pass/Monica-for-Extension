@@ -122,15 +122,23 @@ export function listKeePassGroupRecords(database: kdbxweb.Kdbx, includeRecycleBi
 export function createKeePassGroup(
   database: kdbxweb.Kdbx,
   parentUuid: string | undefined,
-  name: unknown
+  name: unknown,
+  defaultAutoTypeSequence: unknown = ""
 ): { group: kdbxweb.KdbxGroup; changed: boolean } {
   const normalizedName = normalizeGroupName(name);
+  // Preserve literal whitespace and KeePass placeholders. Reject characters
+  // that cannot round-trip through the KDBX XML before adding the group.
+  if (typeof defaultAutoTypeSequence !== "string" || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\ud800-\udfff\ufffe\uffff]/u.test(defaultAutoTypeSequence)) {
+    throw new KeePassGroupError("keepass-group-sequence-invalid", "默认自动输入序列无效。");
+  }
   const parent = requireActiveParent(database, parentUuid);
   const existing = siblingWithName(parent, normalizedName);
   if (existing) return { group: existing, changed: false };
   assertGroupCapacity(database);
   assertSubtreeDepthFits(database, parent, 0);
-  return { group: database.createGroup(parent, normalizedName), changed: true };
+  const group = database.createGroup(parent, normalizedName);
+  if (defaultAutoTypeSequence) group.defaultAutoTypeSeq = defaultAutoTypeSequence;
+  return { group, changed: true };
 }
 
 export function renameKeePassGroup(database: kdbxweb.Kdbx, groupUuid: string, name: unknown): { group: kdbxweb.KdbxGroup; changed: boolean } {

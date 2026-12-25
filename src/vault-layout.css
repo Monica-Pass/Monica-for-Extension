@@ -175,3 +175,12 @@
   #root .item-selection-toolbar { border: 1px solid CanvasText; }
   #root :is(.vault-list-card .item-card, .vault-tile).item-selected { outline: 2px solid Highlight; outline-offset: -2px; }
 }
+
+#root .vault-list-card .login-extras { display: flex; flex-wrap: wrap; align-items: center; min-width: 0; gap: 4px; }
+#root .vault-list-card .login-links { display: flex; flex-wrap: wrap; }
+@container manager-content (max-width: 38rem) {
+  #root .vault-list-card .item-card.item-card:has(.login-extras) { grid-template-areas: 'main actions' 'meta actions'; }
+  #root .vault-list-card .item-card.item-card--has-otp:has(.login-extras) { grid-template-areas: 'main actions' 'meta actions' 'summary summary'; }
+  #root .vault-list-card .item-card .item-card-meta:has(.login-extras) { display: grid; padding-inline-start: 50px; max-width: 100%; }
+  #root .vault-list-card .item-card-meta:has(.login-extras) > :not(.login-extras) { display: none; }
+}

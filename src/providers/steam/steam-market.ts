@@ -28,6 +28,8 @@ export interface SteamInventoryItem {
   marketHashName: string;
   name: string;
   type: string;
+  wear?: string;
+  exterior?: string;
   iconUrl: string;
   marketable: boolean;
   tradable: boolean;
@@ -157,7 +159,12 @@ export async function listSteamInventoryItems(item: TotpItem, input: {
   const payload = await steamCommunityJson(`/inventory/${steamId}/${appId}/${contextId}`, values, account.item, {
     cookies: { sessionid: createSteamSessionId() }
   });
-  return parseSteamInventoryPage(payload);
+  if (payload.success !== undefined && !booleanValue(payload.success) || !Array.isArray(payload.assets) && payload.total_inventory_count !== 0) {
+    throw new SteamNetworkError('无法读取 Steam 库存项目。');
+  }
+  const page = parseSteamInventoryPage(payload);
+  if (page.items.some(item => item.appId !== appId || item.contextId !== contextId)) throw new SteamNetworkError('无法读取 Steam 库存项目。');
+  return page;
 }
 
 export async function getSteamMarketQuote(item: TotpItem, input: {
@@ -202,13 +209,16 @@ export async function listSteamMarketListings(item: TotpItem, input: {
     count: String(count),
     l: steamCommunityLanguage(input.language || navigatorLanguage())
   }, account.item, { cookies: { sessionid: createSteamSessionId() } });
+  if (payload.success !== undefined && !booleanValue(payload.success) || !Array.isArray(payload.listings) && payload.num_active_listings !== 0) {
+    throw new SteamNetworkError('无法读取 Steam 市场挂单。');
+  }
   return parseSteamMarketListings(payload, start, count);
 }
 
 export async function sellSteamMarketItems(item: TotpItem, input: {
   entries: SteamMarketSellEntry[];
   autoConfirm?: boolean;
-}, internal: { pollAttempts?: number; pollIntervalMs?: number } = {}): Promise<SteamMarketSellBatchResult> {
+}, internal: { pollAttempts?: number; pollIntervalMs?: number; beforeSend?: () => Promise<void> } = {}): Promise<SteamMarketSellBatchResult> {
   const account = await prepareSteamAccount(item);
   if (!Array.isArray(input.entries) || !input.entries.length || input.entries.length > 50) throw new SteamNetworkError("Steam 单次出售数量必须为 1 到 50 项。", false);
   const entries = input.entries.map(validateSellEntry);
@@ -228,6 +238,7 @@ export async function sellSteamMarketItems(item: TotpItem, input: {
         price: String(entry.priceReceive)
       }, account.item, {
         method: "POST",
+        beforeSend: internal.beforeSend,
         cookies: { sessionid: sessionId },
         referer: `https://steamcommunity.com/profiles/${requireSteamId(account.item)}/inventory/`
       });
@@ -247,17 +258,18 @@ export async function sellSteamMarketItems(item: TotpItem, input: {
   const newConfirmations = await pollForNewMarketConfirmations(account.item, beforeIds, internal.pollAttempts ?? 4, internal.pollIntervalMs ?? 750);
   const approvedConfirmationIds: string[] = [];
   for (const confirmation of newConfirmations) {
-    if (await respondToSteamConfirmation(account.item, confirmation, true)) approvedConfirmationIds.push(confirmation.id);
+    if (await respondToSteamConfirmation(account.item, confirmation, true, undefined, internal.beforeSend)) approvedConfirmationIds.push(confirmation.id);
   }
   return { items: results, newConfirmations, approvedConfirmationIds };
 }
 
-export async function cancelSteamMarketListing(item: TotpItem, listingId: string): Promise<boolean> {
+export async function cancelSteamMarketListing(item: TotpItem, listingId: string, beforeSend?: () => Promise<void>): Promise<boolean> {
   const account = await prepareSteamAccount(item);
   const safeListingId = requireNumericId(listingId, "Steam market listing");
   const sessionId = createSteamSessionId();
   const payload = await steamCommunityJson(`/market/removelisting/${safeListingId}`, { sessionid: sessionId }, account.item, {
     method: "POST",
+    beforeSend,
     cookies: { sessionid: sessionId },
     referer: "https://steamcommunity.com/market/"
   });
@@ -275,6 +287,7 @@ export async function getSteamMiniProfileBackground(item: TotpItem): Promise<Ste
 
 export function parseSteamInventoryOverview(html: string): SteamInventoryOverview {
   const apps = extractAssignedJsonObject(html, "g_rgAppContextData");
+  if (!apps) throw new SteamNetworkError('无法读取 Steam 库存。');
   const wallet = parseWallet(extractAssignedJsonObject(html, "g_rgWalletInfo"));
   const games: SteamInventoryGame[] = [];
   for (const [appIdText, rawApp] of Object.entries(apps || {})) {
@@ -299,7 +312,20 @@ export function parseSteamInventoryOverview(html: string): SteamInventoryOvervie
   return { games, wallet };
 }
 
+function csWear(properties: unknown): string | undefined {
+  const property = arrayValue(properties).find(row => isObject(row) && stringValue(row.propertyid) === '2');
+  if (!isObject(property)) return;
+  // Wear is per asset. Keep all significant digits in Steam's decimal string.
+  const rating = stringValue(property.float_value);
+  if (rating.length > 32 || !/^(?:[0-9]+(?:[.][0-9]*)?|[.][0-9]+)(?:[eE][+-]?[0-9]+)?$/.test(rating)) return;
+  if (Number(rating) <= 1) return rating;
+}
+
 export function parseSteamInventoryPage(payload: Record<string, unknown>): SteamInventoryPage {
+  const properties = new Map<string, unknown>();
+  for (const row of arrayValue(payload.asset_properties)) {
+    if (isObject(row)) properties.set(numericString(row.assetid), row.asset_properties ?? row.properties);
+  }
   const descriptions = new Map<string, Record<string, unknown>>();
   for (const value of arrayValue(payload.descriptions)) {
     if (!isObject(value)) continue;
@@ -316,6 +342,7 @@ export function parseSteamInventoryPage(payload: Record<string, unknown>): Steam
     const contextId = numericString(value.contextid);
     const assetId = numericString(value.assetid);
     if (!appId || !contextId || !assetId) continue;
+    const exterior = arrayValue(description.tags).find(tag => isObject(tag) && tag.category === 'Exterior');
     items.push({
       appId,
       contextId,
@@ -326,6 +353,8 @@ export function parseSteamInventoryPage(payload: Record<string, unknown>): Steam
       marketHashName: stringValue(description.market_hash_name),
       name: stringValue(description.name) || stringValue(description.market_name),
       type: stringValue(description.type),
+      wear: appId === 730 ? csWear(properties.get(assetId) ?? value.asset_properties) : undefined,
+      exterior: isObject(exterior) ? stringValue(exterior.localized_tag_name) || stringValue(exterior.name) : undefined,
       iconUrl: steamEconomyImageUrl(stringValue(description.icon_url)),
       marketable: booleanValue(description.marketable),
       tradable: booleanValue(description.tradable),
@@ -336,7 +365,7 @@ export function parseSteamInventoryPage(payload: Record<string, unknown>): Steam
   return {
     items,
     lastAssetId: numericString(payload.last_assetid) || undefined,
-    hasMore: booleanValue(payload.more_items),
+    hasMore: booleanValue(payload.more_items) && Boolean(numericString(payload.last_assetid)),
     totalCount: Math.max(0, integerValue(payload.total_inventory_count))
   };
 }

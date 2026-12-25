@@ -20,15 +20,20 @@ export interface SteamMaFileBundleEntry {
   content: string;
 }
 
-export function parseSteamMaFile(content: string, fileName = ""): SteamMaFileData {
+const STEAM_ID_KEYS = ["steamid", "steam_id", "SteamID", "steam64", "steam_id64", "steamID64", "SteamID64", "sbeamid", "steamId", "steamID", "steamId64", "steamid64"];
+const LOGIN_KEYS = ["SteamLoginSecure", "steamLoginSecure", "steam_login_secure"];
+const ZERO_ACCOUNT = "76561197960265728";
+const ID_CONFLICT = "maFile 中的 SteamID 与其他字段或当前账号不一致，无法导入。";
+
+/** Stored attachments and export round trips may contain older, inconsistent aliases. */
+export function parseSteamMaFile(content: string, fileName = "", mode: "stored" | "import" = "stored"): SteamMaFileData {
   let root: Record<string, unknown>;
   try { root = parseLosslessJson(content.trim()) as Record<string, unknown>; }
   catch { throw new Error("maFile 不是明文 JSON；加密 maFile 需要先在 Android/桌面客户端解密。"); }
   if (!root || typeof root !== "object" || Array.isArray(root)) throw new Error("maFile 根结构无效。");
   const session = record(first(root, "Session", "session"));
-  const accountName = text(first(root, "account_name", "accountName", "AccountName")) || text(first(session, "AccountName", "account_name")) || fileName.replace(/\.maFile(?:\.json)?$/i, "") || "Steam";
-  const steamLoginSecure = text(first(session, "SteamLoginSecure", "steamLoginSecure")) || text(first(root, "steamLoginSecure", "steam_login_secure"));
-  const steamId = steamIdValue(first(root, "steamid", "steam_id", "SteamID", "steam64", "steam_id64", "steamID64", "SteamID64")) || steamIdValue(first(session, "SteamID", "steamid")) || steamIdValue(steamLoginSecure?.split("||", 1)[0]);
+  const { steamId, steamLoginSecure, cookieToken } = readIdentity(root, fileName, mode === "import");
+  const accountName = text(first(root, "account_name", "accountName", "AccountName")) || text(first(session, "AccountName", "account_name")) || (mode === "import" && steamId) || fileName.replace(/\.maFile(?:\.json)?$/i, "") || "Steam";
   const sharedSecretBase64 = normalizeSharedSecret(text(first(root, "shared_secret", "sharedSecret", "uri", "otp_uri", "otpauth_uri", "steam_uri")));
   if (!sharedSecretBase64) throw new Error("maFile 缺少有效 shared_secret。");
   return {
@@ -39,11 +44,87 @@ export function parseSteamMaFile(content: string, fileName = ""): SteamMaFileDat
     identitySecret: optional(first(root, "identity_secret", "identitySecret")),
     revocationCode: optional(first(root, "revocation_code", "revocationCode")),
     tokenGid: optional(first(root, "token_gid", "tokenGid")),
-    accessToken: optional(first(root, "access_token", "accessToken", "oauth_token", "OAuthToken")) || optional(first(session, "AccessToken", "access_token", "OAuthToken", "oauth_token")) || steamLoginSecure?.split("||")[1],
+    accessToken: optional(first(root, "access_token", "accessToken", "oauth_token", "OAuthToken")) || optional(first(session, "AccessToken", "access_token", "OAuthToken", "oauth_token")) || cookieToken,
     refreshToken: optional(first(root, "refresh_token", "refreshToken")) || optional(first(session, "RefreshToken", "refresh_token")),
     steamLoginSecure,
-    rawJson: JSON.stringify(root)
+    rawJson: mode === "import" ? JSON.stringify(root) : content
   };
+}
+
+function readLogin(value: unknown) {
+  const login = typeof value === "string" ? value.trim().replace(/%7c%7c/gi, "||") : "";
+  const separator = login.indexOf("||");
+  return {
+    login,
+    id: separator < 0 ? undefined : steamIdValue(login.slice(0, separator)),
+    token: separator < 0 ? undefined : optional(login.slice(separator + 2))
+  };
+}
+
+function readIdentity(root: Record<string, unknown>, fileName: string, importing: boolean) {
+  const sessions = [record(root.Session), record(root.session)];
+  const ids = new Set<string>();
+  let hasPlaceholder = false;
+  for (const source of [root, ...sessions]) {
+    for (const key of STEAM_ID_KEYS) {
+      const id = steamIdValue(source[key]);
+      if (id === ZERO_ACCOUNT) {
+        hasPlaceholder = true;
+        // A later read of raw JSON must not restore a zero-account association.
+        if (importing) delete source[key];
+      } else if (id) ids.add(id);
+    }
+  }
+  let selectedLogin: ReturnType<typeof readLogin> | undefined;
+  for (const source of [...sessions, root]) {
+    for (const key of LOGIN_KEYS) {
+      const cookie = readLogin(source[key]);
+      if (!cookie.login) continue;
+      if (cookie.id === ZERO_ACCOUNT && importing) {
+        delete source[key];
+        continue;
+      }
+      if (cookie.id === ZERO_ACCOUNT) hasPlaceholder = true;
+      else if (cookie.id) ids.add(cookie.id);
+      selectedLogin ??= cookie;
+    }
+  }
+  if (importing && ids.size > 1) throw new Error(ID_CONFLICT);
+  let steamId = ids.values().next().value;
+  if (importing) {
+    // Only an actual file name is a fallback. Stored callers may pass a vault title.
+    const name = fileName.split(/[\\/]/).pop() || "";
+    const fileId = name.match(/(?:^|\D)(7656119\d{10})(?!\d)/)?.[1];
+    if (!steamId && fileId !== ZERO_ACCOUNT) steamId = fileId;
+    if (steamId) {
+      // Older storage adapters rehydrate the account from the canonical root key.
+      if (steamIdValue(root.steamid) !== steamId) root.steamid = steamId;
+      delete root.monica_missing_steamid;
+      delete root.monicaMissingSteamId;
+      delete root.monica_local_steamid;
+      delete root.monicaLocalSteamId;
+    }
+    if (selectedLogin?.id && selectedLogin.token && !root.steamLoginSecure) root.steamLoginSecure = selectedLogin.login;
+  } else if (!steamId && hasPlaceholder) steamId = ZERO_ACCOUNT;
+  return { steamId, steamLoginSecure: selectedLogin?.login, cookieToken: selectedLogin?.token };
+}
+
+/** Validate before changing the draft, including the saved account even if its ID was edited. */
+export function assertSteamMaFileImport(value: SteamMaFileData, draftSteamId: string, current?: TotpItem): void {
+  const saved = current?.otpType === "STEAM" ? current : undefined;
+  const stored = saved?.steamRawJson ? parseSteamMaFile(saved.steamRawJson, "", "import") : undefined;
+  const cookie = readLogin(saved?.steamLoginSecure);
+  const expected = [steamIdValue(draftSteamId), steamIdValue(saved?.steamId), stored?.steamId, cookie.id];
+  if (expected.some(id => id && id !== ZERO_ACCOUNT && id !== value.steamId)) throw new Error(ID_CONFLICT);
+  if (!saved) return;
+  const shared = normalizeSharedSecret(saved.steamSharedSecretBase64 || saved.secret) || stored?.sharedSecretBase64;
+  const identity = saved.steamIdentitySecret || stored?.identitySecret;
+  if ((shared && shared !== value.sharedSecretBase64) ||
+      (identity && identity !== value.identitySecret) ||
+      ((saved.steamAccessToken || stored?.accessToken || cookie.token) && !value.accessToken) ||
+      ((saved.steamRefreshToken || stored?.refreshToken) && !value.refreshToken)) {
+    throw new Error("maFile 与当前验证器的密钥不一致或缺少已有的会话信息，无法导入。");
+  }
 }
 
 /** Parse a plain or Android encrypted maFile from a selected maFile/manifest pair. */
@@ -52,7 +133,7 @@ export async function parseSteamMaFileBundle(entries: readonly SteamMaFileBundle
     || entries.find((entry) => entry.name.toLowerCase().endsWith(".json") && !/manifest\.json$/i.test(entry.name));
   if (!maFile) throw new Error("未选择 maFile 文件。");
   const trimmed = maFile.content.trim();
-  if (trimmed.startsWith("{")) return parseSteamMaFile(trimmed, maFile.name);
+  if (trimmed.startsWith("{")) return parseSteamMaFile(trimmed, maFile.name, "import");
   const manifestEntry = entries.find((entry) => /(?:^|[\\/])manifest\.json$/i.test(entry.name));
   if (!manifestEntry) throw new Error("加密 maFile 需要同时选择 manifest.json。");
   if (!password) throw new Error("加密 maFile 需要输入密码。");
@@ -61,7 +142,7 @@ export async function parseSteamMaFileBundle(entries: readonly SteamMaFileBundle
   const metadata = manifest.find((entry) => entry.filename === fileName) || (manifest.length === 1 ? manifest[0] : undefined);
   if (!metadata?.salt || !metadata.iv) throw new Error("manifest.json 中没有匹配 maFile 的加密参数。");
   const plaintext = await decryptSteamMaFileText(trimmed, password, metadata.salt, metadata.iv);
-  return parseSteamMaFile(plaintext, fileName);
+  return parseSteamMaFile(plaintext, fileName, "import");
 }
 
 export async function decryptSteamMaFileText(encryptedBase64: string, password: string, saltBase64: string, ivBase64: string): Promise<string> {
@@ -93,7 +174,7 @@ export function exportSteamMaFile(item: TotpItem): string {
     }
   };
   set(["account_name", "accountName", "AccountName"], item.accountName ?? item.title, previous?.accountName, ["AccountName", "account_name"]);
-  set(["steamid", "steam_id", "SteamID", "steam64", "steam_id64", "steamID64", "SteamID64"], item.steamId, previous?.steamId, ["SteamID", "steamid"]);
+  set(STEAM_ID_KEYS, item.steamId, previous?.steamId, STEAM_ID_KEYS);
   set(["device_id", "deviceId"], item.steamDeviceId, previous?.deviceId, ["DeviceID", "device_id", "deviceId"]);
   set(["shared_secret", "sharedSecret"], item.steamSharedSecretBase64 || item.secret, previous?.sharedSecretBase64);
   set(["identity_secret", "identitySecret"], item.steamIdentitySecret, previous?.identitySecret);
@@ -101,7 +182,7 @@ export function exportSteamMaFile(item: TotpItem): string {
   set(["token_gid", "tokenGid"], item.steamTokenGid, previous?.tokenGid);
   set(["access_token", "accessToken", "oauth_token", "OAuthToken"], item.steamAccessToken, previous?.accessToken, ["AccessToken", "access_token", "OAuthToken", "oauth_token"]);
   set(["refresh_token", "refreshToken"], item.steamRefreshToken, previous?.refreshToken, ["RefreshToken", "refresh_token"]);
-  set(["steamLoginSecure", "steam_login_secure"], item.steamLoginSecure, previous?.steamLoginSecure, ["SteamLoginSecure", "steamLoginSecure"]);
+  set(["steamLoginSecure", "steam_login_secure", "SteamLoginSecure"], item.steamLoginSecure, previous?.steamLoginSecure, LOGIN_KEYS);
   return JSON.stringify(root, null, 2);
 }
 
@@ -139,4 +220,8 @@ function record(value: unknown): Record<string, unknown> { return value && typeo
 function first(value: Record<string, unknown>, ...keys: string[]): unknown { for (const key of keys) if (value[key] != null) return value[key]; return undefined; }
 function text(value: unknown): string { return jsonScalarText(value).trim(); }
 function optional(value: unknown): string | undefined { return text(value) || undefined; }
-function steamIdValue(value: unknown): string | undefined { const result = text(value); return /^7656119\d{10}$/.test(result) ? result : undefined; }
+function steamIdValue(value: unknown): string | undefined {
+  if (Array.isArray(value)) return undefined;
+  const result = text(value);
+  return /^7656119\d{10}$/.test(result) ? result : undefined;
+}

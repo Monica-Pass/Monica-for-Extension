@@ -1,3 +1,4 @@
+import { isPasswordTagsField, readPasswordTags } from "../../core/password-tags";
 import * as kdbxweb from "kdbxweb";
 import { prepareKeePassCustomIcon, applyKeePassCustomIcon } from "./keepass-custom-icon";
 import type { VaultItem } from "../../core/model";
@@ -35,16 +36,18 @@ import { isInRecycleBin } from './keepass-groups';
  */
 export function keePassPatchFor(
   item: VaultItem,
-  existingFields?: KeePassEntryFields
+  existingFields?: KeePassEntryFields,
+  titleSuffix?: string
 ): KeePassFieldPatch<KeePassEntryFieldValue> | undefined {
   if (item.kind === "opaque") throw new Error("未知 KeePass 项目仅可只读查看，不能编辑或跨库新建。");
   if (existingFields) assertKnownKeePassType(existingFields);
-  if (item.kind === "passkey") return buildKeePassPasskeyPatch({ item, existingFields });
+  if (item.kind === "passkey") return buildKeePassPasskeyPatch({ item, existingFields, titleSuffix });
   if (isKeePassLoginItem(item)) {
     const nativeOtp = existingFields ? keePassFieldValue(existingFields, "otp") : "";
     const parsedOtp = existingFields ? readKeePassEntryTotp(existingFields) : undefined;
     const previousOtp = nativeOtp.includes("://") ? nativeOtp : parsedOtp ? keePassTotpFieldsFor(parsedOtp, parsedOtp.issuer || parsedOtp.accountName).otp : undefined;
-    return buildKeePassLoginPatch({ item, existingFields, preserveOtpFields: Boolean(existingFields && item.totpSecret === previousOtp), monicaLocalId: existingId(existingFields, "MonicaLocalId") });
+    const login = { ...item, customFields: item.customFields.filter(field => !isPasswordTagsField(field)) };
+    return buildKeePassLoginPatch({ item: login, existingFields, preserveOtpFields: Boolean(existingFields && item.totpSecret === previousOtp), monicaLocalId: existingId(existingFields, "MonicaLocalId") });
   }
   return buildKeePassSecureItemPatch({
     item,
@@ -65,15 +68,24 @@ export interface KeePassWriteResult {
 }
 
 export interface PreparedKeePassEntryWrite {
+  tags?: string[];
   patch: KeePassFieldPatch<KeePassEntryFieldValue>;
   icon: Uint8Array | null | undefined;
 }
 
 /** Validate every write in a project before mutating any entry, history or group. */
-export function prepareKeePassEntryWrite(item: VaultItem, existingFields?: KeePassEntryFields): PreparedKeePassEntryWrite {
-  const patch = keePassPatchFor(item, existingFields);
+export function prepareKeePassEntryWrite(
+  item: VaultItem, existingFields?: KeePassEntryFields, titleSuffix?: string
+): PreparedKeePassEntryWrite {
+  const patch = keePassPatchFor(item, existingFields, titleSuffix);
   if (!patch) throw new Error(`此条目类型（${item.kind}）无法写入 KeePass 数据库。`);
-  return { patch, icon: prepareKeePassCustomIcon(item) };
+  let tags: string[] | undefined;
+  if (!existingFields && item.kind === 'passkey') tags = ['Passkey'];
+  if (item.kind === 'login' && item.customFields.some(isPasswordTagsField)) tags = readPasswordTags(item.customFields);
+  if (tags?.some(tag => tag !== tag.trim() || /[,;\x00-\x1f]/.test(tag))) {
+    throw new Error('KeePass 标签包含不支持的分隔符。');
+  }
+  return { patch, tags, icon: prepareKeePassCustomIcon(item) };
 }
 
 /**
@@ -90,6 +102,7 @@ export function writeKeePassEntry(
   const { patch, icon } = prepared;
   entry.pushHistory();
   applyPatchToEntry(entry, patch);
+  if (prepared.tags) entry.tags = [...prepared.tags];
   applyKeePassCustomIcon(database, entry, icon);
   entry.times.update();
   database.cleanup({ historyRules: true });
@@ -109,6 +122,7 @@ export function createKeePassEntry(
   const { patch, icon } = prepared;
   const entry = database.createEntry(resolveKeePassGroup(database, groupPath));
   applyPatchToEntry(entry, patch);
+  if (prepared.tags) entry.tags = [...prepared.tags];
   applyKeePassCustomIcon(database, entry, icon);
   return { entry, created: true };
 }

@@ -17,6 +17,8 @@ import { tr } from '../i18n';
 import { computed, nextTick, reactive, ref, toRaw, watch } from "vue";
 import type {
   BillingAddressItem,
+  CardFaceConfig,
+  CardFaceLayout,
   CardItem,
   IdentityItem,
   PaymentAccountItem,
@@ -25,18 +27,19 @@ import type {
   TotpItem,
   VaultItem,
 } from "../core/model";
+import { editCardFaceConfig, resolveCardFaceConfig } from "../core/card-face";
 import { generateOtpUri, parseOtpUris } from "../core/totp";
 import { normalizeOtpCounter } from "../core/otp-counter";
 import { preserveUneditedProjection } from "../core/edited-projection";
 import { createSecureCustomFieldEditor } from '../core/secure-custom-field-editor';
 import BillingAddressFields from "./BillingAddressFields.vue";
-import WalletCardFace from "./WalletCardFace.vue";
+import CardFaceCustomizer, { cardFaceLayoutLabel, type CardFaceDisplayMode, type CardFaceDraftState } from "./CardFaceCustomizer.vue";
+import { defaultPatternForItem, isCardFacePatternId, type CardFacePatternId } from "./CardFacePatternLayer.vue";
 import WalletContentEditor from "./WalletContentEditor.vue";
 import WalletPassFields from './WalletPassFields.vue';
 import { WALLET_TEMPLATES, WALLET_TEMPLATE_LABELS, WALLET_TEMPLATE_FIELDS, type WalletTemplate } from '../core/wallet-pass';
-import CardFaceImagePicker from "./CardFaceImagePicker.vue";
 import { createOtpQrDataUrl, decodeOtpQrImage } from "../core/otp-qr";
-import { exportSteamMaFile, parseSteamMaFileBundle } from "../core/steam-mafile";
+import { assertSteamMaFileImport, exportSteamMaFile, parseSteamMaFileBundle } from "../core/steam-mafile";
 import { itemKindLabel } from "../manager/item-metadata";
 import { WALLET_CREATE_TYPES, walletCreateOptions, type WalletCreateType } from '../manager/editor-types';
 
@@ -50,6 +53,7 @@ export type EditableVaultKind =
 
 const props = defineProps<{
   item?: VaultItem;
+  attachmentOwner?: VaultItem;
   sideSheet?: boolean;
   initialKind: EditableVaultKind;
   initialWalletTemplate?: WalletTemplate;
@@ -94,17 +98,79 @@ const customFieldEditor = createSecureCustomFieldEditor();
 
 const cardFaceOpen = ref(false);
 const supportsCardFace = computed(() => kind.value === 'card' || kind.value === 'identity' || kind.value === 'billing-address');
-const cardFaceModes = ['ALL', 'CARD_NUMBER_ONLY', 'HIDDEN'] as const;
+const originalCardFace =
+  props.item && (props.item.kind === "card" || props.item.kind === "identity" || props.item.kind === "billing-address")
+    ? props.item.cardFace
+    : undefined;
 const cardFaceModeLabels = computed<Record<EditorFields['cardFaceMode'], string>>(() => ({
   ALL: tr('显示全部'),
   CARD_NUMBER_ONLY: tr('只显示卡号'),
   HIDDEN: tr('隐藏信息'),
 }));
+const cardFaceDraft = computed<CardFaceDraftState>({
+  get: () => ({
+    enabled: fields.cardFaceEnabled,
+    autoMatch: fields.cardFaceAutoMatch,
+    pattern: fields.cardFacePattern,
+    imageAttachmentName: fields.cardFaceName,
+    layout: fields.cardFaceLayout,
+    displayMode: fields.cardFaceMode,
+    showBrandIcon: fields.cardFaceBrand,
+    hideSubtitle: fields.cardFaceHideSubtitle,
+    hideFooterStart: fields.cardFaceHideFooterStart,
+    hideFooterEnd: fields.cardFaceHideFooterEnd,
+    brightness: fields.cardFaceBrightness,
+    blur: fields.cardFaceBlur,
+    weight: fields.cardFaceWeight,
+    width: fields.cardFaceWidth,
+  }),
+  set: (value) => {
+    fields.cardFaceEnabled = value.enabled;
+    fields.cardFaceAutoMatch = value.autoMatch;
+    fields.cardFacePattern = value.pattern;
+    fields.cardFaceName = value.imageAttachmentName;
+    fields.cardFaceLayout = value.layout;
+    fields.cardFaceMode = value.displayMode;
+    fields.cardFaceBrand = value.showBrandIcon;
+    fields.cardFaceHideSubtitle = value.hideSubtitle;
+    fields.cardFaceHideFooterStart = value.hideFooterStart;
+    fields.cardFaceHideFooterEnd = value.hideFooterEnd;
+    fields.cardFaceBrightness = value.brightness;
+    fields.cardFaceBlur = value.blur;
+    fields.cardFaceWeight = value.weight;
+    fields.cardFaceWidth = value.width;
+  },
+});
+function cardFaceSnapshot(): string {
+  return JSON.stringify([
+    fields.cardFaceEnabled,
+    fields.cardFaceAutoMatch,
+    fields.cardFacePattern,
+    fields.cardFaceName,
+    fields.cardFaceLayout,
+    fields.cardFaceMode,
+    fields.cardFaceBrand,
+    fields.cardFaceHideSubtitle,
+    fields.cardFaceHideFooterStart,
+    fields.cardFaceHideFooterEnd,
+    fields.cardFaceBrightness,
+    fields.cardFaceBlur,
+    fields.cardFaceWeight,
+    fields.cardFaceWidth,
+  ]);
+}
+const initialCardFaceSnapshot = ref("");
+const cardFaceChanged = computed(() => cardFaceSnapshot() !== initialCardFaceSnapshot.value);
 const cardFaceSummary = computed(() => {
   if (!fields.cardFaceEnabled) return undefined;
   const modeLabel = cardFaceModeLabels.value[fields.cardFaceMode] || tr('显示全部');
-  const imageLabel = fields.cardFaceName.trim() || tr('不使用图片');
-  return `${imageLabel} · ${modeLabel}`;
+  const layoutLabel = cardFaceLayoutLabel(fields.cardFaceLayout);
+  const sourceLabel = fields.cardFaceName?.trim()
+    ? fields.cardFaceName.trim()
+    : fields.cardFaceAutoMatch
+      ? tr('自动匹配')
+      : tr('内置图案');
+  return `${sourceLabel} · ${layoutLabel} · ${modeLabel}`;
 });
 const cardFacePreviewItem = computed(() =>
   cardFaceOpen.value && supportsCardFace.value ? buildCandidate(fields.title) : undefined
@@ -219,6 +285,7 @@ watch(kind, () => {
 });
 
 initialize();
+initialCardFaceSnapshot.value = cardFaceSnapshot();
 let initialProjection: VaultItem | undefined;
 try { initialProjection = props.item ? buildCandidate(fields.title) : undefined; }
 catch (cause) { error.value = cause instanceof Error ? cause.message : tr("原始数据暂不支持编辑，已保留。"); }
@@ -238,10 +305,23 @@ function initialize() {
   fields.notes = props.item.notes;
   fields.favorite = props.item.favorite;
   if (props.item.kind === "card" || props.item.kind === "identity" || props.item.kind === "billing-address") {
-    fields.cardFaceEnabled = Boolean(props.item.cardFace);
-    fields.cardFaceName = props.item.cardFace?.imageAttachmentName || "";
-    fields.cardFaceMode = props.item.cardFace?.displayMode || "ALL";
-    fields.cardFaceBrand = props.item.cardFace?.showBrandIcon !== false;
+    const rawFace = props.item.cardFace;
+    const resolved = resolveCardFaceConfig(rawFace);
+    const rawPattern = rawFace && typeof rawFace === "object" ? (rawFace as Record<string, unknown>).pattern : undefined;
+    fields.cardFaceEnabled = Boolean(rawFace);
+    fields.cardFaceAutoMatch = resolved.autoMatch;
+    fields.cardFacePattern = isCardFacePatternId(rawPattern) ? rawPattern : defaultPatternForItem(props.item);
+    fields.cardFaceName = resolved.imageAttachmentName;
+    fields.cardFaceLayout = resolved.layout;
+    fields.cardFaceMode = resolved.displayMode;
+    fields.cardFaceBrand = resolved.showBrandIcon;
+    fields.cardFaceHideSubtitle = resolved.hideSubtitle;
+    fields.cardFaceHideFooterStart = resolved.hideFooterStart;
+    fields.cardFaceHideFooterEnd = resolved.hideFooterEnd;
+    fields.cardFaceBrightness = resolved.brightness;
+    fields.cardFaceBlur = resolved.blur;
+    fields.cardFaceWeight = resolved.weight;
+    fields.cardFaceWidth = resolved.width;
   }
   switch (props.item.kind) {
     case "card":
@@ -422,6 +502,38 @@ function buildItem(title: string): VaultItem {
   return props.item && initialProjection ? preserveUneditedProjection(props.item, initialProjection, candidate) : candidate;
 }
 
+function buildCardFaceField(): { cardFace?: CardFaceConfig | null } {
+  if (!["card", "identity", "billing-address"].includes(kind.value)) return {};
+  if (!cardFaceChanged.value) {
+    return originalCardFace !== undefined ? { cardFace: originalCardFace } : {};
+  }
+  if (!fields.cardFaceEnabled) {
+    if (originalCardFace === undefined) return {};
+    const cleared = editCardFaceConfig(originalCardFace, null);
+    return cleared !== undefined ? { cardFace: cleared } : {};
+  }
+  const imageName = fields.cardFaceName?.trim() || null;
+  const edits: Partial<CardFaceConfig> = {
+    imageAttachmentName: imageName,
+    displayMode: fields.cardFaceMode,
+    showBrandIcon: fields.cardFaceBrand,
+    hideSubtitle: fields.cardFaceHideSubtitle,
+    hideFooterStart: fields.cardFaceHideFooterStart,
+    hideFooterEnd: fields.cardFaceHideFooterEnd,
+    autoMatch: imageName ? false : fields.cardFaceAutoMatch,
+    brightness: fields.cardFaceBrightness,
+    blur: fields.cardFaceBlur,
+    weight: fields.cardFaceWeight,
+    width: fields.cardFaceWidth,
+    layout: fields.cardFaceLayout,
+  };
+  if (!edits.autoMatch && !imageName) {
+    edits.pattern = fields.cardFacePattern;
+  }
+  const next = editCardFaceConfig(originalCardFace, edits);
+  return next !== undefined ? { cardFace: next } : {};
+}
+
 function buildCandidate(title: string, validateCustomFields = false): VaultItem {
   const now = new Date().toISOString();
   const base = {
@@ -434,7 +546,7 @@ function buildCandidate(title: string, validateCustomFields = false): VaultItem 
     createdAt: props.item?.createdAt || now,
     updatedAt: now,
     providerRefs: props.item?.providerRefs || providerRefs(),
-    ...(["card","identity","billing-address"].includes(kind.value) ? { cardFace: fields.cardFaceEnabled ? { imageAttachmentName: fields.cardFaceName, displayMode: fields.cardFaceMode, showBrandIcon: fields.cardFaceBrand } : null } : {}),
+    ...buildCardFaceField(),
   };
   switch (kind.value) {
     case "card":
@@ -667,9 +779,19 @@ function clampNumber(
 function emptyFields() {
   return {
     cardFaceEnabled: false,
-    cardFaceName: "",
-    cardFaceMode: "ALL" as "ALL" | "CARD_NUMBER_ONLY" | "HIDDEN",
+    cardFaceAutoMatch: true,
+    cardFacePattern: "aurora" as CardFacePatternId,
+    cardFaceName: null as string | null,
+    cardFaceLayout: "Brand" as CardFaceLayout,
+    cardFaceMode: "ALL" as CardFaceDisplayMode,
     cardFaceBrand: true,
+    cardFaceHideSubtitle: false,
+    cardFaceHideFooterStart: false,
+    cardFaceHideFooterEnd: false,
+    cardFaceBrightness: 100,
+    cardFaceBlur: 0,
+    cardFaceWeight: 550,
+    cardFaceWidth: 100,
     documentTitle: "",
     title: "",
     notes: "",
@@ -914,6 +1036,7 @@ async function importMaFile(event: Event) {
   const files = [...((event.target as HTMLInputElement).files || [])];
   const file = files[0];
   if (!file) return;
+  const itemId = props.item?.id;
   try {
     const contents = await Promise.all(files.map(async (entry) => ({ name: entry.name, content: await entry.text() })));
     const maFileContent = contents.find((entry) => /\.mafile(?:\.json)?$/i.test(entry.name))?.content || contents.find((entry) => !/manifest\.json$/i.test(entry.name))?.content || "";
@@ -927,6 +1050,8 @@ async function importMaFile(event: Event) {
       password = entered;
     }
     const value = await parseSteamMaFileBundle(contents, password);
+    if (props.item?.id !== itemId || fields.otpType !== "STEAM") return;
+    assertSteamMaFileImport(value, fields.steamId, props.item?.kind === "totp" ? props.item : undefined);
     Object.assign(fields, {
       title: fields.title || value.accountName,
       accountName: value.accountName,
@@ -946,7 +1071,7 @@ async function importMaFile(event: Event) {
     otpTransferStatus.value = tr('maFile 已解析，未知字段会保留。');
   } catch (failure) {
     otpTransferStatus.value =
-      failure instanceof Error ? failure.message : tr('无法导入 maFile。');
+      failure instanceof Error ? tr(failure.message) : tr('无法导入 maFile。');
   } finally {
     (event.target as HTMLInputElement).value = "";
   }
@@ -1312,47 +1437,13 @@ const draftClose = useDraftClose(() => ({ fields, kind: kind.value, walletConten
     :action-label="tr('编辑{0}', { 0: tr('卡面与附件') })"
     :disabled="saving"
   >
-    <div class="card-face-dialog-layout">
-      <div v-if="cardFacePreviewItem" class="card-face-preview-stage">
-        <WalletCardFace class="card-face-preview-card" :item="cardFacePreviewItem" :owner="props.item" />
-      </div>
-      <div class="card-face-control-stack">
-        <div class="card-face-control-card">
-          <label v-choice-label class="card-face-choice-row">
-            <m3e-checkbox
-              :checked.prop="fields.cardFaceEnabled"
-              @input="fields.cardFaceEnabled = ($event.target as HTMLElement & { checked: boolean }).checked"
-            />
-            <span>{{ tr('使用卡面图片') }}</span>
-          </label>
-        </div>
-        <div v-if="fields.cardFaceEnabled" class="card-face-control-card card-face-options-card">
-          <CardFaceImagePicker v-model="fields.cardFaceName" :owner="props.item" :providers="props.providers" />
-          <m3e-form-field v-field-label variant="filled" hide-subscript="always" class="field">
-            <label slot="label">{{ tr('卡面显示模式') }}</label>
-            <component
-              :is="materialSelectTag"
-              @input="fields.cardFaceMode = ($event.target as HTMLElement & { value: EditorFields['cardFaceMode'] }).value"
-            >
-              <component
-                :is="materialOptionTag"
-                v-for="mode in cardFaceModes"
-                :key="mode"
-                :value="mode"
-                :selected.prop="fields.cardFaceMode === mode"
-              >{{ cardFaceModeLabels[mode] }}</component>
-            </component>
-          </m3e-form-field>
-          <label v-choice-label class="card-face-choice-row">
-            <m3e-checkbox
-              :checked.prop="fields.cardFaceBrand"
-              @input="fields.cardFaceBrand = ($event.target as HTMLElement & { checked: boolean }).checked"
-            />
-            <span>{{ tr('显示卡组织图标') }}</span>
-          </label>
-        </div>
-      </div>
-    </div>
+    <CardFaceCustomizer
+      v-model="cardFaceDraft"
+      :preview-item="cardFacePreviewItem"
+      :owner="attachmentOwner || props.item"
+      :providers="props.providers"
+      :disabled="saving"
+    />
   </EditorContentSection>
 </div>
 
@@ -1599,87 +1690,12 @@ const draftClose = useDraftClose(() => ({ fields, kind: kind.value, walletConten
     var(--md-sys-color-surface-container-high, var(--app-surface-high))
   );
 }
-.card-face-dialog-layout {
-  --card-face-card-bg: var(--md-sys-color-surface-container-lowest, var(--app-surface));
-  --card-face-field-bg: var(--md-sys-color-surface-container-high, var(--app-surface-high));
-  display: grid;
-  gap: 14px;
-  min-width: 0;
-}
-:global(:root[data-theme='dark']) .card-face-dialog-layout {
-  --card-face-card-bg: var(--md-sys-color-surface-container, var(--app-surface-mid));
-  --card-face-field-bg: var(--md-sys-color-surface-container-high, var(--app-surface-high));
-}
-.card-face-preview-stage {
-  display: grid;
-  place-items: center;
-  min-width: 0;
-  padding: 16px;
-  border-radius: 22px;
-  background: var(--md-sys-color-surface-container, var(--app-surface-mid));
-}
-.card-face-preview-card {
-  width: 100%;
-  max-width: 340px;
-  box-shadow: 0 6px 20px color-mix(in srgb, #000 14%, transparent);
-}
-.card-face-control-stack {
-  display: grid;
-  gap: 3px;
-  min-width: 0;
-}
-.card-face-control-card {
-  display: grid;
-  gap: 12px;
-  min-width: 0;
-  padding: 12px 16px;
-  border-radius: 6px;
-  background: var(--card-face-card-bg);
-}
-.card-face-control-card:first-child { border-radius: 22px 22px 6px 6px; }
-.card-face-control-card:last-child { border-radius: 6px 6px 22px 22px; }
-.card-face-control-card:only-child { border-radius: 22px; }
-.card-face-options-card {
-  --editor-field-surface: var(--card-face-field-bg);
-  padding: 16px;
-  animation: card-face-reveal 180ms cubic-bezier(0.32, 0.72, 0, 1);
-}
-.card-face-options-card :deep(m3e-form-field) {
-  width: 100%;
-  min-width: 0;
-  --m3e-form-field-container-shape: 18px;
-}
-.card-face-choice-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  min-height: 40px;
-  cursor: pointer;
-}
-.card-face-choice-row > span {
-  min-width: 0;
-  overflow-wrap: anywhere;
-  font-size: .9rem;
-  font-weight: 500;
-}
-@keyframes card-face-reveal {
-  from { opacity: 0; transform: translateY(-4px); }
-  to { opacity: 1; transform: translateY(0); }
-}
 .mafile-password-backdrop { z-index: 1500; }
 @container vault-editor (max-width: 36rem) {
   .wallet-pass-common-grid { grid-template-columns: minmax(0, 1fr); }
-  .card-face-preview-stage { padding: 12px; }
 }
 @media (max-width: 580px) {
   .wallet-pass-common-grid { grid-template-columns: minmax(0, 1fr); }
-  .card-face-preview-stage { padding: 10px; }
-  .card-face-control-card { padding: 10px 12px; }
-  .card-face-options-card { padding: 12px; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .card-face-options-card { animation: none; }
 }
 @media (forced-colors: active) {
   .wallet-card-face-entry.is-configured :deep(.editor-content-row) {

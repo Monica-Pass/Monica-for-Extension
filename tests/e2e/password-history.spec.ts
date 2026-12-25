@@ -5,6 +5,7 @@ import path from 'node:path';
 import { launchEdgeContext } from './fixtures/edge';
 import { dialogContent } from './fixtures/material';
 import { createLoginItem, type LoginItem } from '../../src/core/model';
+import { putPasswordTags, readPasswordTags } from '../../src/core/password-tags';
 import { buildKeePassFixture } from '../../src/providers/keepass/keepass-fixture';
 
 const master = 'synthetic history master password';
@@ -141,4 +142,55 @@ test('KDBX sync and same-source encrypted reopen retain local password history',
     expect((await send<LoginItem>(reopened.page, { type: 'VAULT_GET_ITEM', itemId: expected!.id })).passwordHistory).toEqual(expected!.passwordHistory);
     await writeFile(info.outputPath('evidence.json'), JSON.stringify({ passed: true, restart: true, localHistoryRetained: true, freshClientHistoryTransfer: 'not supported by current Android KDBX contract' }, null, 2));
   } finally { await reopened.context.close(); }
+});
+
+test('password tags intersect, edit and search alongside a single mixed KDBX entry', async ({}, info) => {
+  const { page, context } = await launch(info);
+  try {
+    await send(page, { type: 'VAULT_SETUP', masterPassword: master });
+    const login = createLoginItem({ title: 'Tag fixture', password: 'synthetic', uris: ['https://example.test'] });
+    login.customFields = putPasswordTags([], ['team', 'green', 'extra']);
+    await send(page, { type: 'VAULT_IMPORT_ITEMS', items: [login] });
+    const bytes = await buildKeePassFixture({ password: master, entries: [{
+      title: 'Combined fixture', tags: ['team', 'work:internal'], fields: { UserName: 'synthetic' },
+      protectedFields: { Password: 'test-only', otp: 'otpauth://totp/Example?secret=JBSWY3DPEHPK3PXP',
+        MonicaPasskeyData: JSON.stringify({ credentialId: 'Y3JlZA', rpId: 'example.test', userName: 'synthetic' }) }
+    }] });
+    const { account } = await send<{ account: { id: string } }>(page, { type: 'KEEPASS_OPEN', input: {
+      name: 'Combined', fileName: 'combined.kdbx', file: Buffer.from(bytes).toString('base64'), password: master
+    } });
+    await send(page, { type: 'PROVIDER_SYNC', providerId: account.id });
+    await page.reload();
+    await page.locator('button.nav-item').filter({ hasText: '登录项' }).click();
+    const cards = page.locator('.item-card');
+    await expect(cards).toHaveCount(2);
+    await page.getByRole('button', { name: '展开标签' }).click();
+    await expect(cards.filter({ hasText: 'Tag fixture' })).toContainText('extra');
+    await page.locator('.appbar-filter').click();
+    for (const name of ['team', 'green']) await page.locator('.filter-tags').getByRole('button', { name, exact: true }).click();
+    await expect(page.locator('.filter-result-count')).toContainText('1 个结果');
+    await page.getByRole('button', { name: '完成', exact: true }).click();
+    await expect(cards).toHaveCount(1);
+    await page.getByRole('button', { name: '查看Tag fixture详情' }).click();
+    await page.getByRole('button', { name: '编辑', exact: true }).click();
+    await page.locator('[data-content-section="标签"] .editor-content-open').click();
+    await page.locator('textarea[aria-label="添加标签"]').fill('alpha，beta；alpha');
+    await page.locator('.editor-content-dialog').getByRole('button', { name: '完成' }).click();
+    await page.getByRole('button', { name: '加密保存' }).click();
+    await expect.poll(async () => readPasswordTags((await send<LoginItem>(page, { type: 'VAULT_GET_ITEM', itemId: login.id })).customFields))
+      .toEqual(['team', 'green', 'extra', 'alpha', 'beta']);
+    await page.reload();
+    await page.locator('button.nav-item').filter({ hasText: '登录项' }).click();
+    await page.locator('.appbar-search input').fill('work:internal');
+    await expect(cards).toHaveCount(1);
+    await expect(cards).toContainText('Combined fixture');
+    await cards.getByRole('button', { name: 'Passkey', exact: true }).click();
+    await expect(page.locator('.detail-passkey')).toContainText('example.test');
+    await expect(page.locator('.detail-passkey')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await cards.locator('.login-links m3e-icon-button').first().click();
+    await expect(page.locator('.detail-row-otp')).toBeFocused();
+    await send(page, { type: 'VAULT_LOCK' });
+    await expect(page.locator('.password-tags, .detail-passkey, .login-links')).toHaveCount(0);
+  } finally { await context.close(); }
 });

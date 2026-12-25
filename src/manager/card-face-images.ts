@@ -1,4 +1,5 @@
 import type { ProviderAttachmentSummary } from "../providers/attachments/attachment-contract";
+import { isValidCardFaceAttachmentName } from '../core/card-face';
 
 /** Android/archives may omit MIME metadata. Only recognize passive raster
  * formats by their bytes; never turn arbitrary filenames/HTML/SVG into images. */
@@ -17,6 +18,7 @@ export function cardFaceImageOptions(attachments: readonly ProviderAttachmentSum
     const image = mime && mime !== "application/octet-stream"
       ? /^image\/(png|jpeg|webp|gif)$/.test(mime)
       : /\.(png|jpe?g|webp|gif)$/i.test(item.fileName);
-    return image && attachments.filter(other => other.fileName === item.fileName || other.attachmentId === item.fileName).length === 1;
+    return image && isValidCardFaceAttachmentName(item.fileName) &&
+      attachments.filter(other => other.fileName === item.fileName || other.attachmentId === item.fileName).length === 1;
   }).map(item => item.fileName);
 }

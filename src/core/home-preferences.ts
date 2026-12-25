@@ -1,8 +1,14 @@
+import { walletKind, type WalletKind, type WalletView } from "./wallet-order";
 import { PASSWORD_STACK_MODES, type PasswordStackMode, type WebsiteStackMatch } from "./password-display-stacks";
 
 export const HOME_MODULES = ["frequent", "favorites", "types", "folders", "databases", "lifecycle"] as const;
 export type HomeModuleId = typeof HOME_MODULES[number];
 export const MAX_HOME_PINS = 24;
+export const DEFAULT_KEEPASS_PASSKEY_SUFFIX = "(Passkey)";
+
+export function isValidKeePassPasskeySuffix(value: unknown): value is string {
+  return typeof value === "string" && value.length <= 64 && !/[{}\p{Cc}\u2028\u2029]/u.test(value);
+}
 
 export interface HomePreferences {
   version: 1;
@@ -18,10 +24,14 @@ export interface HomePreferences {
   lastSourceId: string;
   passwordStackMode: PasswordStackMode;
   passwordWebsiteMatch: WebsiteStackMatch;
+  keePassPasskeyTitleSuffix?: string;
+  walletView?: WalletView;
+  walletKind?: WalletKind | 'all';
+  walletOrder?: string[];
   managerScopes?: Record<string, {source: string; folder: string}>;
 }
 
-/** Preferences contain identifiers only and live inside the encrypted vault. */
+/** Preferences live inside the encrypted vault. */
 export function normalizeHomePreferences(input?: unknown): HomePreferences {
   const raw = input && typeof input === "object" && !Array.isArray(input) ? input as Record<string, unknown> : {};
   const modules = (value: unknown): HomeModuleId[] => Array.isArray(value)
@@ -43,6 +53,12 @@ export function normalizeHomePreferences(input?: unknown): HomePreferences {
     lastSourceId: sourceId(raw.lastSourceId, "all"),
     passwordStackMode: PASSWORD_STACK_MODES.includes(raw.passwordStackMode as PasswordStackMode) ? raw.passwordStackMode as PasswordStackMode : "none",
     passwordWebsiteMatch: raw.passwordWebsiteMatch === "relaxed" ? "relaxed" : "strict",
+    keePassPasskeyTitleSuffix: isValidKeePassPasskeySuffix(raw.keePassPasskeyTitleSuffix)
+      ? raw.keePassPasskeyTitleSuffix : DEFAULT_KEEPASS_PASSKEY_SUFFIX,
+    walletView: raw.walletView === 'classic' || raw.walletView === 'layered' ? raw.walletView : 'grid',
+    walletKind: walletKind(raw.walletKind) ?? 'all',
+    walletOrder: Array.isArray(raw.walletOrder)
+      ? [...new Set(raw.walletOrder.filter((id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 512))] : [],
     managerScopes: normalizeManagerScopes(raw.managerScopes)
   };
 }

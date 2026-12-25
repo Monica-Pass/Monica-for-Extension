@@ -21,6 +21,7 @@ export interface ProviderRequestedMutation {
 }
 
 export interface ProviderSyncContext {
+  keePassPasskeyTitleSuffix?: string;
   /** Encrypted transaction state: never send these records to the provider. */
   passwordProjectRemovals?: import('./password-project-removal-journal').PasswordProjectRemovalRecord[];
   mdbx2RestoreBatches?: import('./mdbx2-restore-batch-journal').Mdbx2RestoreBatchRecord[];
@@ -44,6 +45,8 @@ export interface ProviderSyncContext {
 }
 
 export interface ProviderSyncResult {
+  /** The final MDBX receive produced a local merge outside the extension mutation queue. */
+  pendingMergeUpload?: boolean;
   /** Staged writes were merged onto a newer remote revision. A Passkey counter
    * reservation must advance again before signing, even if values matched. */
   sourceWriteRebased?: boolean;

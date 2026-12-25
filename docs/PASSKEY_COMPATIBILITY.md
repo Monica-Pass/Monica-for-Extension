@@ -8,6 +8,7 @@
 - [RFC 9964](https://www.rfc-editor.org/rfc/rfc9964.html) 的 ML-DSA 使用纯模式、空上下文，直接签名 authenticatorData 与 clientDataJSON 的 SHA-256 摘要拼接值。密钥保存为 [RFC 9881](https://www.rfc-editor.org/rfc/rfc9881.html) PKCS#8，支持种子、展开密钥及两者并存的 DER 表示。MDBX2 仍使用加密 payload 的标准 Base64 字段；设备引用不是可导出的私钥。
 - Bitwarden 原生 FIDO2 及专用明文 JSON 仅支持 ECDSA P-256（-7）、P-384（-35）。导出仅含 Passkey，包含私钥；不得用备注、普通字段或改写算法绕过限制。附近传输拒绝不能完整保存的扩展材料。Android CXF 组件互读不表示扩展提供独立 CXF 文件导入，也不表示其他厂商客户端支持这些算法。
 - 新凭证 BE=1、BS=0、signCount=0；登录仅累计本机 useCount。可靠的远端凭证回读才可确认备份，单纯选择密码源不算备份。保留原凭证的 BE 及已知计数历史。跨库批量复制和附近传输拒绝复制正计数密钥。历史正计数在签名前预留，达到 uint32 上限、检测到回退或无法确认写入时停止。没有跨设备协调时无法保证全局单调。
+- 新建 KDBX Passkey 条目时，扩展默认在标题后追加 `(Passkey)`，并写入原生 `Passkey` 标签。可在设置中更改或清空后缀。清空后，新条目仍带标签。已有条目更新计数时保留原始标题、标题保护状态和标签。含密码及 OTP 或 Passkey 的混合条目可从登录列表直达相应详情。
 
 ## 历史策略与验证记录
 

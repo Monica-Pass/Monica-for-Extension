@@ -428,6 +428,19 @@ describe("MDBX2 provider", () => {
     expect(calls).toBe(4);
   });
 
+  it.each([[0, 0, true], [1, 0, false], [0, 1, false]] as const)(
+    'reports a pending second receive only with no conflicts (%i) or blocked streams (%i)', async (conflicts, blockedStreams, expected) => {
+      const runtime = new FakeRuntime();
+      const provider = new Mdbx2Provider(runtime, { async synchronize() {
+        return { uploadedSegments: 0, downloadedSegments: 1, pendingLocalChanges: true, uploadedBlobs: 0,
+          downloadedBlobs: 0, appliedCommits: 1, skippedCommits: 0, conflicts, blockedStreams };
+      } });
+      const result = await provider.sync({ ...account, config: { ...account.config, webDavBaseUrl: 'https://vault.test/dav',
+        webDavUsername: 'test', webDavPassword: 'fixture', remotePath: 'vaults/main.mdbx',
+        syncStateHandle: '66666666-6666-4666-8666-666666666666' } }, { now: '2026-08-02T00:03:00Z', localItems: [] });
+      expect(result.pendingMergeUpload).toBe(expected);
+    });
+
   it("runs WebDAV bundle synchronization before and after local reconciliation and reloads the final Host state", async () => {
     const runtime = new FakeRuntime();
     const calls: unknown[] = [];

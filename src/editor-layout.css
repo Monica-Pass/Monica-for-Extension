@@ -57,6 +57,11 @@
 #root .structured-editor .custom-field-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) auto 44px; gap: 8px; }
 #root .structured-editor .custom-field-row > * { min-width: 0; }
 #root .wallet-content-fields .custom-field-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(100px, .8fr); }
+/* M3E filled fields reserve 16px for the floating label (24px padding minus
+   an 8px inset). Let enlarged labels take the rest of their line height. */
+#root .wallet-content-fields .custom-field-row m3e-form-field[variant="filled"] > :is(input, select, m3e-select) {
+  margin-block-start: max(0px, var(--_form-field-label-line-height, 1rem) - 16px);
+}
 #root .wallet-content-fields .wallet-custom-actions { display: flex; justify-content: flex-end; grid-column: 1 / -1; }
 #root .editor-footer-status { flex: 1 0 100%; margin: 0 0 4px; }
 #root .concealed-secret { -webkit-text-security: disc; }

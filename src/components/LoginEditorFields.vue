@@ -15,7 +15,9 @@ import ProjectCredentialEditor from "./ProjectCredentialEditor.vue";
 import LoginAuthenticatorSetup from "./LoginAuthenticatorSetup.vue";
 import EditorCodeImageAction from "./EditorCodeImageAction.vue";
 import { supportsProjectMemberRemoval } from "../manager/project-removal-form";
-import { projectCredentialFormGroups, startProjectCredentialGroups, projectCredentialContentTokens, updateProjectContentFields, projectCredentialRowBindingId, setProjectCredentialAuthenticator } from "../manager/project-credential-form";
+import PasswordTags from './PasswordTags.vue';
+import { parsePasswordTags } from '../core/password-tags';
+import { readProjectPasswordTags, setProjectPasswordTags, projectCredentialFormGroups, startProjectCredentialGroups, projectCredentialContentTokens, updateProjectContentFields, projectCredentialRowBindingId, setProjectCredentialAuthenticator } from "../manager/project-credential-form";
 import PasswordContentEditor from "./PasswordContentEditor.vue";
 import EditorContentSection from "./EditorContentSection.vue";
 import PasskeyBindings from "./PasskeyBindings.vue";
@@ -30,7 +32,7 @@ import { decodeBarcodeImage } from "../core/barcode-image";
 import { scanQrImage } from "../core/code-image";
 import { parseWifiQrPayload } from "../core/special-login";
 
-type OptionalSectionKey = "PAYMENT" | "CONTACT" | "ADDRESS" | "AUTHENTICATOR" | "BOUND_NOTE" | "CUSTOM_FIELDS" | "MORE_OPTIONS";
+type OptionalSectionKey = "TAGS" | "PAYMENT" | "CONTACT" | "ADDRESS" | "AUTHENTICATOR" | "BOUND_NOTE" | "CUSTOM_FIELDS" | "MORE_OPTIONS";
 
 const props = defineProps<{
   form: LoginForm;
@@ -119,6 +121,7 @@ const iconDialogOpen = ref(false);
 const contentPickerOpen = ref(false);
 const addedSections = ref<Set<OptionalSectionKey>>(new Set());
 const openSectionDialogs = reactive<Record<OptionalSectionKey, boolean>>({
+  TAGS: false,
   PAYMENT: false,
   CONTACT: false,
   ADDRESS: false,
@@ -323,8 +326,19 @@ const supplemental = [
   },
 ];
 
+const projectTags = computed(() => readProjectPasswordTags(form));
+const tagInput = ref('');
+function commitTags() {
+  const tags = parsePasswordTags(tagInput.value);
+  if (tags.length) setProjectPasswordTags(form, [...new Set([...projectTags.value, ...tags])], isKeePass.value);
+  tagInput.value = '';
+}
+function removeTag(tag: string) {
+  setProjectPasswordTags(form, projectTags.value.filter(value => value !== tag), isKeePass.value);
+}
 function hasSectionData(key: OptionalSectionKey): boolean {
   switch (key) {
+    case "TAGS": return projectTags.value.length > 0;
     case "PAYMENT":
       return Boolean(form.creditCardNumber || form.creditCardHolder || form.creditCardExpiry || form.creditCardCVV);
     case "CONTACT":
@@ -348,6 +362,7 @@ function showSection(key: OptionalSectionKey): boolean {
 
 function sectionSummary(key: OptionalSectionKey): string {
   switch (key) {
+    case "TAGS": return projectTags.value.join(" · ");
     case "PAYMENT": {
       const digits = form.creditCardNumber.replace(/\D/g, "");
       if (form.creditCardHolder && digits.length >= 4) return `${form.creditCardHolder} · •••• ${digits.slice(-4)}`;
@@ -387,7 +402,7 @@ const hasActiveContent = computed(
     Boolean(projectContentError.value) ||
     extraProjectGroups.value.length > 0 ||
     Boolean(contentEditorRef.value?.hasContent) ||
-    (["PAYMENT", "CONTACT", "ADDRESS", "AUTHENTICATOR", "BOUND_NOTE", "CUSTOM_FIELDS", "MORE_OPTIONS"] as OptionalSectionKey[]).some(showSection)
+    (["TAGS", "PAYMENT", "CONTACT", "ADDRESS", "AUTHENTICATOR", "BOUND_NOTE", "CUSTOM_FIELDS", "MORE_OPTIONS"] as OptionalSectionKey[]).some(showSection)
 );
 
 async function openOptionalSection(key: OptionalSectionKey) {
@@ -971,6 +986,20 @@ function containKey(event: KeyboardEvent) {
           </section>
         </EditorContentSection>
 
+        <EditorContentSection v-if="showSection('TAGS')" v-model:open="openSectionDialogs.TAGS"
+          :style="{ order: rank('TAGS') }" :title="tr('标签')" icon="label" :summary="sectionSummary('TAGS')">
+          <div class="editor-disclosure-body">
+            <PasswordTags :tags="projectTags" removable @toggle="removeTag" />
+            <m3e-form-field v-field-label variant="filled" hide-required-marker>
+              <label slot="label">{{ tr('添加标签') }}</label>
+              <textarea v-model="tagInput" rows="2" :aria-label="tr('添加标签')" autocomplete="off" spellcheck="false"
+                @keydown.enter="event => { if (!event.isComposing) { event.preventDefault(); commitTags(); } }" @blur="commitTags" />
+            </m3e-form-field>
+            <p class="editor-hint">{{ tr('用逗号、分号或换行分隔多个标签。') }}</p>
+            <m3e-button type="button" variant="tonal" @click="commitTags">{{ tr('添加标签') }}</m3e-button>
+          </div>
+        </EditorContentSection>
+
         <EditorContentSection
           v-if="showSection('CUSTOM_FIELDS')"
           v-model:open="openSectionDialogs.CUSTOM_FIELDS"
@@ -1053,6 +1082,11 @@ function containKey(event: KeyboardEvent) {
             <button type="button" class="content-picker-item" data-pick-section="PAYMENT" @click="openOptionalSection('PAYMENT')">
               <EditorIconTile tone="tertiary" size="36px" icon-size="20px" radius="11px"><EditorIcon name="field-card" /></EditorIconTile>
               <span class="content-picker-copy"><strong>{{ tr('银行卡与支付') }}</strong><small>{{ tr('卡号与持卡人') }}</small></span>
+              <EditorIcon class="content-picker-add" name="ui-plus" />
+            </button>
+            <button type="button" class="content-picker-item" data-pick-section="TAGS" @click="openOptionalSection('TAGS')">
+              <m3e-icon name="label" />
+              <span class="content-picker-copy"><strong>{{ tr('标签') }}</strong><small>{{ tr('添加标签') }}</small></span>
               <EditorIcon class="content-picker-add" name="ui-plus" />
             </button>
             <button type="button" class="content-picker-item" data-pick-section="CUSTOM_FIELDS" @click="openOptionalSection('CUSTOM_FIELDS')">

@@ -85,12 +85,12 @@ export async function previewImport(input: TransferInput): Promise<FileImportPre
     if (format === 'json') {
       if (root.Authenticators) format = 'stratum';
       else if (root.db || root.entries) format = 'aegis';
-      else if (root.shared_secret || /\.mafile(?:\.json)?$/i.test(input.name)) format = 'steam';
+      else if (root.shared_secret || root.sharedSecret || /\.mafile(?:\.json)?$/i.test(input.name)) format = 'steam';
     }
     if (format === 'aegis' || format === 'stratum') {
       ({ items, skipped } = readAuthenticators(format === 'aegis' ? await decodeAegis(root, password) : root, format));
     } else if (format === 'steam') {
-      const steam = parseSteamMaFile(decode(input.bytes), input.name);
+      const steam = parseSteamMaFile(decode(input.bytes), input.name, 'import');
       items = [{ ...otpItem({ secret: steam.sharedSecretBase64, secretEncoding: 'base64', otpType: 'STEAM', issuer: 'Steam', accountName: steam.accountName, algorithm: 'SHA1', digits: 5, period: 30 }, steam.accountName),
         steamSharedSecretBase64: steam.sharedSecretBase64, steamId: steam.steamId, steamDeviceId: steam.deviceId, steamIdentitySecret: steam.identitySecret,
         steamRevocationCode: steam.revocationCode, steamTokenGid: steam.tokenGid, steamAccessToken: steam.accessToken, steamRefreshToken: steam.refreshToken,

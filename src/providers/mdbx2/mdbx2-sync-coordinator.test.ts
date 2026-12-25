@@ -10,6 +10,7 @@ import {
   type Mdbx2TransferFinishResult
 } from "./native-contract";
 import { Mdbx2SyncCoordinator, type Mdbx2CloudRuntime } from "./mdbx2-sync-coordinator";
+import type { Mdbx2RemoteClient } from "./mdbx2-remote-client";
 import { mdbx2BlobPath, mdbx2BlobsRoot, mdbx2SegmentPath, mdbx2StreamsRoot } from "./mdbx2-sync-paths";
 
 interface Entry {
@@ -111,6 +112,112 @@ function status(deviceId: string): Mdbx2SyncStateStatus {
     verifiedRemoteBlobCount: 0
   };
 }
+
+describe("MDBX2 history discovery", () => {
+  const input = { ...credentials, vaultHandle, syncStateHandle: stateHandle };
+  const root = mdbx2StreamsRoot(input.remotePath);
+  const directory = (path: string) => ({ path, isDirectory: true });
+  const devices = ["e", "d", "c", "b", "a"].map(id => directory(root + "/" + id));
+  const bootstrap = { path: input.remotePath, isDirectory: false, sizeBytes: 1 };
+
+  function fixture(list: Mdbx2RemoteClient["list"], stat: Mdbx2RemoteClient["stat"] = async () => bootstrap) {
+    const remote = { list, stat, testConnection: vi.fn(), ensureDirectory: vi.fn(), download: vi.fn(), putImmutable: vi.fn() };
+    const runtime = {
+      syncStateStatus: async () => status("local"),
+      prepareSyncSegment: async () => ({ hasSegment: false }),
+      listSyncStreams: vi.fn(async () => []),
+      blockSyncStream: vi.fn<Mdbx2CloudRuntime["blockSyncStream"]>(async (_vault, _state, _binding, { deviceId, generationId }) => ({
+        deviceId, generationId, streamId: deviceId + "/" + generationId, nextSequence: 0
+      }))
+    };
+    const coordinator = new Mdbx2SyncCoordinator(runtime as unknown as Mdbx2CloudRuntime, undefined, () => remote);
+    return { coordinator, runtime };
+  }
+
+  it("shares four WebDAV reads across devices and generations and processes unsorted listings in stream order", async () => {
+    let active = 0;
+    const batches: number[] = [];
+    const { coordinator, runtime } = fixture(async path => {
+      if (path === root) return devices;
+      if (!active) batches.push(0);
+      batches[batches.length - 1]++;
+      active++;
+      await Promise.resolve();
+      active--;
+      if (!path.endsWith("/segments")) return [directory(path + "/g2"), directory(path + "/g1")];
+      const [device, generation] = path.slice(root.length + 1).split("/");
+      return [2, 1].map(sequence => ({
+        path: mdbx2SegmentPath(input.remotePath, device, generation, sequence, "ab".repeat(32)), isDirectory: false
+      }));
+    });
+    await coordinator.synchronize(input);
+    expect(batches).toEqual([4, 4, 4, 1, 2]);
+    expect(runtime.blockSyncStream.mock.calls.map(([, , , gap]) => [gap.deviceId, gap.generationId, gap.sequence]))
+      .toEqual(["a", "b", "c", "d", "e"].flatMap(id => [[id, "g1", 1], [id, "g2", 1]]));
+  });
+
+  it.each(["failure", "cancellation"])("stops sibling requests and never starts another batch after %s", async scenario => {
+    const controller = new AbortController();
+    const reason = new Error(scenario);
+    const signals: AbortSignal[] = [];
+    const { coordinator, runtime } = fixture(async (path, signal) => {
+      if (path === root) return devices;
+      if (scenario === "cancellation" && !path.endsWith("/segments")) return [directory(path + "/generation")];
+      signals.push(signal!);
+      await Promise.resolve();
+      if (path.startsWith(devices[0].path)) {
+        if (scenario === "failure") throw reason;
+        controller.abort(reason);
+      }
+      return [directory(path + "/generation")];
+    });
+    await expect(coordinator.synchronize(input, controller.signal)).rejects.toBe(reason);
+    expect(signals).toHaveLength(4);
+    expect(signals.every(signal => signal.aborted)).toBe(true);
+    expect(runtime.listSyncStreams).not.toHaveBeenCalled();
+  });
+
+  it("rejects invalid generation components before reading segment folders", async () => {
+    const list = vi.fn(async (path: string) => path === root ? devices : [directory(path + "/bad/nested")]);
+    await expect(fixture(list).coordinator.synchronize(input)).rejects.toThrow("不安全字符");
+    expect(list.mock.calls.map(([path]) => path)).toEqual([root, ...devices.slice(0, 4).map(device => device.path)]);
+  });
+
+  it("applies the 10,000 segment limit across listings before starting the next batch", async () => {
+    const reads: string[] = [];
+    const { coordinator, runtime } = fixture(async path => {
+      if (path === root) return [devices[0]];
+      if (path === devices[0].path) return [0, 1, 2, 3, 4].map(index => directory(path + "/g" + index));
+      reads.push(path);
+      const generation = path.split("/").slice(-2)[0];
+      return Array.from({ length: 2501 }, (_, sequence) => ({
+        path: mdbx2SegmentPath(input.remotePath, "e", generation, sequence, "ab".repeat(32)), isDirectory: false
+      }));
+    });
+    await expect(coordinator.synchronize(input)).rejects.toThrow("单次同步上限 10000");
+    expect(reads).toHaveLength(4);
+    expect(runtime.listSyncStreams).not.toHaveBeenCalled();
+  });
+
+  it("keeps Graph directory checks serial and skips missing segment folders", async () => {
+    const calls: string[] = [];
+    const { coordinator } = fixture(async path => {
+      calls.push("list " + path);
+      if (path === root) return devices.slice(0, 2);
+      return path.endsWith("/segments") ? [] : [directory(path + "/g")];
+    }, async path => {
+      if (path === input.remotePath) return bootstrap;
+      calls.push("stat " + path);
+      return path.endsWith("/e/g/segments") ? undefined : directory(path);
+    });
+    await coordinator.synchronize({ transport: "onedrive", driveId: "drive", remotePath: input.remotePath, vaultHandle, syncStateHandle: stateHandle });
+    expect(calls).toEqual([
+      "stat " + root, "list " + root,
+      "list " + root + "/e", "stat " + root + "/e/g/segments",
+      "list " + root + "/d", "stat " + root + "/d/g/segments", "list " + root + "/d/g/segments"
+    ]);
+  });
+});
 
 describe("MDBX2 Android-compatible WebDAV coordinator", () => {
   it("checks the bootstrap and lists streams once without descending into this device's own history", async () => {

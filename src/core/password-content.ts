@@ -27,7 +27,7 @@ export function isContentMetadata(name: string): boolean { return name.startsWit
 export function contentOrder(fields: SecureCustomField[]): string[] {
   return [...new Set((fields.find(field => field.name === CONTENT_ORDER)?.value || "").split(",").filter(token => token.trim()))];
 }
-export const BASE_CONTENT_ORDER = ["AUTHENTICATOR", "PAYMENT", "CONTACT", "ADDRESS", "NOTES", "CUSTOM_FIELDS", "ATTACHMENTS"];
+export const BASE_CONTENT_ORDER = ["AUTHENTICATOR", "TAGS", "PAYMENT", "CONTACT", "ADDRESS", "NOTES", "CUSTOM_FIELDS", "ATTACHMENTS"];
 export function orderedContentTokens(fields: SecureCustomField[]): string[] {
   const blocks = fields.filter(field => field.name.startsWith(BLOCK_PREFIX)).map(field => `BLOCK:${field.name.slice(BLOCK_PREFIX.length).split(".")[0]}`);
   return [...new Set([...contentOrder(fields), ...BASE_CONTENT_ORDER, ...blocks])];
@@ -134,7 +134,8 @@ function walletFromRaw(raw: JsonObject): WalletContent {
     names.add(name);
     return { name, size, displayName: text(asset.displayName), mimeType: text(asset.mimeType), role: text(asset.role) as WalletAsset["role"], sha256: text(asset.sha256) };
   });
-  if (data.cardFace !== undefined) readCardFaceConfig(data.cardFace);
+  const image = readCardFaceConfig(data.cardFace)?.imageAttachmentName;
+  if (image && !assets.some(asset => asset.name === image && asset.role === 'CARD_FACE')) throw new Error('副本附件清单无效。');
   return { id: text(raw.id), kind, title, notes, favorite: raw.favorite === true, data, assets, raw };
 }
 export function readWalletContents(fields: SecureCustomField[]): StoredContent<WalletContent>[] {
@@ -151,7 +152,18 @@ export function readWalletContents(fields: SecureCustomField[]): StoredContent<W
 export function walletSection(kind: WalletKind): string { return ({ BANK_CARD: "PAYMENT", DOCUMENT: "CONTACT", ADDRESS: "ADDRESS", NOTE: "NOTES" })[kind]; }
 export function createWalletContent(kind: WalletKind, title: string, data: JsonObject): WalletContent { return walletFromRaw({ version: 1, id: crypto.randomUUID(), kind, title, notes: "", favorite: false, data, assets: [] }); }
 export function editWalletContent(wallet: WalletContent, patch: { title?: string; notes?: string; favorite?: boolean; data?: JsonObject; assets?: WalletAsset[] }): WalletContent {
-  return walletFromRaw({ ...wallet.raw, ...patch, data: patch.data ? mergeMonicaItemData(wallet.data, patch.data) : wallet.data });
+  const data = patch.data ? mergeMonicaItemData(wallet.data, patch.data) : wallet.data;
+  const image = readCardFaceConfig(data.cardFace)?.imageAttachmentName;
+  const changedImage = image !== readCardFaceConfig(wallet.data.cardFace)?.imageAttachmentName;
+  const originalAssets = wallet.raw.assets as WalletAsset[];
+  const assets = (patch.assets ?? originalAssets).map(asset => {
+    const original = originalAssets.find(row => row.name === asset.name);
+    const next = { ...original, ...asset };
+    if (changedImage && asset.name === image) next.role = 'CARD_FACE';
+    else if (changedImage && asset.role === 'CARD_FACE') next.role = 'ATTACHMENT';
+    return next;
+  });
+  return walletFromRaw({ ...wallet.raw, ...patch, data, assets });
 }
 export function putWalletContent(fields: SecureCustomField[], wallet: WalletContent): SecureCustomField[] {
   const name = WALLET_PREFIX + wallet.kind.toLowerCase();

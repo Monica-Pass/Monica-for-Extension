@@ -1,4 +1,6 @@
 import { type ProviderAccount, type VaultItem } from "../core/model";
+import { walletAttachmentReferences } from '../core/wallet-attachments';
+import type { ProviderAttachmentPage } from '../providers/attachments/attachment-contract';
 import { BITWARDEN_ATTACHMENT_MAX_BYTES, KEEPASS_ATTACHMENT_MAX_BYTES, PROVIDER_ATTACHMENT_CHUNK_BYTES, PROVIDER_ATTACHMENT_MAX_ACTIVE_UPLOADS, PROVIDER_ATTACHMENT_READ_CACHE_MAX_BYTES, PROVIDER_ATTACHMENT_READ_CACHE_TOTAL_MAX_BYTES, PROVIDER_ATTACHMENT_UPLOAD_TTL_MS, ProviderAttachmentError, type ProviderAttachmentMutationResult, type ProviderAttachmentReadBeginResult, type ProviderAttachmentReadChunk, type ProviderAttachmentUploadBeginResult, type ProviderAttachmentUploadChunkResult } from "../providers/attachments/attachment-contract";
 import { paginateProviderAttachments } from "../providers/attachments/attachment-pagination";
 import { ProviderAttachmentTransferCoordinator, type ProviderAttachmentTransferBackend } from "../providers/attachments/attachment-transfer";
@@ -173,14 +175,7 @@ export function createAttachmentRuntime(dependencies: AttachmentDependencies) {
     }
   }
 
-  const handlers: CommandHandlers<AttachmentRequest> = {
-    "PROVIDER_ATTACHMENT_TRANSFER": async (request, sender) => {
-      assertManagerPage(sender);
-      return providerAttachmentTransfers.execute(request, providerAttachmentTransferBackend(sender));
-    },
-    "PROVIDER_ATTACHMENT_LIST": async (request, sender) => {
-      assertManagerPage(sender);
-      const { account, item } = await requireAttachmentTarget(request.providerId, request.itemId);
+  async function attachmentPage(account: ProviderAccount, item: VaultItem, request: { cursor?: string; pageSize?: number }): Promise<ProviderAttachmentPage> {
       if (account.kind === 'local') return paginateProviderAttachments(await localAttachments.list(account, item), request);
       if (account.kind === "keepass") return paginateProviderAttachments(keePassProvider.listAttachments(account, item), request);
       if (account.kind === "mdbx2") {
@@ -200,6 +195,37 @@ export function createAttachmentRuntime(dependencies: AttachmentDependencies) {
       }
       if (account.kind === "monica-webdav") return monicaWebDavProvider.listAttachments(account, item);
       throw unsupportedAttachmentProvider(account.kind);
+  }
+
+  async function assertUnreferenced(account: ProviderAccount, item: VaultItem, attachmentId: string) {
+    const references = walletAttachmentReferences(item);
+    if (!references.size) return;
+    const seen = new Set<string>();
+    let cursor: string | undefined;
+    do {
+      const page = await attachmentPage(account, item, { pageSize: 50, cursor });
+      if (page.items.some(file => file.attachmentId === attachmentId && references.has(file.fileName))) {
+        throw new ProviderAttachmentError('attachment-in-use', '此附件仍用于卡面或内嵌卡包，请先解除引用。');
+      }
+      cursor = page.nextCursor;
+      if (cursor && (seen.has(cursor) || seen.size >= 200 || !page.items.length)) throw new Error('附件分页异常，未打开。');
+      if (cursor) seen.add(cursor);
+    } while (cursor);
+  }
+
+  const handlers: CommandHandlers<AttachmentRequest> = {
+    "PROVIDER_ATTACHMENT_TRANSFER": async (request, sender) => {
+      assertManagerPage(sender);
+      if (request.mode === 'move' && request.confirmedMove) {
+        const { account, item } = await requireAttachmentTarget(request.sourceProviderId, request.sourceItemId);
+        await assertUnreferenced(account, item, request.sourceAttachmentId);
+      }
+      return providerAttachmentTransfers.execute(request, providerAttachmentTransferBackend(sender));
+    },
+    "PROVIDER_ATTACHMENT_LIST": async (request, sender) => {
+      assertManagerPage(sender);
+      const { account, item } = await requireAttachmentTarget(request.providerId, request.itemId);
+      return attachmentPage(account, item, request);
     },
     "PROVIDER_ATTACHMENT_RECOVERY_STATUS": async (request, sender) => {
       assertManagerPage(sender);
@@ -652,6 +678,7 @@ export function createAttachmentRuntime(dependencies: AttachmentDependencies) {
       assertManagerPage(sender);
       if (request.confirmed !== true) throw new ProviderAttachmentError("attachment-delete-confirmation-required", "删除附件需要明确确认。");
       const { account, item } = await requireAttachmentTarget(request.providerId, request.itemId);
+      await assertUnreferenced(account, item, request.attachmentId);
       if (account.kind === 'local') {
         const current = await service.readLocalAttachmentSnapshot(account.id, item.id);
         if (!current.sessionId) throw new Error('密码库已锁定。');

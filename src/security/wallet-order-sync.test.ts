@@ -5,7 +5,7 @@ import { MemoryVaultSessionStore } from './vault-session';
 import type { CardItem, IdentityItem, ProviderKind } from '../core/model';
 
 it.each([
-  ['bitwarden', 'card', false], ['bitwarden', 'identity', false], ['keepass', 'card', false],
+  ['bitwarden', 'card', false], ['bitwarden', 'identity', false], ['keepass', 'card', true],
   ['keepass', 'identity', true], ['mdbx2', 'card', true], ['monica-webdav', 'identity', true]
 ] as const)('%s/%s only queues portable layout, preserving content writes', async (providerKind, kind, portable) => {
   const vault = new SecureVaultService(new MemoryVaultStorage(), new MemoryVaultSessionStore());

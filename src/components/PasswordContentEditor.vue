@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { cardFaceImageType } from "../manager/card-face-images";
+import { editCardFaceConfig, readCardFaceConfig } from '../core/card-face';
 import { computed, markRaw, nextTick, reactive, ref, shallowRef, watch } from "vue";
 import type { SecureCustomField, VaultItem, ProviderAccount } from "../core/model";
 import { BLOCK_EDITABLE_KEYS, BASE_CONTENT_ORDER, contentRank, createContentBlock, createWalletContent, editContentBlock, editWalletContent, orderedContentTokens, putContentBlock, putWalletContent, readContentBlocks, readWalletContents, removeContentBlock, moveContentToken, withContentOrder, type ContentBlock, type ContentBlockKind, type StoredContent, type WalletContent, type WalletKind } from "../core/password-content";
@@ -28,7 +30,7 @@ const blockTitle = ref(""); const blockFields = reactive<Record<string, string>>
 const orderOpen = ref(false);
 
 // Labels follow the interface language; content titles and values are user data.
-const labels = computed<Record<string, string>>(() => ({ AUTHENTICATOR: tr("验证码与 Passkey"), PAYMENT: tr("银行卡与支付"), CONTACT: tr("证件与个人信息"), ADDRESS: tr("地址"), NOTES: tr("笔记与恢复备注"), CUSTOM_FIELDS: tr("自定义字段"), ATTACHMENTS: tr("附件"), API_KEY: "API Key", API_TOKEN: "API Token", SSH_KEY: tr("SSH 密钥"), GPG_KEY: tr("GPG 密钥"), QR_CODE: tr("二维码"), key: "Key", url: tr("服务地址"), provider: tr("服务商"), api_base: tr("API 地址"), token: "Token", notes: tr("备注"), algorithm: tr("算法"), keySize: tr("密钥位数"), format: tr("格式"), publicKeyOpenSsh: tr("OpenSSH 公钥"), privateKeyOpenSsh: tr("OpenSSH 私钥"), fingerprintSha256: tr("SHA-256 指纹"), comment: tr("注释"), publicKey: tr("公钥"), privateKey: tr("私钥"), fingerprint: tr("指纹"), userId: tr("用户身份"), content: tr("二维码内容"), mode: tr("二维码模式"), templateVersion: tr("模板版本") }));
+const labels = computed<Record<string, string>>(() => ({ TAGS: tr("标签"), AUTHENTICATOR: tr("验证码与 Passkey"), PAYMENT: tr("银行卡与支付"), CONTACT: tr("证件与个人信息"), ADDRESS: tr("地址"), NOTES: tr("笔记与恢复备注"), CUSTOM_FIELDS: tr("自定义字段"), ATTACHMENTS: tr("附件"), API_KEY: "API Key", API_TOKEN: "API Token", SSH_KEY: tr("SSH 密钥"), GPG_KEY: tr("GPG 密钥"), QR_CODE: tr("二维码"), key: "Key", url: tr("服务地址"), provider: tr("服务商"), api_base: tr("API 地址"), token: "Token", notes: tr("备注"), algorithm: tr("算法"), keySize: tr("密钥位数"), format: tr("格式"), publicKeyOpenSsh: tr("OpenSSH 公钥"), privateKeyOpenSsh: tr("OpenSSH 私钥"), fingerprintSha256: tr("SHA-256 指纹"), comment: tr("注释"), publicKey: tr("公钥"), privateKey: tr("私钥"), fingerprint: tr("指纹"), userId: tr("用户身份"), content: tr("二维码内容"), mode: tr("二维码模式"), templateVersion: tr("模板版本") }));
 const failure = (cause: unknown) => translateRuntimeError(cause instanceof Error ? cause.message : String(cause));
 const tokens = computed(() => props.projectTokens ?? orderedContentTokens(props.fields));
 const unknownTokens = computed(() => tokens.value.filter(token => !BASE_CONTENT_ORDER.includes(token) && !token.startsWith("BLOCK:") && !props.credentialLabels?.[token]));
@@ -62,9 +64,12 @@ async function saveWallet(item: VaultItem) {
   if (!activeWallet.value) return;
   if ('cardFace' in item && item.cardFace?.imageAttachmentName && item.cardFace.imageAttachmentName !== (walletItem.value && 'cardFace' in walletItem.value ? walletItem.value.cardFace?.imageAttachmentName : undefined)) {
     const asset = activeWallet.value.assets.find(asset => asset.name === item.cardFace!.imageAttachmentName);
-    const providerId = props.owner?.providerRefs[0]?.providerId;
-    if (!asset || !props.owner || !providerId) throw new Error(tr("请先为此副本上传卡面附件，再选择其名称。原副本未修改。"));
-    const checked = await readVerifiedAttachment(vaultClient, providerId, props.owner.id, asset.name, asset); checked.bytes.fill(0);
+    const providerId = props.owner?.providerRefs[0]?.providerId || "local";
+    if (!asset || !props.owner) throw new Error(tr("请先为此副本上传卡面附件，再选择其名称。原副本未修改。"));
+    const checked = await readVerifiedAttachment(vaultClient, providerId, props.owner.id, asset.name, asset);
+    const imageType = cardFaceImageType(checked.bytes);
+    checked.bytes.fill(0);
+    if (!imageType) throw new Error(tr("卡面附件必须是可安全显示的图片。"));
   }
   const raw = vaultItemToMonicaItemData(item, JSON.stringify(activeWallet.value.data), walletItem.value); if (!raw) throw new Error(tr("不支持的副本类型。"));
   const wallet = editWalletContent(activeWallet.value, { title: item.title, notes: item.notes, favorite: item.favorite, data: parseLosslessJson(raw) as Record<string, unknown> }); emit("update", putWalletContent(props.fields, wallet)); activeWallet.value = undefined; walletItem.value = undefined;
@@ -73,7 +78,9 @@ function addAsset(wallet: WalletContent, asset: WalletAsset) {
   try {
     const current = readWalletContents(props.fields).find(entry => entry.value?.id === wallet.id)?.value;
     if (!current) throw(new Error(tr("副本已变化；附件仍在附件管理中，未覆盖草稿。")));
-    const data = asset.role === 'CARD_FACE' ? { ...current.data, cardFace: { ...(current.data.cardFace as object || {}), imageAttachmentName: asset.name, displayMode: 'ALL', showBrandIcon: true } } : current.data;
+    const data = asset.role === 'CARD_FACE' ? { ...current.data,
+      cardFace: editCardFaceConfig(readCardFaceConfig(current.data.cardFace), { imageAttachmentName: asset.name, autoMatch: false })
+    } : current.data;
     emit('update', putWalletContent(props.fields, editWalletContent(current, { data, assets: [...current.raw.assets as WalletAsset[], asset] })));
   } catch (cause) { error.value = failure(cause); }
 }
@@ -197,7 +204,7 @@ defineExpose({
       <m3e-button type="button" variant="filled" :disabled="busy" @click="saveBlock">{{ tr('保存内容草稿') }}</m3e-button>
     </footer>
   </m3e-dialog>
-  <VaultItemEditor v-if="activeWallet && walletItem" :key="activeWallet.id" nested :item="walletItem" :initial-kind="walletItem.kind as any" :providers="providers" :save-item="saveWallet" @cancel="activeWallet=undefined;walletItem=undefined" />
+  <VaultItemEditor v-if="activeWallet && walletItem" :key="activeWallet.id" nested :attachment-owner="owner" :item="walletItem" :initial-kind="walletItem.kind as any" :providers="providers" :save-item="saveWallet" @cancel="activeWallet=undefined;walletItem=undefined" />
 </template>
 
 <style scoped>

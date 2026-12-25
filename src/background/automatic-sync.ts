@@ -8,7 +8,7 @@ export function mdbx2AutomaticSyncEligible(config: ProviderAccount["config"], ha
 }
 
 export interface AutomaticSyncTarget { id: string; intervalMs: number }
-export interface AutomaticSyncOutcome { busy?: boolean; morePending?: boolean }
+export interface AutomaticSyncOutcome { busy?: boolean; morePending?: boolean; pendingMergeUpload?: boolean }
 interface Job extends AutomaticSyncTarget {
   nextCheckAt: number;
   pending?: BitwardenSyncHint;
@@ -17,6 +17,7 @@ interface Job extends AutomaticSyncTarget {
   minimumRetryAt: number;
   failures: number;
   running: boolean;
+  mergeFollowUp?: boolean;
 }
 
 /** One bounded queue for push, edits, focus and alarms. Provider locks remain authoritative. */
@@ -126,9 +127,14 @@ export class AutomaticSyncScheduler {
       if (outcome?.busy) {
         job.pending = mergeHints(job.pending, hint);
         job.dueAt = this.now() + 1000;
-      } else if (outcome?.morePending) {
+      } else if (outcome?.morePending || (outcome?.pendingMergeUpload && !job.mergeFollowUp)) {
+        // A busy remote can change on every receive. Bound merge-only follow-ups
+        // to one extra run per poll, then defer to the normal interval.
+        job.mergeFollowUp = Boolean(outcome.pendingMergeUpload);
         job.pending = mergeHints(job.pending, { type: "full" });
         job.dueAt = this.now() + 500;
+      } else {
+        job.mergeFollowUp = false;
       }
     } catch (error) {
       if (this.jobs.get(job.id) !== job) return;

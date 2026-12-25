@@ -258,7 +258,8 @@ describe("KeePass remote session service", () => {
     const remoteAccount = { ...account(), config: opened.accountConfig };
     const operationId = "11111111-1111-4111-8111-111111111111";
     const group = provider.createGroup(remoteAccount, operationId, "Persisted Group");
-    const intentSha256 = await keePassMutationIntentSha256({ kind: "group-create", name: "Persisted Group" });
+    const legacyIntent = { name: "Persisted Group", parentGroupId: undefined };
+    const intentSha256 = await keePassMutationIntentSha256(legacyIntent);
     const receipt: KeePassDurableMutationReceipt = {
       providerId: remoteAccount.id,
       operationId,
@@ -285,10 +286,12 @@ describe("KeePass remote session service", () => {
     const nextProvider = new KeePassProvider();
     const nextService = new KeePassRemoteSessionService(nextProvider, new MemoryKeePassWorkingCopyStorage(records, receipts));
     await nextService.restore({ ...remoteAccount, config: persisted!.accountConfig });
-    const durable = await nextService.readDurableReceipt(remoteAccount, operationId, "group-create", intentSha256);
+    const retryHash = await keePassMutationIntentSha256({ ...legacyIntent, defaultAutoTypeSequence: undefined });
+    const durable = await nextService.readDurableReceipt(remoteAccount, operationId, "group-create", retryHash);
     expect(durable).toEqual(receipt);
     expect(nextProvider.groupResultFromUuid(remoteAccount, receipt.result.type === "group" ? receipt.result.groupUuid : "", true).group.name).toBe("Persisted Group");
-    await expect(nextService.readDurableReceipt(remoteAccount, operationId, "group-create", "f".repeat(64))).rejects.toMatchObject({ code: "remote-operation-reused" });
+    const changedHash = await keePassMutationIntentSha256({ ...legacyIntent, defaultAutoTypeSequence: "{TAB}" });
+    await expect(nextService.readDurableReceipt(remoteAccount, operationId, "group-create", changedHash)).rejects.toMatchObject({ code: "remote-operation-reused" });
   });
 });
 

@@ -878,7 +878,11 @@ export class SecureVaultService {
   }
 
   readKeePassSyncState() {
-    return this.readProjection(state => ({ items: state.items, mutationQueue: state.mutationQueue }));
+    return this.readProjection(state => ({
+      items: state.items,
+      mutationQueue: state.mutationQueue,
+      keePassPasskeyTitleSuffix: normalizeHomePreferences(state.settings.home).keePassPasskeyTitleSuffix
+    }));
   }
 
   async readBitwardenSyncProbe(account: ProviderAccount): Promise<BitwardenSyncProbe | undefined> {
@@ -5219,9 +5223,9 @@ function queueProviderMutations(state: VaultState, item: VaultItem, operation: P
   for (const reference of item.providerRefs) {
     const provider = state.providers.find((candidate) => candidate.id === reference.providerId);
     if (!provider || provider.kind === "local") continue;
-    // These formats do not carry wallet layout. Retain any pending content
+    // Bitwarden does not carry wallet layout. Retain any pending content
     // mutation, but do not create a remote write just to change local order.
-    if (layoutOnly && reference.remoteId && (provider.kind === 'bitwarden' || (provider.kind === 'keepass' && item.kind === 'card'))) continue;
+    if (layoutOnly && reference.remoteId && provider.kind === 'bitwarden') continue;
     queueProviderMutation(state, item, provider.id, operation, now);
   }
 }

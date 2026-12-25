@@ -2,7 +2,8 @@ import { parseLosslessJson } from '../core/lossless-json';
 import type { LoginForm } from './login-form';
 import { PROJECT_CREDENTIAL_FIELD, readProjectCredential } from '../core/project-credentials';
 import type { SecureCustomField, VaultItem } from '../core/model';
-import { contentOrder, orderedContentTokens, withContentOrder } from '../core/password-content';
+import { CONTENT_ORDER, contentOrder, orderedContentTokens, withContentOrder } from '../core/password-content';
+import { isPasswordTagsField, passwordProjectTags, putPasswordTags } from '../core/password-tags';
 import { findBoundTotpItem } from '../core/login-otp';
 
 export function projectCredentialFormGroups(form: LoginForm) {
@@ -25,6 +26,35 @@ export function projectCredentialFormGroups(form: LoginForm) {
     rows.sort((a, b) => a.metadata!.passwordOrder - b.metadata!.passwordOrder);
     return { id, label: rows[0].metadata!.label, note: rows[0].metadata!.note ?? '', primary: rows[0].metadata!.primary, order: rows[0].metadata!.groupOrder, rows };
   }).sort((a, b) => Number(b.primary) - Number(a.primary) || a.order - b.order);
+}
+
+function projectTagRows(form: LoginForm) {
+  const groups = projectCredentialFormGroups(form);
+  const indexes = groups?.flatMap(group => group.rows.map(row => row.index)) ?? [-1, ...form.groupMembers.map((_, index) => index)];
+  return indexes.map(index => {
+    const member = form.groupMembers[index];
+    const customFields = index === -1 ? form.customFields : member.customFields ?? member.original?.customFields ?? [];
+    return { index, customFields };
+  });
+}
+
+export function readProjectPasswordTags(form: LoginForm): string[] {
+  return passwordProjectTags(projectTagRows(form));
+}
+
+/** Shared tags belong to the primary password, even when editing a different account. */
+export function setProjectPasswordTags(form: LoginForm, tags: readonly string[], clearNative = false): void {
+  const rows = projectTagRows(form);
+  const next = [...new Set(tags.filter(tag => tag.trim()))];
+  if (JSON.stringify(next) === JSON.stringify(passwordProjectTags(rows))) return;
+  for (const [position, { index, customFields }] of rows.entries()) {
+    const owned = customFields.some(isPasswordTagsField);
+    const removeOrder = !next.length && customFields.some(field => field.name === CONTENT_ORDER && field.value.split(',').includes('TAGS'));
+    if (!(position === 0 && next.length) && !owned && !removeOrder) continue;
+    const updated = putPasswordTags(customFields, position === 0 ? next : [], clearNative && owned);
+    if (index === -1) form.customFields = updated;
+    else form.groupMembers[index].customFields = updated;
+  }
 }
 
 /** Compute on drafts only; opening an editor never materializes missing order fields. */

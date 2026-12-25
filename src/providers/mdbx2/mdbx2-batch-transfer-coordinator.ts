@@ -1,4 +1,5 @@
 import { parseLosslessJson } from "../../core/lossless-json";
+import { assertWalletAttachments } from '../../core/wallet-attachments';
 import { inspectPasskeyKey } from '../../passkey/capability';
 import { normalizeCredentialId } from '../../passkey/source-policy';
 import type { Mdbx2MoveAttachmentProof, Mdbx2MoveFinalizationRecord } from "../../core/mdbx2-move-journal";
@@ -906,6 +907,7 @@ export class Mdbx2BatchTransferCoordinator {
     const sourceAttachments = this.attachments
       ? await this.attachments.listSourceAttachments(sourceAccount, sourceItem)
       : [];
+    assertWalletAttachments(sourceItem, sourceAttachments);
     const targetEntry: Mdbx2BatchWriteEntry = {
       item: targetItem,
       originalPayload: original?.payload,

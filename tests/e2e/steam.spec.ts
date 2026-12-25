@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { chromium, expect, test, type BrowserContext } from "@playwright/test";
 import path from "node:path";
+import { chooseOption } from "./fixtures/material";
 
 test("Steam manager handles approvals, inventory, market listings, and devices", async ({}, testInfo) => {
   const extensionPath = path.resolve("dist");
@@ -13,13 +14,21 @@ test("Steam manager handles approvals, inventory, market listings, and devices",
     });
     const worker = context.serviceWorkers()[0] || await context.waitForEvent("serviceworker");
     const extensionId = new URL(worker.url()).host;
+    let approvalReads = 0;
+    let marketReads = 0;
+    let finishDecision!: () => void;
+    const decisionGate = new Promise<void>(resolve => { finishDecision = resolve; });
 
     await context.route("https://steamcommunity.com/**", async (route) => {
       const url = new URL(route.request().url());
       const pathname = url.pathname;
       if (pathname.endsWith("/mobileconf/getlist")) {
-        await route.fulfill({ contentType: "application/json", body: JSON.stringify({ success: true, conf: [{ id: "confirm-1", nonce: "nonce-1", type: "3", headline: "Steam 市场交易", summary: ["Monica Item", "¥10"], creation_time: 1_700_000_000 }] }) });
+        approvalReads++;
+        await route.fulfill({ contentType: "application/json", body: JSON.stringify({ success: true, conf: [{ id: "101", nonce: "nonce-1", type: "3", headline: "Steam 市场交易", summary: ["Monica Item", "¥10"], creation_time: 1_700_000_000 }] }) });
+      } else if (pathname === "/mobileconf/detailspage/101") {
+        await route.fulfill({ contentType: "text/html", body: "<html><body><p>Synthetic trade details</p><script>hiddenMarkup()</script></body></html>" });
       } else if (pathname.startsWith("/mobileconf/")) {
+        if (pathname === "/mobileconf/ajaxop") await decisionGate;
         await route.fulfill({ contentType: "application/json", body: '{"success":true}' });
       } else if (pathname.endsWith("/inventory/")) {
         await route.fulfill({ contentType: "text/html", body: inventoryOverviewHtml() });
@@ -30,6 +39,7 @@ test("Steam manager handles approvals, inventory, market listings, and devices",
       } else if (pathname.endsWith("/market/pricehistory/")) {
         await route.fulfill({ contentType: "application/json", body: '{"success":true,"prices":[["Jul 17",1.17,"2"],["Jul 18",2.67,"1"]]}' });
       } else if (pathname.endsWith("/market/mylistings/")) {
+        marketReads++;
         await route.fulfill({ contentType: "application/json", body: JSON.stringify(marketListings()) });
       } else if (pathname.endsWith("/market/sellitem/") || pathname.includes("/market/removelisting/")) {
         await route.fulfill({ contentType: "application/json", body: '{"success":true,"requires_confirmation":false}' });
@@ -60,10 +70,18 @@ test("Steam manager handles approvals, inventory, market listings, and devices",
     await expect(manager.getByRole("heading", { name: "全部项目", exact: true })).toBeVisible();
     const now = new Date().toISOString();
     const accessToken = jwt(4_102_444_800);
-    const upsert = await manager.evaluate(async ({ now, token }) => chrome.runtime.sendMessage({
-      type: "VAULT_UPSERT_ITEM",
+    const saveAccount = (alternate: boolean) => manager.evaluate(async ({ now, token, alternate }) => {
+      const request = {
+        type: "VAULT_UPSERT_ITEM",
       item: { id: "steam-e2e", kind: "totp", title: "Steam E2E", favorite: false, notes: "", createdAt: now, updatedAt: now, providerRefs: [], secret: "MTIzNDU2Nzg=", issuer: "Steam", accountName: "joy", otpType: "STEAM", algorithm: "SHA1", digits: 5, period: 30, steamId: "76561198000000000", steamDeviceId: "android:test", steamSharedSecretBase64: "MTIzNDU2Nzg=", steamIdentitySecret: "MTIzNDU2Nzg=", steamAccessToken: token }
-    }), { now, token: accessToken }) as { ok: boolean; error?: string };
+      };
+      if (alternate) Object.assign(request.item, {
+        id: "steam-other", title: "Second Steam", accountName: "second-synthetic",
+        steamId: (BigInt(request.item.steamId) + 1n).toString()
+      });
+      return chrome.runtime.sendMessage(request);
+    }, { now, token: accessToken, alternate }) as Promise<{ ok: boolean; error?: string }>;
+    const upsert = await saveAccount(false);
     expect(upsert.ok, upsert.error).toBe(true);
     const safeResponses = await manager.evaluate(async (itemId) => Promise.all([
       chrome.runtime.sendMessage({ type: "STEAM_LIST_AUTHORIZED_DEVICES", itemId }),
@@ -78,15 +96,60 @@ test("Steam manager handles approvals, inventory, market listings, and devices",
     await manager.getByRole("button", { name: "查看Steam E2E详情", exact: true }).click();
     const account = manager.locator(".steam-account-panel");
     await expect(account).toBeVisible();
+    const dialog = manager.locator(".steam-account-dialog");
+    const switcher = dialog.getByLabel("切换账号", { exact: true });
+    await expect(switcher).toHaveCount(0);
+    const other = await saveAccount(true);
+    expect(other.ok, other.error).toBe(true);
+    await manager.reload();
+    await manager.getByRole("button", { name: /^Steam/ }).click();
+    await expect(manager.locator(".vault-tile")).toHaveCount(2);
+    await manager.getByRole("button", { name: "查看Steam E2E详情", exact: true }).click();
+    await expect(switcher).toBeVisible();
+    expect(approvalReads).toBe(0);
 
     await account.getByRole("button", { name: "刷新待批准操作" }).click();
     await expect(account.getByText("Steam 市场交易", { exact: true })).toBeVisible();
     await expect(account.getByText("Chrome on Windows", { exact: true })).toBeVisible();
-    await account.getByRole("button", { name: "允许" }).click();
-    await account.getByRole("button", { name: "批准", exact: true }).click();
+    const viewDetails = account.getByRole("button", { name: "查看详情", exact: true });
+    await viewDetails.first().click();
+    await expect(account.getByText("Synthetic trade details")).toBeVisible();
+    await expect(account).not.toContainText("hiddenMarkup");
+    const originalDialog = await dialog.elementHandle();
+    await chooseOption(switcher, "steam-other");
+    await expect(dialog.getByRole("heading", { name: "Second Steam" })).toBeVisible();
+    await expect(account.locator(".steam-review")).toHaveCount(0);
+    await expect(account.getByText("Steam 市场交易", { exact: true })).toBeVisible();
+    await chooseOption(switcher, "steam-e2e");
+    await viewDetails.first().click();
+    await expect(account.getByText("Synthetic trade details")).toBeVisible();
+    expect(await originalDialog.evaluate(node => node.isConnected)).toBe(true);
+    manager.once("dialog", dialog => void dialog.accept());
+    await account.getByRole("button", { name: "批准请求", exact: true }).click();
+    await expect(switcher).toHaveJSProperty("disabled", true);
+    finishDecision();
+    await expect(account.getByText("已处理 1 项 Steam 确认。")).toBeVisible();
+    await expect(switcher).toHaveJSProperty("disabled", false);
+    await viewDetails.click();
+    await expect(account.getByLabel("记住此设备")).not.toBeChecked();
+    manager.once("dialog", dialog => void dialog.accept());
+    await account.getByRole("button", { name: "批准请求", exact: true }).click();
+    await expect(account.getByText("登录请求已批准。")).toBeVisible();
 
     await account.getByRole("tab", { name: "库存" }).click();
     await expect(account.getByText("Monica Weapon Case", { exact: true })).toBeVisible();
+    await expect(account.getByText(/磨损值 0[.]00123456789/)).toBeVisible();
+    await account.getByLabel("选择Monica Weapon Case").check();
+    await chooseOption(switcher, "steam-other");
+    await expect(account.getByRole("tab", { name: "库存", selected: true })).toBeVisible();
+    await expect(account.getByLabel("选择Monica Weapon Case")).not.toBeChecked();
+    await chooseOption(switcher, "steam-e2e");
+    await expect(account.getByLabel("选择Monica Weapon Case")).toBeVisible();
+    await account.getByRole("tab", { name: "市场" }).click();
+    const listing = account.getByLabel("选择Monica Market Item");
+    await expect(listing).toBeVisible();
+    const readsBeforeSale = marketReads;
+    await account.getByRole("tab", { name: "库存" }).click();
     await account.getByLabel("选择Monica Weapon Case").check();
     await account.getByRole("button", { name: "读取报价" }).click();
     await expect(account.getByText(/最低 ¥ 1.17/)).toBeVisible();
@@ -96,7 +159,15 @@ test("Steam manager handles approvals, inventory, market listings, and devices",
 
     await account.getByRole("tab", { name: "市场" }).click();
     await expect(account.getByText("Monica Market Item", { exact: true })).toBeVisible();
-    await account.getByLabel("选择Monica Market Item").check();
+    expect(marketReads).toBe(readsBeforeSale + 1);
+    await listing.check();
+    await chooseOption(switcher, "steam-other");
+    await expect(account.getByRole("tab", { name: "市场", selected: true })).toBeVisible();
+    await expect(listing).toBeVisible();
+    await expect(listing).not.toBeChecked();
+    expect(marketReads).toBe(readsBeforeSale + 2);
+    await chooseOption(switcher, "steam-e2e");
+    await listing.check();
     manager.once("dialog", (dialog) => void dialog.accept());
     await account.getByRole("button", { name: "撤销选中挂单" }).click();
     await expect(account.getByText(/已撤销 1 个市场挂单/)).toBeVisible();
@@ -128,6 +199,11 @@ test("Steam manager handles approvals, inventory, market listings, and devices",
     const accessibility = await new AxeBuilder({ page: manager }).include(".steam-account-panel").analyze();
     expect(accessibility.violations.filter((violation) => violation.impact === "serious" || violation.impact === "critical")).toEqual([]);
     await manager.screenshot({ path: testInfo.outputPath("steam-manager-mobile.png"), fullPage: true });
+    await chooseOption(switcher, "steam-other");
+    await expect(account.getByRole("tab", { name: "设备", selected: true })).toBeVisible();
+    await expect(account.getByText("当前设备", { exact: true })).toBeVisible();
+    await manager.evaluate(() => chrome.runtime.sendMessage({ type: "VAULT_LOCK" }));
+    await expect(dialog).toHaveCount(0);
   } finally {
     await context?.close();
   }
@@ -142,6 +218,7 @@ function inventoryPage() {
     success: 1,
     total_inventory_count: 1,
     more_items: false,
+    asset_properties: [{ assetid: "99", properties: [{ propertyid: 2, float_value: "0.00123456789" }] }],
     assets: [{ appid: 730, contextid: "2", assetid: "99", classid: "20", instanceid: "0", amount: "1" }],
     descriptions: [{ classid: "20", instanceid: "0", market_hash_name: "Monica Weapon Case", name: "Monica Weapon Case", type: "Container", icon_url: "test-image", marketable: 1, tradable: 1, commodity: 0, market_fee: "0.1" }]
   };

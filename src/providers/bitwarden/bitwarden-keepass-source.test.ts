@@ -1,3 +1,4 @@
+import { readPasswordTags } from '../../core/password-tags';
 import { expect, it, vi } from 'vitest';
 import * as kdbxweb from 'kdbxweb';
 import { createEmptyVaultState, type ProviderAccount, type LoginItem, type PasskeyItem } from '../../core/model';
@@ -27,6 +28,11 @@ async function fixture(options: { mutate?(entry: kdbxweb.KdbxEntry): void; passk
     algorithm: -7, publicKey: generated.publicKeySpki, privateKeyPkcs8: generated.privateKeyPkcs8, signCount: 0, discoverable: false,
     userVerificationRequired: true, sourceMode: 'browser-local' });
   const originalEntry = generated ? opened.database.getDefaultGroup().entries[0] : [...opened.entriesByUuid.values()][0];
+  if (generated) {
+    // Legacy, untagged entry. Bitwarden has no equivalent for native standalone Passkey tags.
+    originalEntry.tags = [];
+    originalEntry.fields.set('Title', 'Synthetic [Passkey]');
+  }
   options.mutate?.(originalEntry);
   const account: ProviderAccount = { id: 'source', kind: 'keepass', name: 'Synthetic', enabled: true, isDefaultSaveTarget: false,
     config: { databaseId: 1, sourceMode: 'local-file' } };
@@ -49,6 +55,23 @@ it('copies native password fields, whitespace, protection and files through Bitw
       appName: 'App', customFields: [{ name: 'Recovery', value: '  \n保留\t  ', protected: true }] });
     expect(f.state).toEqual(snapshot);
   } finally { result.dispose(); f.provider.lock(); }
+});
+
+it('round-trips native login tags through protected Bitwarden fields', async () => {
+  const tags = ['native', 'project:internal'];
+  const f = await fixture({ mutate: entry => { entry.tags = tags; } });
+  const result = await f.resource();
+  try {
+    const item = (await decodeBitwardenCipher(result.raw, 'target', result.ownerKey)).items[0] as LoginItem;
+    expect(readPasswordTags(item.customFields)).toEqual(tags);
+    expect(item.customFields.find(field => field.name === 'monica.content.tags.v1')?.protected).toBe(true);
+  } finally { result.dispose(); f.provider.lock(); }
+});
+
+it('blocks a standalone Passkey whose native tags cannot be represented', async () => {
+  const f = await fixture({ passkey: true, mutate: entry => { entry.tags = ['Passkey']; } });
+  try { await expect(f.resource()).rejects.toThrow('native metadata'); }
+  finally { f.provider.lock(); }
 });
 
 it('retains original portable key bytes, credential ID, non-discoverability and zero counter', async () => {
@@ -96,7 +119,11 @@ it.each(['history-notes','history-files','tags','custom-data','auto-type','expir
     const f = await fixture({ passkey: mode === 'unknown-passkey-json', mutate: entry => {
       if (mode.startsWith('history')) { entry.pushHistory(); if (mode === 'history-notes') entry.history[0].fields.set('Notes', 'older');
         else entry.history[0].binaries.set('old.bin', Uint8Array.of(1).buffer); }
-      if (mode === 'tags') entry.tags = ['native'];
+      if (mode === 'tags') {
+        entry.tags = ['old'];
+        entry.pushHistory();
+        entry.tags = ['native'];
+      }
       if (mode === 'custom-data') entry.customData = new Map([['future', { value: 'keep' }]]);
       if (mode === 'auto-type') entry.autoType.defaultSequence = '{PASSWORD}';
       if (mode === 'expires') entry.times.expires = true;

@@ -1,5 +1,6 @@
 import type { VaultState, VaultItem, ProviderAccount } from '../../core/model';
 import { isLocalTransferItem, validateLocalAttachments, type LocalItemAttachment } from '../../core/local-transfer';
+import { assertWalletAttachments } from '../../core/wallet-attachments';
 import { bitwardenProjectCipherId } from '../../core/bitwarden-project-removal-local';
 import { bitwardenTransferSourceSha256 } from './bitwarden-transfer-cipher';
 import { decodeBitwardenCipher, encodeBitwardenCipher, encodeBitwardenPasskeyCipher } from './bitwarden-cipher-codec';
@@ -49,6 +50,7 @@ export async function readBitwardenBatchResource(state: VaultState, items: Vault
         throw new Error('此本地项目保留了原生来源数据，尚不能完整写入 Bitwarden。');
       key = { encKey: crypto.getRandomValues(new Uint8Array(32)), macKey: crypto.getRandomValues(new Uint8Array(32)) };
       const portable = structuredClone(foreign?.item || first); portable.providerRefs = [];
+      if (portable.kind === 'login') delete portable.keepassPasskey;
       raw = { ...await (portable.kind === 'passkey' ? encodeBitwardenPasskeyCipher(portable, key) : encodeBitwardenCipher(portable, key)), id: first.id, revisionDate: first.updatedAt };
       const decoded = await decodeBitwardenCipher(raw, 'transfer-source', key);
       const matches = decoded.items.filter(row => row.kind === first.kind && (row.kind !== 'passkey' || first.kind === 'passkey' && normalizeCredentialId(row.credentialId) === normalizeCredentialId(first.credentialId)));
@@ -87,6 +89,7 @@ export async function readBitwardenBatchResource(state: VaultState, items: Vault
       finally { for (const row of after.organizationKeys?.values() || []) { row.encKey.fill(0); row.macKey.fill(0); } }
       fingerprint = await hash({ native: await bitwardenTransferSourceSha256(raw), files });
     }
+    for (const item of items) assertWalletAttachments(item, files);
     if (!foreign && preserveCategories && !first.categoryName?.trim() && (first.categoryId != null || first.providerRefs.some(row => row.remoteFolderId)))
       throw new Error('来源文件夹名称缺失，请先同步或取消保留分类。');
     const path = foreign?.path || (preserveCategories && first.categoryName ? [first.categoryName] : []);

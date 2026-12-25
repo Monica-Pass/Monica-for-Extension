@@ -2,6 +2,42 @@ import { describe, expect, it } from "vitest";
 import { parseCsvToVaultItems } from "./csv-import";
 
 describe("csv import", () => {
+  it("uses header positions and rejects short and long rows before mapping credentials", () => {
+    const url = "https://csv.example.test/start";
+    const username = "  example  ";
+    const password = "  sample  ";
+    const csv = [
+      " Password ,extra-column,URL,Username",
+      [password, url, username].join(","),
+      [password, "", url, username, ""].join(","),
+      [password, "", url, username].join(",")
+    ].join("\r\n");
+    const { items, skipped } = parseCsvToVaultItems(csv);
+    expect(skipped).toBe(2);
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ kind: "login", title: url, uris: [url], username, password });
+  });
+
+  it("accepts URL and password alone and falls back to the first URI for a blank name", () => {
+    const url = "https://csv.example.test";
+    const minimal = parseCsvToVaultItems("url,password\n" + url + ",   ");
+    expect(minimal.items[0]).toMatchObject({ title: url, username: "", password: "   " });
+    const blank = parseCsvToVaultItems("name,website,pass\n  ," + url + ";https://other.example.test,");
+    expect(blank.items[0]).toMatchObject({ title: url, uris: [url, "https://other.example.test"] });
+  });
+
+  it("checks row widths for OTP and notes without counting quoted commas or line breaks", () => {
+    const value = "A".repeat(32);
+    const otp = parseCsvToVaultItems(["secret,issuer", value, value + ",issuer,", value + ",issuer"].join("\n"));
+    expect(otp.skipped).toBe(2);
+    expect(otp.items).toHaveLength(1);
+    expect(otp.items[0].kind).toBe("totp");
+    const notes = parseCsvToVaultItems('type,name,notes\nnote,short\nnote,long,text,\nnote,valid,"first,second\nthird"');
+    expect(notes.skipped).toBe(2);
+    expect(notes.items).toHaveLength(1);
+    expect(notes.items[0]).toMatchObject({ kind: "secure-note", title: "valid", content: "first,second\nthird" });
+  });
+
   it("parses quoted fields, escaped quotes, CRLF, and commas inside quotes", () => {
     const csv = "name,url,username,password\r\n\"My, Account\",\"https://example.com\",joy,\"pass\"\"word\"\r\n";
     const result = parseCsvToVaultItems(csv);

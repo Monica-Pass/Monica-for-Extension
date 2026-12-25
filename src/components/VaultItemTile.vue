@@ -38,6 +38,10 @@ const trigger = ref<HTMLElement>();
 const menuReady = ref(false);
 watch(() => props.selection?.active, active => { if (active) void menu.value?.hide(); });
 
+const showSubtitle = computed(() => {
+  const face = 'cardFace' in props.item && props.item.cardFace;
+  return !face || (face.displayMode === 'ALL' && !face.hideSubtitle);
+});
 const metadata = computed(() => {
   const item = props.item;
   switch (item.kind) {
@@ -124,7 +128,7 @@ onBeforeUnmount(() => {
             <WebsiteIcon class="vault-tile-icon" :item="iconItem" :fallback="item.kind === 'totp' && item.otpType === 'STEAM' ? 'sports_esports' : itemIcon(item.kind)" />
           </M3eIconBadge>
           <strong :title="item.title">{{ item.title }}<span v-if="(groupSize||0)>1"> · {{ tr('{0} 条密码', {0: groupSize}) }}</span></strong>
-          <small slot="supporting-text" :title="metadata.subtitle">{{ metadata.subtitle }}</small>
+          <small v-if="showSubtitle" slot="supporting-text" :title="metadata.subtitle">{{ metadata.subtitle }}</small>
         </m3e-list-action>
         <ItemSelectionCheck v-if="selection?.active" :title="item.title" :selected="Boolean(selected)" :disabled="selection.disabled" />
         <m3e-icon-button v-else ref="trigger" class="vault-tile-menu-trigger" :aria-label="tr('{0}的更多操作', { 0: item.title })" @pointerenter="menuReady = true" @focusin="menuReady = true" @click.capture="sizeMenu" @click.stop @keydown="openWithKeyboard">

@@ -1,11 +1,16 @@
 import * as kdbxweb from "kdbxweb";
 import { KEEPASS_OTP_FIELD_NAMES } from "./keepass-field-registry";
 import type { CardItem, SecureCustomField, TotpItem, VaultItem } from "../../core/model";
+import { parseLosslessJson } from '../../core/lossless-json';
+import { readCardFaceConfig } from '../../core/card-face';
+import { base64ToBytes, bytesToBase64 } from '../../security/encoding';
 import {
+  mergeMonicaItemData,
   monicaItemDataToVaultItem,
   monicaItemTypeForKind,
   monicaItemTypeOf,
   parseMonicaItemData,
+  readWalletEditorSectionOrder,
   serializeSecureCustomFields,
   vaultItemToMonicaItemData,
   type MonicaItemBase,
@@ -28,10 +33,9 @@ import { keePassTotpFieldsFor, parseKeePassTotpFields, parseKeePassNativeTotpFie
  * `appendSecureItemCustomFields` on the write side, `entryToSecureItemData` /
  * `buildBankCardItemDataFromEntry` / `extractStructuredSecureItemCustomFields` on the read side.
  *
- * A secure item travels as one encrypted `MonicaItemData` field, with two exceptions Android makes and
- * this port keeps: a bank card is written as discrete labelled fields *instead of* `MonicaItemData` so
- * KeePassXC shows a usable card, and a TOTP item additionally gets the standard KeePass TOTP fields so
- * other clients can generate codes.
+ * Android keeps the editable bank card in native fields and stores only its presentation in a
+ * protected MonicaItemData envelope. Older entries may contain a full JSON payload instead.
+ * A TOTP item also gets the standard KeePass TOTP fields for other clients.
  */
 
 export const KEEPASS_SECURE_ITEM_FIELDS = {
@@ -41,6 +45,43 @@ export const KEEPASS_SECURE_ITEM_FIELDS = {
   imagePaths: "MonicaImagePaths",
   isFavorite: "MonicaIsFavorite"
 } as const;
+
+export const CARD_PRESENTATION_PREFIX = 'monica-card-presentation-v1:';
+
+/** Only protected Android presentations may overlay the native bank-card fields. */
+export function readKeePassCardPresentation(fields: KeePassEntryFields): Record<string, unknown> {
+  const entry = fields.get(KEEPASS_SECURE_ITEM_FIELDS.itemData);
+  const stored = keePassFieldText(entry);
+  if (!isKeePassFieldProtected(entry) || !stored.startsWith(CARD_PRESENTATION_PREFIX)) throw new Error('卡面配置版本不受支持。');
+  const bytes = base64ToBytes(stored.slice(CARD_PRESENTATION_PREFIX.length));
+  try {
+    const data = parseLosslessJson(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    if (!data || typeof data !== 'object' || Array.isArray(data) || Object.getPrototypeOf(data) === null) throw new Error('卡面配置形状不受支持。');
+    const presentation = data as Record<string, unknown>;
+    readCardFaceConfig(presentation.cardFace);
+    readWalletEditorSectionOrder(presentation.editorSectionOrder);
+    return presentation;
+  } finally { bytes.fill(0); }
+}
+
+function writeCardPresentation(item: CardItem, existing?: KeePassEntryFields): string | undefined {
+  const previous = existing ? readKeePassCardPresentation(existing) : {};
+  const patch: Record<string, unknown> = {};
+  if (item.cardFace !== undefined && JSON.stringify(item.cardFace) !== JSON.stringify(readCardFaceConfig(previous.cardFace))) {
+    patch.cardFace = readCardFaceConfig(item.cardFace);
+  }
+  if (item.editorSectionOrder !== undefined && JSON.stringify(item.editorSectionOrder) !== JSON.stringify(previous.editorSectionOrder)) {
+    patch.editorSectionOrder = readWalletEditorSectionOrder(item.editorSectionOrder);
+  }
+  if (!Object.keys(patch).length && existing) return keePassFieldText(existing.get(KEEPASS_SECURE_ITEM_FIELDS.itemData));
+  const next = mergeMonicaItemData(previous, patch);
+  if (next.cardFace == null) delete next.cardFace;
+  if (Array.isArray(next.editorSectionOrder) && !next.editorSectionOrder.length) delete next.editorSectionOrder;
+  if (!Object.keys(next).length) return undefined;
+  const bytes = new TextEncoder().encode(JSON.stringify(next));
+  try { return CARD_PRESENTATION_PREFIX + bytesToBase64(bytes); }
+  finally { bytes.fill(0); }
+}
 
 const CARD_FIELDS = {
   number: "Card Number",
@@ -150,7 +191,16 @@ export function readKeePassSecureItemFields(fields: KeePassEntryFields): KeePass
     const itemType = monicaItemTypeOf(typeRaw);
     if (!itemType) return undefined;
     const stored = keePassFieldValue(fields, KEEPASS_SECURE_ITEM_FIELDS.itemData);
-    const itemData = stored ? parseMonicaItemData(stored) : reconstructSecureItemData(itemType, fields);
+    let itemData: Record<string, unknown> | undefined;
+    try {
+      if (itemType === 'BANK_CARD' && stored.startsWith('monica-card-presentation-')) {
+        const { cardFace, editorSectionOrder } = readKeePassCardPresentation(fields);
+        itemData = { ...reconstructBankCardData(fields), cardFace, editorSectionOrder };
+      } else {
+        itemData = stored ? parseMonicaItemData(stored) : reconstructSecureItemData(itemType, fields);
+        if (itemData && ['BANK_CARD', 'DOCUMENT', 'BILLING_ADDRESS'].includes(itemType)) readCardFaceConfig(itemData.cardFace);
+      }
+    } catch { return undefined; }
     if (!itemData) return undefined;
     return {
       itemType,
@@ -305,8 +355,6 @@ export function buildKeePassSecureItemFields(
   if (!itemType) return undefined;
 
   const originalData = input.existingFields && keePassFieldValue(input.existingFields, KEEPASS_SECURE_ITEM_FIELDS.itemData);
-  const itemData = vaultItemToMonicaItemData(item, originalData || undefined) ?? "";
-  if (item.kind === "card" && item.cardFace) throw new Error("当前 Android KeePass 银行卡写入链不保存卡面配置，请使用 MDBX 或 Bitwarden 保存完整卡面。");
   if (item.kind === "card" && item.customFields?.some((field) => field.fieldType === "BOOLEAN")) throw new Error("当前 Android KeePass 银行卡字段不能保留 BOOLEAN 类型，请使用 MDBX 或 Bitwarden 保存完整字段。");
   const fields = new Map<string, KeePassEntryFieldValue>();
   fields.set("Title", item.title);
@@ -319,9 +367,13 @@ export function buildKeePassSecureItemFields(
   fields.set(KEEPASS_SECURE_ITEM_FIELDS.isFavorite, String(Boolean(item.favorite)));
 
   if (item.kind === "card") {
+    const itemData = originalData && !originalData.startsWith('monica-card-presentation-')
+      ? vaultItemToMonicaItemData(item, originalData)
+      : writeCardPresentation(item, originalData ? input.existingFields : undefined);
+    if (itemData) fields.set(KEEPASS_SECURE_ITEM_FIELDS.itemData, kdbxweb.ProtectedValue.fromString(itemData));
     appendBankCardFields(fields, item);
-    if (originalData) fields.set(KEEPASS_SECURE_ITEM_FIELDS.itemData, kdbxweb.ProtectedValue.fromString(itemData));
   } else {
+    const itemData = vaultItemToMonicaItemData(item, originalData || undefined) ?? '';
     fields.set(KEEPASS_SECURE_ITEM_FIELDS.itemData, kdbxweb.ProtectedValue.fromString(itemData));
     if (item.kind === "totp") appendTotpFields(fields, item);
   }

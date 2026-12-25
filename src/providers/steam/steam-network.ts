@@ -1,9 +1,11 @@
 import type { TotpItem } from "../../core/model";
+import { DOMParser } from '@xmldom/xmldom';
 
 export interface SteamConfirmation {
   id: string;
   nonce: string;
   type: string;
+  typeName?: string;
   headline: string;
   summary: string;
   imageUrl: string;
@@ -48,7 +50,9 @@ export async function listSteamConfirmations(item: TotpItem, nowSeconds = Math.f
   const account = await prepareAccount(item);
   const query = await baseConfirmationQuery(account.item, nowSeconds, "list");
   const payload = await communityJson("/mobileconf/getlist", query, account.item);
-  if (!truthy(payload.success)) return [];
+  if (!truthy(payload.success) || payload.conf != null && !Array.isArray(payload.conf)) {
+    throw new SteamNetworkError('无法读取 Steam 待批准操作。');
+  }
   const entries = Array.isArray(payload.conf) ? payload.conf : [];
   return entries.flatMap((value) => {
     if (!value || typeof value !== "object") return [];
@@ -59,7 +63,8 @@ export async function listSteamConfirmations(item: TotpItem, nowSeconds = Math.f
     return [{
       id,
       nonce,
-      type: firstString(raw, "type", "conf_type"),
+      type: String(raw.type ?? raw.conf_type ?? ''),
+      typeName: firstString(raw, 'type_name').trim(),
       headline: firstString(raw, "headline", "creator"),
       summary: Array.isArray(raw.summary) ? raw.summary.map(String).join("\n") : String(raw.summary || ""),
       imageUrl: firstString(raw, "icon", "icon_url", "image", "image_url", "imageUrl", "creator_avatar"),
@@ -68,7 +73,42 @@ export async function listSteamConfirmations(item: TotpItem, nowSeconds = Math.f
   });
 }
 
-export async function respondToSteamConfirmation(item: TotpItem, confirmation: SteamConfirmation, accept: boolean, nowSeconds = Math.floor(Date.now() / 1000)): Promise<boolean> {
+/** Parse offline even in a window. Never load resources or render the Steam document. */
+export function steamConfirmationText(page: string): string | undefined {
+  if (page.length > 512_000 || !page.includes('<') || /<!ENTITY/i.test(page)) return;
+  const invalid = () => { throw new Error(); };
+  try {
+    const doc = new DOMParser({ errorHandler: { warning: () => undefined, error: invalid, fatalError: invalid } })
+      .parseFromString(page, 'text/html');
+    const parts: string[] = [];
+    const visit = (node: Node, depth: number) => {
+      if (depth > 100) invalid();
+      if (node.nodeType === 3) {
+        parts.push(node.nodeValue || '');
+        return;
+      }
+      const name = node.nodeName.toLowerCase();
+      if (['head', 'script', 'style', 'template', 'iframe', 'noscript', 'svg', 'form'].includes(name)) return;
+      const block = ['div', 'br', 'p', 'li', 'tr', 'td', 'h1', 'h2', 'h3'].includes(name);
+      if (block) parts.push('\n');
+      for (let child = node.firstChild; child; child = child.nextSibling) visit(child, depth + 1);
+      if (block) parts.push('\n');
+    };
+    visit(doc.getElementsByTagName('body')[0] ?? doc, 0);
+    const text = parts.join('').split('\n').map(line => line.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n');
+    return text && text.length <= 32_000 ? text : undefined;
+  } catch { return undefined; }
+}
+
+export async function getSteamConfirmationDetails(item: TotpItem, id: string): Promise<string | undefined> {
+  if (typeof id !== 'string' || !/^[0-9]{1,20}$/.test(id)) throw new SteamNetworkError('Steam 确认无效，请刷新后重试。', false);
+  const account = await prepareAccount(item);
+  const query = await baseConfirmationQuery(account.item, Math.floor(Date.now() / 1000), 'detail');
+  const page = await steamCommunityText('/mobileconf/detailspage/' + id, query, account.item, { redirect: 'error' });
+  return steamConfirmationText(page);
+}
+
+export async function respondToSteamConfirmation(item: TotpItem, confirmation: SteamConfirmation, accept: boolean, nowSeconds = Math.floor(Date.now() / 1000), beforeSend?: () => Promise<void>): Promise<boolean> {
   const account = await prepareAccount(item);
   const op = accept ? "allow" : "cancel";
   const form = {
@@ -78,7 +118,7 @@ export async function respondToSteamConfirmation(item: TotpItem, confirmation: S
     cid: confirmation.id,
     ck: confirmation.nonce
   };
-  const payload = await communityJson("/mobileconf/ajaxop", form, account.item, "POST");
+  const payload = await steamCommunityJson('/mobileconf/ajaxop', form, account.item, { method: 'POST', beforeSend, redirect: 'error' });
   return truthy(payload.success);
 }
 
@@ -87,17 +127,14 @@ export async function listSteamPendingLogins(item: TotpItem): Promise<SteamPendi
   const ids = await protobufCall("IAuthenticationService", "GetAuthSessionsForAccount", new Uint8Array(), account.accessToken, true);
   const fields = new SteamProtoReader(ids).parseAll();
   const clientIds = fields.flatMap((field): number[] => field.number !== 1 ? [] : field.varint !== undefined ? [Number(field.varint)] : field.bytes ? decodePackedVarints(field.bytes) : []);
-  const sessions = await Promise.all(clientIds.map(async (clientId) => {
-    try {
-      return await getSteamSessionInfo(account.item, account.accessToken, clientId);
-    } catch {
-      return null;
-    }
-  }));
-  return sessions.flatMap((value) => value ? [value] : []);
+  const sessions = await Promise.allSettled([...new Set(clientIds)].map(clientId =>
+    getSteamSessionInfo(account.item, account.accessToken, clientId)));
+  const loaded = sessions.flatMap(result => result.status === 'fulfilled' ? [result.value] : []);
+  if (!loaded.length && sessions[0]?.status === 'rejected') throw sessions[0].reason;
+  return loaded;
 }
 
-export async function respondToSteamLogin(item: TotpItem, login: Pick<SteamPendingLogin, "clientId" | "version">, approve: boolean): Promise<boolean> {
+export async function respondToSteamLogin(item: TotpItem, login: Pick<SteamPendingLogin, "clientId" | "version">, approve: boolean, rememberDevice = false, beforeSend?: () => Promise<void>): Promise<boolean> {
   const account = await prepareAccount(item);
   const steamId = requireSteamId(account.item);
   const signature = await hmacSha256(
@@ -110,7 +147,8 @@ export async function respondToSteamLogin(item: TotpItem, login: Pick<SteamPendi
   request.writeFixed64(3, steamId);
   request.writeBytes(4, signature);
   request.writeBool(5, approve);
-  request.writeVarint(6, 1);
+  request.writeVarint(6, approve && rememberDevice ? 1 : 0);
+  await beforeSend?.();
   const response = await protobufCall("IAuthenticationService", "UpdateAuthSessionWithMobileConfirmation", request.toBytes(), account.accessToken);
   const fields = new SteamProtoReader(response).parse();
   return fields.size === 0 || fieldBool(fields.get(1)) !== false;
@@ -133,9 +171,9 @@ export async function listSteamAuthorizedDevices(item: TotpItem): Promise<SteamA
 export async function prepareSteamAccount(item: TotpItem): Promise<{ item: TotpItem; accessToken: string }> {
   const accessToken = item.steamAccessToken || parseSteamRaw(item.steamRawJson).accessToken;
   const refreshToken = item.steamRefreshToken || parseSteamRaw(item.steamRawJson).refreshToken;
-  if (!accessToken && !refreshToken) throw new SteamNetworkError("Steam 项目缺少 access token 或 refresh token。", false);
+  if (!accessToken && !refreshToken) throw new SteamNetworkError('此验证器没有 Steam 登录会话。', false);
   if (accessToken && !isJwtExpiring(accessToken)) return { item, accessToken };
-  if (!refreshToken) throw new SteamNetworkError("Steam access token 已过期，且没有 refresh token。", false);
+  if (!refreshToken) throw new SteamNetworkError('Steam 登录已过期，请重新登录。', false);
   const steamId = requireSteamId(item);
   const request = new SteamProtoWriter();
   request.writeString(1, refreshToken);
@@ -176,6 +214,8 @@ export interface SteamCommunityRequestOptions {
   method?: "GET" | "POST";
   cookies?: Record<string, string>;
   referer?: string;
+  redirect?: 'error';
+  beforeSend?: () => Promise<void>;
 }
 
 export async function steamCommunityJson(path: string, values: Record<string, string>, item: TotpItem, options: SteamCommunityRequestOptions = {}): Promise<Record<string, unknown>> {
@@ -192,7 +232,10 @@ export async function steamCommunityText(path: string, values: Record<string, st
   if (method === "GET") Object.entries(values).forEach(([key, value]) => query.set(key, value));
   const url = `https://steamcommunity.com${path}${method === "GET" ? `?${query}` : ""}`;
   const body = method === "POST" ? new URLSearchParams(values) : undefined;
-  const response = await withSteamCookies(item, () => steamFetch(url, { method, headers, body, credentials: "include", referrer: validatedCommunityReferer(options.referer) }), options.cookies);
+  const response = await withSteamCookies(item, async () => {
+    await options.beforeSend?.();
+    return steamFetch(url, { method, headers, body, redirect: options.redirect, credentials: 'include', referrer: validatedCommunityReferer(options.referer) });
+  }, options.cookies);
   assertSteamResponseOrigin(response, "steamcommunity.com");
   if (!response.ok) throw new SteamNetworkError(`Steam community 请求失败（HTTP ${response.status}）。`);
   return response.text();
@@ -213,6 +256,7 @@ export async function steamProtobufCall(iface: string, method: string, bytes: Ui
   });
   assertSteamResponseOrigin(response, "api.steampowered.com");
   const eresult = Number(response.headers.get("x-eresult") || "1");
+  if (response.status === 401 || eresult === 21 || eresult === 27) throw new SteamNetworkError('Steam 登录已过期，请重新登录。', false, eresult);
   if (!response.ok || eresult !== 1) throw new SteamNetworkError(`Steam API 请求失败（HTTP ${response.status}, eresult=${eresult}）。`, true, eresult);
   return new Uint8Array(await response.arrayBuffer());
 }
@@ -419,7 +463,7 @@ async function steamFetch(url: string, init: RequestInit): Promise<Response> {
 
 export function requireSteamId(item: TotpItem): bigint {
   const value = item.steamId || parseSteamRaw(item.steamRawJson).steamId || "";
-  if (!/^7656119\d{10}$/.test(value)) throw new SteamNetworkError("Steam 项目缺少有效 SteamID64。", false);
+  if (value === "76561197960265728" || !/^7656119\d{10}$/.test(value)) throw new SteamNetworkError("Steam 项目缺少有效 SteamID64。", false);
   return BigInt(value);
 }
 

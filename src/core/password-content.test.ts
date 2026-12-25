@@ -1,3 +1,5 @@
+import { assertWalletAttachments } from './wallet-attachments';
+import type { LoginItem } from './model';
 import { describe, expect, it } from "vitest";
 import type { SecureCustomField } from "./model";
 import { parseLosslessJson } from "./lossless-json";
@@ -60,6 +62,13 @@ describe("Android 315 password content wire contract", () => {
   it("preserves full wallet data, card face, assets, unknown custom fields and numeric tokens", () => {
     const raw = `{"version":1,"id":"copy-id","kind":"BANK_CARD","title":"Card","notes":"note","favorite":true,"future":false,"data":{"cardNumber":"4111111111111111","cardFace":{"imageAttachmentName":"wallet-image","displayMode":"ALL","showBrandIcon":false,"future":9223372036854775807},"customFields":[{"label":"legacy","value":"old","type":"TEXT","extra":null},{"label":"future","type":"FUTURE","value":"kept"}]},"assets":[{"name":"wallet-image","displayName":"Card.png","mimeType":"image/png","role":"CARD_FACE","size":68,"sha256":"${"a".repeat(64)}","extra":null}]}`;
     const fields = [{ name: WALLET_PREFIX + "bank_card", value: raw, protected: true }];
+    const owner = { kind: 'login', customFields: fields } as LoginItem;
+    const file = { attachmentId: 'remote-id', fileName: 'wallet-image', sizeBytes: 68, sha256: 'a'.repeat(64) };
+    expect(() => assertWalletAttachments(owner, [file])).not.toThrow();
+    expect(() => assertWalletAttachments(owner, [])).toThrow();
+    expect(() => assertWalletAttachments(owner, [file, { ...file, attachmentId: 'second' }])).toThrow();
+    expect(() => assertWalletAttachments(owner, [{ ...file, sha256: 'b'.repeat(64) }])).toThrow();
+    expect(() => assertWalletAttachments(owner, [{ ...file, sizeBytes: 67 }])).toThrow();
     const original = readWalletContents(fields)[0].value!;
     const changed = editWalletContent(original, { title: "Edited", data: { customFields: [{ label: "legacy", value: "new", type: "TEXT" }] } });
     const saved = putWalletContent(fields, changed)[0].value;

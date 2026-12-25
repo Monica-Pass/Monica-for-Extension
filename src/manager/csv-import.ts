@@ -29,15 +29,17 @@ const HEADER_ALIASES: Record<string, FieldKey> = {
 export function parseCsvToVaultItems(text: string, now?: string): CsvImportResult {
   const rows = parseCsv(text.replace(/^\uFEFF/, ''));
   if (rows.length === 0) return { items: [], skipped: 0 };
-  const fieldMap = buildFieldMap(rows[0]);
+  const header = rows[0].map(value => value.trim().toLowerCase());
+  const fieldMap = buildFieldMap(header);
   const items: VaultItem[] = [];
   let skipped = 0;
-  const header = rows[0].map(value => value.trim().toLowerCase());
   const secretIndex = header.indexOf('secret'), uriIndex = header.indexOf('otpauth');
   const typeIndex = header.indexOf('type');
-  if (!fieldMap.title.length && !fieldMap.username.length && secretIndex < 0 && uriIndex < 0) throw new Error('无法识别 CSV 列名。');
+  const hasLoginColumns = fieldMap.title.length || fieldMap.username.length || (fieldMap.uris.length && fieldMap.password.length);
+  if (!hasLoginColumns && secretIndex < 0 && uriIndex < 0) throw new Error('无法识别 CSV 列名。');
   for (let i = 1; i < rows.length; i++) {
     const row = rows[i];
+    if (row.length !== header.length) { skipped++; continue; }
     if (secretIndex >= 0 && !fieldMap.password.length || uriIndex >= 0) {
       try {
         const value = row[uriIndex >= 0 ? uriIndex : secretIndex] || '';
@@ -52,8 +54,7 @@ export function parseCsvToVaultItems(text: string, now?: string): CsvImportResul
     }
     const type = (row[typeIndex] || '').toLowerCase();
     if (type && !['login', '1', 'note', 'secure note', 'securenote', '2'].includes(type)) { skipped++; continue; }
-    const raw = buildRawItem(row, fieldMap);
-    if (['note', 'secure note', 'securenote', '2'].includes(type)) { raw.kind = 'secure-note'; raw.content = raw.notes; }
+    const raw = buildRawItem(row, fieldMap, ['note', 'secure note', 'securenote', '2'].includes(type));
     if (!raw.title && !raw.username && !raw.password && !raw.notes) { skipped++; continue; }
     const normalized = normalizeImportedVaultItem(raw, now);
     if (normalized) items.push(normalized);
@@ -130,7 +131,7 @@ function buildFieldMap(header: string[]): FieldMap {
   };
   const emailColumns: number[] = [];
   for (let i = 0; i < header.length; i++) {
-    const normalized = header[i].trim().toLowerCase();
+    const normalized = header[i];
     if (!normalized) continue;
     if (normalized === "email") { emailColumns.push(i); continue; }
     const field = HEADER_ALIASES[normalized];
@@ -140,7 +141,7 @@ function buildFieldMap(header: string[]): FieldMap {
   return map;
 }
 
-function buildRawItem(row: string[], fieldMap: FieldMap): Record<string, unknown> {
+function buildRawItem(row: string[], fieldMap: FieldMap, isNote: boolean): Record<string, unknown> {
   const title = firstNonEmpty(row, fieldMap.title);
   const username = firstNonEmpty(row, fieldMap.username);
   const password = firstNonEmpty(row, fieldMap.password);
@@ -150,6 +151,12 @@ function buildRawItem(row: string[], fieldMap: FieldMap): Record<string, unknown
   const raw: Record<string, unknown> = {
     kind: "login", title, username, password, notes, favorite: isFavoriteTrue(firstNonEmpty(row, fieldMap.favorite)), categoryName: firstNonEmpty(row, fieldMap.categoryName)
   };
+  if (isNote) {
+    raw.kind = "secure-note";
+    raw.content = notes;
+  } else if (!title.trim() && uris.length) {
+    raw.title = uris[0];
+  }
   if (uris.length > 0) raw.uris = uris;
   if (totpSecret) raw.totpSecret = totpSecret;
   return raw;

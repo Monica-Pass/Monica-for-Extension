@@ -1,3 +1,4 @@
+import { nativeKeePassTags, readPasswordTags } from "../core/password-tags";
 import { tr } from '../i18n';
 import type { IdentityItem, LoginItem, TotpItem, VaultItem, VaultItemKind } from "../core/model";
 import { parseSshKeyMetadata, parseWifiMetadata } from "../core/special-login";
@@ -40,6 +41,14 @@ export function homeItemSummary(item: VaultItem): string {
 }
 
 export function itemSafeSummary(item: VaultItem): string {
+  if ('cardFace' in item && item.cardFace) {
+    const face = item.cardFace;
+    if (face.displayMode === 'HIDDEN') return itemKindLabel(item.kind);
+    if (face.displayMode === 'CARD_NUMBER_ONLY' || face.hideSubtitle || face.hideFooterStart || face.hideFooterEnd) {
+      const number = item.kind === 'card' ? item.number : item.kind === 'identity' ? item.documentNumber : '';
+      return maskedSuffix(number) || itemKindLabel(item.kind);
+    }
+  }
   switch (item.kind) {
     case "opaque": return `${item.nativeType} · ${tr('只读')}`;
     case "login": return loginSafeSummary(item);
@@ -55,14 +64,16 @@ export function itemSafeSummary(item: VaultItem): string {
 }
 
 export function itemSearchText(item: VaultItem): string {
+  const tags = item.kind === 'login' && item.customFields?.length ? readPasswordTags(item.customFields).join(' ')
+    : item.keepassEntryUuid ? nativeKeePassTags(item).join(' ') : '';
   if (item.kind === 'login' && (!item.loginType || item.loginType === 'PASSWORD')) {
     const websites = item.uris.length === 1 ? item.uris[0] : item.uris.join(' ');
-    return `${item.title} ${item.notes} ${itemKindLabel('login')} ${item.username || tr('无用户名')} ${item.uris[0] ? '· ' : ''}${websites}`;
+    return `${item.title} ${item.notes} ${itemKindLabel('login')} ${item.username || tr('无用户名')} ${item.uris[0] ? '· ' : ''}${websites} ${tags}`;
   }
-  const common = `${item.title} ${item.notes} ${itemKindLabel(item.kind)} ${itemSafeSummary(item)}`;
+  const common = `${item.title} ${item.notes} ${itemKindLabel(item.kind)} ${itemSafeSummary(item)} ${tags}`;
   switch (item.kind) {
-    case "opaque": return `${item.title} ${item.nativeType} ${itemKindLabel(item.kind)}`;
-    case "api-token": return `${item.title} ${item.provider} ${itemKindLabel(item.kind)}`;
+    case "opaque": return `${item.title} ${item.nativeType} ${itemKindLabel(item.kind)} ${tags}`;
+    case "api-token": return `${item.title} ${item.provider} ${itemKindLabel(item.kind)} ${tags}`;
     case "login": return `${common} ${item.username} ${item.uris.join(" ")} ${loginSearchMetadata(item)}`;
     case "card": return `${common} ${item.cardholderName} ${item.brand || ""}`;
     case "identity": return `${common} ${item.firstName} ${item.middleName} ${item.lastName} ${item.email || ""} ${item.phone || ""} ${item.walletTemplate ?? ''} ${Object.values(item.walletFields ?? {}).join(' ')}`;

@@ -131,6 +131,7 @@ export function normalizeMdbx2TransferItem(
   if (copy) normalized.replicaGroupId = undefined;
 
   if (normalized.kind === "login") {
+    delete normalized.keepassPasskey;
     normalized.boundTotpItemId = undefined;
     normalized.boundNoteId = undefined;
     normalized.boundNoteEntryId = undefined;

@@ -141,3 +141,82 @@ test('editing a card preserves unopened artwork settings and its image attachmen
     expect(await send(page, { type: 'PROVIDER_ATTACHMENT_LIST', providerId: 'local', itemId: item.id })).toEqual(attachments);
   } finally { await context.close(); }
 });
+
+test('wallet remembers ordering, active card and image-free custom layouts', async ({}, info) => {
+  const extension = path.resolve('dist');
+  const context = await launchEdgeContext(info.outputPath('profile'), { locale: 'zh-CN', reducedMotion: 'reduce', viewport: { width: 1280, height: 900 },
+    args: ['--disable-extensions-except=' + extension, '--load-extension=' + extension] });
+  try {
+    const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
+    const page = await context.newPage();
+    await page.goto('chrome-extension://' + new URL(worker.url()).host + '/index.html');
+    await send(page, { type: 'VAULT_SETUP', masterPassword: '' });
+    const now = new Date().toISOString();
+    const items = ['Alpha', 'Beta', 'Gamma'].map(title => ({ id: 'wallet-' + title, kind: 'card', title, notes: '', favorite: false,
+      providerRefs: [], createdAt: now, updatedAt: now, number: '00001234', cardholderName: 'Holder', bankName: 'Bank fixture',
+      brand: 'Visa', expiryMonth: '12', expiryYear: '2030', securityCode: '007' }));
+    const address = {
+      id: 'wallet-address', kind: 'billing-address', title: 'Address', notes: '', favorite: false,
+      providerRefs: [], createdAt: now, updatedAt: now, fullName: 'Holder', company: '', streetAddress: 'Example Street',
+      apartment: '', city: 'Example City', stateProvince: '', postalCode: '', country: '', phone: '', email: ''
+    };
+    await send(page, { type: 'VAULT_IMPORT_ITEMS', items: [...items, address] });
+    await send(page, { type: 'VAULT_HOME_SET', preferences: {
+      walletKind: 'all', walletOrder: ['wallet-Alpha', address.id, 'wallet-Beta', 'wallet-Gamma']
+    } });
+    const open = async () => {
+      await page.reload();
+      await page.getByRole('button', { name: /^钱包与身份/ }).click();
+    };
+    await open();
+    const filter = page.locator('.wallet-kind-filter');
+    const grips = page.locator('.wallet-grip');
+    await expect(grips).toHaveCount(4);
+    await expect(grips.nth(1)).toHaveAttribute('aria-label', /Address$/);
+    await filter.getByText('银行卡', { exact: true }).click();
+    await expect(grips).toHaveCount(3);
+    await expect(grips.first()).toHaveAttribute('aria-label', /Alpha$/);
+    await grips.first().dragTo(grips.last(), { steps: 12 });
+    await expect(grips.last()).toHaveAttribute('aria-label', /Alpha$/);
+    await expect.poll(async () => (await send(page, { type: 'VAULT_HOME_GET' })).walletOrder)
+      .toEqual(['wallet-Beta', address.id, 'wallet-Gamma', 'wallet-Alpha']);
+    const first = await grips.first().getAttribute('aria-label');
+    await grips.first().press('ArrowDown');
+    await expect(grips.nth(1)).toHaveAttribute('aria-label', first!);
+    await page.locator('[data-view="classic"]').click();
+    await expect(page.locator('.wallet-position')).toContainText('2 / 3');
+    await page.getByRole('button', { name: '下一张', exact: true }).click();
+    await page.locator('[data-view="layered"]').click();
+    await expect(page.locator('.wallet-position')).toContainText('3 / 3');
+    await expect(page.locator('.wallet-card-face')).toHaveCount(1);
+    await open();
+    await expect(page.locator('.wallet-browser.layered')).toBeVisible();
+    await expect(page.locator('.wallet-kind-filter [variant="filled"]')).toContainText('银行卡');
+    await expect(grips.nth(1)).toHaveAttribute('aria-label', first!);
+    await page.locator('[data-view="grid"]').click();
+    await filter.getByText('全部类型', { exact: true }).click();
+    await expect(grips).toHaveCount(4);
+    await expect(grips.nth(1)).toHaveAttribute('aria-label', /Address$/);
+    await expect(grips.nth(2)).toHaveAttribute('aria-label', first!);
+    await page.getByRole('button', { name: '查看Alpha详情', exact: true }).click();
+    await page.getByRole('button', { name: '编辑', exact: true }).click();
+    await page.getByRole('button', { name: '编辑卡面与附件' }).click();
+    const editor = page.locator('.editor-content-dialog');
+    await editor.locator('.card-face-enable-card m3e-switch').click();
+    const preview = editor.locator('.wallet-card-face');
+    for (const layout of ['Brand', 'Bank', 'Ticket', 'Poster', 'Badge', 'Rail']) {
+      await editor.locator('[data-layout-option="' + layout + '"]').click();
+      await expect(preview).toHaveAttribute('data-layout', layout);
+    }
+    await editor.getByLabel('隐藏副标题').click();
+    await expect(preview).not.toContainText('Bank fixture');
+    await editor.getByRole('button', { name: '完成', exact: true }).click();
+    await page.getByRole('button', { name: '加密保存', exact: true }).click();
+    await expect.poll(async () => (await send(page, { type: 'VAULT_GET_ITEM', itemId: 'wallet-Alpha' })).cardFace)
+      .toMatchObject({ layout: 'Rail', hideSubtitle: true });
+    await open();
+    await expect(page.locator('.wallet-browser [data-layout="Rail"]')).not.toContainText('Bank fixture');
+    await page.setViewportSize({ width: 320, height: 820 });
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  } finally { await context.close(); }
+});

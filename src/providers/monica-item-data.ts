@@ -1,11 +1,12 @@
 import { profileValues, CARD_NAMES, PROFILE_EXTRAS, ADDRESS_EXTRAS } from "../core/profile-fields";
 import { parseLosslessJson, jsonScalarText } from "../core/lossless-json";
 import { readWalletPassData } from '../core/wallet-pass';
+import { readCardFaceConfig } from '../core/card-face';
+export { readCardFaceConfig } from '../core/card-face';
 import { normalizeOtpCounter, otpCounterJson, type OtpCounter } from "../core/otp-counter";
 import { parseOtpUris, type TotpParameters } from "../core/totp";
 import type {
   BillingAddressItem,
-  CardFaceConfig,
   CardItem,
   IdentityItem,
   PaymentAccountItem,
@@ -441,7 +442,7 @@ function buildMonicaItemData(item: VaultItem): Record<string, unknown> | undefin
         customerServicePhone: item.customerServicePhone || "",
         ...(item.editorSectionOrder !== undefined ? { editorSectionOrder: readWalletEditorSectionOrder(item.editorSectionOrder) } : {}),
         customFields: serializeSecureCustomFields(item.customFields),
-        ...(item.cardFace !== undefined ? { cardFace: item.cardFace } : {})
+        ...(item.cardFace !== undefined ? { cardFace: readCardFaceConfig(item.cardFace) } : {})
       };
     case "identity":
       return {
@@ -476,7 +477,7 @@ function buildMonicaItemData(item: VaultItem): Record<string, unknown> | undefin
         passportNumber: item.passportNumber || "",
         licenseNumber: item.licenseNumber || "",
         customFields: serializeSecureCustomFields(item.customFields),
-        ...(item.cardFace !== undefined ? { cardFace: item.cardFace } : {})
+        ...(item.cardFace !== undefined ? { cardFace: readCardFaceConfig(item.cardFace) } : {})
       };
     case "billing-address":
       return {
@@ -493,7 +494,7 @@ function buildMonicaItemData(item: VaultItem): Record<string, unknown> | undefin
         email: item.email,
         isDefault: Boolean(item.isDefault),
         customFields: serializeSecureCustomFields(item.customFields),
-        ...(item.cardFace !== undefined ? { cardFace: item.cardFace } : {})
+        ...(item.cardFace !== undefined ? { cardFace: readCardFaceConfig(item.cardFace) } : {})
       };
     case "payment-account":
       return {
@@ -538,16 +539,6 @@ export function readWalletEditorSectionOrder(value: unknown): string[] | undefin
   if (value === undefined) return undefined;
   if (!Array.isArray(value) || value.some(key => typeof key !== 'string')) throw new Error('钱包内容顺序格式不受支持。');
   return [...value];
-}
-
-export function readCardFaceConfig(value: unknown): CardFaceConfig | null | undefined {
-  if (value === null) return null;
-  if (value === undefined) return undefined;
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("卡面配置形状不受支持。");
-  const raw = value as Record<string, unknown>;
-  const mode = raw.displayMode ?? "ALL";
-  if (typeof raw.imageAttachmentName !== "string" || !["ALL", "CARD_NUMBER_ONLY", "HIDDEN"].includes(String(mode)) || (raw.showBrandIcon !== undefined && typeof raw.showBrandIcon !== "boolean")) throw new Error("卡面配置版本不受支持。");
-  return { imageAttachmentName: raw.imageAttachmentName, displayMode: mode as CardFaceConfig["displayMode"], showBrandIcon: raw.showBrandIcon !== false };
 }
 
 /** Patch owned fields recursively; opaque objects and extended array members survive. */

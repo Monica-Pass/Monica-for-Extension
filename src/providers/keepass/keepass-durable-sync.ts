@@ -11,7 +11,7 @@ export const KEEPASS_ITEM_SYNC_BATCH_LIMIT = 100;
 
 export interface KeePassDurableSyncVault {
   readKeePassSyncState?(): ReturnType<KeePassDurableSyncVault['readState']>;
-  readState(activity?: boolean): Promise<Pick<VaultState, "items" | "mutationQueue">>;
+  readState(activity?: boolean): Promise<Pick<VaultState, "items" | "mutationQueue"> & { keePassPasskeyTitleSuffix?: string }>;
   applyProviderSync(
     providerId: string,
     items: VaultItem[],
@@ -71,6 +71,7 @@ export class KeePassDurableSyncCoordinator {
       signal,
       now,
       localItems: structuredClone(snapshot),
+      keePassPasskeyTitleSuffix: state.keePassPasskeyTitleSuffix,
       pendingMutations: structuredClone(pending)
     });
 

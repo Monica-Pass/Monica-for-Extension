@@ -1,4 +1,5 @@
-import type { CardFaceConfig, CardItem, IdentityItem, SecureCustomField } from "../../core/model";
+import type { CardItem, IdentityItem, SecureCustomField } from "../../core/model";
+import { readCardFaceConfig } from '../../core/card-face';
 import { parseLosslessJson } from "../../core/lossless-json";
 import { readWalletPassData } from '../../core/wallet-pass';
 
@@ -47,12 +48,8 @@ export function walletFieldsToItem(kind: WalletItem["kind"], fields: PlainField[
     if (stored.length > 1) throw new Error('卡包字段重复，请保留原始数据。');
     if (stored.length) Object.assign(result, readWalletPassData({ walletFields: parseLosslessJson(stored[0].value) }));
   }
-  const faceField = fields.find((field) => CARD_FACE_NAMES.includes(field.name) && field.readable !== false && !field.linked);
-  if (faceField) {
-    const face = parseFace(faceField.value);
-    if (face) result.cardFace = { imageAttachmentName: face.imageAttachmentName, displayMode: face.displayMode || "ALL", showBrandIcon: face.showBrandIcon ?? true };
-    else if (faceField.value === "null") result.cardFace = null;
-  }
+  const faceField = cardFaceField(fields);
+  if (faceField) result.cardFace = readCardFaceConfig(parseLosslessJson(faceField.value));
   const managed = walletManagedNames(kind);
   result.customFields = fields.filter((field) => field.name && !field.linked && field.readable !== false && [0, 1, 2].includes(field.type) && !managed.has(field.name.toLowerCase())).map((field): SecureCustomField => ({ name: field.name, value: field.value, protected: field.type === 1, fieldType: field.type === 2 ? "BOOLEAN" : field.type === 1 ? "HIDDEN" : "TEXT" }));
   return result;
@@ -72,22 +69,23 @@ export function walletItemToFields(item: WalletItem, original: PlainField[]): Se
     output.push({ name: WALLET_FIELDS, value: JSON.stringify(pass.walletFields), protected: source?.type === 1 });
   }
   if (item.cardFace !== undefined) {
-    const originalField = original.find((field) => CARD_FACE_NAMES.includes(field.name));
-    const raw = originalField ? parseFace(originalField.value) : undefined;
-    const face = item.cardFace === null ? null : { ...raw, ...item.cardFace };
-    const unchanged = raw && item.cardFace && raw.imageAttachmentName === item.cardFace.imageAttachmentName && (raw.displayMode || "ALL") === item.cardFace.displayMode && (raw.showBrandIcon ?? true) === item.cardFace.showBrandIcon;
-    output.push({ name: originalField?.name || CARD_FACE_NAMES[0], value: unchanged ? originalField!.value : JSON.stringify(face), protected: originalField?.type === 1 });
+    const originalField = cardFaceField(original);
+    const raw = originalField && parseLosslessJson(originalField.value);
+    const before = readCardFaceConfig(raw);
+    const next = readCardFaceConfig(item.cardFace);
+    const face = next === null ? null : { ...raw as object, ...next };
+    const unchanged = originalField && JSON.stringify(before) === JSON.stringify(next);
+    output.push({ name: originalField?.name || CARD_FACE_NAMES[0], value: unchanged ? originalField.value : JSON.stringify(face), protected: originalField?.type === 1 });
   }
   const managed = walletManagedNames(item.kind);
   output.push(...(item.customFields || []).filter((field) => !managed.has(field.name.toLowerCase())));
   return output;
 }
 
-function parseFace(text: string): CardFaceConfig | undefined {
-  try {
-    const parsed = parseLosslessJson(text);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
-    const value = parsed as CardFaceConfig;
-    return typeof value.imageAttachmentName === "string" && (value.displayMode === undefined || ["ALL", "CARD_NUMBER_ONLY", "HIDDEN"].includes(value.displayMode)) && (value.showBrandIcon === undefined || typeof value.showBrandIcon === "boolean") ? value : undefined;
-  } catch { return undefined; }
+function cardFaceField(fields: PlainField[]): PlainField | undefined {
+  const matches = fields.filter(field => CARD_FACE_NAMES.some(alias => alias.toLowerCase() === field.name.toLowerCase()));
+  if (matches.length > 1 || matches.some(field => field.readable === false || field.linked || ![0, 1].includes(field.type))) {
+    throw new Error('卡包字段重复或无法读取，请保留原始数据。');
+  }
+  return matches[0];
 }

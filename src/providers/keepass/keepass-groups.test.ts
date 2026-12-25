@@ -90,8 +90,14 @@ describe("KeePass group lifecycle", () => {
     const work = active.find((group) => group.name === "Work")!;
     const archive = active.find((group) => group.name === "Archive")!;
 
-    const created = provider.createGroup(target, "create-projects", "Projects", work.groupId);
+    const sequence = " {USERNAME}{TAB}{PASSWORD}{ENTER}\n<&> ";
+    const created = provider.createGroup(target, "create-projects", "Projects", work.groupId, sequence);
     expect(created).toMatchObject({ changed: true, group: { name: "Projects", displayPath: "Accounts > Work > Projects" } });
+    expect(JSON.stringify(created)).not.toContain("{USERNAME}");
+    expect(provider.createGroup(target, "create-projects", "Projects", work.groupId, sequence)).toEqual(created);
+    expect(() => provider.createGroup(target, "create-projects", "Projects", work.groupId, sequence.trim()))
+      .toThrowError(/已经用于其他操作/);
+    expect(provider.createGroup(target, "duplicate-projects", "Projects", work.groupId, "{ENTER}").changed).toBe(false);
     const renamed = provider.renameGroup(target, "rename-projects", created.group.groupId, "Client Projects");
     expect(renamed.group.displayPath).toBe("Accounts > Work > Client Projects");
     const moved = provider.moveGroup(target, "move-projects", created.group.groupId, archive.groupId);
@@ -120,7 +126,7 @@ describe("KeePass group lifecycle", () => {
     expect(reopenedWork.customData?.get("plugin")?.value).toBe("future-value");
     expect(reopenedWork.entries[0].history).toHaveLength(1);
     expect(reopenedWork.entries[0].binaries.get("document.bin")).toBeDefined();
-    expect(reopenedArchive.groups.map((group) => group.name)).toContain("Client Projects");
+    expect(reopenedArchive.groups.find(group => group.name === "Client Projects")?.defaultAutoTypeSeq).toBe(sequence);
   });
 
   it("matches Android idempotent create while rejecting rename conflicts self or descendant moves and changed operation replay", async () => {
@@ -139,9 +145,21 @@ describe("KeePass group lifecycle", () => {
 
     const created = provider.createGroup(target, "reused-operation", "Personal", accounts.groupId);
     expect(created.group.name).toBe("Personal");
+    expect(provider.createGroup(target, "reused-operation", "Personal", accounts.groupId, "")).toEqual(created);
+    expect(() => provider.createGroup(target, "reused-operation", "Personal", accounts.groupId, "{TAB}"))
+      .toThrowError(/已经用于其他操作/);
     expect(() => provider.renameGroup(target, "rename-conflict", created.group.groupId, "WORK")).toThrowError(/同名/);
     expect(() => provider.createGroup(target, "reused-operation", "Other", accounts.groupId))
       .toThrowError(/已经用于其他操作/);
+  });
+
+  it("rejects invalid Auto-Type data before creating a group and permits a corrected retry", async () => {
+    const { provider, target } = await openProvider();
+    for (const sequence of ["\u0000", "\ud800", "\uffff"]) {
+      expect(() => provider.createGroup(target, "retry", "Projects", undefined, sequence)).toThrowError(/自动输入序列无效/);
+    }
+    expect(provider.summarize(target.id).dirty).toBe(false);
+    expect(provider.createGroup(target, "retry", "Projects", undefined, "{USERNAME}").changed).toBe(true);
   });
 
   it("invalidates a page cursor after a mutation and refuses irreversible delete when recycle bin is disabled", async () => {

@@ -22,7 +22,14 @@ watch(confirmIndex, async (index) => {
   const reduced = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   panel.scrollIntoView({ block: 'nearest', behavior: reduced ? 'auto' : 'smooth' });
 });
-function toggleOpen() { open.value = !open.value; revealed.value = []; confirmIndex.value = undefined; }
+const mountedRows = ref(false);
+function toggleOpen() {
+  const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  mountedRows.value = open.value && !reduceMotion;
+  open.value = !open.value;
+  revealed.value = [];
+  confirmIndex.value = undefined;
+}
 function date(value: string) { return Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleString(locale.value) : value; }
 async function copy(value: string) {
   try { await writeSecretClipboard(value); status.value = tr('已复制历史密码。'); }
@@ -44,7 +51,9 @@ async function deleteEntry(index: number) {
       <span>{{ tr('密码历史') }} · {{ rows.length }}</span>
       <m3e-icon slot="trailing-icon" :name="open ? 'expand_less' : 'expand_more'" aria-hidden="true" />
     </m3e-button>
-    <div v-if="open" class="history-content">
+    <div class="history-disclosure" :class="{ open }" :inert="!open" :aria-hidden="!open" @transitionend.self="mountedRows = open">
+      <div class="history-content">
+      <template v-if="open || mountedRows">
       <p v-if="item.passwordHistoryIncomplete" class="supporting history-note">{{ tr('部分历史无法显示，已保留在原密码源。') }}</p>
       <p v-if="localOnly" class="supporting history-note">{{ tr('此密码源的历史仅保存在当前浏览器。') }}</p>
       <p v-if="!rows.length" class="supporting history-empty">{{ tr('暂无密码历史') }}</p>
@@ -52,6 +61,7 @@ async function deleteEntry(index: number) {
         <li v-for="(entry, position) in rows" :key="entry.index" class="history-row" :class="{ 'is-confirming': confirmIndex === entry.index }">
           <div class="history-row-main">
             <div class="history-row-copy">
+              <strong>{{ tr('版本 {0}', { 0: rows.length - position }) }}</strong>
               <time :datetime="entry.lastUsedAt">{{ date(entry.lastUsedAt) }}</time>
               <code :class="{ 'is-revealed': revealed.includes(entry.index) }">{{ revealed.includes(entry.index) ? entry.password : '••••••••' }}</code>
             </div>
@@ -73,6 +83,8 @@ async function deleteEntry(index: number) {
           </div>
         </li>
       </ol>
+      </template>
+      </div>
     </div>
     <p v-if="status" class="history-status" role="status">{{ status }}</p>
   </section>
@@ -81,7 +93,10 @@ async function deleteEntry(index: number) {
 <style scoped>
 .password-history { display: grid; gap: 10px; min-width: 0; }
 .history-heading { max-width: 100%; justify-self: start; }
-.history-content { display: grid; gap: 8px; min-width: 0; }
+.history-disclosure { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 220ms ease; }
+.history-disclosure.open { grid-template-rows: 1fr; }
+.history-row-copy strong { font-size: .8125rem; color: var(--md-sys-color-primary); }
+.history-content { min-height: 0; overflow: hidden; display: grid; gap: 8px; min-width: 0; }
 .history-note, .history-empty { margin: 0; font-size: 0.8125rem; color: var(--md-sys-color-on-surface-variant, var(--app-muted)); }
 .history-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
 .history-row { display: grid; gap: 10px; padding: 10px 14px; border-radius: 6px; background: var(--md-sys-color-surface-container-low, var(--app-surface-2)); min-width: 0; transition: border-radius var(--m3e-spring-spatial, 240ms cubic-bezier(0.32, 0.72, 0, 1)), background-color var(--m3e-ease-effects, 160ms ease); }
@@ -103,6 +118,6 @@ async function deleteEntry(index: number) {
 .history-confirm-delete { --m3e-filled-button-container-color: var(--md-sys-color-error, #ba1a1a); --m3e-filled-button-label-text-color: var(--md-sys-color-on-error, #ffffff); }
 .history-status { margin: 0; font-size: 0.8125rem; color: var(--md-sys-color-on-surface-variant, var(--app-muted)); }
 @media (prefers-reduced-motion: reduce) {
-  .history-row { transition: none; }
+  .history-row, .history-disclosure { transition: none; }
 }
 </style>

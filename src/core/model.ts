@@ -21,6 +21,8 @@ export interface ProviderReference {
   remoteFolderId?: string;
   /** Bitwarden organization Ciphers can belong to more than one Collection. */
   remoteCollectionIds?: string[];
+  /** Native labels on non-login KDBX entries, scoped to this source. */
+  keepassTags?: string[];
   revision?: string;
   etag?: string;
 }
@@ -84,6 +86,8 @@ export interface VaultItemBase {
 }
 
 export interface LoginItem extends VaultItemBase {
+  /** Read-only summary of a native credential sharing this KeePass entry. */
+  keepassPasskey?: Pick<PasskeyItem, 'rpId' | 'rpName' | 'userName' | 'userDisplayName' | 'algorithm'>;
   kind: "login";
   username: string;
   password: string;
@@ -238,10 +242,21 @@ export interface CardItem extends VaultItemBase {
   editorSectionOrder?: string[];
 }
 
+export type CardFaceLayout = 'Brand' | 'Bank' | 'Ticket' | 'Poster' | 'Badge' | 'Rail';
+
 export interface CardFaceConfig {
-  imageAttachmentName: string;
+  imageAttachmentName?: string | null;
   displayMode: "ALL" | "CARD_NUMBER_ONLY" | "HIDDEN";
   showBrandIcon: boolean;
+  hideSubtitle?: boolean;
+  hideFooterStart?: boolean;
+  hideFooterEnd?: boolean;
+  autoMatch?: boolean;
+  brightness?: number;
+  blur?: number;
+  layout?: CardFaceLayout;
+  weight?: number;
+  width?: number;
   [key: string]: unknown;
 }
 

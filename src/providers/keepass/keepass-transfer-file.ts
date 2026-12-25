@@ -5,6 +5,7 @@ import { rebaseProjectCredentialFields, PROJECT_CREDENTIAL_FIELD } from '../../c
 import { resolveSsoAccount, ssoAccountCandidates, ssoLogicalId } from '../../core/sso-links';
 import { parseLosslessJson } from '../../core/lossless-json';
 import { validateLocalAttachments, LOCAL_ATTACHMENT_MAX_BYTES, type LocalItemAttachment } from '../../core/local-transfer';
+import { assertWalletAttachments } from '../../core/wallet-attachments';
 import { mdbx2TransferOperationScope as hash, mdbx2TransferUuid as uuid, assertMdbx2TransferOperationId } from '../mdbx2/mdbx2-transfer-identity';
 import { base64ToBytes, bytesToBase64 } from '../../security/encoding';
 import { inspectPasskeyKey } from '../../passkey/capability';
@@ -125,6 +126,7 @@ export async function applyKeePassTransferFile(database: kdbxweb.Kdbx, account: 
     if (!native && !row.attachments) throw new Error('来源附件尚未完整读取。');
     if (row.attachments) {
       await validateLocalAttachments(row.attachments, source.id);
+      assertWalletAttachments(source, row.attachments);
       if (new Set(row.attachments.map(file => file.fileName)).size !== row.attachments.length
         || row.attachments.some(file => /[\u0000-\u001f]/.test(file.fileName))) throw new Error('KeePass 附件名称重复或包含不支持的字符，无法无损写入。');
       fileBytes += row.attachments.reduce((sum, file) => sum + file.sizeBytes, 0);
@@ -160,6 +162,7 @@ export async function applyKeePassTransferFile(database: kdbxweb.Kdbx, account: 
       delete next.mdbxDatabaseId; delete next.mdbxFolderId; delete next.categoryId; delete next.categoryName;
       next.createdAt = draft.createdAt;
       if (next.kind === 'login') {
+        if (!native) delete next.keepassPasskey;
         delete next.bitwardenCipherId; delete next.bitwardenCustomFieldsVersion; delete next.bitwardenSshKeyMode;
         if (next.passwordGroupId) {
           const key = passwordGroupKey(source as typeof next);

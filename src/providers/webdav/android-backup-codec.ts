@@ -1161,7 +1161,10 @@ function serializeAndroidItem(item: VaultItem, original?: Record<string, unknown
       && (!originalItem || JSON.stringify(item.editorSectionOrder) !== JSON.stringify((originalItem as CardItem | IdentityItem).editorSectionOrder))) {
       updates.editorSectionOrder = readWalletEditorSectionOrder(item.editorSectionOrder);
     }
-    if ((item.kind === "card" || item.kind === "identity" || item.kind === "billing-address") && (!originalItem || JSON.stringify(item.cardFace) !== JSON.stringify((originalItem as CardItem).cardFace))) updates.cardFace = item.cardFace ?? null;
+    if ((item.kind === 'card' || item.kind === 'identity' || item.kind === 'billing-address') && item.cardFace !== undefined &&
+        (!originalItem || !sameValue(item.cardFace, (originalItem as CardItem).cardFace))) {
+      updates.cardFace = readCardFaceConfig(item.cardFace);
+    }
     if (item.kind === "identity" && (!originalItem || item.documentTitle !== (originalItem as IdentityItem).documentTitle)) updates.title = item.documentTitle || "";
     if (Object.keys(updates).length > 0) raw.itemData = mergeNestedItemData(original?.itemData, updates);
   };

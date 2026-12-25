@@ -1,5 +1,6 @@
 import { profileValues, CARD_NAMES, PROFILE_EXTRAS, ADDRESS_EXTRAS } from "../core/profile-fields";
-import type { CardFaceConfig, IdentityItem, LoginItem, LoginUriMatchType, PasskeyItem, SecureCustomField, TotpItem, VaultItem, VaultItemKind } from "../core/model";
+import type { IdentityItem, LoginItem, LoginUriMatchType, PasskeyItem, SecureCustomField, TotpItem, VaultItem, VaultItemKind } from "../core/model";
+import { readCardFaceConfig } from '../core/card-face';
 import { jsonScalarText } from "../core/lossless-json";
 import { normalizeOtpCounter } from "../core/otp-counter";
 import { apiTokenFromPayload, serializeApiTokenMetadata, serializeApiTokenPayload } from "../core/api-token";
@@ -49,7 +50,7 @@ function normalizeKnownImportedItem(raw: Record<string, unknown>, now: string): 
   if (!KINDS.has(kind)) return null;
   const base = {
     ...raw,
-    ...(["card", "identity", "billing-address"].includes(kind) ? { cardFace: cardFace(raw.cardFace) } : {}),
+    ...(["card", "identity", "billing-address"].includes(kind) ? { cardFace: readCardFaceConfig(raw.cardFace) } : {}),
     ...(kind === "identity" ? { documentTitle: optional(raw.documentTitle), ...readWalletPassData(raw) } : {}),
     ...(kind === "passkey" ? { signCountHighWaterMark: optionalNumber(raw.signCountHighWaterMark) } : {}),
     id: string(raw.id) || crypto.randomUUID(), kind, title: string(raw.title) || "导入项目", favorite: Boolean(raw.favorite), notes: string(raw.notes),
@@ -217,13 +218,6 @@ function passkeyAlgorithm(value: unknown): PasskeyItem["algorithm"] { const resu
 function sourceMode(value: unknown): PasskeyItem["sourceMode"] { const result = string(value); return result === "bitwarden" || result === "android-metadata-only" ? result : "browser-local"; }
 function passkeyMode(value: unknown): PasskeyItem["passkeyMode"] { const result = string(value).toUpperCase(); return result === "BW_COMPAT" || result === "KEEPASS_COMPAT" ? result : result === "LEGACY" ? result : undefined; }
 
-function cardFace(value: unknown): CardFaceConfig | null | undefined {
-  if (value == null) return value as null | undefined;
-  if (typeof value !== "object" || Array.isArray(value)) throw new Error("卡面数据形状不兼容，仅可安全查看。");
-  const raw = value as Record<string, unknown>;
-  if (typeof raw.imageAttachmentName !== "string" || !["ALL", "CARD_NUMBER_ONLY", "HIDDEN"].includes(String(raw.displayMode)) || typeof raw.showBrandIcon !== "boolean") throw new Error("卡面版本或字段不兼容，仅可安全查看。");
-  return raw as unknown as CardFaceConfig;
-}
 function passwordHistory(value: unknown): LoginItem["passwordHistory"] {
   if (value == null) return undefined;
   if (!Array.isArray(value) || value.some(entry => !entry || typeof entry !== "object" || typeof entry.password !== "string" || typeof entry.lastUsedAt !== "string")) throw new Error("密码历史形状不兼容，仅可安全查看。");

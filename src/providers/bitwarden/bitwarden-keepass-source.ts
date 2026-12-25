@@ -1,3 +1,4 @@
+import { readPasswordTags } from '../../core/password-tags';
 import * as kdbxweb from 'kdbxweb';
 import type { LoginItem, ProviderAccount, VaultItem, VaultState } from '../../core/model';
 import { parseLosslessJson } from '../../core/lossless-json';
@@ -25,7 +26,7 @@ export async function readKeePassBitwardenSource(state: VaultState, account: Pro
   const before = await dependencies.provider.transferNativeContentHash(account); native.assertCurrent();
   const portable = portableKeePassItem(item);
   assertKeePassFieldsRepresented(native.entry, portable);
-  assertKeePassMetadataRepresented(native.entry);
+  assertKeePassMetadataRepresented(native.entry, portable.kind === 'login' ? readPasswordTags(portable.customFields) : []);
   if (native.entry.history.length) {
     if (portable.kind !== 'login') throw unsupported('history');
     const history = passwordOnlyHistory(native.entry);
@@ -44,6 +45,7 @@ export async function readKeePassBitwardenSource(state: VaultState, account: Pro
 
 function portableKeePassItem(item: VaultItem): VaultItem {
   const result = structuredClone(item);
+  if (result.kind === 'login') delete result.keepassPasskey;
   for (const key of ['keepassDatabaseId','keepassEntryUuid','keepassGroupUuid','keepassGroupPath','categoryId','categoryName'] as const) delete result[key];
   result.providerRefs = [];
   return result;
@@ -57,6 +59,8 @@ export function assertKeePassFieldsRepresented(entry: kdbxweb.KdbxEntry, item: V
   for (const [name, value] of entry.fields) {
     if (['MonicaLocalId','MonicaSecureItemId'].includes(name)) continue;
     const projected = fields.get(name), expected = keePassFieldText(value), actual = keePassFieldText(projected);
+    // Older Android releases appended this marker to the portable site name.
+    if (item.kind === 'passkey' && name === 'Title' && (expected === item.title || expected === item.title + ' [Passkey]')) continue;
     if (projected !== undefined && expected === actual) {
       // Standard values are native Cipher properties. Custom values must retain
       // their protection bit; native encryption protects both representations.
@@ -79,8 +83,8 @@ export function assertKeePassFieldsRepresented(entry: kdbxweb.KdbxEntry, item: V
   }
 }
 
-function assertKeePassMetadataRepresented(entry: kdbxweb.KdbxEntry): void {
-  if (entry.tags.length || entry.customData?.size || entry.customIcon && !entry.customIcon.empty || entry.fgColor || entry.bgColor
+function assertKeePassMetadataRepresented(entry: kdbxweb.KdbxEntry, tags: string[]): void {
+  if (JSON.stringify(entry.tags) !== JSON.stringify(tags) || entry.customData?.size || entry.customIcon && !entry.customIcon.empty || entry.fgColor || entry.bgColor
     || entry.overrideUrl || entry.icon != null && entry.icon !== 0 || entry.qualityCheck === false) throw unsupported('native metadata');
   if (entry.times.expires || entry.autoType.enabled === false || entry.autoType.obfuscation !== 0
     || entry.autoType.defaultSequence || entry.autoType.items.length) throw unsupported('expiration/autoType');
@@ -89,7 +93,7 @@ function assertKeePassMetadataRepresented(entry: kdbxweb.KdbxEntry): void {
 function passwordOnlyHistory(entry: kdbxweb.KdbxEntry): NonNullable<LoginItem['passwordHistory']> {
   if (entry.history.length > 1000) throw unsupported('history');
   return entry.history.map(previous => {
-    assertKeePassMetadataRepresented(previous);
+    assertKeePassMetadataRepresented(previous, entry.tags);
     if (previous.binaries.size || previous.history.length || previous.uuid.toString() !== entry.uuid.toString()) throw unsupported('history');
     const currentFields = [...entry.fields].filter(([key]) => key !== 'Password'), oldFields = [...previous.fields].filter(([key]) => key !== 'Password');
     if (currentFields.length !== oldFields.length || oldFields.some(([name, value]) => !entry.fields.has(name)

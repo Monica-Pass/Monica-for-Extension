@@ -97,6 +97,19 @@ describe('manual file migration', () => {
     expect(result.items.map(item => item.kind)).toEqual(['login', 'secure-note', 'card', 'identity', 'login']);
     expect(result.items.every(item => !item.providerRefs.length && item.id !== 'remote-id')).toBe(true);
   });
+  it('previews unnamed CSV logins by URL and counts every row with a mismatched width', async () => {
+    const url = 'https://preview.example.test/path';
+    const username = '  example  ';
+    const password = '  sample  ';
+    const csv = ['url,username,password', [url, username].join(','), [url, username, password, ''].join(','),
+      [url, username, password].join(',')].join('\n');
+    const preview = await previewImport({ name: 'logins.csv', bytes: strToU8(csv) });
+    expect(preview.format).toBe('csv');
+    expect(preview.skipped).toBe(2);
+    expect(preview.items).toHaveLength(1);
+    expect(preview.items[0]).toMatchObject({ kind: 'login', title: url, uris: [url], username, password });
+  });
+
   it('supports CSV families, counts unsupported rows, and retains note types', async () => {
     const result = await previewImport(input('folder,favorite,type,name,notes,login_uri,login_username,login_password,login_totp\n工作,1,login,Account,Notes,https://example.invalid,alice,pass,JBSWY3DPEHPK3PXP\n,,note,Note,Contents,,,,\n,,card,Unsupported,,,,,', 'bitwarden.csv'));
     expect(result.items.map(item => item.kind)).toEqual(['login', 'secure-note']); expect(result.skipped).toBe(1);

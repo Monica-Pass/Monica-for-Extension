@@ -34,5 +34,11 @@ export function parseKeePassXml(xml: string): Document {
 
 /** Install once with the pinned KDBX runtime, for encrypted files and XML imports. */
 export function installKdbxXmlParser(): void {
-  Object.assign(kdbxRuntime.XmlUtils, { parse: parseKeePassXml });
+  Object.assign(kdbxRuntime.XmlUtils, {
+    parse: parseKeePassXml,
+    // Keep colons in tags such as project:internal, including groups and history.
+    getTags(node: Node) {
+      return (kdbxRuntime.XmlUtils.getText(node) || '').split(/[,;]/).map(tag => tag.trim()).filter(Boolean);
+    }
+  });
 }

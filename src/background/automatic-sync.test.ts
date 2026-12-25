@@ -93,6 +93,19 @@ describe("automatic source synchronization", () => {
     scheduler.stop();
   });
 
+  it('continues a native MDBX merge once without spinning, then revokes queued work on lock', async () => {
+    const execute = vi.fn().mockResolvedValue({ pendingMergeUpload: true });
+    const scheduler = new AutomaticSyncScheduler(execute);
+    scheduler.configure([{ id: 'mdbx', intervalMs: 60_000 }]);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(execute.mock.calls).toEqual([['mdbx', { type: 'check-remote' }], ['mdbx', { type: 'full' }]]);
+    scheduler.wake();
+    await vi.advanceTimersByTimeAsync(200);
+    scheduler.stop();
+    await vi.advanceTimersByTimeAsync(90_000);
+    expect(execute).toHaveBeenCalledTimes(3);
+  });
+
   it("continues a bounded mutation batch and cancels follow-up work on lock", async () => {
     const execute = vi.fn().mockResolvedValue({ morePending: true });
     const scheduler = new AutomaticSyncScheduler(execute);

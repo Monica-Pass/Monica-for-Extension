@@ -1,3 +1,5 @@
+import { readProjectPasswordTags, setProjectPasswordTags } from './project-credential-form';
+import { parsePasswordTags, putPasswordTags, readPasswordTags, PASSWORD_TAGS_FIELD } from '../core/password-tags';
 import { expect, it } from 'vitest';
 import { createLoginItem } from '../core/model';
 import type { LoginForm } from './login-form';
@@ -135,4 +137,19 @@ it('renames all group metadata without rounding unknown numbers or changing sour
   }
   expect(JSON.stringify(form.groupMembers[0].original)).toBe(original);
   const unchanged = JSON.stringify(form); setProjectCredentialGroupLabel(form, group.id, '  label 🔑  '); expect(JSON.stringify(form)).toBe(unchanged);
+});
+
+it('preserves opaque namesakes, collects shared tags and edits only drafts on the primary password', () => {
+  const form = draft();
+  const opaque = { name: PASSWORD_TAGS_FIELD, protected: true, value: 'tags:invalid' };
+  form.customFields = putPasswordTags([...form.customFields, opaque], ['old']);
+  expect(readProjectPasswordTags(form)).toEqual(['old']);
+  const next = parsePasswordTags('one；two, one\nproject:internal，Two');
+  setProjectPasswordTags(form, next, true);
+  expect(readProjectPasswordTags(form)).toEqual(['one', 'two', 'project:internal', 'Two']);
+  expect(readPasswordTags(form.groupMembers[0].customFields!)).toEqual(next);
+  expect(form.customFields).toContainEqual(opaque);
+  expect(readPasswordTags(form.groupMembers[0].original!.customFields)).toEqual([]);
+  setProjectPasswordTags(form, [], true);
+  expect(form.groupMembers[0].customFields).toContainEqual({ name: PASSWORD_TAGS_FIELD, protected: true, value: 'tags:[]' });
 });

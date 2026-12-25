@@ -73,7 +73,10 @@ export function createProviderSyncRuntime(dependencies: ProviderSyncDependencies
     const result = await synchronizeProvider(providerId, { automatic: true, syncHint: hint });
     const state = await service.readProviderSyncSchedule();
     void reconcileAutomaticSync().catch(() => undefined);
-    return { morePending: !result.conflicts.length && !result.unchanged && state.mutationQueue.some(mutation => mutation.providerId === providerId && !mutation.lastError) };
+    return {
+      pendingMergeUpload: result.pendingMergeUpload && isVisible(),
+      morePending: !result.conflicts.length && !result.unchanged && state.mutationQueue.some(mutation => mutation.providerId === providerId && !mutation.lastError)
+    };
   });
 
   let automaticSyncGeneration = 0;
@@ -158,7 +161,10 @@ export function createProviderSyncRuntime(dependencies: ProviderSyncDependencies
         await persistKeePassRemoteFailure(account.id, undefined);
       }
       if (!result.unchanged) publishVaultChanged();
-      if (!options.automatic) automaticSync.completed(account.id);
+      if (!options.automatic) {
+        automaticSync.completed(account.id);
+        if (result.pendingMergeUpload && isVisible()) automaticSync.request(account.id, { type: 'full' }, 500);
+      }
       return result;
     } catch (error) {
       if (account.kind === "keepass" && isRemoteKeePassSource(account.config.sourceMode)) {

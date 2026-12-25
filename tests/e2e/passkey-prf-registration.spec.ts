@@ -110,6 +110,17 @@ test('PRF registration follows the manager preference, preserves old keys and bi
     await manager.reload(); await manager.getByRole('button',{name:'设置与备份',exact:true}).click();
     const toggle = manager.getByRole('switch',{name:'为新 Passkey 启用 PRF'});
     await expect(toggle).toBeEnabled(); await expect(toggle).not.toBeChecked();
+    const suffix = manager.getByLabel('KeePass Passkey 标题后缀', { exact: true });
+    await expect(suffix).toHaveValue('(Passkey)');
+    for (const value of [' · PK', '']) {
+      await suffix.fill(value);
+      await manager.locator('.passkey-suffix-row').getByRole('button', { name: '保存', exact: true }).click();
+      await expect.poll(async () => (await message(manager, { type: 'VAULT_HOME_GET' })).keePassPasskeyTitleSuffix).toBe(value);
+      await manager.reload();
+      await manager.getByRole('button',{name:'设置与备份',exact:true}).click();
+      await expect(suffix).toHaveValue(value);
+      await expect(toggle).not.toBeChecked();
+    }
     const site = await fixtureSite(context);
     const rows = ():Promise<PasskeyItem[]> => message(manager,{type:'VAULT_LIST_ITEMS'});
     await start(site,{mode:'off'}); await approve(site);

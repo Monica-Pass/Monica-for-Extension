@@ -1,8 +1,20 @@
 # Monica Extension 开发记录 / Development changelog
 
-> 1.0.108 开发期间的改动记录（保留此前开发背景）；本次正式发行范围见 [1.0.108 发行说明](Monica-Extension-1.0.108.md)。 / Development notes through 1.0.108 (including earlier context); see the [1.0.108 release notes](Monica-Extension-1.0.108.md) for this release.
+> 各节开头列出未发布改动，后附截至 1.0.108 的开发记录。 / Unreleased changes appear first in each section, followed by development notes through 1.0.108. [1.0.108 发行说明 / Release notes](Monica-Extension-1.0.108.md)
 
 ## 中文
+
+**未发布**
+
+- 钱包可切换网格、经典卡叠和层叠视图。按类型筛选后，可拖动或用方向键排序，隐藏项目保留原位。卡面提供品牌、银行卡、票据、海报、徽章和侧栏六种布局，无需图片也能保存样式。转移时校验附件名称和归属，内嵌副本另核对明文大小及 SHA-256 摘要。
+- 密码项目可用多个标签筛选，仅显示包含全部所选标签的项目。支持读写 KDBX 原生标签，从混合登录条目直达 OTP 或 Passkey 详情。密码历史可按需展开，旧密码逐条显示或隐藏。
+- 新建 KDBX Passkey 条目默认使用 `(Passkey)` 标题后缀并添加原生 `Passkey` 标签。后缀可修改或清空。更新已有凭证计数时保留原标题和标签。新建 KeePass 分组时，可在高级选项中设置默认自动输入序列。
+- MDBX 自动同步合并后仍有本地改动时，在扩展界面可见、密码库已解锁且没有冲突或受阻数据流的条件下，每轮检查最多补传一次。WebDAV 同步分批并行读取历史目录。
+- Steam 支持切换账号、检查登录状态和按类型筛选确认。单项交易详情获取后在本地转为纯文本。批量批准或拒绝前可复核所选请求，遇到结果不明的操作即停止。批准登录时“记住设备”默认关闭。库存可筛选可交易、可出售的物品，并在有数据时显示和搜索磨损值。
+- 导入浏览器 CSV 时按表头匹配字段。登录项缺少名称时用第一个网址作标题，列数与表头不同的行会跳过并计数。
+- 导入 maFile 时检查账号、密钥与现有会话信息，拒绝冲突并忽略零账号占位值。兼容历史 Steam 记录和 Bitwarden 登录条目，刷新的会话仅写回原始 TOTP 记录。
+
+**历史开发记录**
 
 - 密码库主记录缺失或损坏时检查残留数据和独立初始化标记，阻止新库覆盖。可验证并恢复内部副本或加密 JSON 文件，保留原始密文并暂停外部同步。增加浏览器持久存储保护。
 - 在支持目录选择的浏览器中，可在“设置与备份”中指定外部目录。扩展保留浏览器工作副本，自动保存独立密码加密的扩展库和最多三份历史版本。可重新授权或停用，外部文件发生冲突时停止覆盖。
@@ -145,6 +157,18 @@
 - 减少无变化时的重复写盘：解锁时若锁定自动填充缓存的内容与密码库摘要都未变，跳过重写；缓存损坏或内容变化仍自动重建，摘要绑定与最小化字段投影不变。自动同步重复失败不再改写密码源记录、不追加完全相同的诊断；队列中有待写修改时的重试计数、恢复回执与成功诊断同事务提交的语义保持不变。重新加载扩展并解锁后，无改动的本地库不再产生额外写入，重复同步失败不再刷穿诊断环形缓冲。
 
 ## English
+
+**Unreleased**
+
+- Switch between grid, classic stack and layered wallet views. Filter by type, then drag items or use the arrow keys to reorder them while hidden items keep their positions. Brand, Bank, Ticket, Poster, Badge and Rail layouts work without an image. Transfers check attachment names against the owning item. Embedded copies also verify plaintext sizes and SHA-256 digests.
+- Select multiple tags to find password projects matching all of them. Monica reads and writes native KDBX tags. Mixed login entries link directly to OTP or Passkey details. Expand password history and reveal or hide individual passwords.
+- New KDBX Passkey entries get the default title suffix `(Passkey)` and a native `Passkey` tag. You can change or clear the suffix. Counter updates preserve existing titles and tags. When creating a KeePass group, you can set its default Auto-Type sequence under Advanced options.
+- If local changes remain after an automatic MDBX merge, Monica schedules at most one additional upload per poll while the extension is visible and the vault is unlocked. Conflicts or blocked streams prevent this follow-up. WebDAV sync reads history directories in small parallel batches.
+- Browser CSV imports map fields by their headers. Logins without a name use the first URL as their title. Rows with a different number of columns than the header are skipped and counted.
+- Switch Steam accounts, check login status and filter confirmations by type. Monica converts individual transaction details to plain text locally after retrieval. Review selected confirmations before approving or rejecting a batch. Processing stops on an uncertain result. Remembering a device is off by default for login approvals. Filter inventory by trade or market eligibility and search by wear value where available.
+- maFile imports check account identity, keys and existing session data, reject conflicts and ignore zero-account placeholders. Older Steam records and Bitwarden login entries remain supported. Session refreshes write back only to original TOTP records.
+
+**Earlier development notes**
 
 - Missing or damaged vaults now trigger checks for surviving data and a separate initialization marker. Setup cannot overwrite the remaining records. Recover from a verified checkpoint or encrypted JSON file while preserving the original ciphertext and pausing external sync. Added browser storage protection.
 - In supported browsers, choose a folder in Settings and backup. Monica keeps its browser working copy and automatically saves a separately encrypted extension vault and up to three previous versions. You can renew access or disable saving. File conflicts stop replacement.

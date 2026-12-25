@@ -226,6 +226,49 @@ async function launchManager(testInfo: TestInfo, profileName: string): Promise<{
   return { context, manager };
 }
 
+test("manager imports a CSV login without a name and skips rows with missing or extra columns", async ({}, testInfo) => {
+  const { context, manager } = await launchManager(testInfo, "csv-import-profile");
+  try {
+    const masterPassword = crypto.randomUUID();
+    await manager.getByRole("button", { name: "创建密码库", exact: true }).click();
+    await manager.getByLabel("主密码", { exact: true }).fill(masterPassword);
+    await manager.getByLabel("确认主密码", { exact: true }).fill(masterPassword);
+    await manager.getByRole("button", { name: "创建并解锁" }).click();
+
+    const url = "https://csv.example.test/sign-in";
+    const username = "csv,reader";
+    const csv = [
+      "url,username,password",
+      "https://short.example.test,short-row",
+      `${url},"${username}",synthetic`,
+      "https://long.example.test,long-row,synthetic,extra"
+    ].join("\r\n");
+    await manager.getByRole("button", { name: "设置与备份" }).click();
+    await manager.locator('[data-settings-entry="transfer"]').click();
+    await manager.locator("[data-transfer-file]").setInputFiles({
+      name: "logins.csv", mimeType: "text/csv", buffer: Buffer.from(csv)
+    });
+    await manager.getByRole("button", { name: "读取并预览", exact: true }).click();
+    const preview = manager.locator("[data-transfer-preview]");
+    await expect(preview).toContainText("可导入 1 个项目");
+    await expect(preview).toContainText("跳过 2 个");
+    await preview.getByRole("button", { name: "导入 1 个项目", exact: true }).click();
+    await expect(manager.getByText("已加密导入 1 个密码库项目。", { exact: true })).toBeVisible();
+
+    await manager.getByRole("navigation", { name: "主导航" }).getByRole("button", { name: /^登录项/ }).click();
+    const titles = manager.locator(".item-card-main strong");
+    await expect(titles).toHaveText([url]);
+    await manager.reload();
+    await expect(titles).toHaveText([url]);
+    await manager.getByRole("button", { name: `查看${url}详情`, exact: true }).click();
+    const detail = dialogContent(manager, { name: url, exact: true });
+    const usernameRow = detail.locator(".detail-row").filter({ has: manager.getByText("用户名", { exact: true }) });
+    await expect(usernameRow.locator(".detail-field-value")).toHaveText(username);
+  } finally {
+    await context.close();
+  }
+});
+
 test("encrypted backup dialog rejects mismatched password and produces no download", async ({}, testInfo) => {
   let context: BrowserContext | undefined;
   try {

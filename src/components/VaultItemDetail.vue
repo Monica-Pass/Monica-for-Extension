@@ -13,6 +13,8 @@ import { itemIcon, itemKindLabel } from "../manager/item-metadata";
 import PasskeyStatus from './PasskeyStatus.vue';
 import { parseSshKeyMetadata, parseWifiMetadata } from "../core/special-login";
 import { wifiAdvancedDetailFields } from "../core/wifi-settings";
+import PasswordTags from './PasswordTags.vue';
+import { nativeKeePassTags, passwordProjectTags } from '../core/password-tags';
 import TotpCodeCell from "./TotpCodeCell.vue";
 import WebsiteIcon from "./WebsiteIcon.vue";
 import M3eIconBadge from "./M3eIconBadge.vue";
@@ -41,6 +43,7 @@ const props = defineProps<{
   readOnly?: boolean;
   draft?: boolean;
   sideSheet?: boolean;
+  initialFocus?: 'otp' | 'passkey';
   attachmentOwner?: VaultItem;
   deleteHistory?: (item: LoginItem, index: number) => Promise<void>;
 }>();
@@ -88,6 +91,7 @@ const providerName = computed(() => {
 const stateLabel = computed(() => props.item.deletedAt ? tr('在回收站') : props.item.archivedAt ? tr('已归档') : props.item.favorite ? tr('已收藏') : '');
 const detailType = computed(() => props.item.kind === 'identity' && isWalletPass(props.item) ? tr(WALLET_TEMPLATE_LABELS[props.item.walletTemplate!] ?? '卡包') : props.item.kind === "login" ? ({ WIFI: "Wi-Fi", SSH_KEY: tr('SSH 密钥'), GPG_KEY: tr('GPG 密钥'), API_KEY: "API Key", BARCODE: tr('条码') } as Record<string, string>)[props.item.loginType || ""] || itemKindLabel(props.item.kind) : itemKindLabel(props.item.kind));
 const detailIcon = computed(() => props.item.kind === "login" ? ({ WIFI: "wifi", SSH_KEY: "terminal", BARCODE: "qr_code_2" } as Record<string, string>)[props.item.loginType || ""] || itemIcon(props.item.kind) : itemIcon(props.item.kind));
+const tags = computed(() => props.item.kind === 'login' ? passwordProjectTags(members.value) : nativeKeePassTags(props.item));
 const detailTone = computed(() => vaultItemTone(props.item.kind, props.item.kind === "totp" && props.item.otpType === "STEAM"));
 const isFavoriteBadge = computed(() => !props.item.deletedAt && !props.item.archivedAt && Boolean(props.item.favorite));
 const otpSource = computed(() => props.item.kind === "totp" ? props.item : props.item.kind === "login" ? findBoundTotpItem(props.item, props.items) || props.item : undefined);
@@ -311,7 +315,7 @@ const fields = computed<DetailField[]>(() => {
     }
     case "passkey": {
       const rows: DetailField[] = [
-        item.rpId && { label: "Relying Party", value: item.rpId, mono: true },
+        item.rpId && { label: tr('网站域名（RP ID）'), value: item.rpId, mono: true },
         item.rpName && { label: tr('站点名称'), value: item.rpName },
         (item.userName || item.userDisplayName) && { label: tr('用户'), value: item.userName || item.userDisplayName },
         item.credentialId && { secondary: true, label: tr('凭证 ID'), value: item.credentialId, mono: true },
@@ -390,6 +394,20 @@ const fieldSections = computed(() => {
               <p v-else class="detail-empty">{{ tr('暂时找不到关联笔记，原有关联已保留。') }}</p>
             </section>
             <section v-if="['card','identity','billing-address'].includes(item.kind)" class="detail-section detail-card-face" style="order:-3"><template v-if="!draft"><WalletCardFace :item="item" :owner="attachmentOwner"/><AttachmentPreview v-if="cardFace?.imageAttachmentName" :owner="attachmentOwner||item" :name="cardFace.imageAttachmentName" :label="tr('打开卡面图片')"/></template><p v-else-if="cardFace?.imageAttachmentName">{{ cardFace.imageAttachmentName }} · {{ tr('附件请从当前数据库项目查看。') }}</p></section>
+            <section v-if="item.kind === 'login' && item.keepassEntryUuid && item.keepassPasskey" class="detail-section detail-passkey"
+              :style="{order:rank('AUTHENTICATOR')}" tabindex="-1" :autofocus="initialFocus === 'passkey'" aria-label="Passkey">
+              <h3 class="detail-section-title">Passkey</h3>
+              <dl class="detail-grid detail-connected-fields">
+                <div class="detail-row"><dt>{{ tr('网站域名（RP ID）') }}</dt><dd>{{ item.keepassPasskey.rpId }}</dd></div>
+                <div class="detail-row"><dt>{{ tr('站点名称') }}</dt><dd>{{ item.keepassPasskey.rpName }}</dd></div>
+                <div class="detail-row"><dt>{{ tr('用户') }}</dt><dd>{{ item.keepassPasskey.userName || item.keepassPasskey.userDisplayName }}</dd></div>
+                <div class="detail-row"><dt>{{ tr('算法') }}</dt><dd>{{ item.keepassPasskey.algorithm }}</dd></div>
+              </dl>
+            </section>
+            <section v-if="tags.length" class="detail-section" :style="{order:rank('TAGS')}">
+              <h3 class="detail-section-title">{{ tr('标签') }}</h3>
+              <PasswordTags :tags="tags" />
+            </section>
             <PasswordContentDetail v-if="item.kind==='login'" :item="item" :items="items" :providers="providers" :draft="draft" />
             <section v-if="item.kind==='login' &amp;&amp; item.passkeyBindings" class="detail-section" :style="{order:rank('AUTHENTICATOR')}"><h3>{{ tr('Passkey 绑定') }}</h3><PasskeyBindings :raw="item.passkeyBindings" /></section>
             <m3e-expansion-panel v-if="item.kind==='login' &amp;&amp; item.customFields.some(field=>isContentMetadata(field.name)||isCredentialMetadata(field.name))" class="detail-section" :style="{order:rank('CUSTOM_FIELDS')}"><span slot="header">{{ tr('高级：兼容数据') }}</span><ProtectedValue :label="tr('内部字段')" :value="JSON.stringify(item.customFields.filter(field=>isContentMetadata(field.name)||isCredentialMetadata(field.name)),null,2)" secret /></m3e-expansion-panel>
@@ -407,7 +425,7 @@ const fieldSections = computed(() => {
               <span slot="header" v-if="section.collapsible"><span><span :id="`detail-${section.id}-title`">{{ section.title }}</span><small>{{ section.fields.length }}</small></span></span>
               <h3 v-else :id="`detail-${section.id}-title`" class="detail-section-title">{{ section.title }}</h3>
               <dl class="detail-grid detail-connected-fields">
-                <div v-for="field in section.fields" :key="field.id" class="detail-row" :class="{ 'detail-row-wide': field.wide, 'detail-row-otp': field.otp }">
+                <div v-for="field in section.fields" :key="field.id" class="detail-row" :tabindex="field.otp ? -1 : undefined" :autofocus="field.otp && initialFocus === 'otp'" :class="{ 'detail-row-wide': field.wide, 'detail-row-otp': field.otp }">
                   <dt>{{ field.label }}</dt>
                   <dd>
                     <span v-if="field.otp && draft" data-draft-otp-disabled>{{ tr('草稿中的验证码不可使用，请打开当前已保存项目。') }}</span>

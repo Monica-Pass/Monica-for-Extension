@@ -605,11 +605,14 @@ export class KeePassProvider implements ProviderAdapter {
     return { items, nextCursor, rootName, recycleBinEnabled: session.database.meta.recycleBinEnabled !== false };
   }
 
-  createGroup(account: ProviderAccount, operationId: string, name: unknown, parentGroupId?: string): KeePassGroupMutationResult {
+  createGroup(account: ProviderAccount, operationId: string, name: unknown, parentGroupId?: string, defaultAutoTypeSequence = ""): KeePassGroupMutationResult {
     const session = this.requireKeePassAccountSession(account);
     const parentUuid = parentGroupId ? this.requireGroupHandle(account.id, parentGroupId).groupUuid : undefined;
-    const intent = groupIntent("create", parentUuid ?? "root", name);
-    return this.runGroupMutation(account.id, session, operationId, intent, () => createKeePassGroup(session.database, parentUuid, name));
+    const intent = defaultAutoTypeSequence === ""
+      ? groupIntent("create", parentUuid ?? "root", name)
+      : groupIntent("create", parentUuid ?? "root", name, defaultAutoTypeSequence);
+    return this.runGroupMutation(account.id, session, operationId, intent,
+      () => createKeePassGroup(session.database, parentUuid, name, defaultAutoTypeSequence));
   }
 
   renameGroup(account: ProviderAccount, operationId: string, groupId: string, name: unknown): KeePassGroupMutationResult {
@@ -966,7 +969,9 @@ export class KeePassProvider implements ProviderAdapter {
       validateKeePassEntryRestore(session.database, entry);
       if (restore.edited) prepared.set(restore.item.id, prepareKeePassEntryWrite(restore.item, entry.fields));
     });
-    for (const item of creations) validate(item, () => { prepared.set(item.id, prepareKeePassEntryWrite(item)); });
+    for (const item of creations) validate(item, () => {
+      prepared.set(item.id, prepareKeePassEntryWrite(item, undefined, context.keePassPasskeyTitleSuffix));
+    });
     for (const entryUuid of deletions) validate(localByUuid.get(entryUuid)!, () => {
       validateKeePassEntryRemoval(session.database, session.entries.entriesByUuid.get(entryUuid)!);
     });
@@ -1415,6 +1420,7 @@ function finalize(remote: VaultItem, local: VaultItem | undefined, providerId: s
   const reference: ProviderReference = {
     providerId,
     remoteId: remoteIdOf(remote, providerId),
+    keepassTags: referenceOf(remote, providerId)?.keepassTags,
     revision: referenceOf(remote, providerId)?.revision,
     etag: fingerprint(merged)
   };
@@ -1433,7 +1439,6 @@ function fingerprint(item: VaultItem): string {
   if (content.kind === "passkey") { delete content.useCount; delete content.lastUsedAt; delete content.signCountHighWaterMark; }
   // KDBX project identity is carried by the exact custom-field metadata. Projecting
   // it for display must not make pre-upgrade cached rows look locally edited.
-  if (content.kind === 'card') delete content.editorSectionOrder;
   if (content.kind === 'login') {
     delete content.passwordGroupId;
     if (content.totpSecret === '') delete content.totpSecret;
@@ -1454,10 +1459,6 @@ function storedFingerprint(value: string): string {
       const overlay = Object.prototype.hasOwnProperty.call(content, 'favorite')
         || Object.prototype.hasOwnProperty.call(content, 'archivedAt');
       if (overlay) { delete content.favorite; delete content.archivedAt; }
-      if (content.kind === 'card' && Object.prototype.hasOwnProperty.call(content, 'editorSectionOrder')) {
-        delete content.editorSectionOrder;
-        return JSON.stringify(content);
-      }
       if (content.kind === 'login' && (Object.prototype.hasOwnProperty.call(content, 'passwordGroupId') || content.totpSecret === '')) {
         delete content.passwordGroupId;
         if (content.totpSecret === '') delete content.totpSecret;

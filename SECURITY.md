@@ -38,6 +38,16 @@ Manager snapshots require an unlocked vault and a trusted manager page. Each rea
 
 The manager reuses a saved row only when the full snapshot record matches it. An equal timestamp alone cannot suppress a background change. Batch actions validate every selected anchor and expand each explicit password group within its provider and database scope, including archived members but excluding deleted ones.
 
+CSV import checks each row against the header width before mapping login, OTP or note fields. It skips mismatched rows to avoid shifting a secret into a visible field. A login without a name uses its first URL as the title.
+
+A new KeePass group can store a default Auto-Type sequence. The extension validates it as XML text, includes a nonempty sequence in the operation identity, and saves it in the KDBX group. The extension never executes this sequence. Empty sequences use the existing receipt format so older requests can be retried safely.
+
+Wallet transfers require each referenced attachment name to resolve uniquely on its owner. Embedded copies also check the plaintext size and SHA-256 digest against their asset manifest. A failed check preserves the source. After an automatic MDBX merge, pending local changes can trigger one extra upload attempt per poll while the vault is unlocked and visible. Conflicts or blocked streams prevent that follow-up.
+
+Steam confirmation details are parsed offline as text. A batch requires review and explicit approval or rejection. The background rechecks each selected confirmation against the live list and verifies the account revision and unlock session before sending the decision. Processing stops at the first uncertain result. Remembering a login device is opt-in.
+
+Steam Community requests temporarily replace the required cookies under a per-store lock and attempt restoration even on failure. Refreshed sessions are written back only to the original TOTP record after a revision check. Login projections, including Bitwarden entries, stay read-only during refresh. maFile imports ignore zero-account placeholders and reject conflicting identities, mismatched keys or loss of existing session tokens before changing the draft.
+
 Site suggestion reads select matching active logins before copying them from the vault. Locked reads only consider the existing per-item grants. A partial popup scan may use the top document only. Late frame replies cannot redirect a selection. Delivery still checks the target document, origin, field policy and current authorization. Sync and session status responses from a previous unlock cannot repopulate the locked view.
 
 - Full vault reads, Provider credentials, tokens and Passkey private keys are restricted to trusted extension pages/background code.

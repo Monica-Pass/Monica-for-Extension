@@ -1,4 +1,5 @@
 import type { Mdbx2MoveAttachmentProof } from "../../core/mdbx2-move-journal";
+import { assertWalletAttachments } from '../../core/wallet-attachments';
 import type { ProviderAccount, VaultItem } from "../../core/model";
 import type { TransferAttachmentSource } from '../attachments/transfer-attachment-source';
 import { base64ToBytes } from "../../security/encoding";
@@ -76,6 +77,7 @@ export class Mdbx2TransferAttachmentService implements Mdbx2BatchTransferAttachm
   ): Promise<number> {
     if (account.kind === "mdbx2" && targetAccount.kind === "mdbx2" && account.id === targetAccount.id) return 0;
     const sourceAttachments = await this.listSourceAttachments(account, sourceItem);
+    assertWalletAttachments(sourceItem, sourceAttachments);
     if (!sourceAttachments.length) return 0;
     const targetReference = targetItem.providerRefs.find((reference) => reference.providerId === targetAccount.id);
     const collectionId = targetReference?.remoteFolderId || targetItem.mdbxFolderId;
@@ -108,6 +110,7 @@ export class Mdbx2TransferAttachmentService implements Mdbx2BatchTransferAttachm
   async captureMoveAttachmentProofs(account: ProviderAccount, sourceItem: VaultItem,
     targetAccount: ProviderAccount, targetItem: VaultItem, operationId: string): Promise<Mdbx2MoveAttachmentProof[]> {
     const source = await this.listSourceAttachments(account, sourceItem);
+    assertWalletAttachments(sourceItem, source);
     const proofs: Mdbx2MoveAttachmentProof[] = [];
     for (const attachment of source) {
       const bytes = await this.readSourceAttachment(account, sourceItem, attachment);
@@ -124,6 +127,7 @@ export class Mdbx2TransferAttachmentService implements Mdbx2BatchTransferAttachm
   /** Uses saved digests only; the source may already have been deleted on recovery. */
   async verifyMoveAttachmentProofs(targetAccount: ProviderAccount, targetItem: VaultItem,
     proofs: readonly Mdbx2MoveAttachmentProof[]): Promise<void> {
+    assertWalletAttachments(targetItem, proofs);
     if (targetAccount.kind !== "mdbx2" || proofs.some(proof => proof.itemId !== targetItem.id)) throw new Error("移动附件校验失败，来源项目已保留。");
     const actual = await this.listSourceAttachments(targetAccount, targetItem);
     if (actual.length !== proofs.length || new Set(proofs.map(proof => proof.attachmentId)).size !== proofs.length) throw new Error("移动附件校验失败，来源项目已保留。");

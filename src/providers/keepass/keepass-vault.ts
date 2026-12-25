@@ -1,3 +1,4 @@
+import { putPasswordTags, readPasswordTags } from "../../core/password-tags";
 import * as kdbxweb from "kdbxweb";
 import { readProjectCredential } from '../../core/project-credentials';
 import { readKeePassCustomIcon } from "./keepass-custom-icon";
@@ -166,6 +167,7 @@ export function readKeePassEntries(
     });
     if (decoded.item) {
       if (decoded.item.kind === 'login') hydrateKeePassSteam(decoded.item, context.entry);
+      else if (context.entry.tags.length) decoded.item.providerRefs[0].keepassTags = [...new Set(context.entry.tags)];
       if (decoded.item.kind === "login" || decoded.item.kind === "totp") Object.assign(decoded.item, readKeePassCustomIcon(database, context.entry));
       items.push(decoded.item);
     }
@@ -218,11 +220,17 @@ export function decodeKeePassEntry(
       if (projection) return { item: keePassPasskeyToVaultItem(projection, base) };
       const login = readKeePassLoginFields(fields);
       // Incomplete third-party fields must not hide an otherwise usable account label.
-      if (login.username || login.url || login.notes) return { item: buildLoginItem(fields, base) };
+      if (login.username || login.url || login.notes) return { item: buildLoginItem(fields, base, context.entry.tags) };
       return { reason: "pure-passkey" };
     }
-    // A real password must remain available as a login; its passkey fields remain untouched on write.
-    return { item: buildLoginItem(fields, base) };
+    // A mixed entry has one write identity. Never copy key material into the login.
+    const item = buildLoginItem(fields, base, context.entry.tags);
+    const passkey = readKeePassPasskeyFields(fields);
+    if (passkey) {
+      const { rpId, rpName, userName, userDisplayName, algorithm } = passkey;
+      item.keepassPasskey = { rpId, rpName, userName, userDisplayName, algorithm };
+    }
+    return { item };
   }
 
   if (isKeePassTemplateEntry(fields)) return { reason: "template" };
@@ -235,7 +243,7 @@ export function decodeKeePassEntry(
     if (item) return { item };
   }
 
-  return { item: buildLoginItem(fields, base) };
+  return { item: buildLoginItem(fields, base, context.entry.tags) };
 }
 
 function opaqueKeePassEntry(context: KeePassEntryContext, fields: KeePassEntryFields, base: MonicaItemBase, options: KeePassDecodeOptions): KeePassDecodedEntry {
@@ -276,7 +284,7 @@ function isPureKeePassPasskeyEntry(fields: KeePassEntryFields): boolean {
   return !login.password;
 }
 
-function buildLoginItem(fields: KeePassEntryFields, base: MonicaItemBase): LoginItem {
+function buildLoginItem(fields: KeePassEntryFields, base: MonicaItemBase, tags: string[]): LoginItem {
   const projection = readKeePassLoginFields(fields);
   return {
     ...base,
@@ -287,7 +295,8 @@ function buildLoginItem(fields: KeePassEntryFields, base: MonicaItemBase): Login
     password: projection.password,
     uris: projection.url ? projection.url.split(/\r?\n/).filter(Boolean) : [],
     uriRules: projection.url ? projection.url.split(/\r?\n/).filter(Boolean).map((uri) => ({ uri, matchType: "base-domain" as const })) : [],
-    customFields: projection.customFields,
+    customFields: tags.length ? putPasswordTags(projection.customFields,
+      [...tags, ...readPasswordTags(projection.customFields)]) : projection.customFields,
     passwordGroupId: readProjectCredential(projection.customFields)?.projectId,
     // Android would have emitted a second TOTP row for this entry; here the credential rides along on
     // the login instead, since both rows would otherwise claim the same entry-derived id.

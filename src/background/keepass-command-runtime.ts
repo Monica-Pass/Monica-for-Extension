@@ -295,14 +295,16 @@ export function createKeePassCommandRuntime(deps: Dependencies) {
         "KEEPASS_GROUP_CREATE": async (request, sender) => {
             assertManagerPage(sender);
             const account = await deps.requireKeePassAccount(request.providerId);
+            // An omitted sequence keeps the original durable receipt identity.
+            const defaultAutoTypeSequence = request.defaultAutoTypeSequence === "" ? undefined : request.defaultAutoTypeSequence;
             return deps.executeKeePassDurableMutation({
                 account,
                 operationId: request.operationId,
                 kind: "group-create",
-                intent: { name: request.name, parentGroupId: request.parentGroupId },
+                intent: { name: request.name, parentGroupId: request.parentGroupId, defaultAutoTypeSequence },
                 replay: (result) => deps.replayKeePassGroupResult(account, result),
                 mutate: () => {
-                    const result = deps.keePassProvider.createGroup(account, request.operationId, request.name, request.parentGroupId);
+                    const result = deps.keePassProvider.createGroup(account, request.operationId, request.name, request.parentGroupId, defaultAutoTypeSequence);
                     return { result, durableResult: deps.durableKeePassGroupResult(account, result) };
                 }
             });
