@@ -7,6 +7,14 @@ export type AutofillFormControl = HTMLInputElement | HTMLTextAreaElement | HTMLS
 
 const OTP_HINT = /^(totp|otp|2fa|twofa|mfa)(code|token|input|field|password)?$|^(code|token)(totp|otp|2fa|twofa|mfa)$|^(verification|verify|sms|auth|authentication|login)(code|token)$|^(动态|短信|登录|身份)验证码$/;
 const AMBIGUOUS_CODE_HINT = /^(code|token|pin|securitycode|securitytoken|验证码|安全码|校验码)$/;
+const OTP_TOKEN = /^(totp|otp|2fa|twofa|mfa|otc)$/;
+const OTP_COMPOUND_HINT = /(onetimecode|onetimepassword|twofactorcode|authenticatorcode|一次性验证码|两步验证码|双重验证码)/;
+const RECOVERY_TOKEN = /^(recovery|backup)$/;
+const RECOVERY_SIGNAL_TOKEN = /^(totp|otp|2fa|twofa|mfa|otc|code|token|pin)$/;
+const RECOVERY_EXCLUDE_HINT = /(recoverycode|recoverytoken|backupcode|backuptoken|recoverykey|backupkey|恢复码|备用码|应急码)/;
+const OTP_SETUP_SECRET_TOKEN = /^(secret|seed|uri|key)$/;
+const OTP_SETUP_EXCLUDE_HINT = /(totpsecret|otpsecret|otpuri|totpseed|otpseed|验证器密钥|动态码密钥)/;
+const USERNAME_AUTOCOMPLETE = new Set(["username", "email", "tel"]);
 const NEW_PASSWORD_HINT = /(newpassword|confirmpassword|passwordconfirmation|createpassword|setpassword|新密码|确认密码|重复密码)/;
 const NEW_PASSWORD_SCOPE = /(signup|sign-up|register|registration|createaccount|resetpassword|forgotpassword|changepassword|注册|创建账户|重置密码|修改密码|设置密码)/;
 
@@ -14,12 +22,13 @@ export function loginFieldRole(input: HTMLInputElement, fallbackRoot: ParentNode
   if (!['text', 'search', 'email', 'tel', 'url', 'number', 'password'].includes(input.type)) return 'other';
   if (mode === 'fill' && isVerificationWidget(input)) return 'other';
   const autocomplete = autocompleteTokens(input);
-  const hints = inputHints(input);
+  const structuralHints = structuralInputHints(input);
+  const hints = inputHints(input, structuralHints);
   if (mode === 'fill' && hints.some(hint => /captcha|图形验证码|图片验证码|人机验证/.test(hint))) return 'other';
-  if (looksLikeOtpInput(input, autocomplete, hints)) return "totp";
+  const codeRole = codeFieldRole(input, mode, autocomplete, structuralHints, hints);
+  if (codeRole) return codeRole;
   if (mode === 'fill') {
     const segmented = labelledSegmentKind(input);
-    if (segmented === 'totp') return 'totp';
     // A mistyped hint must not send a secret to a visible email or telephone field.
     if ((input.type === 'email' || input.type === 'text' && hints.some(hint => /^(username|email|emailaddress|phone|mobile|登录名|用户名|邮箱|电子邮箱|账号|手机号)$/.test(hint)))
         && autocomplete.some(token => token === 'new-password' || token === 'current-password')) return 'username';
@@ -53,11 +62,25 @@ export function loginFieldScope(input: AutofillFormControl, fallbackRoot: Parent
   return input.getRootNode() as ParentNode || fallbackRoot;
 }
 
-export function inputHints(input: AutofillFormControl): string[] {
+function structuralInputHints(input: AutofillFormControl): string[] {
   const labelledBy = (input.getAttribute("aria-labelledby") || "").split(/\s+/).filter(Boolean)
     .map((id) => elementByIdInRoot(input, id)?.textContent);
-  return [input.id, input.name, input.getAttribute("aria-label"), input.getAttribute("placeholder"), ...labelledBy, ...Array.from(input.labels || []).map((label) => label.textContent)]
-    .map((value) => normalizeHint(value || ""))
+  return [input.id, input.name, input.getAttribute("aria-label"), ...labelledBy, ...Array.from(input.labels || []).map((label) => label.textContent)]
+    .filter((value): value is string => Boolean(value));
+}
+
+export function inputHints(input: AutofillFormControl, structuralHints = structuralInputHints(input)): string[] {
+  return [...structuralHints, input.getAttribute("placeholder") || ""]
+    .map((value) => normalizeHint(value))
+    .filter(Boolean);
+}
+
+function hintTokens(value: string): string[] {
+  return value
+    .replace(/([\p{Ll}])([\p{Lu}])/gu, "$1 $2")
+    .replace(/([\p{Lu}]+)([\p{Lu}][\p{Ll}])/gu, "$1 $2")
+    .toLocaleLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
     .filter(Boolean);
 }
 
@@ -71,7 +94,7 @@ function autocompleteTokens(input: HTMLInputElement): string[] {
 
 function likelyNewPasswordScope(root: ParentNode, mode: 'fill' | 'policy-v1'): boolean {
   const passwords = Array.from(root.querySelectorAll<HTMLInputElement>('input[type="password"]'))
-    .filter((input) => (mode === 'policy-v1' || !isVerificationWidget(input)) && !looksLikeOtpInput(input, autocompleteTokens(input), inputHints(input)));
+    .filter((input) => (mode === 'policy-v1' || !isVerificationWidget(input)) && !codeFieldRole(input, mode));
   const hasCurrent = passwords.some((input) => autocompleteTokens(input).includes("current-password"));
   if (passwords.length >= 2 && !hasCurrent) return true;
   return registrationContext(root);
@@ -93,7 +116,7 @@ function isOnlyTextCandidateBeforePassword(input: HTMLInputElement, fallbackRoot
   const passwordIndex = inputs.findIndex((candidate) => candidate.type === "password"
     && (mode === 'policy-v1' || !isVerificationWidget(candidate))
     && !autocompleteTokens(candidate).includes("new-password")
-    && !looksLikeOtpInput(candidate, autocompleteTokens(candidate), inputHints(candidate)));
+    && !codeFieldRole(candidate, mode));
   const inputIndex = inputs.indexOf(input);
   if (passwordIndex < 0 || inputIndex < 0 || inputIndex > passwordIndex) return false;
   const candidates = inputs.slice(0, passwordIndex).filter((candidate) =>
@@ -101,9 +124,39 @@ function isOnlyTextCandidateBeforePassword(input: HTMLInputElement, fallbackRoot
     && !candidate.readOnly
     && (candidate.type === "text" || candidate.type === "search" || candidate.type === "email" || candidate.type === "tel")
     && (mode === 'policy-v1' || !isVerificationWidget(candidate))
-    && !inputHints(candidate).some((hint) => OTP_HINT.test(hint) || AMBIGUOUS_CODE_HINT.test(hint))
+    && isUsernameCandidate(candidate, mode)
   );
   return candidates.length === 1 && candidates[0] === input;
+}
+
+function isUsernameCandidate(input: HTMLInputElement, mode: 'fill' | 'policy-v1'): boolean {
+  // Policy v1 counted siblings with bare one-time-code autocomplete as text candidates.
+  if (mode === 'policy-v1') return !inputHints(input).some(hint => OTP_HINT.test(hint) || AMBIGUOUS_CODE_HINT.test(hint));
+  const structuralHints = structuralInputHints(input);
+  return !codeFieldRole(input, mode, autocompleteTokens(input), structuralHints)
+    && !structuralHints.some(hint => AMBIGUOUS_CODE_HINT.test(normalizeHint(hint)));
+}
+
+// Exclude recovery and setup controls from the surrounding login form's password and username counts too.
+function codeFieldRole(
+  input: HTMLInputElement,
+  mode: 'fill' | 'policy-v1',
+  autocomplete = autocompleteTokens(input),
+  structuralHints = structuralInputHints(input),
+  hints = inputHints(input, structuralHints)
+): 'totp' | 'other' | undefined {
+  if (mode === 'policy-v1') return looksLikeOtpInput(input, autocomplete, hints) ? 'totp' : undefined;
+  if (input.type === 'email' || autocomplete.some(token => USERNAME_AUTOCOMPLETE.has(token))) return undefined;
+  const normalized = structuralHints.map(normalizeHint).filter(Boolean);
+  if (normalized.some(hint => RECOVERY_EXCLUDE_HINT.test(hint) || OTP_SETUP_EXCLUDE_HINT.test(hint))) return 'other';
+  const tokens = structuralHints.flatMap(hintTokens);
+  if (tokens.some(token => RECOVERY_TOKEN.test(token))
+    && (autocomplete.includes('one-time-code') || tokens.some(token => RECOVERY_SIGNAL_TOKEN.test(token)))) return 'other';
+  const hasOtpToken = tokens.some(token => OTP_TOKEN.test(token));
+  if (hasOtpToken && tokens.some(token => OTP_SETUP_SECRET_TOKEN.test(token))) return 'other';
+  const isOtp = hasOtpToken || normalized.some(hint => OTP_COMPOUND_HINT.test(hint))
+    || looksLikeOtpInput(input, autocomplete, normalized) || labelledSegmentKind(input) === 'totp';
+  if (isOtp) return autocomplete.includes('current-password') || autocomplete.includes('new-password') ? 'other' : 'totp';
 }
 
 function looksLikeOtpInput(input: HTMLInputElement, autocomplete = autocompleteTokens(input), hints = inputHints(input)): boolean {

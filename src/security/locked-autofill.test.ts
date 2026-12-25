@@ -158,6 +158,7 @@ describe("device-local selective autofill", () => {
     expect(await restarted.status()).toBe("locked");
     const access = await restarted.readAutofillContext();
     expect(access.items).toHaveLength(1);
+    expect(access.totpLoginIds.size).toBe(0);
     expect(access.items[0]).toMatchObject({ id: item.id, username: item.username, password: item.password, notes: "", customFields: [], providerRefs: [] });
     expect(access.items[0]).not.toHaveProperty("totpSecret");
     expect(await restarted.status()).toBe("locked");

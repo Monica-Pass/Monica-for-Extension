@@ -27,7 +27,7 @@ function fixture() {
     dispatchAutofill: vi.fn(async (_context: unknown, work: () => Promise<unknown>) => work()),
     isAutofillFieldSignatureBlocked: vi.fn(async (value: string) => state.blockedFields.includes(value)),
     readInlineSuggestions: vi.fn(async (_page: string, project: Parameters<Dependencies['service']['readInlineSuggestions']>[1]) => project({
-      ...context(), items: state.locked ? [] : state.localItems, allowedIds: [], credentialIdentities: {}
+      ...context(), items: state.locked ? [] : state.localItems, allowedIds: [], credentialIdentities: {}, totpLoginIds: new Set()
     } as unknown as Parameters<typeof project>[0]))
   };
   const desktopBridge = {

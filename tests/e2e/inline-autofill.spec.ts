@@ -420,6 +420,15 @@ test("OTP selection preserves typed login fields and block rules suppress the me
   expect((await menu(page)).suggestions).toBe(1);
   await clickMenu(page, "Mail account");
   await expect(page.locator("#otp")).toHaveValue(/^\d{6}$/);
+  await page.locator("#otp").evaluate(input => {
+    input.id = "app_totp";
+    input.removeAttribute("autocomplete");
+  });
+  await page.locator("#app_totp").fill("");
+  await open(page, "#app_totp");
+  expect((await menu(page)).suggestions).toBe(1);
+  await clickMenu(page, "Mail account");
+  await expect(page.locator("#app_totp")).toHaveValue(/^\d{6}$/);
   await expect(page.locator("#username")).toHaveValue("keep-this-user");
   await expect(page.locator("#password")).toHaveValue("keep-this-password");
   const tabId = await app.manager.evaluate(async () => (await chrome.tabs.query({ url: "https://inline.example.test/*" }))[0].id);

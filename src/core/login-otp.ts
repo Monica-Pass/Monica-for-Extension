@@ -86,6 +86,38 @@ export function findBoundTotpItem(login: LoginItem, items: readonly VaultItem[])
   return items.find((item): item is TotpItem => item.kind === "totp" && !item.deletedAt && !item.archivedAt && item.boundPasswordId === androidId && item.providerRefs.some((reference) => providerIds.has(reference.providerId)));
 }
 
+/** O(N + M) equivalent of `Boolean(login.totpSecret || findBoundTotpItem(login, items))` for active logins. */
+export function loginIdsWithOtp(items: readonly VaultItem[]): Set<string> {
+  const activeTotpIds = new Set<string>();
+  const activeTotpByProviderPassword = new Set<string>();
+  for (const item of items) {
+    if (item.kind !== "totp" || item.deletedAt || item.archivedAt) continue;
+    activeTotpIds.add(item.id);
+    if (item.boundPasswordId != null) {
+      for (const reference of item.providerRefs) {
+        activeTotpByProviderPassword.add(`${reference.providerId}:${item.boundPasswordId}`);
+      }
+    }
+  }
+  const result = new Set<string>();
+  for (const item of items) {
+    if (item.kind !== "login" || item.deletedAt || item.archivedAt) continue;
+    if (item.totpSecret) {
+      result.add(item.id);
+      continue;
+    }
+    if (item.boundTotpItemId !== undefined) {
+      if (item.boundTotpItemId && activeTotpIds.has(item.boundTotpItemId)) result.add(item.id);
+      continue;
+    }
+    const androidId = androidPasswordId(item);
+    if (androidId != null && item.providerRefs.some((reference) => activeTotpByProviderPassword.has(`${reference.providerId}:${androidId}`))) {
+      result.add(item.id);
+    }
+  }
+  return result;
+}
+
 export function parametersFromItem(item: LoginItem | TotpItem) {
   if (item.kind === "login") return loginOtpParameters(item);
   const steam = item.otpType === 'STEAM'

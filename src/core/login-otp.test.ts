@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LoginItem, TotpItem } from "./model";
-import { advanceHotpCounter, findBoundTotpItem, parametersFromItem, resolveLoginOtp } from "./login-otp";
+import { advanceHotpCounter, findBoundTotpItem, loginIdsWithOtp, parametersFromItem, resolveLoginOtp } from "./login-otp";
 import { generateOtpWithParameters, parseTotpParameters } from "./totp";
 
 const base = { title: "item", favorite: false, notes: "", createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z" };
@@ -80,5 +80,27 @@ describe("login OTP binding", () => {
     const plain: LoginItem = { ...login, providerRefs: [], uris: ["https://example.com"], username: "alice", totpSecret: "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ" };
     expect(parametersFromItem(plain)).toMatchObject({ otpType: "TOTP", issuer: "https://example.com", accountName: "alice" });
     expect((await resolveLoginOtp(plain, [plain], 59_000))?.code).toBe("287082");
+  });
+
+  it("indexes active OTP availability identically to findBoundTotpItem across inline, explicit, and Android links", () => {
+    const activeExplicitTotp: TotpItem = { ...hotp, id: "explicit-totp", boundPasswordId: undefined };
+    const deletedTotp: TotpItem = { ...hotp, id: "deleted-totp", boundPasswordId: undefined, deletedAt: base.updatedAt };
+    const archivedTotp: TotpItem = { ...hotp, id: "archived-totp", boundPasswordId: undefined, archivedAt: base.updatedAt };
+    const cases: LoginItem[] = [
+      { ...login, id: "android-reverse" },
+      { ...login, id: "explicit-unlink", boundTotpItemId: "" },
+      { ...login, id: "other-provider", providerRefs: [{ providerId: "other", remoteId: login.providerRefs[0].remoteId }] },
+      { ...login, id: "explicit-active", providerRefs: [], boundTotpItemId: activeExplicitTotp.id },
+      { ...login, id: "explicit-deleted", providerRefs: [], boundTotpItemId: deletedTotp.id },
+      { ...login, id: "explicit-archived", providerRefs: [], boundTotpItemId: archivedTotp.id },
+      { ...login, id: "deleted-with-inline", providerRefs: [], boundTotpItemId: deletedTotp.id, totpSecret: hotp.secret },
+      { ...login, id: "inline-only", providerRefs: [], totpSecret: hotp.secret }
+    ];
+    const items = [...cases, hotp, activeExplicitTotp, deletedTotp, archivedTotp];
+    const indexed = loginIdsWithOtp(items);
+    for (const candidate of cases) {
+      expect(indexed.has(candidate.id), candidate.id).toBe(Boolean(candidate.totpSecret || findBoundTotpItem(candidate, items)));
+    }
+    expect([...indexed].sort()).toEqual(["android-reverse", "deleted-with-inline", "explicit-active", "inline-only"]);
   });
 });

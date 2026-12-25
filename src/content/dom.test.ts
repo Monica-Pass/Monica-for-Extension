@@ -266,4 +266,86 @@ describe("content autofill DOM engine", () => {
     expect(fillCredential({ password: "must-not-cross-boundary" }, dom.window.document)).toMatchObject({ ok: false });
     expect(closed.querySelector<HTMLInputElement>("#password")!.value).toBe("");
   });
+
+  it.each([
+    ["app_totp without one-time-code", '<form><input id="app_totp" name="app_totp" type="text" inputmode="numeric" autocomplete="off" maxlength="6"></form>'],
+    ["hyphenated sms-otp", '<form><input id="sms-otp" name="sms-otp" type="text"></form>'],
+    ["prefixed login_2fa", '<form><input id="login_2fa" name="login_2fa" type="text"></form>'],
+    ["camelCase twoFactorCode", '<form><input id="twoFactorCode" type="text"></form>'],
+    ["Chinese one-time code label", '<form><label>一次性验证码<input id="verify-input" type="text"></label></form>']
+  ])("recognizes tokenized and compound OTP fields (%s)", (_, markup) => {
+    const dom = page(markup);
+    showLightInputs(dom);
+    expect(scanPage(dom.window.document, dom.window.location)).toMatchObject({ hasPasswordField: false, hasTotpField: true });
+    expect(fillCredential({ totpCode: "246810" }, dom.window.document)).toMatchObject({ ok: true, filledTotp: true, filledPassword: false });
+    expect(dom.window.document.querySelector<HTMLInputElement>("input")!.value).toBe("246810");
+  });
+
+  it("keeps a masked app_totp field separate from the current password", () => {
+    const dom = page('<form><input id="password" type="password" name="password"><input id="app_totp" type="password" name="app_totp" autocomplete="off"></form>');
+    showLightInputs(dom);
+    expect(fillCredential({ password: "must-stay-in-password", totpCode: "135790" }, dom.window.document))
+      .toMatchObject({ ok: true, filledPassword: true, filledTotp: true });
+    expect(dom.window.document.querySelector<HTMLInputElement>("#password")!.value).toBe("must-stay-in-password");
+    expect(dom.window.document.querySelector<HTMLInputElement>("#app_totp")!.value).toBe("135790");
+  });
+
+  it.each(['otp', 'backup_totp', 'totp_secret'])("skips masked %s controls with conflicting password autocomplete", id => {
+    const dom = page('<form><input type="password" autocomplete="current-password" id="' + id + '"></form>');
+    showLightInputs(dom);
+    expect(fillCredential({ password: "current", totpCode: "135790" }, dom.window.document)).toMatchObject({ ok: false });
+    expect(dom.window.document.querySelector('input')!.value).toBe('');
+  });
+
+  it("keeps a masked backup code out of current-password detection", () => {
+    const dom = page('<form><input id="password" type="password"><input id="backup_totp" type="password"></form>');
+    showLightInputs(dom);
+    expect(fillCredential({ password: "current", totpCode: "135790" }, dom.window.document))
+      .toMatchObject({ ok: true, filledPassword: true, filledTotp: false });
+    expect(dom.window.document.querySelector<HTMLInputElement>("#password")!.value).toBe("current");
+    expect(dom.window.document.querySelector<HTMLInputElement>("#backup_totp")!.value).toBe("");
+  });
+
+  it.each([
+    ["recovery code with one-time-code", '<form><input id="recovery_code" name="recovery_code" autocomplete="one-time-code"></form>'],
+    ["backup totp field", '<form><input id="backup_totp" name="backup_totp"></form>'],
+    ["Chinese backup code label", '<form><label>备用码<input id="code" autocomplete="one-time-code"></label></form>'],
+    ["TOTP setup secret field", '<form><input id="totp_secret" name="totp_secret"></form>'],
+    ["OTP URI setup field", '<form><input id="otp_uri" name="otp_uri"></form>'],
+    ["username with OTP example", '<form><input autocomplete="username" placeholder="OTP"></form>'],
+    ["email with OTP label", '<form><input type="email" aria-label="OTP"></form>'],
+    ["substring collision hotspot", '<form><input id="hotspot" name="hotspot"></form>'],
+    ["substring collision notepad", '<form><input id="notepad" name="notepad"></form>']
+  ])("does not misclassify excluded or colliding fields as TOTP (%s)", (_, markup) => {
+    const dom = page(markup);
+    showLightInputs(dom);
+    expect(scanPage(dom.window.document, dom.window.location)).toMatchObject({ hasTotpField: false });
+    expect(fillCredential({ totpCode: "123456" }, dom.window.document)).toMatchObject({ ok: false });
+  });
+
+  it("still treats recovery_email inputs as username fields", () => {
+    const dom = page('<form><input type="email" id="recovery_email" name="recovery_email"></form>');
+    showLightInputs(dom);
+    expect(scanPage(dom.window.document, dom.window.location)).toMatchObject({ hasUsernameField: true, hasTotpField: false });
+    expect(fillCredential({ username: "alice@example.test" }, dom.window.document)).toMatchObject({ ok: true, filledUsername: true });
+  });
+
+  it("never lets an OTP-like placeholder hijack a username or password field", () => {
+    const dom = page('<form><label for="username">用户名</label><input id="username" name="username" type="text" autocomplete="username" placeholder="totp-demo"><input id="password" name="password" type="password" placeholder="Enter your secret"></form>');
+    showLightInputs(dom);
+    expect(scanPage(dom.window.document, dom.window.location)).toMatchObject({ hasUsernameField: true, hasPasswordField: true, hasTotpField: false });
+    expect(fillCredential({ username: "totp-demo", password: "demo-password", totpCode: "267376" }, dom.window.document))
+      .toMatchObject({ ok: true, filledUsername: true, filledPassword: true, filledTotp: false });
+    expect(dom.window.document.querySelector<HTMLInputElement>("#username")!.value).toBe("totp-demo");
+    expect(dom.window.document.querySelector<HTMLInputElement>("#password")!.value).toBe("demo-password");
+  });
+
+  it("ignores OTP tokens in an unannotated username placeholder", () => {
+    const dom = page('<form><input id="account" type="text" placeholder="OTP"><input id="password" type="password"></form>');
+    showLightInputs(dom);
+    expect(scanPage(dom.window.document, dom.window.location)).toMatchObject({ hasUsernameField: true, hasPasswordField: true, hasTotpField: false });
+    expect(fillCredential({ username: "totp-demo", password: "demo-password", totpCode: "267376" }, dom.window.document))
+      .toMatchObject({ ok: true, filledUsername: true, filledPassword: true, filledTotp: false });
+    expect(dom.window.document.querySelector<HTMLInputElement>("#account")!.value).toBe("totp-demo");
+  });
 });

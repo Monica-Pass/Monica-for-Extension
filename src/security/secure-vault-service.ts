@@ -69,7 +69,7 @@ import { matchingLogins } from "../core/matching";
 import { passwordGroupMembers } from "../core/password-groups";
 import { reconcileProjectCredentialEdits } from "../core/project-credential-edits";
 import { readProjectCredential } from "../core/project-credentials";
-import { advanceHotpCounter, findBoundTotpItem, hotpSigningIdentity, hotpUsageFromItem, otpSourceBinding, parametersFromItem, type HotpUsage } from '../core/login-otp';
+import { advanceHotpCounter, findBoundTotpItem, hotpSigningIdentity, hotpUsageFromItem, loginIdsWithOtp, otpSourceBinding, parametersFromItem, type HotpUsage } from '../core/login-otp';
 import { normalizeOtpCounter } from '../core/otp-counter';
 import { planPasswordProjectRemoval } from '../core/password-project-removal';
 import { assertBitwardenProjectDeletionTransition, type BitwardenProjectDeletionJournal } from '../core/bitwarden-project-removal-journal';
@@ -108,6 +108,7 @@ export interface AutofillContext {
   locked: boolean;
   items: VaultItem[];
   credentialIdentities: Record<string, AutofillCredentialIdentity>;
+  totpLoginIds: ReadonlySet<string>;
   allowedIds: string[];
   blockedHosts: string[];
   blockedFieldSignatures: string[];
@@ -1544,17 +1545,22 @@ export class SecureVaultService {
       const index = includeItems && selectedItemId === undefined ? (this.loginIndex ??= createLoginIndex(state.items)) : undefined;
       const items = index && pageUrl !== undefined ? index.site(pageUrl) : selectItems(state.items);
       const identities = index?.identities ?? {};
+      // Selected reads already include the bound authenticator. Site reads use the full-vault index.
+      const totpLoginIds = index
+        ? new Set(items.filter(item => isLoginItem(item) && index.hasTotp(item.id)).map(item => item.id))
+        : loginIdsWithOtp(items);
       return {
         locked: false, envelopeVersion, sessionId: session.id, selectedItemId, items: includeItems ? structuredClone(items) : items,
         credentialIdentities: includeItems ? structuredClone(pageUrl === undefined ? identities : Object.fromEntries(
           items.filter(item => Object.prototype.hasOwnProperty.call(identities, item.id)).map(item => [item.id, identities[item.id]]))) : {},
+        totpLoginIds,
         allowedIds: includeItems ? [...(state.settings.lockedAutofillItemIds || [])] : [], blockedHosts: [...state.settings.autofillBlockedHosts],
         blockedFieldSignatures: state.settings.autofillBlockedFieldSignatures.map((record) => record.signature)
       };
     }
     this.clearDecryptedState();
     const cached = await this.lockedAutofill.read(envelope);
-    return { locked: true, envelopeVersion, items: selectItems(cached?.logins || []), credentialIdentities: selectedItemId === undefined ? cached?.credentialIdentities || {} : {}, allowedIds: cached?.logins.map((item) => item.id) || [], blockedHosts: cached?.blockedHosts || [], blockedFieldSignatures: cached?.blockedFieldSignatures || [] };
+    return { locked: true, envelopeVersion, items: selectItems(cached?.logins || []), credentialIdentities: selectedItemId === undefined ? cached?.credentialIdentities || {} : {}, totpLoginIds: new Set(), allowedIds: cached?.logins.map((item) => item.id) || [], blockedHosts: cached?.blockedHosts || [], blockedFieldSignatures: cached?.blockedFieldSignatures || [] };
   }
 
   /** Project only suggestion summaries in one read. The callback uses local matching and
