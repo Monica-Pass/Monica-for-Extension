@@ -65,6 +65,24 @@ describe("WebDAV client", () => {
     expect(methods).toEqual(["PROPFIND", "PUT"]);
   });
 
+  it("normalizes unquoted PROPFIND getetag against quoted GET ETag and sends quoted If-Match", async () => {
+    const bare = "ebcc46c992cb30a23e2bf1d6ae43d1b9bbb7e2b4";
+    const quoted = `"${bare}"`;
+    const xml = MULTISTATUS.replace('"new"', bare);
+    const parsed = parseMultiStatus(xml, "https://cloud.example.com/dav/Monica_Backups");
+    const target = parsed.find((item) => item.encrypted)!;
+    expect(target.etag).toBe(quoted);
+
+    const fetcher = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => {
+      return new Response(Uint8Array.of(7, 8), { status: 200, headers: { ETag: quoted } });
+    });
+    const client = new WebDavClient({ baseUrl: "https://cloud.example.com/dav", username: "test", password: "synthetic" }, fetcher as typeof fetch);
+    await expect(client.download({ ...target, etag: bare })).resolves.toEqual(Uint8Array.of(7, 8));
+    expect(new Headers(fetcher.mock.calls[0]?.[1]?.headers).get("If-Match")).toBe(quoted);
+    await expect(client.download({ ...target, etag: "*" })).rejects.toThrow("发生变化");
+    expect(new Headers(fetcher.mock.calls[1]?.[1]?.headers).get("If-Match")).toBeNull();
+  });
+
   it("accepts Apache weak-to-strong read validation without ever using the weak tag in If-Match", async () => {
     const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
       expect(new Headers(init?.headers).get("If-Match")).toBeNull();

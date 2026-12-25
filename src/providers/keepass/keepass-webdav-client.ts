@@ -8,7 +8,7 @@ import {
   type ProviderResponseConsumer,
   type ProviderTransportPolicy
 } from "../provider-transport";
-import { collectionUrl, normalizeServerUrl } from "../webdav/webdav-client";
+import { collectionUrl, normalizeEtag, normalizeServerUrl, normalizeStrongEtag, sameEtagEntity } from "../webdav/webdav-client";
 
 export const KEEPASS_REMOTE_MAX_DATABASE_BYTES = 128 * 1024 * 1024;
 
@@ -130,11 +130,11 @@ export class KeePassWebDavClient {
     if (stat.sizeBytes !== undefined && (!Number.isSafeInteger(stat.sizeBytes) || stat.sizeBytes < 0 || stat.sizeBytes > maximum)) {
       throw new KeePassWebDavError("remote-download-too-large", "远端 KeePass 文件超过浏览器安全上限。");
     }
-    const headers: Record<string, string> = stat.etag && !stat.etag.startsWith("W/") ? { "If-Match": stat.etag } : {};
+    const headers: Record<string, string> = stat.etag && stat.etag !== "*" && !stat.etag.startsWith("W/") ? { "If-Match": stat.etag } : {};
     return this.request(this.remoteUrl, { method: "GET", headers, signal }, "KeePass WebDAV 下载", async (response, requestSignal) => {
       if (!response.ok) throw providerHttpError("下载远端 KeePass 文件失败", response);
-      const receivedEtag = normalizedEtag(response.headers.get("etag"));
-      if (stat.etag && receivedEtag && stat.etag.replace(/^W\//, "") !== receivedEtag.replace(/^W\//, "")) {
+      const receivedEtag = normalizeEtag(response.headers.get("etag"));
+      if (stat.etag && receivedEtag && !sameEtagEntity(stat.etag, receivedEtag)) {
         throw new KeePassWebDavError("remote-metadata-invalid", "远端 KeePass 文件在读取期间发生变化，请重新同步。");
       }
       const bytes = await readBoundedResponseBytes(response, maximum, "KeePass WebDAV 下载", requestSignal);
@@ -276,7 +276,7 @@ export function parseKeePassWebDavStat(xml: string, targetUrl: string, remotePat
   return {
     url: target.toString(),
     fileName: pathSegments[pathSegments.length - 1],
-    etag: normalizedEtag(xmlValue(matching, "getetag")) || undefined,
+    etag: normalizeEtag(xmlValue(matching, "getetag")) || undefined,
     lastModified: xmlValue(matching, "getlastmodified") || undefined,
     sizeBytes: size
   };
@@ -300,17 +300,11 @@ function assertKeePassWebDavRequest(target: string, configuredBaseUrl: string, e
 }
 
 function requireExactEtag(value: string): string {
-  if (typeof value !== "string") throw new KeePassWebDavError("remote-etag-required", "替换远端 KeePass 文件需要有效的 ETag。");
-  const etag = value.trim();
-  if (!etag || etag.startsWith("W/") || etag.length > 1024 || /[\r\n]/.test(etag)) {
+  const etag = typeof value === "string" ? normalizeStrongEtag(value) : undefined;
+  if (!etag) {
     throw new KeePassWebDavError("remote-etag-required", "替换远端 KeePass 文件需要有效的强 ETag；请稍后重新同步，不能使用弱校验值覆盖文件。");
   }
   return etag;
-}
-
-function normalizedEtag(value: string | null): string {
-  const etag = value?.trim() || "";
-  return etag && etag.length <= 1024 && !/[\r\n]/.test(etag) ? etag : "";
 }
 
 function recoverableWriteOutcome(cause: unknown): boolean {

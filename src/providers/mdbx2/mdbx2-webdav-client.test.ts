@@ -171,6 +171,23 @@ describe("MDBX2 WebDAV object transport", () => {
     expect(server.requests.some((request) => request.method === "PUT" && request.headers.get("if-none-match") === "*")).toBe(true);
   });
 
+  it("normalizes unquoted ETags and rejects weak or wildcard If-Match writes", async () => {
+    const server = new MemoryWebDav();
+    const client = new Mdbx2WebDavClient(credentials, server.fetch);
+    const xml = `<?xml version="1.0"?><d:multistatus xmlns:d="DAV:">
+      <d:response><d:href>/dav/vaults/main.mdbx</d:href><d:propstat><d:prop><d:resourcetype/><d:getcontentlength>5</d:getcontentlength><d:getetag>bare-etag</d:getetag></d:prop></d:propstat></d:response>
+    </d:multistatus>`;
+    expect(parseMdbx2MultiStatus(xml, credentials.baseUrl)[0].etag).toBe('"bare-etag"');
+
+    await client.put("vaults/main.mdbx", new Blob(["first"]), { mode: "replace" });
+    await expect(client.put("vaults/main.mdbx", new Blob(["second"]), { mode: "if-match", expectedEtag: "*" }))
+      .rejects.toThrow("ETag");
+    await expect(client.put("vaults/main.mdbx", new Blob(["second"]), { mode: "if-match", expectedEtag: 'W/"v1"' }))
+      .rejects.toThrow("ETag");
+    await expect(client.put("vaults/main.mdbx", new Blob(["second"]), { mode: "if-match", expectedEtag: "v1" }))
+      .resolves.toMatchObject({ sizeBytes: 6, etag: '"v2"' });
+  });
+
   it("uses ETag guarded replacement and reports stale writers as conflicts", async () => {
     const server = new MemoryWebDav();
     const client = new Mdbx2WebDavClient(credentials, server.fetch);
