@@ -14,6 +14,56 @@ const REVISION = "2026-07-15T03:00:00.000Z";
 const P256_PKCS8 = "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgsloK6aKNvj0CZMYdBdSZs+AUAsFy1t66q4tq5SvyeJahRANCAASlCTbHlIcaKQ2lzoEFhtjkLEO++f3cYq6FMYG7eH3BmuLQPz71FAtWq4z+tIb7oequwhUJL3xos1nA8jFqpkDs";
 
 describe("Bitwarden Cipher codec", () => {
+  it.each(['login', 'secureNote', 'card', 'identity', 'sshKey'])('reads the legacy %s mirror and never sends stale ciphertext on edit', async section => {
+    const enc = (value: string) => encryptBitwardenString(value, KEY);
+    const name = await enc('Synthetic');
+    const variants = [
+      { username: await enc('user'), password: await enc('password'), uris: [{ uri: await enc('https://example.test'), match: 0 }] },
+      { type: 0 }, { number: await enc('4242424242424242') }, { firstName: await enc('Alice') },
+      { privateKey: await enc('synthetic'), publicKey: await enc('synthetic'), keyFingerprint: await enc('synthetic') }
+    ];
+    const type = ['login', 'secureNote', 'card', 'identity', 'sshKey'].indexOf(section) + 1;
+    const detail = { ...variants[type - 1], future: await enc('preserve') };
+    const common = { name, notes: null, fields: null, passwordHistory: [] };
+    const raw = { id: 'legacy', type, ...common, [section]: detail, data: { ...detail, ...common } };
+    const { items } = await decodeBitwardenCipher(raw, 'bw', KEY);
+    expect(items[0]).toMatchObject({ title: 'Synthetic' });
+    const edited = await encodeBitwardenCipher({ ...items[0], title: 'Updated' }, KEY, raw);
+    expect(edited).not.toHaveProperty('data');
+    expect(edited[section]).toMatchObject({ future: detail.future });
+    expect((await decodeBitwardenCipher(edited, 'bw', KEY)).items[0].title).toBe('Updated');
+  });
+
+  it('refreshes the legacy login URI when the first website changes', async () => {
+    const name = await encryptBitwardenString('Synthetic', KEY);
+    const uri = await encryptBitwardenString('https://old.example.test', KEY);
+    const login = { uri, uris: [{ uri, match: 0 }] };
+    const raw = { id: 'legacy', type: 1, name, login, data: { name, ...login } };
+    const [item] = (await decodeBitwardenCipher(raw, 'bw', KEY)).items;
+    if (item.kind !== 'login') throw new Error('Expected a login');
+    const updated = await encodeBitwardenCipher({ ...item, uriRules: [], uris: ['https://new.example.test'] }, KEY, raw);
+    const next = updated.login as typeof login;
+    expect(next.uri).toBe(next.uris[0].uri);
+    expect(await decryptBitwardenString(next.uri, KEY)).toBe('https://new.example.test');
+  });
+
+  it('accepts matching PascalCase Data and rejects mixed, ambiguous, partial and unverified mirrors', async () => {
+    const name = await encryptBitwardenString('Synthetic', KEY);
+    const password = await encryptBitwardenString('example', KEY);
+    const raw = { Id: 'legacy', Type: 1, Name: name, Login: { Password: password } };
+    const mirror = { Name: name, Password: password };
+    for (const Data of [mirror, JSON.stringify(mirror)]) {
+      expect((await decodeBitwardenCipher({ ...raw, Data }, 'bw', KEY)).items[0]).toMatchObject({ password: 'example' });
+    }
+    for (const candidate of [
+      { Data: { ...mirror, Name: password } }, { Data: { ...mirror, password } }, { Data: { ...mirror, Future: 'opaque' } },
+      { Data: { ...mirror, format_version: 1, wrapped_cek: 'bad', envelope: 'bad' } }, { Data: mirror, PartialData: {} },
+      { Data: mirror, data: mirror }, { Data: mirror, Card: {} }, { Data: mirror, Login: null }, { Data: [] },
+      { Data: { Password: password } }, { Data: JSON.stringify({ ...mirror, Password: name }) },
+      { Data: { ...mirror, Password: '2.bad' }, Login: { Password: '2.bad' } }
+    ]) await expect(decodeBitwardenCipher({ ...raw, ...candidate }, 'bw', KEY)).rejects.toThrow();
+  });
+
   it.each(['deletedDate', 'archivedDate'] as const)('projects %s onto the login authenticator and removes the flag after restoration', async flag => {
     const raw = { id: 'otp-lifecycle', type: 1, name: await encryptBitwardenString('OTP lifecycle', KEY), revisionDate: REVISION,
       [flag]: REVISION, login: { totp: await encryptBitwardenString('otpauth://hotp/Synthetic?secret=JBSWY3DPEHPK3PXP&counter=17', KEY) } };

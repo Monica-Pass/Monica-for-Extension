@@ -15,6 +15,18 @@ const operationId = '11111111-1111-4111-8111-111111111111', copyId = '22222222-2
 const targetProjectId = '33333333-3333-4333-8333-333333333333';
 const challenge = Buffer.alloc(32, 23).toString('base64url'), origin = 'https://copy.example.test';
 
+it('re-encrypts a legacy Vaultwarden login and verifies its regenerated mirror on readback', async () => {
+  const f = await fixture(true);
+  const mirror = (raw: Record<string, unknown>) => ({ ...raw.login as object, name: raw.name, fields: raw.fields, notes: raw.notes, passwordHistory: raw.passwordHistory });
+  f.raw.data = mirror(f.raw);
+  const plan = await prepareBitwardenTransferCipher(f.input);
+  const copied = { ...parseLosslessJson(plan.payloadJson) as Record<string, unknown>, id: 'copy', revisionDate: stamp };
+  const data = mirror(copied);
+  const items = await verifyBitwardenTransferCipher(plan, { ...copied, data }, targetOwnerKey);
+  expect(items.find(item => item.kind === 'login')).toMatchObject({ password: 'private password' });
+  await expect(verifyBitwardenTransferCipher(plan, { ...copied, data: { ...data, name: f.raw.name } }, targetOwnerKey)).rejects.toThrow();
+});
+
 it.each(['monica_sso_ref_entry_id', 'monica_sso_ref_logical_id'])('refuses unresolved source graph links (%s)', async name => {
   const f = await fixture(false);
   (f.raw.fields as unknown[]).push({ type: 1, name: await encryptBitwardenString(name, sourceOwnerKey),

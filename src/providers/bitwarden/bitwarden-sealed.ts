@@ -143,9 +143,43 @@ function assertPortable(document: Row, type: number) {
   for (const entry of rows(detail.uris)) only(entry, 'uri match');
   for (const entry of rows(detail.fido2Credentials)) only(entry, fido);
 }
-export async function project(raw: Row, key: Key, transferFieldKey?: Key) {
+// Older Vaultwarden responses duplicate the typed section and common fields
+// in Data. Never interpret that copy as a second source of credentials or
+// echo stale ciphertext on edit. A sealed document has no outer name.
+export function withoutLegacyMirror(raw: Row): Row {
   const data = field(raw, 'data');
   check(field(raw, 'partialData') == null);
+  if (data == null || field(raw, 'name') == null) return raw;
+  const type = field(raw, 'type');
+  check(typeof type === 'number' && Number.isInteger(type) && type > 0 && type < sections.length);
+  const section = sections[type];
+  for (const other of sections.slice(1)) if (other !== section) check(field(raw, other) == null);
+  const detail = row(field(raw, section));
+  if (typeof data === 'string') check(data.length <= 2 * 1024 * 1024);
+  const mirror = row(typeof data === 'string' ? parseLosslessJson(data) : data);
+  const name = field(mirror, 'name');
+  check(typeof name === 'string' && name.length > 0 && name === field(raw, 'name'));
+  const expected = new Map<string, unknown>();
+  for (const key of ['name', 'notes', 'fields', 'passwordHistory']) expected.set(key.toLowerCase(), field(raw, key));
+  for (const [key, value] of Object.entries(detail)) {
+    const lower = key.toLowerCase();
+    check(!expected.has(lower));
+    expected.set(lower, value);
+  }
+  const seen = new Set<string>();
+  for (const [key, value] of Object.entries(mirror)) {
+    const lower = key.toLowerCase();
+    check(!seen.has(lower) && !['format_version', 'wrapped_cek', 'envelope'].includes(lower));
+    seen.add(lower);
+    const original = expected.get(lower);
+    check(original !== undefined && JSON.stringify(value) === JSON.stringify(original));
+  }
+  return Object.fromEntries(Object.entries(raw).filter(([key]) => key.toLowerCase() !== 'data'));
+}
+
+export async function project(raw: Row, key: Key, transferFieldKey?: Key) {
+  raw = withoutLegacyMirror(raw);
+  const data = field(raw, 'data');
   if (data == null) return { raw };
   check(typeof data === 'string' && sensitive.every(n => field(raw, n) == null));
   const document = await readDocument(data, key);

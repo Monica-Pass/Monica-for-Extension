@@ -299,6 +299,43 @@ test("Bitwarden retains email two-factor verification when the device challenge 
   }
 });
 
+test('Vaultwarden legacy Data syncs all 269 logins through the extension background', async ({}, testInfo) => {
+  const key = { encKey: new Uint8Array(32).fill(1), macKey: new Uint8Array(32).fill(2) };
+  const master = await deriveBitwardenMasterKey(MASTER_PASSWORD, EMAIL, { type: 0, iterations: 1000 });
+  const wrapped = await new BitwardenClient().protectVaultKey(key, await stretchBitwardenMasterKey(master), new Uint8Array(16));
+  const entry = { title: 'Legacy login', username: 'synthetic', password: 'example', uris: ['https://login.example.test'] };
+  const cipher = await encodeBitwardenCipher(createLoginItem(entry), key);
+  const { name, notes, fields, passwordHistory } = cipher;
+  const data = { ...cipher.login as object, name, notes, fields, passwordHistory };
+  const ciphers = Array.from({ length: 269 }, (_, i) => ({ ...cipher, id: 'legacy-' + i, data, revisionDate: '2026-12-01T00:00:00.000Z' }));
+  const context = await launchTestContext(testInfo.outputPath('legacy-profile'), {
+    channel: 'chromium', headless: true, args: ['--disable-extensions-except=' + extensionPath, '--load-extension=' + extensionPath]
+  });
+  try {
+    await context.route(VAULT_URL + '/**', route => {
+      switch (new URL(route.request().url()).pathname) {
+        case '/identity/accounts/prelogin/password': return jsonRoute(route, { Kdf: 0, KdfIterations: 1000 });
+        case '/identity/connect/token': return jsonRoute(route, { access_token: 'synthetic', refresh_token: 'synthetic', expires_in: 3600, Key: wrapped });
+        case '/api/sync': return jsonRoute(route, { profile: { id: 'synthetic', email: EMAIL }, ciphers, folders: [] });
+        default: return route.abort('failed');
+      }
+    });
+    const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
+    const page = await context.newPage();
+    await page.goto('chrome-extension://' + new URL(worker.url()).host + '/index.html');
+    await page.evaluate(() => chrome.storage.local.set({ 'monica.sync.preferences.v1': { enabled: false } }));
+    const send = (message: Record<string, unknown>) => page.evaluate(msg => chrome.runtime.sendMessage(msg), message);
+    expect(await send({ type: 'VAULT_SETUP', masterPassword: 'local vault test password' })).toMatchObject({ ok: true });
+    const login = await send({ type: 'BITWARDEN_LOGIN', name: 'Legacy', vaultUrl: VAULT_URL, email: EMAIL, masterPassword: MASTER_PASSWORD, isDefaultSaveTarget: false });
+    expect(login).toMatchObject({ ok: true, data: { status: 'authenticated' } });
+    const sync = await send({ type: 'PROVIDER_SYNC', providerId: login.data.providerId });
+    expect(sync).toMatchObject({ ok: true, data: { conflicts: 0 } });
+    const items = await send({ type: 'VAULT_LIST_ITEMS' });
+    expect(items.data).toHaveLength(ciphers.length);
+    expect(await send({ type: 'VAULT_GET_ITEM', itemId: items.data[268].id })).toMatchObject({ ok: true, data: entry });
+  } finally { await context.close(); }
+});
+
 test("Vaultwarden V2 accepts the browser version and syncs a sealed login", async ({}, testInfo) => {
   const key = decodeKey(b64(account.decrypted_user_key));
   const userKeyId = await keyHex(key);

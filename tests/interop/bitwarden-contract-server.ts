@@ -559,7 +559,12 @@ export class RecordedBitwardenContractServer {
   }
 
   private projectCipher(cipher: Record<string, unknown>): Record<string, unknown> {
-    return this.profile === "official" ? projectOfficialCipher(cipher) : structuredClone(cipher);
+    if (this.profile === "official") return projectOfficialCipher(cipher);
+    const result = structuredClone(cipher);
+    // Vaultwarden 1.32.7 returns a redundant copy of the encrypted typed fields.
+    const { name, notes, fields, passwordHistory, login, card } = result;
+    result.data = { ...(login ?? card) as object, name, notes, fields, passwordHistory };
+    return result;
   }
 
   private requireCipher(cipherId: string): Record<string, unknown> {

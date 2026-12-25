@@ -13,6 +13,26 @@ const RSA_FIXTURE_TIMEOUT_MS = 15_000;
 const P256_PKCS8 = "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgsloK6aKNvj0CZMYdBdSZs+AUAsFy1t66q4tq5SvyeJahRANCAASlCTbHlIcaKQ2lzoEFhtjkLEO++f3cYq6FMYG7eH3BmuLQPz71FAtWq4z+tIb7oequwhUJL3xos1nA8jFqpkDs";
 
 describe("Bitwarden provider", () => {
+  it('reads a vault of 269 legacy Vaultwarden mirrors and isolates a conflicting row on the next sync', async () => {
+    const login = { username: await encryptBitwardenString('synthetic', KEY), password: await encryptBitwardenString('example', KEY) };
+    const common = { name: await encryptBitwardenString('Example', KEY), notes: null, fields: null, passwordHistory: [] };
+    const ciphers = Array.from({ length: 269 }, (_, i) => ({
+      id: 'legacy-' + i, revisionDate: OLD_REVISION, type: 1, ...common, login, data: { ...login, ...common }
+    }));
+    const fetcher = vi.fn(async () => json({ profile: { id: 'user' }, ciphers }));
+    const provider = new BitwardenProvider(fetcher);
+    const first = await provider.sync(account(), { now: OLD_REVISION, localItems: [], readOnly: true });
+    expect(first.accountPatch?.compatibility?.unreadableRecords ?? 0).toBe(0);
+    expect(first.items).toHaveLength(269);
+    expect(first.items.every(item => item.kind === 'login' && item.password === 'example')).toBe(true);
+    ciphers[0].data.password = await encryptBitwardenString('different', KEY);
+    ciphers[0].revisionDate = '2026-12-01T00:00:00.000Z';
+    const next = await provider.sync(account(), { now: ciphers[0].revisionDate, localItems: first.items, readOnly: true });
+    expect(next.accountPatch?.compatibility?.unreadableRecords).toBe(1);
+    expect(next.items).toHaveLength(269);
+    expect(next.items.find(item => item.providerRefs[0].remoteId === 'legacy-0')).toMatchObject({ password: 'example' });
+  });
+
   it('preserves a local full name for legacy missing fields across cache reuse, but propagates an explicit empty name', async () => {
     const item: VaultItem = { id: 'local-identity', kind: 'identity', title: 'Synthetic identity', favorite: false, notes: '', createdAt: OLD_REVISION, updatedAt: OLD_REVISION,
       documentType: 'OTHER', documentNumber: '', firstName: 'Separate', middleName: '', lastName: 'Parts', fullName: 'Local full name', providerRefs: [{ providerId: 'provider-1', remoteId: 'identity-cipher', revision: OLD_REVISION }] };

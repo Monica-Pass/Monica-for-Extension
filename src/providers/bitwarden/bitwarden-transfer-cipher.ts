@@ -1,4 +1,4 @@
-import { project, sealProjected } from './bitwarden-sealed';
+import { project, sealProjected, withoutLegacyMirror } from './bitwarden-sealed';
 import { open, TEXT } from './bitwarden-cose';
 import { parseLosslessJson } from '../../core/lossless-json';
 import { bytesToBase64, randomBytes } from '../../security/encoding';
@@ -99,7 +99,7 @@ function assertConvertible(value: unknown, shape = 'root') {
 }
 
 function content(raw: Record<string, unknown>): Record<string, unknown> {
-  const result = object(canonical(raw));
+  const result = object(canonical(withoutLegacyMirror(raw)));
   for (const name of [...serverFields, 'key', 'attachments']) delete result[name];
   if (result.deletedDate == null) delete result.deletedDate;
   return result;
@@ -178,13 +178,13 @@ export async function prepareBitwardenTransferCipher(input: {
   const sourceKey = await resolveBitwardenCipherKey(source, input.sourceOwnerKey);
   const material = randomBytes(64), targetKey = { encKey: material.slice(0, 32), macKey: material.slice(32) };
   try {
-    const projected = (await project(source, sourceKey, targetKey)).raw;
-    const fieldKey = source.data == null ? sourceKey : targetKey;
+    const { raw: projected, document } = await project(source, sourceKey, targetKey);
+    const fieldKey = document ? targetKey : sourceKey;
     const body = content(projected);
     delete body.encryptedByKeyId;
     delete body.partialData;
     delete body.data;
-    if (source.data != null || input.targetOwnerKey.modern) assertConvertible(body);
+    if (document || input.targetOwnerKey.modern) assertConvertible(body);
     const nativeCredentials = projected.login && object(projected.login).fido2Credentials;
     if (nativeCredentials != null && (!Array.isArray(nativeCredentials) || nativeCredentials.length !== credentials.length)) throw invalid();
     for (const value of (nativeCredentials || []) as unknown[]) {

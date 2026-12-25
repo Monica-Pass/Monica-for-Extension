@@ -6,6 +6,7 @@
 
 **未发布**
 
+- 修复部分旧版 Vaultwarden 密码库同步时大量项目被误判为无法解密的问题。重复字段有冲突的项目仍由兼容模式保留。
 - 钱包可切换网格、经典卡叠和层叠视图。按类型筛选后，可拖动或用方向键排序，隐藏项目保留原位。卡面提供品牌、银行卡、票据、海报、徽章和侧栏六种布局，无需图片也能保存样式。转移时校验附件名称和归属，内嵌副本另核对明文大小及 SHA-256 摘要。
 - 密码项目可用多个标签筛选，仅显示包含全部所选标签的项目。支持读写 KDBX 原生标签，从混合登录条目直达 OTP 或 Passkey 详情。密码历史可按需展开，旧密码逐条显示或隐藏。
 - 新建 KDBX Passkey 条目默认使用 `(Passkey)` 标题后缀并添加原生 `Passkey` 标签。后缀可修改或清空。更新已有凭证计数时保留原标题和标签。新建 KeePass 分组时，可在高级选项中设置默认自动输入序列。
@@ -160,6 +161,7 @@
 
 **Unreleased**
 
+- Fixed sync incorrectly marking many items from older Vaultwarden servers as unreadable. Compatibility mode still preserves items with conflicting duplicate fields.
 - Switch between grid, classic stack and layered wallet views. Filter by type, then drag items or use the arrow keys to reorder them while hidden items keep their positions. Brand, Bank, Ticket, Poster, Badge and Rail layouts work without an image. Transfers check attachment names against the owning item. Embedded copies also verify plaintext sizes and SHA-256 digests.
 - Select multiple tags to find password projects matching all of them. Monica reads and writes native KDBX tags. Mixed login entries link directly to OTP or Passkey details. Expand password history and reveal or hide individual passwords.
 - New KDBX Passkey entries get the default title suffix `(Passkey)` and a native `Passkey` tag. You can change or clear the suffix. Counter updates preserve existing titles and tags. When creating a KeePass group, you can set its default Auto-Type sequence under Advanced options.

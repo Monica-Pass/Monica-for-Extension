@@ -1,7 +1,7 @@
 import { bitwardenCurve } from '../../passkey/registration-policy';
 import { assertBitwardenPasskeyPublicKey, bitwardenAlgorithm, bitwardenPrivateKey } from './bitwarden-passkey-public-key';
 import { field as uniqueField } from './bitwarden-account-keys';
-import { encodeProjected, project } from './bitwarden-sealed';
+import { encodeProjected, project, withoutLegacyMirror } from './bitwarden-sealed';
 import { check, keyHex } from './bitwarden-cose';
 import { bitwardenRevision } from './bitwarden-revision';
 import type { CardItem, IdentityItem, LoginItem, LoginUriMatchType, LoginUriRule, PasskeyItem, ProviderReference, SecureCustomField, SecureNoteItem, TotpItem, VaultItem } from "../../core/model";
@@ -363,7 +363,7 @@ async function encodeBitwardenCipherFields(item: VaultItem, encryptionKey: Bitwa
       login.password = await encryptOptional(item.password, encryptionKey);
       login.totp = await encryptOptional(item.totpSecret || "", encryptionKey);
       const previousUris = await Promise.all(arrayValue(recordValue(preserved, "Login", "login") || {}, "Uris", "uris").map(async (entry) => ({ raw: record(entry), uri: await decryptField(record(entry), encryptionKey, "Uri", "uri") })));
-      login.uris = await Promise.all(effectiveLoginUriRules(item).map(async (rule) => {
+      const uris = await Promise.all(effectiveLoginUriRules(item).map(async (rule) => {
         const index = previousUris.findIndex((entry) => entry.uri === rule.uri);
         const previous = index < 0 ? undefined : previousUris.splice(index, 1)[0];
         const raw = { ...previous?.raw };
@@ -373,6 +373,8 @@ async function encodeBitwardenCipherFields(item: VaultItem, encryptionKey: Bitwa
         const uriChecksum = await encryptBitwardenUriChecksum(rule.uri, encryptionKey, previous ? value(previous.raw, "UriChecksum", "uriChecksum") : undefined);
         return { ...raw, uri: previous ? value(previous.raw, "Uri", "uri") : await encryptBitwardenString(rule.uri, encryptionKey), match, uriChecksum };
       }));
+      login.uris = uris;
+      if ('uri' in login) login.uri = uris[0]?.uri ?? null;
       login.fido2Credentials = login.fido2Credentials ?? null;
       base.login = login;
       base.fields = await mergeCipherFieldsPreservingUnknown(item, arrayValue(preserved, "Fields", "fields"), encryptionKey);
@@ -465,7 +467,7 @@ async function encodePasswordHistory(history: NonNullable<LoginItem['passwordHis
  * Encrypted values and unknown fields are copied without decrypting or re-encoding them.
  */
 export function routeBitwardenCipherToFolder(raw: Record<string, unknown>, folderId?: string): Record<string, unknown> {
-  const payload = Object.fromEntries(Object.entries(raw).map(([name, entry]) => [lowerFirst(name), entry]));
+  const payload = cipherRequestBody(withoutLegacyMirror(raw));
   payload.folderId = folderId || null;
   return payload;
 }
@@ -475,7 +477,7 @@ export function routeBitwardenCipherToFolder(raw: Record<string, unknown>, folde
  * checked organization ownership and permissions; this helper deliberately performs no decryption.
  */
 export function routeBitwardenCipherToCollections(raw: Record<string, unknown>, collectionIds: string[]): Record<string, unknown> {
-  const payload = Object.fromEntries(Object.entries(raw).map(([name, entry]) => [lowerFirst(name), entry]));
+  const payload = cipherRequestBody(withoutLegacyMirror(raw));
   payload.collectionIds = [...collectionIds];
   return payload;
 }
