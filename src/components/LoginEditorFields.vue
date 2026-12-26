@@ -13,6 +13,7 @@ import type { LoginUriMatchType, ProviderAccount, SecureNoteItem, TotpItem, Vaul
 import type { LoginForm } from "../manager/login-form";
 import ProjectCredentialEditor from "./ProjectCredentialEditor.vue";
 import LoginAuthenticatorSetup from "./LoginAuthenticatorSetup.vue";
+import LockedAutofillOption from "./LockedAutofillOption.vue";
 import EditorCodeImageAction from "./EditorCodeImageAction.vue";
 import { supportsProjectMemberRemoval } from "../manager/project-removal-form";
 import PasswordTags from './PasswordTags.vue';
@@ -187,6 +188,7 @@ function chooseNote(value: string) {
 }
 
 const webLogin = computed(() => form.loginType === "PASSWORD" || form.loginType === "SSO");
+const showLockedAutofill = computed(() => form.loginType === "PASSWORD" && !form.archived);
 const sectionEyebrow = computed(() => {
   switch (form.loginType) {
     case "WIFI":
@@ -650,6 +652,8 @@ function containKey(event: KeyboardEvent) {
         </m3e-form-field>
       </div>
 
+      <LockedAutofillOption v-if="showLockedAutofill" v-model="form.allowLockedAutofill" />
+
       <!-- Legacy non-project additional accounts (shown only if added) -->
       <template v-if="!projectGroups">
         <div v-for="(member, index) in form.groupMembers" :key="member.id" class="editor-connected-fields editor-member-stack">
@@ -1030,10 +1034,7 @@ function containKey(event: KeyboardEvent) {
           :summary="sectionSummary('MORE_OPTIONS')"
         >
           <div class="editor-disclosure-body">
-            <label v-choice-label v-if="form.loginType === 'PASSWORD' && !form.archived" class="locked-autofill-option">
-              <m3e-checkbox :checked.prop="form.allowLockedAutofill" @input="form.allowLockedAutofill = ($event.target as HTMLElement & { checked: boolean }).checked" />
-              <span><strong>{{ tr('允许免解锁填写') }}</strong><small>{{ tr('在此浏览器保存独立加密副本。锁定后，使用此浏览器的人仍可点击填写该账号的用户名和密码；验证码和 Passkey 仍需解锁。') }}</small></span>
-            </label>
+            <LockedAutofillOption v-if="showLockedAutofill" v-model="form.allowLockedAutofill" />
             <label v-choice-label class="favorite-row">
               <m3e-checkbox :checked.prop="form.archived" @input="form.archived = ($event.target as HTMLElement & { checked: boolean }).checked" />
               <span>{{ tr('归档并停止自动填充') }}</span>

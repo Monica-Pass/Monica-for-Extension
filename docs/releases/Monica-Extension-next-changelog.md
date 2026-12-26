@@ -6,6 +6,7 @@
 
 **未发布**
 
+- 新建或编辑普通密码时，可直接勾选“允许免解锁填写”。加密保存后，即使密码库已锁定，也能在匹配网站点击填写该账号的用户名和密码。取消勾选并保存即可撤销授权。
 - [#37](https://github.com/Monica-Pass/Monica-for-Extension/pull/37) 自动填充可识别 GitHub 等网站的验证码框，跳过恢复码和验证器密钥输入框。候选列表支持 Android 反向绑定的验证器，已删除或归档的验证器不再计入。
 - 修复部分旧版 Vaultwarden 密码库同步时大量项目被误判为无法解密的问题。重复字段有冲突的项目仍由兼容模式保留。
 - 钱包可切换网格、经典卡叠和层叠视图。按类型筛选后，可拖动或用方向键排序，隐藏项目保留原位。卡面提供品牌、银行卡、票据、海报、徽章和侧栏六种布局，无需图片也能保存样式。转移时校验附件名称和归属，内嵌副本另核对明文大小及 SHA-256 摘要。
@@ -162,6 +163,7 @@
 
 **Unreleased**
 
+- The option to fill while locked is now directly visible when creating or editing a password. Save to allow the selected username and password to be filled on matching sites while the vault is locked. Clear the checkbox and save to revoke access.
 - [#37](https://github.com/Monica-Pass/Monica-for-Extension/pull/37) Autofill recognizes verification code fields on sites such as GitHub and skips recovery code and authenticator setup fields. Suggestions include authenticators linked from Android and ignore deleted or archived authenticators.
 - Fixed sync incorrectly marking many items from older Vaultwarden servers as unreadable. Compatibility mode still preserves items with conflicting duplicate fields.
 - Switch between grid, classic stack and layered wallet views. Filter by type, then drag items or use the arrow keys to reorder them while hidden items keep their positions. Brand, Bank, Ticket, Poster, Badge and Rail layouts work without an image. Transfers check attachment names against the owning item. Embedded copies also verify plaintext sizes and SHA-256 digests.

@@ -29,6 +29,9 @@ test('supplemental content uses one entry style and isolated editors that retain
     await expect(entries).toHaveCount(0);
     await expect(form.locator('[data-editor-add-content]')).toBeVisible();
     await expect(form.getByLabel('用户名', {exact:true})).toBeVisible();
+    const grant = form.getByRole('checkbox', { name: /允许免解锁填写/ });
+    await expect(grant).toBeVisible();
+    await expect(grant).not.toBeChecked();
     await expect(form.getByLabel('OTP 密钥', {exact:true})).toBeVisible();
     await expect(form.getByLabel('备注', {exact:true})).toBeVisible();
     const sheet = page.locator('.editor-content-dialog');
@@ -43,7 +46,14 @@ test('supplemental content uses one entry style and isolated editors that retain
     await expect(entries.getByRole('button',{name:'银行卡与支付',exact:true})).toBeFocused();
     await open('银行卡与支付'); await expect(sheet.getByLabel('持卡人',{exact:true})).toHaveValue('Synthetic Holder');
     await page.keyboard.press('Escape'); await expect(sheet).toHaveCount(0); await expect(form).toBeVisible();
-    for (const name of ['个人信息','地址','两步验证','项目图标','更多选项','内容顺序']) { await open(name); await done(); }
+    for (const name of ['个人信息','地址','两步验证','项目图标','内容顺序']) { await open(name); await done(); }
+    await grant.check();
+    await open('更多选项');
+    const moreGrant = sheet.getByRole('checkbox', { name: /允许免解锁填写/ });
+    await expect(moreGrant).toBeChecked();
+    await moreGrant.uncheck();
+    await done();
+    await expect(grant).not.toBeChecked();
     await form.getByLabel('备注',{exact:true}).fill('Synthetic recovery note');
     await open('自定义字段'); await sheet.getByRole('button',{name:'添加字段',exact:true}).click();
     await sheet.getByLabel('自定义字段 1 名称',{exact:true}).fill('Recovery'); await sheet.getByLabel('自定义字段 1 值',{exact:true}).fill('Synthetic secret');
@@ -51,6 +61,7 @@ test('supplemental content uses one entry style and isolated editors that retain
     await page.evaluate(() => { document.documentElement.style.fontSize='200%'; });
     expect(await sheet.locator('.editor-content-fields').evaluate(node => node.scrollWidth<=node.clientWidth+1)).toBe(true);
     await page.screenshot({path:info.outputPath('custom-fields-320-large.png')}); await done();
+    expect(await form.locator('.locked-autofill-option').evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
     await entries.first().scrollIntoViewIfNeeded(); await page.screenshot({path:info.outputPath('content-list-320-large.png')});
     await page.evaluate(() => { document.documentElement.style.fontSize=''; }); await page.setViewportSize({width:1180,height:1000});
     await open('API Key');

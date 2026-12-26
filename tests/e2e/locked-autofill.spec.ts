@@ -2,7 +2,6 @@ import { chooseItemAction } from './fixtures/item-menu';
 import { launchEdgeContext } from "./fixtures/edge";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import path from "node:path";
-import { editContentSection } from "./fixtures/material";
 import { projectLogins } from './fixtures/project-logins';
 
 const masterPassword = "locked autofill test master password";
@@ -148,9 +147,11 @@ test("editor opt-in fills only the selected password while locked, survives brow
     await chooseItemAction(row, 'edit');
     const editor = fixture.manager.locator("m3e-dialog.material-editor-dialog");
     await expect(editor.getByRole("heading", { name: /^编辑/ })).toBeVisible();
-    await editContentSection(fixture.manager, "更多选项", async section => {
-      await section.getByRole("checkbox", { name: /允许免解锁填写/ }).check();
-    });
+    const grant = editor.getByRole("checkbox", { name: /允许免解锁填写/ });
+    await expect(grant).toBeVisible();
+    await expect(grant).not.toBeChecked();
+    await grant.check();
+    expect(await request(fixture.manager, { type: "VAULT_LOCKED_AUTOFILL_IDS" })).toMatchObject({ ok: true, data: [] });
     await editor.getByRole("button", { name: "加密保存", exact: true }).click();
     await expect(editor).toBeHidden();
     await expect(row.locator(".locked-autofill-badge")).toContainText("免解锁填写");
@@ -188,7 +189,18 @@ test("editor opt-in fills only the selected password while locked, survives brow
     expect(await request(fixture.manager, { type: "VAULT_STATUS" })).toMatchObject({ ok: true, data: "locked" });
 
     expect(await request(fixture.manager, { type: "VAULT_UNLOCK", masterPassword })).toMatchObject({ ok: true });
-    expect(await request(fixture.manager, { type: "VAULT_SET_LOCKED_AUTOFILL", itemId: "selected", enabled: false })).toMatchObject({ ok: true });
+    await fixture.manager.bringToFront();
+    await fixture.manager.reload();
+    await fixture.manager.locator(".sidebar").getByRole("button", { name: /^登录项/ }).click();
+    const restartedRow = fixture.manager.locator(".row-clickable").filter({ hasText: "Marked account" });
+    await chooseItemAction(restartedRow, 'edit');
+    const restartedEditor = fixture.manager.locator("m3e-dialog.material-editor-dialog");
+    const savedGrant = restartedEditor.getByRole("checkbox", { name: /允许免解锁填写/ });
+    await expect(savedGrant).toBeChecked();
+    await savedGrant.uncheck();
+    await restartedEditor.getByRole("button", { name: "加密保存", exact: true }).click();
+    await expect(restartedEditor).toBeHidden();
+    await expect(restartedRow.locator(".locked-autofill-badge")).toHaveCount(0);
     expect(await request(fixture.manager, { type: "VAULT_LOCK" })).toMatchObject({ ok: true });
     await restartedTarget.bringToFront();
     await restartedPopup.reload();
