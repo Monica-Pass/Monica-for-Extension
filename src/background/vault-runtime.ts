@@ -107,8 +107,8 @@ export function createVaultRuntime(deps: Dependencies) {
         },
         "VAULT_UNLOCK_HELLO": async (request, sender) => {
             assertManagerPage(sender);
-            const state = await deps.service.unlockWithWindowsHello((bindingId, challenge) => deps.windowsHelloNativeClient.verifyWindowsHello(bindingId, challenge).then(() => undefined));
-            return state.items.filter((item) => !item.deletedAt && !item.archivedAt);
+            await deps.service.unlockWithWindowsHello((bindingId, challenge) => deps.windowsHelloNativeClient.verifyWindowsHello(bindingId, challenge).then(() => undefined));
+            return true;
         },
         "VAULT_HELLO_STATUS": async (request, sender) => {
             assertManagerPage(sender);
@@ -155,14 +155,15 @@ export function createVaultRuntime(deps: Dependencies) {
         "VAULT_SETUP": async (request, sender) => {
             assertExtensionPage(sender);
             const initialItems = await readLegacyItems();
-            const state = await deps.service.setup(request.masterPassword, initialItems);
+            await deps.service.setup(request.masterPassword, initialItems);
             if (initialItems.length)
                 await chrome.storage.local.remove(LEGACY_VAULT_KEY);
-            return state.items.filter((item) => !item.deletedAt && !item.archivedAt);
+            return true;
         },
         "VAULT_UNLOCK": async (request, sender) => {
             assertExtensionPage(sender);
-            return (await deps.service.unlock(request.masterPassword)).items.filter((item) => !item.deletedAt && !item.archivedAt);
+            await deps.service.unlock(request.masterPassword);
+            return true;
         },
         "VAULT_LOCK": async (request, sender) => {
             assertExtensionPage(sender);

@@ -121,13 +121,21 @@ export class BitwardenProvider implements ProviderAdapter {
     const resolvedFolderNames = await bitwardenFolderNames(synced.payload, vaultKey);
     const organizations = await resolveBitwardenOrganizationKeys(synced.payload, vaultKey);
     const remoteItems: VaultItem[] = [];
+    const identityNames = new Map<string, string>();
+    for (const local of localScoped) {
+      if (local.kind !== "identity") continue;
+      const id = baseCipherId(providerReference(local, account.id)?.remoteId);
+      if (id && !identityNames.has(id)) identityNames.set(id, local.fullName);
+    }
     const rawByCipherId = new Map<string, Record<string, unknown>>();
     const skippedCipherIds = new Set<string>();
     const warnings: string[] = [...organizations.warnings];
     let preservedUnsupportedRecords = 0;
     let unreadableRecords = 0;
+    const shouldYield = syncTimeSlice();
     for (const rawCipher of rawCiphers) {
       context.signal?.throwIfAborted();
+      if (shouldYield()) await yieldToBackground(context.signal);
       const cipherId = stringValue(rawCipher, "Id", "id");
       if (cipherId) rawByCipherId.set(cipherId, rawCipher);
       try {
@@ -178,8 +186,8 @@ export class BitwardenProvider implements ProviderAdapter {
           // Only a decrypted remote credential is evidence of a backed-up copy.
           if (remote.kind === "passkey" && remote.privateKeyPkcs8 && !remote.deletedAt) return { ...remote, backupState: true };
           if (remote.kind !== "identity" || !decoded.legacyIdentityFullName) return remote;
-          const local = localScoped.find(item => item.kind === "identity" && baseCipherId(providerReference(item, account.id)?.remoteId) === cipherId);
-          return local?.kind === "identity" ? { ...remote, fullName: local.fullName } : remote;
+          const fullName = identityNames.get(cipherId);
+          return fullName === undefined ? remote : { ...remote, fullName };
         }));
         if (decoded.historyWarning) warnings.push(decoded.historyWarning);
         if (decoded.warning) {
@@ -207,6 +215,17 @@ export class BitwardenProvider implements ProviderAdapter {
     const recoveryConflicts: ProviderSyncResult["conflicts"] = [];
     const requestedMutations: NonNullable<ProviderSyncResult["requestedMutations"]> = [];
     const fingerprintCache = new Map<string, string>();
+    const remoteByCipher = groupByCipher(remoteItems, account.id);
+    // Earlier v2 login and OTP receipts used their v1 representations. Translate
+    // only our private copy, and only while the original intent is provable.
+    for (const receipt of receiptsByMutationId.values()) {
+      if (shouldYield()) await yieldToBackground(context.signal);
+      if (receipt.fingerprintVersion !== 2 || receipt.stage === "prepared" || receipt.operation === "delete") continue;
+      const local = localScoped.find(item => item.id === receipt.itemId);
+      if ((local?.kind === "login" || local?.kind === "totp") && await bitwardenMutationFingerprint(local, 1) === receipt.intentFingerprint) {
+        receipt.intentFingerprint = await bitwardenMutationFingerprint(local, 2);
+      }
+    }
     const remoteFingerprint = async (item: VaultItem, version: 1 | 2): Promise<string> => {
       const key = `${version}:${item.id}:${item.updatedAt}`;
       const cached = fingerprintCache.get(key);
@@ -244,11 +263,12 @@ export class BitwardenProvider implements ProviderAdapter {
     for (const [mutationId, acknowledgement] of acknowledgedByMutationId) {
       const receipt = receiptsByMutationId.get(mutationId);
       const remoteId = acknowledgement.remoteId;
-      const remote = remoteItems.find((item) => baseCipherId(providerReference(item, account.id)?.remoteId) === baseCipherId(remoteId)
-        && (acknowledgement.operation === "delete" || !receipt || item.kind === (localScoped.find((candidate) => candidate.id === acknowledgement.itemId)?.kind)));
+      const local = localScoped.find(item => item.id === acknowledgement.itemId);
+      const remote = remoteByCipher.get(baseCipherId(remoteId)!)?.find(item =>
+        acknowledgement.operation === "delete" || !receipt || item.kind === local?.kind);
       if (!remote && acknowledgement.operation !== "delete") {
         blockedMutationIds.add(mutationId);
-        recoveryConflicts.push({ itemId: acknowledgement.itemId, reason: "Bitwarden 持久同步回执指向的 Cipher 已无法在远端确认。", local: localScoped.find((item) => item.id === acknowledgement.itemId) });
+        recoveryConflicts.push({ itemId: acknowledgement.itemId, reason: "Bitwarden 持久同步回执指向的 Cipher 已无法在远端确认。", local });
         continue;
       }
       await registerAcknowledgement(receipt, acknowledgement, remote);
@@ -262,7 +282,7 @@ export class BitwardenProvider implements ProviderAdapter {
         const raw = remoteId ? rawByCipherId.get(remoteId) : undefined;
         // Removing a FIDO2 child updates its parent Cipher rather than trashing
         // it. Only a readable parent with that exact child absent proves success.
-        const siblings = remoteItems.filter(item => baseCipherId(providerReference(item, account.id)?.remoteId) === remoteId);
+        const siblings = remoteId ? remoteByCipher.get(remoteId) || [] : [];
         const removedPasskey = local?.kind === 'passkey' && receipt.remoteId === providerReference(local, account.id)?.remoteId
           && Boolean(remoteId && !skippedCipherIds.has(remoteId)) && siblings.some(item => item.kind === 'login')
           && !findEquivalent(local, siblings);
@@ -273,13 +293,13 @@ export class BitwardenProvider implements ProviderAdapter {
           // another device. A live Cipher is not permission to replay deletion.
           uncertainDeletionCipherIds.add(remoteId);
           recoveryConflicts.push({ itemId: receipt.itemId, local,
-            remote: remoteItems.find(item => baseCipherId(providerReference(item, account.id)?.remoteId) === remoteId && (!local || findEquivalent(local, [item]))),
+            remote: siblings.find(item => !local || findEquivalent(local, [item])),
             reason: "Bitwarden 上次删除结果未确认，远端项目仍在使用或已被恢复；已停止再次删除，请比较两端内容后处理冲突。" });
         }
         continue;
       }
       if (receipt.operation === "update" && remoteId) {
-        const candidate = remoteItems.find((item) => baseCipherId(providerReference(item, account.id)?.remoteId) === remoteId && (!local || findEquivalent(local, [item])));
+        const candidate = remoteByCipher.get(remoteId)?.find(item => !local || findEquivalent(local, [item]));
         if (candidate && await matchesReceipt(candidate, receipt, local)) {
           await registerAcknowledgement(receipt, { mutationId: receipt.mutationId, itemId: receipt.itemId, operation: "update", remoteId: providerReference(candidate, account.id)?.remoteId || receipt.remoteId! }, candidate);
         }
@@ -288,6 +308,7 @@ export class BitwardenProvider implements ProviderAdapter {
       if (receipt.operation === "create") {
         const matches: VaultItem[] = [];
         for (const candidate of remoteItems) {
+          if (shouldYield()) await yieldToBackground(context.signal);
           if (local && candidate.kind !== local.kind) continue;
           const candidateRemoteId = providerReference(candidate, account.id)?.remoteId;
           if (!candidateRemoteId || (claimedRemoteIds.has(baseCipherId(candidateRemoteId)!) && baseCipherId(candidateRemoteId) !== remoteId)) continue;
@@ -328,12 +349,12 @@ export class BitwardenProvider implements ProviderAdapter {
       && (!pendingByItemId || pendingByItemId.has(item.id))
     );
     const localByCipher = groupByCipher(scopedForMerge.filter((item) => Boolean(providerReference(item, account.id)?.remoteId)), account.id);
-    const remoteByCipher = groupByCipher(remoteItems, account.id);
     const cipherIds = new Set([...rawByCipherId.keys(), ...localByCipher.keys(), ...remoteByCipher.keys()]);
     const merged: VaultItem[] = [...unrelated, ...deferredCreations];
     const conflicts: ProviderSyncResult["conflicts"] = [...recoveryConflicts];
 
     for (const cipherId of cipherIds) {
+      if (shouldYield()) await yieldToBackground(context.signal);
       const remotes = remoteByCipher.get(cipherId) || [];
       const locals = [...(localByCipher.get(cipherId) || [])].filter(item => item.kind !== "opaque" || !remotes.length || remotes.some(remote => remote.kind === "opaque"));
       if (uncertainDeletionCipherIds.has(cipherId)) {
@@ -557,7 +578,7 @@ export class BitwardenProvider implements ProviderAdapter {
       }
     }
 
-    const sourceRecords = await bitwardenSourceRecords([...rawByCipherId.values()], account.id, synced.records);
+    const sourceRecords = await bitwardenSourceRecords([...rawByCipherId.values()], account.id, synced.records, context.signal);
     context.signal?.throwIfAborted();
     synced.commit([...rawByCipherId.values()]);
     return {
@@ -863,23 +884,49 @@ function providerReference(item: VaultItem, providerId: string): ProviderReferen
   return item.providerRefs.find((reference) => reference.providerId === providerId);
 }
 
-async function bitwardenSourceRecords(ciphers: Record<string, unknown>[], providerId: string, cache?: Map<string, ProviderSourceRecord>): Promise<ProviderSourceRecord[]> {
-  const records = ciphers.flatMap((cipher) => {
-    const remoteId = stringValue(cipher, "Id", "id");
-    if (!remoteId) return [];
-    return [{ cipher, remoteId, payload: JSON.stringify(cipher) }];
-  });
-  return Promise.all(records.map(async ({ cipher, remoteId, payload }) => {
-    const existing = cache?.get(remoteId);
-    if (existing?.payload === payload) return { ...existing };
-    const result = await createSourceRecord({ providerId, remoteId, revision: stringValue(cipher, "RevisionDate", "revisionDate") || undefined, format: "bitwarden-cipher", encoding: "json", payload });
-    cache?.set(remoteId, result);
-    return { ...result };
-  }));
+async function bitwardenSourceRecords(ciphers: Record<string, unknown>[], providerId: string, cache?: Map<string, ProviderSourceRecord>, signal?: AbortSignal): Promise<ProviderSourceRecord[]> {
+  const shouldYield = syncTimeSlice();
+  const result: ProviderSourceRecord[] = [];
+  for (let start = 0; start < ciphers.length; start += 64) {
+    signal?.throwIfAborted();
+    if (shouldYield()) await yieldToBackground(signal);
+    const batch = ciphers.slice(start, start + 64).flatMap(cipher => {
+      const remoteId = stringValue(cipher, "Id", "id");
+      return remoteId ? [{ cipher, remoteId }] : [];
+    });
+    result.push(...await Promise.all(batch.map(async ({ cipher, remoteId }) => {
+      const payload = JSON.stringify(cipher);
+      const existing = cache?.get(remoteId);
+      if (existing?.payload === payload) return { ...existing };
+      const record = await createSourceRecord({ providerId, remoteId, revision: stringValue(cipher, "RevisionDate", "revisionDate") || undefined, format: "bitwarden-cipher", encoding: "json", payload });
+      cache?.set(remoteId, record);
+      return { ...record };
+    })));
+  }
+  return result;
 }
 
 function hasProviderReference(item: VaultItem, providerId: string): boolean {
   return Boolean(providerReference(item, providerId));
+}
+
+// Chromium can prioritize scheduler.yield() continuations over extension
+// messages. A timer lets page requests run between CPU-bound batches.
+function syncTimeSlice() {
+  const budgetMs = 32;
+  let deadline = performance.now() + budgetMs;
+  return () => {
+    const now = performance.now();
+    if (now < deadline) return false;
+    deadline = now + budgetMs;
+    return true;
+  };
+}
+
+async function yieldToBackground(signal?: AbortSignal): Promise<void> {
+  signal?.throwIfAborted();
+  await new Promise<void>(resolve => setTimeout(resolve, 0));
+  signal?.throwIfAborted();
 }
 
 function baseCipherId(remoteId?: string): string | undefined {

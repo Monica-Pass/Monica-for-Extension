@@ -12,7 +12,7 @@ test('project labels remain identifiable in popup search, locked grant subsets a
   const profile = info.outputPath('project-profile');
   let fixture = await launch(profile);
   try {
-    expect(await request(fixture.manager, {type: 'VAULT_SETUP', masterPassword})).toMatchObject({ok: true});
+    expect(await request(fixture.manager, {type: 'VAULT_SETUP', masterPassword})).toEqual({ok: true, data: true});
     expect(await request(fixture.manager, {type: 'VAULT_IMPORT_ITEMS', items: projectLogins(site)})).toMatchObject({ok: true});
     const summaries = await request(fixture.manager, {type: 'VAULT_LIST_LOGIN_SUMMARIES'});
     expect(summaries).toMatchObject({ok: true});
@@ -49,7 +49,7 @@ test('project labels remain identifiable in popup search, locked grant subsets a
     await lockedPopup.screenshot({path: info.outputPath('project-locked-320.png'), animations: 'disabled'});
     await lockedPopup.getByRole('button', {name: /填充到当前页面.*密码 2/}).click();
     await expect(restarted.locator('#password')).toHaveValue('project-secret-2');
-    expect(await request(fixture.manager, {type: 'VAULT_UNLOCK', masterPassword})).toMatchObject({ok: true});
+    expect(await request(fixture.manager, {type: 'VAULT_UNLOCK', masterPassword})).toEqual({ok: true, data: true});
     expect(await request(fixture.manager, {type: 'VAULT_SET_LOCKED_AUTOFILL', itemId: 'project-password-2', enabled: false})).toMatchObject({ok: true});
     expect(await request(fixture.manager, {type: 'VAULT_LOCK'})).toMatchObject({ok: true});
     expect(await request(fixture.manager, {type: 'VAULT_MATCH_LOGINS', pageUrl: site})).toEqual({ok: true, data: []});

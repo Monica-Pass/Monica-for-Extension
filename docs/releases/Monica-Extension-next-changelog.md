@@ -6,6 +6,9 @@
 
 **未发布**
 
+- 解锁后，管理页只接收一次条目快照。同一会话内可复用解锁时已校验的记录，减少大型密码库的重复读取和解密。
+- 大型 Bitwarden 密码库同步时，后台分批处理条目，缩短网页填充候选的等待时间。保存提示只读取匹配网站的登录项，表单排除规则一次核对多个字段。
+- Bitwarden 已创建登录项或验证器但响应中断时，扩展可在下次同步时识别唯一匹配项，避免默认密码类型、空的可选字段或未设置的验证器 PIN 导致本地重复显示。旧回执可在原始内容仍能核对时恢复。
 - 新建或编辑普通密码时，可直接勾选“允许免解锁填写”。加密保存后，即使密码库已锁定，也能在匹配网站点击填写该账号的用户名和密码。取消勾选并保存即可撤销授权。
 - [#37](https://github.com/Monica-Pass/Monica-for-Extension/pull/37) 自动填充可识别 GitHub 等网站的验证码框，跳过恢复码和验证器密钥输入框。候选列表支持 Android 反向绑定的验证器，已删除或归档的验证器不再计入。
 - 修复部分旧版 Vaultwarden 密码库同步时大量项目被误判为无法解密的问题。重复字段有冲突的项目仍由兼容模式保留。
@@ -163,6 +166,9 @@
 
 **Unreleased**
 
+- The manager now loads one item snapshot after unlocking. Reusing verified records within the same session reduces repeated reads and decryption for large vaults.
+- Process large Bitwarden syncs in batches so inline suggestions can appear sooner. Save prompts read only matching logins, and form exclusions check multiple fields in one lookup.
+- Recover a uniquely matching Bitwarden login or authenticator after an interrupted create response, including when the server omits default fields or the authenticator has no PIN. Older receipts can also recover when the original content can still be verified.
 - The option to fill while locked is now directly visible when creating or editing a password. Save to allow the selected username and password to be filled on matching sites while the vault is locked. Clear the checkbox and save to revoke access.
 - [#37](https://github.com/Monica-Pass/Monica-for-Extension/pull/37) Autofill recognizes verification code fields on sites such as GitHub and skips recovery code and authenticator setup fields. Suggestions include authenticators linked from Android and ignore deleted or archived authenticators.
 - Fixed sync incorrectly marking many items from older Vaultwarden servers as unreadable. Compatibility mode still preserves items with conflicting duplicate fields.

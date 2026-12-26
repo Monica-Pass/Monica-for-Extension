@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { createPublicKey } from "node:crypto";
-import type { LoginItem, PasskeyItem, ProviderAccount } from "../../core/model";
+import type { LoginItem, PasskeyItem, ProviderAccount, TotpItem } from "../../core/model";
 import { bytesToBase64 } from "../../security/encoding";
 import { SecureVaultService } from "../../security/secure-vault-service";
 import { MemoryVaultSessionStore } from "../../security/vault-session";
 import { MemoryVaultStorage } from "../../security/vault-storage";
 import { encryptBitwardenString, type BitwardenSymmetricKey } from "./bitwarden-crypto";
-import { BitwardenDurableSyncCoordinator, bitwardenMutationFingerprint } from "./bitwarden-durable-sync";
+import { BitwardenDurableSyncCoordinator, bitwardenComparablePayload, bitwardenMutationFingerprint } from "./bitwarden-durable-sync";
 import { BitwardenProvider } from "./bitwarden-provider";
 import { encodeBitwardenPasskeyCipher } from './bitwarden-cipher-codec';
 
@@ -18,6 +18,47 @@ const REVISION = "2026-08-08T00:00:00.000Z";
 const P256_PKCS8 = "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgsloK6aKNvj0CZMYdBdSZs+AUAsFy1t66q4tq5SvyeJahRANCAASlCTbHlIcaKQ2lzoEFhtjkLEO++f3cYq6FMYG7eH3BmuLQPz71FAtWq4z+tIb7oequwhUJL3xos1nA8jFqpkDs";
 
 describe("Bitwarden durable item synchronization", () => {
+  it("normalizes optional login defaults for version 2 recovery fingerprints", () => {
+    const item: LoginItem = {
+      id: "canonical-login",
+      kind: "login",
+      title: "Synthetic login",
+      username: "synthetic-user",
+      password: "synthetic-secret",
+      uris: ["https://example.test"],
+      customFields: [],
+      favorite: false,
+      notes: "",
+      createdAt: REVISION,
+      updatedAt: REVISION,
+      providerRefs: [],
+      loginType: "PASSWORD",
+      appPackageName: "",
+      appName: "",
+      email: "",
+      phone: "",
+      addressLine: "",
+      city: "",
+      state: "",
+      zipCode: "",
+      country: "",
+      passkeyBindings: "",
+      ssoProvider: "",
+      ssoRefLogicalId: "",
+      wifiMetadata: ""
+    };
+    const returnedFromBitwarden = { ...item };
+    for (const key of ["appPackageName", "appName", "email", "phone", "addressLine", "city", "state", "zipCode", "country", "passkeyBindings", "ssoProvider", "ssoRefLogicalId", "wifiMetadata"] as const) {
+      delete returnedFromBitwarden[key];
+    }
+    delete returnedFromBitwarden.loginType;
+
+    expect(bitwardenComparablePayload(item, 2)).toEqual(bitwardenComparablePayload(returnedFromBitwarden, 2));
+    expect(bitwardenComparablePayload({ ...item, email: "alice@example.test" }, 2)).not.toEqual(bitwardenComparablePayload(returnedFromBitwarden, 2));
+    expect(bitwardenComparablePayload({ ...item, loginType: "SSO" }, 2)).not.toEqual(bitwardenComparablePayload(returnedFromBitwarden, 2));
+    expect(bitwardenComparablePayload(item, 1)).not.toEqual(bitwardenComparablePayload(returnedFromBitwarden, 1));
+  });
+
   it("rechecks a metadata response after an unrelated local commit, but never reuses another unlock", async () => {
     const account = bitwardenAccount(), service = new SecureVaultService(new MemoryVaultStorage(), new MemoryVaultSessionStore());
     const master = "Synthetic metadata rebase test";
@@ -225,15 +266,24 @@ describe("Bitwarden durable item synchronization", () => {
     );
   });
 
-  it("survives a Service Worker restart after a committed create response is lost", async () => {
+  it.each(["minimal", "editor", "legacy-v2", "legacy-edited", "ambiguous", "missing", "totp", "legacy-totp", "login-with-totp"])("reconciles a truncated create response after worker restart (%s)", async scenario => {
     const storage = new MemoryVaultStorage();
-    const service = new SecureVaultService(storage, new MemoryVaultSessionStore());
+    const sessions = new MemoryVaultSessionStore();
+    const service = new SecureVaultService(storage, sessions);
     const account = bitwardenAccount();
     await service.setup("durable bitwarden vault password");
     await service.upsertProvider(account);
-    const item: LoginItem = {
+    const standalone = scenario === "totp" || scenario === "legacy-totp";
+    const item: LoginItem | TotpItem = standalone ? {
+      id: "durable-totp", kind: "totp", title: "Example", issuer: "Example", accountName: "alice",
+      secret: "JBSWY3DPEHPK3PXP", algorithm: "SHA1", digits: 6, period: 30, otpType: "TOTP", counter: 0,
+      ...(scenario === "legacy-totp" ? { pin: "" } : {}),
+      favorite: false, notes: "", createdAt: REVISION, updatedAt: REVISION, providerRefs: [{ providerId: account.id }]
+    } : {
       id: "durable-create-item",
       kind: "login",
+      ...(scenario === "login-with-totp" ? { totpSecret: "otpauth://totp/Example:alice?secret=JBSWY3DPEHPK3PXP&issuer=Example" } : {}),
+      ...(scenario === "minimal" ? {} : { loginType: "PASSWORD" as const, appPackageName: "", appName: "", email: "", phone: "", ssoProvider: "" }),
       title: "Example",
       username: "alice",
       password: "secret",
@@ -261,6 +311,11 @@ describe("Bitwarden durable item synchronization", () => {
       throw new Error(`Unexpected ${init?.method} ${String(input)}`);
     };
 
+    if (scenario.startsWith("legacy-")) {
+      const prepare = service.prepareProviderMutationReceipts.bind(service);
+      const oldDigest = await bitwardenMutationFingerprint((await service.readState()).items[0], 1);
+      service.prepareProviderMutationReceipts = receipts => prepare(receipts.map(receipt => ({ ...receipt, intentFingerprint: oldDigest })));
+    }
     const first = new BitwardenDurableSyncCoordinator(new BitwardenProvider(fetcher), service);
     await first.synchronize(account).catch(() => undefined);
     const afterLoss = await service.readState();
@@ -268,12 +323,30 @@ describe("Bitwarden durable item synchronization", () => {
     expect(afterLoss.mutationQueue).toEqual([expect.objectContaining({ itemId: item.id, operation: "create" })]);
     expect(postCount).toBe(1);
 
-    const recovered = new BitwardenDurableSyncCoordinator(new BitwardenProvider(fetcher), service);
+    const restarted = new SecureVaultService(storage, sessions);
+    const recovered = new BitwardenDurableSyncCoordinator(new BitwardenProvider(fetcher), restarted);
+    if (scenario === "legacy-edited" && item.kind === "login") await restarted.upsertItem({ ...item, password: "later edit" });
+    if (scenario === "ambiguous") remote.push({ ...remote[0], id: "second-remote-cipher" });
+    if (scenario === "missing") remote = [];
+    if (["legacy-edited", "ambiguous", "missing"].includes(scenario)) {
+      const result = await recovered.synchronize(account);
+      expect(result.conflicts.length).toBeGreaterThan(0);
+      const retained = await restarted.readState();
+      expect(retained.providerMutationReceipts).toEqual(afterLoss.providerMutationReceipts);
+      expect(retained.mutationQueue).toContainEqual(expect.objectContaining({ itemId: item.id, operation: "create" }));
+      if (scenario === "legacy-edited") expect(retained.items.find(row => row.id === item.id)).toMatchObject({ password: "later edit" });
+      expect(postCount).toBe(1);
+      return;
+    }
     await expect(recovered.synchronize(account)).resolves.toMatchObject({ conflicts: [] });
-    const final = await service.readState();
+    await expect(recovered.synchronize(account)).resolves.toMatchObject({ conflicts: [] });
+    const final = await restarted.readState();
+    expect(final.items.filter(row => row.kind === "login")).toHaveLength(1);
+    expect(final.items.filter(row => row.kind === "totp")).toHaveLength(standalone || scenario === "login-with-totp" ? 1 : 0);
     expect(final.providerMutationReceipts).toEqual([]);
     expect(final.mutationQueue).toEqual([]);
-    expect(final.items.find((candidate) => candidate.id === item.id)?.providerRefs).toContainEqual(expect.objectContaining({ remoteId: "durable-remote-cipher" }));
+    expect(final.items.find((candidate) => candidate.id === item.id)?.providerRefs).toContainEqual(expect.objectContaining({ remoteId: standalone ? "durable-remote-cipher#totp" : "durable-remote-cipher" }));
+    if (item.kind === "totp") expect(bitwardenComparablePayload({ ...item, pin: "1234" })).not.toEqual(bitwardenComparablePayload(item));
     expect(postCount).toBe(1);
   });
 

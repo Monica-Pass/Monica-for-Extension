@@ -77,6 +77,11 @@ export function createAutofillRuntime(deps: Dependencies) {
             throw new Error("当前字段已禁止使用 Monica 自动填充。");
         return record;
     }
+    async function desktopQueryAllowed(pageUrl: string, signature?: string): Promise<boolean> {
+        const context = await deps.service.readAutofillPolicyContext();
+        return !context.locked && !isAutofillBlocked(pageUrl, { blockedHosts: context.blockedHosts, saveBlockedHosts: [] })
+            && !(signature && context.blockedFieldSignatures.includes(signature));
+    }
     async function queryInlineAutofill(sender: chrome.runtime.MessageSender, sessionId: string): Promise<InlineAutofillResult> {
         const source = assertWebPageSender(sender);
         assertInlineSessionId(sessionId);
@@ -92,7 +97,7 @@ export function createAutofillRuntime(deps: Dependencies) {
         const bridgeRevision = deps.desktopBridge.revision;
         let desktopCredentials: DesktopBridgeSummary[] = [];
         if (status === "unlocked" && field.role !== "totp" && target.origin.startsWith("https://")
-            && !await deps.autofillBlocked(target.url) && !await deps.service.isAutofillFieldSignatureBlocked(field.signature)) {
+            && await desktopQueryAllowed(target.url, field.signature)) {
             try {
                 desktopCredentials = await deps.desktopBridge.query(target.origin, 700);
                 deps.desktopBridge.assertCurrent(bridgeRevision);
@@ -347,9 +352,7 @@ export function createAutofillRuntime(deps: Dependencies) {
             if (await deps.service.status() !== "unlocked") return [];
             const target = await resolveSensitiveFillTarget(request.tabId, request.frameId, request.documentId, request.expectedOrigin);
             if (!target.origin.startsWith("https://")) return [];
-            const context = await deps.service.readAutofillPolicyContext();
-            if (context.locked || isAutofillBlocked(target.url, { blockedHosts: context.blockedHosts, saveBlockedHosts: [] })
-                || request.fieldSignature && context.blockedFieldSignatures.includes(request.fieldSignature)) return [];
+            if (!await desktopQueryAllowed(target.url, request.fieldSignature)) return [];
             const bridgeRevision = deps.desktopBridge.revision;
             let credentials: DesktopBridgeSummary[];
             try {
@@ -361,8 +364,7 @@ export function createAutofillRuntime(deps: Dependencies) {
             }
             const currentTarget = await resolveSensitiveFillTarget(request.tabId, request.frameId, request.documentId, request.expectedOrigin);
             if (currentTarget.url !== target.url || currentTarget.documentId !== target.documentId
-                || await deps.service.status() !== "unlocked" || await deps.autofillBlocked(currentTarget.url)
-                || request.fieldSignature && await deps.service.isAutofillFieldSignatureBlocked(request.fieldSignature)) return [];
+                || !await desktopQueryAllowed(currentTarget.url, request.fieldSignature)) return [];
             deps.desktopBridge.assertCurrent(bridgeRevision);
             return credentials.map(credential => desktopMatchSummary(credential, currentTarget.origin));
         },
@@ -396,7 +398,7 @@ export function createAutofillRuntime(deps: Dependencies) {
         },
         "AUTOFILL_FIELD_POLICY_STATUS": async (request, sender) => {
             assertExtensionPage(sender);
-            return (await deps.service.readAutofillContext()).blockedFieldSignatures.includes(request.signature);
+            return (await deps.service.readAutofillPolicyContext()).blockedFieldSignatures.includes(request.signature);
         },
         "AUTOFILL_FIELD_POLICY_SET_CURRENT": async (request, sender) => {
             assertExtensionPage(sender);

@@ -1023,14 +1023,13 @@ async function unlockVault() {
   await authenticate(() => vaultClient.unlock(auth.masterPassword));
 }
 
-async function authenticate(action: () => Promise<VaultItem[]>) {
+async function authenticate(action: () => Promise<true>) {
   if (runtimeReloadRequired.value) return;
   const revision = vaultViewRevision;
   authBusy.value = true;
   try {
-    const items = await action();
+    await action();
     if (revision !== vaultViewRevision) return;
-    vaultItems.value = items;
     await Promise.all([refreshItems(), refreshProviders()]);
     if (revision !== vaultViewRevision) return;
     lifecycle.value = "unlocked";
@@ -1170,9 +1169,8 @@ async function unlockVaultWithWindowsHello() {
   authError.value = "";
   windowsHelloError.value = "";
   try {
-    const items = await vaultClient.unlockWithWindowsHello();
+    await vaultClient.unlockWithWindowsHello();
     if (revision !== vaultViewRevision) return;
-    vaultItems.value = items;
     await Promise.all([refreshItems(), refreshProviders(), refreshWindowsHelloStatus()]);
     if (revision !== vaultViewRevision) return;
     rememberProtectionMode("device-key");

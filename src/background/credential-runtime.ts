@@ -11,7 +11,7 @@ import type { ExtensionRequest } from '../runtime/messages';
 interface Dependencies {
     anyAutofillFieldSignatureBlocked: AutofillPolicyRuntime["anyAutofillFieldSignatureBlocked"];
     savePromptBlocked: AutofillPolicyRuntime["savePromptBlocked"];
-    service: Pick<import("../security/secure-vault-service").SecureVaultService, "getItem" | "getProvider" | "readState" | "status" | "upsertItem">;
+    service: Pick<import("../security/secure-vault-service").SecureVaultService, "getItem" | "getProvider" | "readCredentialSaveContext" | "status" | "upsertItem">;
 }
 export type CredentialRuntimeRequest = Extract<ExtensionRequest, {
     type: "CREDENTIAL_USERNAME_REMEMBER" | "CREDENTIAL_CAPTURE" | "CREDENTIAL_PENDING" | "CREDENTIAL_ACCEPT" | "CREDENTIAL_DISMISS";
@@ -128,8 +128,8 @@ export function createCredentialRuntime(deps: Dependencies) {
             await deleteCredentialUsername(source);
         }
         purgeExpiredCaptures();
-        const state = await deps.service.readState();
-        const decision = credentialSaveDecision(candidate, state.items.filter(isLoginItem));
+        const state = await deps.service.readCredentialSaveContext(candidate.pageUrl);
+        const decision = credentialSaveDecision(candidate, state.items);
         if (decision.unchanged) {
             // A previous submission from this account may still be pending after an
             // edited password is reverted. Do not restore that stale update on navigation.
@@ -165,7 +165,7 @@ export function createCredentialRuntime(deps: Dependencies) {
         };
         pendingCredentialCaptures.set(pending.id, pending);
         scheduleCaptureExpiry(pending.id, pending.expiresAt);
-        const context = savePromptContext(pending, state.providers, state.settings.defaultProviderId, state.items.filter(isLoginItem));
+        const context = savePromptContext(pending, state.providers, state.defaultProviderId, state.items);
         if (source.frameId !== 0) {
             void chrome.tabs.sendMessage(source.tabId, { type: "MONICA_SHOW_SAVE_PROMPT", context }, { frameId: 0 }).catch(() => undefined);
         }
@@ -181,12 +181,12 @@ export function createCredentialRuntime(deps: Dependencies) {
             .sort((left, right) => right.createdAt - left.createdAt)[0];
         if (!pending || (await deps.service.status()) !== "unlocked")
             return null;
-        const state = await deps.service.readState();
-        if (credentialSaveDecision(pending, state.items.filter(isLoginItem)).unchanged) {
+        const state = await deps.service.readCredentialSaveContext(pending.pageUrl);
+        if (credentialSaveDecision(pending, state.items).unchanged) {
             pendingCredentialCaptures.delete(pending.id);
             return null;
         }
-        return savePromptContext(pending, state.providers, state.settings.defaultProviderId, state.items.filter(isLoginItem));
+        return savePromptContext(pending, state.providers, state.defaultProviderId, state.items);
     }
     async function acceptCredentialCandidate(candidateId: string, requestedProviderId: string | undefined, requestedExistingItemId: string | undefined, sender: chrome.runtime.MessageSender) {
         const source = assertWebPageSender(sender);
@@ -225,8 +225,8 @@ export function createCredentialRuntime(deps: Dependencies) {
                 providerName = (await deps.service.getProvider(firstReference.providerId))?.name || providerName;
         }
         else {
-            const state = await deps.service.readState();
-            const providerId = requestedProviderId || state.settings.defaultProviderId;
+            const state = await deps.service.readCredentialSaveContext();
+            const providerId = requestedProviderId || state.defaultProviderId;
             const provider = state.providers.find((candidate) => candidate.id === providerId && candidate.enabled);
             if (!provider)
                 throw new Error("所选密码源不存在或已禁用。");
@@ -255,7 +255,7 @@ export function createCredentialRuntime(deps: Dependencies) {
         if (pending?.tabId === source.tabId && (source.frameId === pending.frameId || source.frameId === 0))
             pendingCredentialCaptures.delete(candidateId);
     }
-    function savePromptContext(pending: PendingCredentialCapture, providers: ProviderAccount[], defaultProviderId: string, logins: LoginItem[]): SavePromptContext {
+    function savePromptContext(pending: PendingCredentialCapture, providers: Pick<ProviderAccount, "id" | "name" | "kind" | "enabled">[], defaultProviderId: string, logins: LoginItem[]): SavePromptContext {
         const summaries: SavePromptProviderSummary[] = providers.filter((provider) => provider.enabled).map((provider) => ({
             id: provider.id,
             name: provider.name,

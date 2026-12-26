@@ -21,7 +21,7 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 function fixture() {
   const service = { status: vi.fn(async () => 'unlocked'),
-    readState: vi.fn(async () => ({ items: [], providers: [{ id: 'local', kind: 'local', name: 'Local', enabled: true }], settings: { defaultProviderId: 'local' } })),
+    readCredentialSaveContext: vi.fn(async () => ({ items: [], providers: [{ id: 'local', kind: 'local', name: 'Local', enabled: true }], defaultProviderId: 'local' })),
     upsertItem: vi.fn(async (item: LoginItem) => item), getItem: vi.fn(), getProvider: vi.fn() };
   const runtime = createCredentialRuntime({ service, savePromptBlocked: async () => false, anyAutofillFieldSignatureBlocked: async () => false } as unknown as Parameters<typeof createCredentialRuntime>[0]);
   const capture = async (username = 'alice') => await runtime.handlers.CREDENTIAL_CAPTURE({ type: 'CREDENTIAL_CAPTURE', candidate: {

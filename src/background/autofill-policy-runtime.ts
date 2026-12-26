@@ -1,14 +1,11 @@
-import { isAutofillBlocked, isSaveBlocked, type AutofillSitePolicy } from "../autofill/site-policy";
+import { isAutofillBlocked, isSaveBlocked } from "../autofill/site-policy";
 interface Dependencies {
-    service: Pick<import("../security/secure-vault-service").SecureVaultService, "getAutofillSitePolicy" | "isAutofillFieldSignatureBlocked" | "readAutofillContext">;
+    service: Pick<import("../security/secure-vault-service").SecureVaultService, "getAutofillSitePolicy" | "readAutofillPolicyContext" | "listAutofillBlockedFieldSignatures">;
 }
 export function createAutofillPolicyRuntime(deps: Dependencies) {
-    async function currentAutofillSitePolicy(): Promise<AutofillSitePolicy> {
-        const context = await deps.service.readAutofillContext();
-        return { blockedHosts: context.blockedHosts, saveBlockedHosts: [] };
-    }
     async function autofillBlocked(pageUrl: string): Promise<boolean> {
-        return isAutofillBlocked(pageUrl, await currentAutofillSitePolicy());
+        const context = await deps.service.readAutofillPolicyContext();
+        return isAutofillBlocked(pageUrl, { blockedHosts: context.blockedHosts, saveBlockedHosts: [] });
     }
     async function savePromptBlocked(pageUrl: string): Promise<boolean> {
         return isSaveBlocked(pageUrl, await deps.service.getAutofillSitePolicy());
@@ -16,11 +13,11 @@ export function createAutofillPolicyRuntime(deps: Dependencies) {
     async function anyAutofillFieldSignatureBlocked(signatures: unknown): Promise<boolean> {
         if (!Array.isArray(signatures))
             return false;
-        for (const signature of signatures.slice(0, 128)) {
-            if (typeof signature === "string" && await deps.service.isAutofillFieldSignatureBlocked(signature))
-                return true;
-        }
-        return false;
+        const candidates = new Set(signatures.slice(0, 128).filter(signature => typeof signature === "string" && /^[0-9a-f]{64}$/.test(signature)));
+        if (!candidates.size)
+            return false;
+        const blocked = await deps.service.listAutofillBlockedFieldSignatures();
+        return blocked.some(record => candidates.has(record.signature));
     }
     return { anyAutofillFieldSignatureBlocked, autofillBlocked, savePromptBlocked };
 }

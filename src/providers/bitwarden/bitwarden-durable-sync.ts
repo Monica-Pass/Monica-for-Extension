@@ -71,9 +71,22 @@ export function bitwardenComparablePayload(item: VaultItem, version: 1 | 2 = 2):
     }) as Record<string, unknown>;
   }
   const payload = item as unknown as Record<string, unknown>;
-  const comparablePayload = item.kind === "login" && item.loginType === "SSH_KEY"
-    ? { ...payload, sshKeyData: bitwardenSshComparableData(item) }
-    : payload;
+  let comparablePayload = payload;
+  // The OTP URI parser represents a missing PIN as an empty string.
+  if (item.kind === "totp" && version === 2 && item.pin === "") comparablePayload = { ...payload, pin: undefined };
+  if (item.kind === "login" && version === 2) {
+    const optionalStrings = [
+      "appPackageName", "appName", "email", "phone", "addressLine", "city", "state", "zipCode", "country",
+      "passkeyBindings", "ssoProvider", "ssoRefLogicalId", "wifiMetadata"
+    ];
+    if (item.loginType === "PASSWORD" || optionalStrings.some((key) => payload[key] === "")) {
+      comparablePayload = { ...payload };
+      if (item.loginType === "PASSWORD") comparablePayload.loginType = undefined;
+      for (const key of optionalStrings) if (comparablePayload[key] === "") comparablePayload[key] = undefined;
+    }
+  }
+  if (item.kind === "login" && item.loginType === "SSH_KEY")
+    comparablePayload = { ...comparablePayload, sshKeyData: bitwardenSshComparableData(item) };
   return stableValue(comparablePayload, new Set([
     "id",
     "providerRefs",

@@ -357,12 +357,13 @@ export class SecureVaultService {
       let state: VaultState | undefined;
       try {
         key = await this.deviceKey(envelope.kdf);
-        state = await this.decode(envelope, key);
+        const decoded = await this.decodeForSession(envelope, key);
+        state = decoded.state;
         if (state.settings.windowsHello) {
           await this.storage.write(await encryptVaultState(state, key, withWindowsHelloBindingId(envelope.kdf, state.settings.windowsHello.bindingId)), envelope);
           return "locked";
         }
-        await this.startSession(key, state.settings.autoLockMinutes);
+        await this.startSession(key, state.settings.autoLockMinutes, decoded);
         return "unlocked";
       } catch (error) {
         if (error instanceof VaultRecordIntegrityError) throw error;
@@ -412,10 +413,10 @@ export class SecureVaultService {
     const envelope = await this.requireEnvelope();
     if (envelope.kdf.name === "DEVICE-KEY" && envelope.kdf.windowsHelloBindingId) throw new VaultHelloRequiredError();
     let key: CryptoKey | undefined;
-    let state: VaultState;
+    let decoded;
     try {
       key = envelope.kdf.name === "DEVICE-KEY" ? await this.deviceKey(envelope.kdf) : (await deriveVaultKey(masterPassword, envelope.kdf)).key;
-      state = await this.decode(envelope, key);
+      decoded = await this.decodeForSession(envelope, key);
     } catch (error) {
       this.clearDecryptedState();
       await this.sessions.clear();
@@ -423,6 +424,7 @@ export class SecureVaultService {
       if (key) await this.checkDamagedHead(envelope, key);
       throw new VaultUnlockError();
     }
+    const { state } = decoded;
     if (envelope.kdf.name === "DEVICE-KEY" && state.settings.windowsHello) {
       await this.storage.write(await encryptVaultState(state, key, withWindowsHelloBindingId(envelope.kdf, state.settings.windowsHello.bindingId)), envelope);
       throw new VaultHelloRequiredError();
@@ -445,12 +447,12 @@ export class SecureVaultService {
       }
     }
     assertActive?.();
-    await this.startSession(key, state.settings.autoLockMinutes);
+    await this.startSession(key, state.settings.autoLockMinutes, decoded);
     this.migrationDeferred = deferRecords;
     await this.deviceKeys.setAutoUnlockSuspended(false);
     const currentHead = this.storage.records ? (await this.unlockedContext()).envelope : await this.requireEnvelope();
     await this.refreshLockedAutofill(state, currentHead);
-    return state;
+    return decoded.index ? structuredClone(state) : state;
     });
   }
 
@@ -479,11 +481,11 @@ export class SecureVaultService {
       const deviceKdf = envelope.kdf;
       let bindingId = deviceKdf.windowsHelloBindingId;
       let key: CryptoKey | undefined;
-      let state: VaultState | undefined;
+      let decoded;
       if (!bindingId) {
         try {
           key = await this.deviceKey(deviceKdf);
-          state = await this.decode(envelope, key);
+          decoded = await this.decodeForSession(envelope, key);
         } catch (error) {
           this.clearDecryptedState();
           await this.sessions.clear();
@@ -491,6 +493,7 @@ export class SecureVaultService {
           if (key) await this.checkDamagedHead(envelope, key);
           throw new VaultUnlockError();
         }
+        const { state } = decoded;
         const legacyBinding = state.settings.windowsHello;
         if (!legacyBinding) throw new VaultHelloRequiredError("当前密码库没有有效的 Windows Hello 绑定。");
         bindingId = legacyBinding.bindingId;
@@ -505,7 +508,7 @@ export class SecureVaultService {
       await verify(bindingId, challengeBase64Url);
       try {
         key ||= await this.deviceKey(deviceKdf);
-        state ||= await this.decode(envelope, key);
+        decoded ||= await this.decodeForSession(envelope, key);
       } catch (error) {
         this.clearDecryptedState();
         await this.sessions.clear();
@@ -513,6 +516,7 @@ export class SecureVaultService {
         if (key) await this.checkDamagedHead(envelope, key);
         throw new VaultUnlockError();
       }
+      const { state } = decoded;
       const binding = state.settings.windowsHello;
       if (!binding || binding.bindingId !== bindingId || binding.rpId !== "monica-extension.local") {
         this.clearDecryptedState();
@@ -520,10 +524,10 @@ export class SecureVaultService {
         throw new VaultHelloRequiredError("Windows Hello 本机绑定与加密密码库不一致，密码库保持锁定。");
       }
       assertActive?.();
-      await this.startSession(key, state.settings.autoLockMinutes);
+      await this.startSession(key, state.settings.autoLockMinutes, decoded);
       await this.deviceKeys.setAutoUnlockSuspended(false);
       await this.refreshLockedAutofill(state, await this.requireEnvelope());
-      return state;
+      return decoded.index ? structuredClone(state) : state;
     });
   }
 
@@ -1344,14 +1348,12 @@ export class SecureVaultService {
   }
 
   async listAutofillBlockedFieldSignatures(): Promise<BlockedFieldSignatureRecord[]> {
-    const state = await this.readState();
-    return structuredClone(state.settings.autofillBlockedFieldSignatures);
+    return this.readProjection(state => state.settings.autofillBlockedFieldSignatures);
   }
 
   async isAutofillFieldSignatureBlocked(signature: string): Promise<boolean> {
     if (!/^[0-9a-f]{64}$/.test(signature)) return false;
-    const state = await this.readState();
-    return state.settings.autofillBlockedFieldSignatures.some((record) => record.signature === signature);
+    return this.readProjection(state => state.settings.autofillBlockedFieldSignatures.some(record => record.signature === signature));
   }
 
   async addAutofillBlockedFieldSignature(input: BlockedFieldSignatureRecord): Promise<BlockedFieldSignatureRecord> {
@@ -1493,6 +1495,14 @@ export class SecureVaultService {
 
   async listItems(): Promise<VaultItem[]> {
     return this.readProjection(state => state.items.filter((item) => !item.deletedAt && !item.archivedAt));
+  }
+
+  readCredentialSaveContext(pageUrl?: string) {
+    return this.readProjection(state => ({
+      items: pageUrl ? (this.loginIndex ??= createLoginIndex(state.items)).site(pageUrl) : [],
+      providers: state.providers.map(({ id, kind, name, enabled }) => ({ id, kind, name, enabled })),
+      defaultProviderId: state.settings.defaultProviderId
+    }));
   }
 
   async listLoginSummaries(query?: LoginSummaryQuery) {
@@ -4753,8 +4763,13 @@ export class SecureVaultService {
   }
 
   private async decode(envelope: StoredHead, key: CryptoKey): Promise<VaultState> {
-    if (envelope.version === 1) return decryptVaultState(envelope, key);
-    return validateVaultPayload(indexPayload(await this.readIndex(envelope, key)));
+    return (await this.decodeForSession(envelope, key)).state;
+  }
+
+  private async decodeForSession(envelope: StoredHead, key: CryptoKey): Promise<{ state: VaultState; index?: RecordIndex }> {
+    if (envelope.version === 1) return { state: await decryptVaultState(envelope, key) };
+    const index = await this.readIndex(envelope, key);
+    return { state: validateVaultPayload(indexPayload(index)), index };
   }
 
   private async readIndex(envelope: Extract<StoredHead, { version: 2 }>, key: CryptoKey) {
@@ -4823,13 +4838,17 @@ export class SecureVaultService {
     }
     if (session.expiresAt <= this.now()) { this.clearDecryptedState(); throw new VaultLockedError(); }
     if (epoch !== this.snapshotEpoch) throw new VaultLockedError();
+    this.cacheSnapshot(envelope, session, state, index);
+    return state;
+  }
+
+  private cacheSnapshot(envelope: StoredHead, session: VaultSessionRecord, state: VaultState, index?: RecordIndex) {
     if (index) this.recordIndex = index;
     this.decodedSnapshot = { envelope, sessionId: session.id, rawKey: session.rawKey, state };
     if (this.snapshotTimer !== undefined) clearTimeout(this.snapshotTimer);
     this.snapshotTimer = setTimeout(() => this.clearDecryptedState(), session.expiresAt - this.now());
     // Node tests should not stay alive for the browser session's expiry timer.
     if (typeof this.snapshotTimer === 'object') this.snapshotTimer.unref?.();
-    return state;
   }
 
   private updateLockedAutofillGrant(state: VaultState, itemId: string, enabled: boolean): void {
@@ -4992,17 +5011,25 @@ export class SecureVaultService {
     return { envelope, key, session };
   }
 
-  private async startSession(key: CryptoKey, autoLockMinutes: number): Promise<void> {
+  private async startSession(key: CryptoKey, autoLockMinutes: number, decoded?: { state: VaultState; index?: RecordIndex }): Promise<void> {
     this.clearDecryptedState();
     this.damagedHead = undefined;
     this.migrationDeferred = false;
     const now = this.now();
-    await this.sessions.write({
+    const session = {
       id: crypto.randomUUID(),
       rawKey: await exportVaultKey(key),
       lastActivityAt: now,
       expiresAt: now + autoLockMinutes * 60_000
-    });
+    };
+    await this.sessions.write(session);
+    if (decoded?.index) {
+      // Cache only under the head that was authenticated, even if migration or
+      // another worker replaced it. Every reader rechecks the live head and session.
+      const epoch = this.snapshotEpoch;
+      await this.assertSessionCurrent(session);
+      if (epoch === this.snapshotEpoch) this.cacheSnapshot(decoded.index.head, session, decoded.state, decoded.index);
+    }
     void this.drainMdbx2LocalWriteAcks();
     this.scheduleDirectorySave();
   }

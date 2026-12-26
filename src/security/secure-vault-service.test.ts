@@ -5,6 +5,7 @@ import { decryptVaultState, deriveVaultKey, encryptVaultState, type Pbkdf2VaultK
 import { MemoryVaultSessionStore } from "./vault-session";
 import { SecureVaultService, VaultHelloRequiredError, VaultLockedError, VaultUnlockError } from "./secure-vault-service";
 import { MemoryVaultStorage } from "./vault-storage";
+import { prepareRecords } from "./vault-records";
 import { MemoryVaultDeviceKeyStore } from "./vault-device-key";
 import { MonicaWebDavProvider } from "../providers/webdav/monica-webdav-provider";
 
@@ -12,6 +13,45 @@ const REVISION_FOR_PASSKEY_TEST = "2026-08-31T00:00:00.000Z";
 const P256_PKCS8_FOR_PASSKEY_TEST = "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgsloK6aKNvj0CZMYdBdSZs+AUAsFy1t66q4tq5SvyeJahRANCAASlCTbHlIcaKQ2lzoEFhtjkLEO++f3cYq6FMYG7eH3BmuLQPz71FAtWq4z+tIb7oequwhUJL3xos1nA8jFqpkDs";
 
 describe("encrypted vault", () => {
+  it("reuses verified record blocks only within the unlock session and isolates the returned state", async () => {
+    const password = "synthetic record vault password";
+    const { key, kdf } = await deriveVaultKey(password);
+    const state = createEmptyVaultState();
+    state.items = [createLoginItem({ title: "Original", password: "synthetic", uris: ["https://example.test"] })];
+    const plan = await prepareRecords(state, key, kdf, state.updatedAt);
+    const blocks = vi.fn(async (ids: string[]) => new Map(ids.map(id => [id, plan.puts.get(id)!])));
+    const sessions = new MemoryVaultSessionStore();
+    const service = new SecureVaultService({
+      read: async () => structuredClone(plan.head), write: vi.fn(), clear: vi.fn(),
+      records: { blocks, stage: vi.fn(), activate: vi.fn(), checkpointDue: vi.fn(), commit: vi.fn() }
+    }, sessions);
+    const unlocked = await service.unlock(password);
+    unlocked.items[0].title = "Changed by caller";
+    expect(blocks).toHaveBeenCalled();
+    blocks.mockClear();
+    expect((await service.itemSnapshot("")).items[0].title).toBe("Original");
+    expect(blocks).not.toHaveBeenCalled();
+    await sessions.write({ ...sessions.session!, id: crypto.randomUUID() });
+    expect((await service.listItems())[0].title).toBe("Original");
+    expect(blocks).toHaveBeenCalled();
+    await sessions.clear();
+    await expect(service.itemSnapshot("")).rejects.toThrow(VaultLockedError);
+  });
+
+  it("limits save prompts to the matching site and provider labels in an unlocked vault", async () => {
+    const service = new SecureVaultService(new MemoryVaultStorage(), new MemoryVaultSessionStore());
+    const login = createLoginItem({ title: "Example", username: "synthetic", password: "synthetic", uris: ["https://example.test"] });
+    const other = createLoginItem({ title: "Other", username: "other", password: "other", uris: ["https://other.test"] });
+    await service.setup("save projection password", [login, other]);
+    const context = await service.readCredentialSaveContext("https://example.test/login");
+    expect(context.items.map(item => item.id)).toEqual([login.id]);
+    expect(context.providers.length).toBeGreaterThan(0);
+    for (const provider of context.providers) expect(provider).not.toHaveProperty("config");
+    expect((await service.readCredentialSaveContext()).items).toEqual([]);
+    await service.lock();
+    await expect(service.readCredentialSaveContext("https://example.test")).rejects.toThrow(VaultLockedError);
+  });
+
   it("keeps WebDAV and Bitwarden copies of the same Passkey as typed provider-owned records", async () => {
     const service = new SecureVaultService(new MemoryVaultStorage(), new MemoryVaultSessionStore());
     await service.setup("dual provider Passkey password");
