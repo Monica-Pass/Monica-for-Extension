@@ -58,6 +58,7 @@ Site suggestion reads select matching active logins before copying them from the
 - Content Scripts can scan fields and receive only a user-selected fill payload; they cannot list the vault.
 - WebDAV and Bitwarden are user-selected external services. Reports about those services themselves should be sent to their operators unless Monica mishandles the protocol or data.
 - WebDAV conditional replacements require a single valid strong ETag. Legacy unquoted tokens are normalized for interoperability, while weak, wildcard, and malformed validators cannot authorize replacement. Backup and KeePass reads can compare weak and strong validators for the same entity.
+- The Monica Cloud v1 client is internal and has no runtime connection or credential persistence. It uses HTTPS except on loopback, disallows redirects and browser credentials, bounds response sizes and Argon2id work, and discards stale authenticated results after login or logout changes the session. Ambiguous network failures do not trigger automatic write retries.
 - Plain JSON exports contain secrets by design and require an explicit user export action. Newly saved WebDAV providers require an Android backup encryption password.
 
 ## In scope

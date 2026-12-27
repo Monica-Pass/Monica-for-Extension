@@ -6,6 +6,7 @@
 
 **未发布**
 
+- 加入 Monica Cloud v1 的内部 API 客户端和加密组件。此阶段没有启用登录入口或同步功能。见 [#40](https://github.com/Monica-Pass/Monica-for-Extension/pull/40)。
 - 兼容 Seafile 等 WebDAV 服务返回的不带引号的 ETag，修复读取时的误报。KeePass 和 MDBX 条件替换仍要求有效的强 ETag。见 [#38](https://github.com/Monica-Pass/Monica-for-Extension/issues/38)、[#39](https://github.com/Monica-Pass/Monica-for-Extension/pull/39)。
 - 修复窄屏放大字体后，俄语等语言的免解锁填写说明可能撑宽登录项编辑器、导致操作按钮超出窗口的问题。
 - 在大型密码库编辑或同步少量项目时，可复用已校验且未变化的记录，减少保存耗时。单条 Bitwarden 推送可更早开始同步，通知密集时仍会先合并成批处理。
@@ -172,6 +173,7 @@
 
 **Unreleased**
 
+- Added internal Monica Cloud v1 API and encryption components. Login and sync are not enabled yet. See [#40](https://github.com/Monica-Pass/Monica-for-Extension/pull/40).
 - Fixed false change warnings when Seafile and other WebDAV servers return unquoted ETags. KeePass and MDBX conditional replacements still require a valid strong ETag. See [#38](https://github.com/Monica-Pass/Monica-for-Extension/issues/38) and [#39](https://github.com/Monica-Pass/Monica-for-Extension/pull/39).
 - Fixed long words in the locked autofill description pushing login editor buttons off narrow screens at large text sizes, including in Russian.
 - Editing or syncing a few items in a large vault can now reuse unchanged, validated records to save time. An isolated Bitwarden push can start sooner, while bursts still coalesce into batches.
