@@ -236,7 +236,11 @@ export function createProviderSyncRuntime(dependencies: ProviderSyncDependencies
         const generation = automaticSyncGeneration;
         // The preference change itself stops and clears the cache. Later manual
         // syncs can reuse verified decryptions until the vault session ends.
-        if (!await readAutomaticSyncEnabled()) { stopAutomaticTransport(); return; }
+        if (!await readAutomaticSyncEnabled()) {
+          stopAutomaticTransport();
+          bitwardenProvider.discardDeltaBaselines();
+          return;
+        }
         // This must not call status(): a periodic background tick must never
         // auto-unlock a device-key vault or renew its inactivity timeout.
         const state = await service.readProviderSyncSchedule();

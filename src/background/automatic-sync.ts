@@ -18,6 +18,7 @@ interface Job extends AutomaticSyncTarget {
   failures: number;
   running: boolean;
   mergeFollowUp?: boolean;
+  burstDeadline?: number;
 }
 
 /** One bounded queue for push, edits, focus and alarms. Provider locks remain authoritative. */
@@ -47,11 +48,26 @@ export class AutomaticSyncScheduler {
     this.arm();
   }
 
-  request(providerId: string, hint: BitwardenSyncHint = { type: "check-remote" }, debounceMs = 200): void {
+  request(providerId: string, hint: BitwardenSyncHint = { type: "check-remote" }, debounceMs?: number): void {
     const job = this.jobs.get(providerId);
     if (!job) return;
-    job.dueAt = job.pending ? Math.min(job.dueAt, this.now() + debounceMs) : this.now() + debounceMs;
-    job.pending = mergeHints(job.pending, hint);
+    const now = this.now();
+    const merged = mergeHints(job.pending, hint);
+    // Expedite an isolated push. A second distinct Cipher restores the original
+    // coalescing window, anchored to the first push so bursts cannot starve.
+    if (!job.pending && debounceMs === undefined && merged.type === "ciphers" && merged.ids.length === 1) {
+      job.burstDeadline = now + 200;
+      job.dueAt = now + 80;
+    } else {
+      if (job.burstDeadline !== undefined && (merged.type !== "ciphers" || merged.ids.length > 1)) {
+        job.dueAt = job.burstDeadline;
+        job.burstDeadline = undefined;
+      }
+      const due = now + (debounceMs ?? 200);
+      job.dueAt = job.pending ? Math.min(job.dueAt, due) : due;
+      if (debounceMs !== undefined) job.burstDeadline = undefined;
+    }
+    job.pending = merged;
     this.arm();
   }
 
@@ -111,6 +127,7 @@ export class AutomaticSyncScheduler {
       this.running += 1;
       const hint = job.pending || { type: "check-remote" as const };
       job.pending = undefined;
+      job.burstDeadline = undefined;
       void this.run(job, hint);
     }
     this.arm();
@@ -125,11 +142,13 @@ export class AutomaticSyncScheduler {
       job.minimumRetryAt = 0;
       job.nextCheckAt = this.now() + job.intervalMs;
       if (outcome?.busy) {
+        job.burstDeadline = undefined;
         job.pending = mergeHints(job.pending, hint);
         job.dueAt = this.now() + 1000;
       } else if (outcome?.morePending || (outcome?.pendingMergeUpload && !job.mergeFollowUp)) {
         // A busy remote can change on every receive. Bound merge-only follow-ups
         // to one extra run per poll, then defer to the normal interval.
+        job.burstDeadline = undefined;
         job.mergeFollowUp = Boolean(outcome.pendingMergeUpload);
         job.pending = mergeHints(job.pending, { type: "full" });
         job.dueAt = this.now() + 500;
@@ -145,6 +164,7 @@ export class AutomaticSyncScheduler {
       job.minimumRetryAt = this.now() + Math.max(retryAfter, failure?.retryable === false ? backoff : 0);
       job.retryAt = this.now() + Math.max(retryAfter, Math.round(backoff * (1 + this.random() * 0.2)));
       // Once a delta failed, do a complete reconciliation before accepting later hints.
+      job.burstDeadline = undefined;
       job.pending = { type: "full" };
       job.dueAt = job.retryAt;
     } finally {

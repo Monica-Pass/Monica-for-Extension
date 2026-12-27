@@ -13,6 +13,19 @@ const REVISION_FOR_PASSKEY_TEST = "2026-08-31T00:00:00.000Z";
 const P256_PKCS8_FOR_PASSKEY_TEST = "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgsloK6aKNvj0CZMYdBdSZs+AUAsFy1t66q4tq5SvyeJahRANCAASlCTbHlIcaKQ2lzoEFhtjkLEO++f3cYq6FMYG7eH3BmuLQPz71FAtWq4z+tIb7oequwhUJL3xos1nA8jFqpkDs";
 
 describe("encrypted vault", () => {
+  it("skips native preparation without a queued MDBX write and revokes ineligible grants", async () => {
+    const service = new SecureVaultService(new MemoryVaultStorage(), new MemoryVaultSessionStore());
+    await service.setup("synthetic local edit password");
+    await service.upsertProvider({ id: "unused", kind: "mdbx2", enabled: true, name: "Test", isDefaultSaveTarget: false, config: {} });
+    const prepare = vi.fn();
+    service.bindMdbx2LocalWriter({ prepare } as unknown as Parameters<typeof service.bindMdbx2LocalWriter>[0]);
+    const login = await service.upsertItem(createLoginItem({ title: "Test", password: "synthetic", uris: ["https://example.test"] }), true);
+    expect((await service.readState()).settings.lockedAutofillItemIds).toEqual([login.id]);
+    await service.upsertItem({ ...login, archivedAt: login.updatedAt });
+    expect((await service.readState()).settings.lockedAutofillItemIds).toEqual([]);
+    expect(prepare).not.toHaveBeenCalled();
+  });
+
   it("projects only pending routes, queue statistics and isolated conflicts, and rejects locked reads", async () => {
     const service = new SecureVaultService(new MemoryVaultStorage(), new MemoryVaultSessionStore());
     await service.setup("synthetic projections password");
@@ -73,6 +86,7 @@ describe("encrypted vault", () => {
       ...createLoginItem({ title: name, uris: ["https://" + name + ".test"] }),
       providerRefs: [{ providerId: "bw", remoteId: name }]
     }));
+    for (let i = 2; i < 70; i++) rows.push({ ...createLoginItem({ title: "row-" + i }), providerRefs: [{ providerId: "bw", remoteId: String(i) }] });
     state.items = rows;
     const initial = await prepareRecords(state, key, kdf, state.updatedAt);
     let head = initial.head, fail = false;
@@ -100,17 +114,33 @@ describe("encrypted vault", () => {
     expect(await site("three")).toEqual([]);
     expect(await site("one")).toEqual([rows[0].id]);
     fail = false;
-    await service.applyProviderSync("bw", rows);
+    const sources = rows.map((row, i) => ({ providerId: "bw", remoteId: String(i), format: "test", encoding: "json", payload: row.title, contentHash: "test" }));
+    await service.applyProviderSync("bw", rows, undefined, [], sources);
+    expect((await service.readState()).sourceRecords).toHaveLength(sources.length);
     expect(await site("one")).toEqual([]);
     expect(await site("three")).toEqual([rows[0].id]);
     rows[1].uris = ["https://four.test"];
     rows[1].uriRules = [{ uri: rows[1].uris[0], matchType: "base-domain" }];
-    await service.applyProviderSync("bw", rows);
+    sources[67].payload = "updated";
+    await service.applyProviderSync("bw", rows, undefined, [], sources);
+    sources[67].payload = "external";
+    expect((await service.readState()).sourceRecords[67].payload).toBe("updated");
+    [sources[1], sources[68]] = [sources[68], sources[1]];
+    await service.applyProviderSync("bw", rows, undefined, [], sources);
+    expect((await service.readState()).sourceRecords).toEqual(sources);
     expect(await site("two")).toEqual([]);
     expect(await site("four")).toEqual([rows[1].id]);
     rows[0].totpSecret = "JBSWY3DPEHPK3PXP";
     await service.applyProviderSync("bw", rows);
     expect(await service.listLoginSummaries({ text: "three" })).toMatchObject({ items: [{ id: rows[0].id, hasTotp: true }] });
+    const added = await service.upsertItem(createLoginItem({ title: "Local addition" }));
+    expect((await service.listItems()).map(item => item.id)).toContain(added.id);
+    await service.applyProviderSync("bw", rows, undefined, [], sources.slice(0, 1));
+    expect((await service.readState()).sourceRecords).toEqual(sources.slice(0, 1));
+    const saved = await service.readState();
+    await service.lock();
+    await service.unlock(password);
+    expect(await service.readState()).toEqual(saved);
     clearCache.mockClear();
     await service.lock();
     expect(clearCache).toHaveBeenCalled();

@@ -36,7 +36,7 @@ function fixture() {
   };
   const dependencies = {
     service, providers: { get: () => ({ sync }) }, providerOperations: new ProviderOperationQueue(),
-    bitwardenProvider: { lock: vi.fn(), lockAccount: vi.fn() }, bitwardenClient: {}, bitwardenDurableSync: {},
+    bitwardenProvider: { lock: vi.fn(), lockAccount: vi.fn(), discardDeltaBaselines: vi.fn() }, bitwardenClient: {}, bitwardenDurableSync: {},
     keePassProvider: { lockAccount: vi.fn() }, keePassDurableSync: { clearProjectionCache: vi.fn() },
     vaultSessions: { read: vi.fn(async () => ({ id: 'session' })) }, oneDriveSessions: { clear: vi.fn() },
     recoverProvider: vi.fn(async account => account), synchronizeKeePassProvider: vi.fn(),
@@ -53,6 +53,7 @@ describe('synchronization runtime behavior', () => {
     chrome.storage.local.get = vi.fn(async () => ({ 'monica.sync.preferences.v1': { enabled: false } })) as any;
     await f.runtime.reconcile();
     expect(f.dependencies.bitwardenProvider.lock).not.toHaveBeenCalled();
+    expect(f.dependencies.bitwardenProvider.discardDeltaBaselines).toHaveBeenCalledOnce();
     expect(f.service.readProviderSyncSchedule).not.toHaveBeenCalled();
     await f.runtime.pause(['source'], true);
     expect(f.dependencies.bitwardenProvider.lockAccount).toHaveBeenCalledWith('source');

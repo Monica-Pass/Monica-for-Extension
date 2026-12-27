@@ -34,8 +34,8 @@ export function supportsLockedAutofill(item: VaultItem): item is LoginItem {
 export function lockedAutofillSnapshot(state: VaultState): LockedAutofillSnapshot {
   const allowed = new Set(state.settings.lockedAutofillItemIds || []);
   const providers = new Map(state.providers.map((provider) => [provider.id, provider]));
-  const granted = state.items.filter(supportsLockedAutofill)
-    .filter((item) => allowed.has(item.id) && item.providerRefs.every((ref) => providers.get(ref.providerId)?.enabled));
+  const granted = allowed.size ? state.items.filter((item): item is LoginItem => allowed.has(item.id)
+    && supportsLockedAutofill(item) && item.providerRefs.every((ref) => providers.get(ref.providerId)?.enabled)) : [];
   const identities = granted.length ? autofillCredentialIdentities(state.items) : {};
   return {
     // Keep original numbering, but retain no label or ID of an ungranted member.

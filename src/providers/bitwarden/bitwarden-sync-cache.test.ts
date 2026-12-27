@@ -42,6 +42,24 @@ async function fixture(count = 40) {
 }
 
 describe("bounded Bitwarden detail reads", () => {
+  it("drops the parsed baseline without accepting a partial delta or stale revision", async () => {
+    const { cache, session, controls, read } = await fixture();
+    const first = await read(1);
+    first.decoded.set("row-0", { fingerprint: "verified", items: [] });
+    first.commit(ciphersOf(first.payload));
+    cache.discardDeltaBaselines();
+    const result = await read(1);
+    expect(controls.full).toBe(2);
+    expect(controls.reads).toBe(1);
+    expect(result.decoded.get("row-0")?.fingerprint).toBe("verified");
+    result.commit(ciphersOf(result.payload));
+    cache.discardDeltaBaselines();
+    expect((await cache.read("account", session, { type: "check-remote" }, true)).unchanged).toBe(false);
+    expect(controls.full).toBe(3);
+    cache.clear();
+    expect((await read(1)).decoded.size).toBe(0);
+  });
+
   it.each(["expired", "revoked"])("shares a single %s token refresh across a wave and keeps the rotated session", async mode => {
     const { session, controls, read } = await fixture();
     if (mode === "expired") session.expiresAt = 0;

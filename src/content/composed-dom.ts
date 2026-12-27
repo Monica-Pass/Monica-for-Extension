@@ -40,8 +40,10 @@ export function* directShadowRoots(root: ParentNode): Generator<ShadowRoot> {
   if (own && own.nodeType === 11) yield own;
   // Avoid allocating a static NodeList and a JS array for every SPA subtree.
   // A TreeWalker stays in this tree, so nested roots are still visited once.
+  if (!root.firstElementChild) return;
   const walker = doc.createTreeWalker(root, 1 /* NodeFilter.SHOW_ELEMENT */);
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+  let node: Node | null;
+  while ((node = walker.nextNode())) {
     const shadow = (node as Element).shadowRoot;
     if (shadow && shadow.nodeType === 11) yield shadow;
   }

@@ -7,7 +7,8 @@ export interface DecodedCipherCacheEntry { fingerprint: string; items: VaultItem
 
 interface RemoteSnapshot {
   binding: string;
-  payload: Record<string, unknown>;
+  payload?: Record<string, unknown>;
+  cryptoContext: string;
   revision?: number;
   revisionUnsupported: boolean;
   fullReadAt: number;
@@ -48,6 +49,15 @@ export class BitwardenSyncCache {
     else this.snapshots.clear();
   }
 
+  // Manual sync always fetches /sync. Keep the exact context, fingerprints
+  // and verified results, but release the duplicate parsed remote tree.
+  discardDeltaBaselines(): void {
+    for (const snapshot of this.snapshots.values()) {
+      snapshot.payload = undefined;
+      snapshot.revision = undefined;
+    }
+  }
+
   // A wave shares refreshes only within this account, request and token generation.
   // Wait for all in-flight reads before propagating a failure or starting another wave.
   private async readDetails(session: BitwardenSessionConfig, ids: string[], signal?: AbortSignal) {
@@ -85,9 +95,10 @@ export class BitwardenSyncCache {
     const deletedIds = new Set<string>();
     let unchanged = false;
 
-    const fresh = cached && this.now() - cached.fullReadAt < FULL_RECONCILE_MS;
+    const baseline = cached?.payload;
+    const fresh = baseline && this.now() - cached.fullReadAt < FULL_RECONCILE_MS;
     if (hint?.type === "ciphers" && mayReuse && fresh && hint.ids.length > 0 && hint.ids.length <= MAX_DELTA_IDS) {
-      const byId = new Map(ciphersOf(cached.payload).map(cipher => [textField(cipher, "Id", "id"), cipher]));
+      const byId = new Map(ciphersOf(baseline).map(cipher => [textField(cipher, "Id", "id"), cipher]));
       const ids = [...new Set(hint.ids)];
       for (let start = 0; start < ids.length; start += DETAIL_CONCURRENCY) {
         const began = this.now();
@@ -109,7 +120,7 @@ export class BitwardenSyncCache {
       if (!reconcileIds) {
         // A Cipher may have moved to a newly shared organization or a new folder.
         // Refresh its key/folder context before attempting decryption.
-        const next = withCiphers(cached.payload, [...byId.values()]);
+        const next = withCiphers(baseline, [...byId.values()]);
         if (hasOwnerAndFolderContext(next)) payload = next;
       }
     }
@@ -122,7 +133,7 @@ export class BitwardenSyncCache {
         session = checked.session;
         revision = checked.revision;
         if (hint.type === "check-remote" && mayReuse && fresh && revision === cached.revision) {
-          payload = cached.payload;
+          payload = baseline;
           unchanged = session.accessToken === original.accessToken && session.refreshToken === original.refreshToken && session.expiresAt === original.expiresAt;
         }
       } catch (error) {
@@ -159,7 +170,8 @@ export class BitwardenSyncCache {
     }
     signal?.throwIfAborted();
     const selectedPayload = payload;
-    const decoded = cached && !unchanged && cryptoContext(cached.payload) === cryptoContext(payload)
+    const context = cryptoContext(payload);
+    const decoded = cached && !unchanged && cached.cryptoContext === context
       ? new Map(cached.decoded) : new Map<string, DecodedCipherCacheEntry>();
     const records = new Map(unchanged ? undefined : cached?.records);
     return {
@@ -176,7 +188,7 @@ export class BitwardenSyncCache {
         for (const id of decoded.keys()) if (!ids.has(id)) decoded.delete(id);
         for (const id of records.keys()) if (!ids.has(id)) records.delete(id);
         this.snapshots.delete(providerId);
-        this.snapshots.set(providerId, { binding, payload: next, revision, revisionUnsupported, fullReadAt, fullReadMs, decoded, records });
+        this.snapshots.set(providerId, { binding, payload: next, cryptoContext: context, revision, revisionUnsupported, fullReadAt, fullReadMs, decoded, records });
         while (this.snapshots.size > MAX_CACHED_ACCOUNTS) this.snapshots.delete(this.snapshots.keys().next().value!);
       }
     };

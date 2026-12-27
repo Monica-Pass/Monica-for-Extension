@@ -24,6 +24,31 @@ describe("MDBX local and cloud automatic-sync connection eligibility", () => {
 });
 
 describe("automatic source synchronization", () => {
+  it("expedites isolated pushes but keeps the first burst deadline and explicit delays", async () => {
+    const execute = vi.fn(async () => undefined);
+    const scheduler = new AutomaticSyncScheduler(execute);
+    scheduler.configure([{ id: "bw", intervalMs: 60_000 }]);
+    await vi.advanceTimersByTimeAsync(500);
+    execute.mockClear();
+    const push = (id: string, delay?: number) => scheduler.request("bw", { type: "ciphers", ids: [id] }, delay);
+    push("single");
+    await vi.advanceTimersByTimeAsync(80);
+    expect(execute).toHaveBeenCalledExactlyOnceWith("bw", { type: "ciphers", ids: ["single"] });
+    execute.mockClear();
+    push("one");
+    await vi.advanceTimersByTimeAsync(60);
+    push("two");
+    await vi.advanceTimersByTimeAsync(100);
+    push("three");
+    expect(execute).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(40);
+    expect(execute).toHaveBeenCalledExactlyOnceWith("bw", { type: "ciphers", ids: ["one", "two", "three"] });
+    push("explicit", 300);
+    await vi.advanceTimersByTimeAsync(299);
+    expect(execute).toHaveBeenCalledTimes(1);
+    scheduler.stop();
+  });
+
   it("coalesces a burst into one bounded Cipher delta", async () => {
     const execute = vi.fn(async () => undefined);
     const scheduler = new AutomaticSyncScheduler(execute);

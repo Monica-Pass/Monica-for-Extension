@@ -37,6 +37,7 @@ export class BitwardenProvider implements ProviderAdapter {
   }
 
   lock(): void { this.syncCache.clear(); }
+  discardDeltaBaselines(): void { this.syncCache.discardDeltaBaselines(); }
   lockAccount(providerId: string): void { this.syncCache.clear(providerId); }
 
   async testConnection(account: ProviderAccount, signal?: AbortSignal): Promise<void> {

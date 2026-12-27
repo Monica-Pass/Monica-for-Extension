@@ -6,6 +6,8 @@
 
 **未发布**
 
+- 在大型密码库编辑或同步少量项目时，可复用已校验且未变化的记录，减少保存耗时。单条 Bitwarden 推送可更早开始同步，通知密集时仍会先合并成批处理。
+- 自动同步关闭期间，手动同步结束后释放重复的 Bitwarden 服务器快照，后续手动同步仍可复用已验证的解密结果。动态网页逐个插入节点时减少临时集合和重复扫描。
 - 编辑密码后，后台只读取同步队列和冲突所需的数据。少量普通登录项同步成功后，自动填充可直接更新网站匹配索引。动态网页替换文字时减少重复检查。
 - Bitwarden 批量更新时并行核对少量条目，网络较慢时可转为完整读取。关闭自动同步后，同一次解锁期间的手动同步可复用已验证的解密结果。锁定密码库会清除这些缓存。
 - 解锁后，管理页只接收一次条目快照。同一会话内可复用解锁时已校验的记录，减少大型密码库的重复读取和解密。
@@ -168,6 +170,8 @@
 
 **Unreleased**
 
+- Editing or syncing a few items in a large vault can now reuse unchanged, validated records to save time. An isolated Bitwarden push can start sooner, while bursts still coalesce into batches.
+- With automatic sync off, manual sync releases the duplicate Bitwarden server snapshot and keeps verified results for subsequent reads. Dynamic pages allocate fewer temporary sets and skip redundant scans when inserting nodes one at a time.
 - After a password edit, the background reads only the data needed for sync status and conflicts. Small login updates can refresh site matches after a successful save. Dynamic pages do less work when replacing text.
 - Bitwarden checks small batches of changes in parallel and can switch to a full read on slower connections. With automatic sync off, manual syncs can reuse verified decryptions during the same unlocked session. Locking the vault clears this cache.
 - The manager now loads one item snapshot after unlocking. Reusing verified records within the same session reduces repeated reads and decryption for large vaults.

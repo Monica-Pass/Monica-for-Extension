@@ -138,6 +138,13 @@ export function installCredentialCapture(options: CaptureOptions): () => void {
       }
       // SPA renders often insert a container and then populate it in the same
       // tick. Scan only the outermost added subtrees in their final locations.
+      // A single replacement is common in virtual lists. It cannot overlap
+      // another added subtree and needs neither a Set nor an ancestor walk.
+      if (records.length === 1 && records[0].addedNodes.length <= 1) {
+        const node = records[0].addedNodes[0];
+        if (node instanceof view.Element && node.isConnected) registerDescendantRoots(node);
+        return;
+      }
       let added: Set<Element> | undefined;
       for (const record of records) {
         const nodes = record.addedNodes;
@@ -147,10 +154,17 @@ export function installCredentialCapture(options: CaptureOptions): () => void {
         }
       }
       if (!added) return;
+      // Siblings share the same ancestors, even when posted as separate
+      // mutation records. Reuse the decision for consecutive siblings.
+      let lastParent: Element | null | undefined, covered = false;
       for (const node of added) {
         let parent = node.parentElement;
-        while (added.size > 1 && parent && !added.has(parent)) parent = parent.parentElement;
-        if (added.size === 1 || !parent) registerDescendantRoots(node);
+        if (parent !== lastParent) {
+          lastParent = parent;
+          while (added.size > 1 && parent && !added.has(parent)) parent = parent.parentElement;
+          covered = added.size > 1 && !!parent;
+        }
+        if (!covered) registerDescendantRoots(node);
       }
     });
     observer.observe(root, { childList: true, subtree: true });

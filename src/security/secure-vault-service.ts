@@ -4659,7 +4659,8 @@ export class SecureVaultService {
   private async mutableUserContext(replacesRows = false, itemIds: readonly string[] = [], providerIds: readonly string[] = []) {
     void this.drainMdbx2LocalWriteAcks(providerIds);
     let context = await this.mutableContext(replacesRows);
-    if (this.mdbx2LegacySync) {
+    if (this.mdbx2LegacySync && context.state.providers.some(account => account.kind === 'mdbx2'
+      && context.state.mutationQueue.some(row => row.providerId === account.id))) {
       const affected = new Set([...providerIds, ...context.state.items.filter(item => itemIds.includes(item.id))
         .flatMap(item => item.providerRefs.map(ref => ref.providerId))]);
       const accounts = context.state.providers.filter(account => account.kind === 'mdbx2' && affected.has(account.id)
@@ -4917,8 +4918,10 @@ export class SecureVaultService {
       if (!state.mdbx2LocalWrites?.some(row => row.id === journal.id)) throw new Mdbx2LocalWritePendingError();
       assertLocalWriteUnchanged(state, journal);
     }
-    if (this.userWriteKeys.has(key) && this.mdbx2LocalWriter && previous) {
-      this.userWriteKeys.delete(key);
+    // The native coordinator only prepares queued MDBX writes. Avoid serializing
+    // the entire vault for a local edit when there is no native intent.
+    if (this.userWriteKeys.delete(key) && this.mdbx2LocalWriter && previous
+      && state.providers.some(account => account.kind === 'mdbx2' && state.mutationQueue.some(row => row.providerId === account.id))) {
       // Reject malformed user fields before making any native write durable.
       validateVaultPayload(JSON.parse(JSON.stringify(state)));
       const base = this.mutationBase.get(key);
@@ -4972,8 +4975,11 @@ export class SecureVaultService {
         if (groups.some(group => group.deletion)) await assertBitwardenBatchMoveCurrent(state, batch, copies);
       }
     }
-    const eligible = new Set(state.items.filter(supportsLockedAutofill).map((item) => item.id));
-    state.settings.lockedAutofillItemIds = (state.settings.lockedAutofillItemIds || []).filter((id) => eligible.has(id));
+    const grants = new Set(state.settings.lockedAutofillItemIds || []);
+    if (grants.size) {
+      const eligible = new Set(state.items.filter(item => grants.has(item.id) && supportsLockedAutofill(item)).map(item => item.id));
+      state.settings.lockedAutofillItemIds = [...grants].filter(id => eligible.has(id));
+    }
     const base = this.mutationBase.get(key);
     if (!base) throw new VaultLockedError();
     const check = async () => {
@@ -4987,8 +4993,7 @@ export class SecureVaultService {
       const previous = this.decodedSnapshot?.state;
       const plan = await prepareRecords(state, key, kdf, state.updatedAt, index,
         editedLoginIndex !== undefined && previous ? previous as unknown as Record<string,unknown> : undefined);
-      // Only a single login edit can reuse the previously validated unrelated state.
-      // Validate its JSON representation, including settings and provider bindings, before publishing.
+      // A single login edit also reuses unrelated validated metadata.
       let next: VaultState;
       if (editedLoginIndex !== undefined && previous) {
         const selected = state.items[editedLoginIndex];
@@ -4999,7 +5004,7 @@ export class SecureVaultService {
         next = { ...previous, updatedAt: state.updatedAt, settings: partial.settings, mutationQueue: partial.mutationQueue,
           items: state.items.slice() };
         next.items[editedLoginIndex] = partial.items[0];
-      } else next = validateVaultPayload(indexPayload(plan));
+      } else next = previous ? validateRecordUpdate(previous, index, plan) : validateVaultPayload(indexPayload(plan));
       const checkpoint = await backend.checkpointDue()
         ? await encryptVaultState(indexPayload(index) as unknown as VaultState, key, kdf) : undefined;
       await this.refreshLockedAutofill(state, plan.head, requireLockedAutofill);
@@ -5426,6 +5431,46 @@ function queueImportedProviderMutations(
       attempts: existing?.attempts || 0
     });
   }
+}
+
+// Unchanged authenticated leaves already have detached, validated projections.
+// Only skip row-local migrations. OTP repair, settings, bindings and journals
+// still run together, and a structural change takes the normal validation path.
+function validateRecordUpdate(previous: VaultState, index: RecordIndex, plan: RecordIndex): VaultState {
+  const payload = indexPayload(plan);
+  const positions = (name: 'items' | 'sourceRecords') => {
+    const old = index.fields.find(field => field.name === name && field.array)?.leaves;
+    const rows = plan.fields.find(field => field.name === name && field.array)?.leaves;
+    if (!old || !rows || rows.length !== old.length || old.length !== previous[name].length || rows.length < 64) return;
+    const changed: number[] = [];
+    for (let i = 0; i < rows.length; i++) {
+      if (rows[i] !== old[i]) changed.push(i);
+    }
+    if (changed.length === rows.length) return;
+    return changed;
+  };
+  // Nearby receipts can change OTP parameters even for an unchanged leaf.
+  const items = previous.nearbyLocalReceipts?.length || (Array.isArray(payload.nearbyLocalReceipts) && payload.nearbyLocalReceipts.length)
+    ? undefined : positions('items');
+  const sources = positions('sourceRecords');
+  if (!items && !sources) return validateVaultPayload(payload);
+  const partial = validateVaultPayload({ ...payload,
+    ...(items && { items: items.map(i => (payload.items as unknown[])[i]) }),
+    ...(sources && { sourceRecords: sources.map(i => (payload.sourceRecords as unknown[])[i]) })
+  });
+  // Migration can filter invalid source records. Never reinsert a discarded row.
+  if (sources && sources.length !== partial.sourceRecords.length) return validateVaultPayload(payload);
+  if (items) {
+    const next = previous.items.slice();
+    items.forEach((position, i) => { next[position] = partial.items[i]; });
+    partial.items = next;
+  }
+  if (sources) {
+    const next = previous.sourceRecords.slice();
+    sources.forEach((position, i) => { next[position] = partial.sourceRecords[i]; });
+    partial.sourceRecords = next;
+  }
+  return partial;
 }
 
 function mergeProviderSyncItems(
