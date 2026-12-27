@@ -48,6 +48,18 @@ function fixture() {
 }
 
 describe('synchronization runtime behavior', () => {
+  it('keeps a manual baseline when polling is off but clears it on explicit pause and lock', async () => {
+    const f = fixture();
+    chrome.storage.local.get = vi.fn(async () => ({ 'monica.sync.preferences.v1': { enabled: false } })) as any;
+    await f.runtime.reconcile();
+    expect(f.dependencies.bitwardenProvider.lock).not.toHaveBeenCalled();
+    expect(f.service.readProviderSyncSchedule).not.toHaveBeenCalled();
+    await f.runtime.pause(['source'], true);
+    expect(f.dependencies.bitwardenProvider.lockAccount).toHaveBeenCalledWith('source');
+    f.runtime.abortAll();
+    expect(f.dependencies.bitwardenProvider.lock).toHaveBeenCalledTimes(1);
+  });
+
   it('does not hold the MDBX editing queue while cloud transport is waiting', async () => {
     const f = fixture(), network = deferred<typeof f.result>();
     Object.assign(f.account, { kind: 'mdbx2' }); f.sync.mockImplementationOnce(() => network.promise);

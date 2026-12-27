@@ -212,6 +212,8 @@ export function providerSourceRecordsFor(state: VaultState, providerId: string):
 export function replaceProviderSourceRecords(state: VaultState, providerId: string, records: ProviderSourceRecord[]): void {
   state.sourceRecords = [
     ...state.sourceRecords.filter((record) => record.providerId !== providerId),
-    ...records.filter((record) => record.providerId === providerId).map((record) => structuredClone(record))
+    ...records.filter((record) => record.providerId === providerId).map((record) =>
+      // Known source fields are scalars. Keep future nested fields detached too.
+      Object.values(record).some(value => value !== null && typeof value === "object") ? structuredClone(record) : { ...record })
   ];
 }

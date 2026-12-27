@@ -13,6 +13,32 @@ const REVISION_FOR_PASSKEY_TEST = "2026-08-31T00:00:00.000Z";
 const P256_PKCS8_FOR_PASSKEY_TEST = "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgsloK6aKNvj0CZMYdBdSZs+AUAsFy1t66q4tq5SvyeJahRANCAASlCTbHlIcaKQ2lzoEFhtjkLEO++f3cYq6FMYG7eH3BmuLQPz71FAtWq4z+tIb7oequwhUJL3xos1nA8jFqpkDs";
 
 describe("encrypted vault", () => {
+  it("projects only pending routes, queue statistics and isolated conflicts, and rejects locked reads", async () => {
+    const service = new SecureVaultService(new MemoryVaultStorage(), new MemoryVaultSessionStore());
+    await service.setup("synthetic projections password");
+    await service.upsertProvider({ id: "bw", kind: "bitwarden", name: "Test", enabled: true, isDefaultSaveTarget: false, config: {} });
+    const item = createLoginItem({ title: "Test", password: "synthetic", uris: ["https://example.test"] });
+    item.providerRefs = [{ providerId: "bw" }];
+    await service.upsertItem(item);
+    const whole = vi.spyOn(service, "readState");
+    expect(await service.pendingSyncProviderIds()).toEqual(["bw"]);
+    expect((await service.providerQueueStatus()).find(row => row.providerId === "bw")).toEqual({
+      providerId: "bw", pending: 1, failed: 0, recovering: 0, maxAttempts: 0, lastError: undefined
+    });
+    await service.applyProviderSync("bw", [item], undefined, [{ itemId: item.id, reason: "Review", local: item }]);
+    expect(await service.pendingSyncProviderIds()).toEqual([]);
+    expect((await service.providerQueueStatus()).find(row => row.providerId === "bw")).toMatchObject({ failed: 1, lastError: "Review" });
+    const conflicts = await service.listProviderConflicts("bw");
+    conflicts[0].local!.title = "changed by caller";
+    expect((await service.listProviderConflicts())[0].local?.title).toBe("Test");
+    expect(await service.listProviderConflicts("another")).toEqual([]);
+    expect(whole).not.toHaveBeenCalled();
+    await service.lock();
+    await expect(service.pendingSyncProviderIds()).rejects.toThrow(VaultLockedError);
+    await expect(service.providerQueueStatus()).rejects.toThrow(VaultLockedError);
+    await expect(service.listProviderConflicts()).rejects.toThrow(VaultLockedError);
+  });
+
   it("reuses verified record blocks only within the unlock session and isolates the returned state", async () => {
     const password = "synthetic record vault password";
     const { key, kdf } = await deriveVaultKey(password);
@@ -36,6 +62,59 @@ describe("encrypted vault", () => {
     expect(blocks).toHaveBeenCalled();
     await sessions.clear();
     await expect(service.itemSnapshot("")).rejects.toThrow(VaultLockedError);
+  });
+
+  it("publishes only committed website changes and rebuilds OTP associations after a sync", async () => {
+    const password = "synthetic synced record password";
+    const { key, kdf } = await deriveVaultKey(password);
+    const state = createEmptyVaultState();
+    state.providers.push({ id: "bw", kind: "bitwarden", name: "Test", enabled: true, isDefaultSaveTarget: false, config: {} });
+    const rows = ["one", "two"].map(name => ({
+      ...createLoginItem({ title: name, uris: ["https://" + name + ".test"] }),
+      providerRefs: [{ providerId: "bw", remoteId: name }]
+    }));
+    state.items = rows;
+    const initial = await prepareRecords(state, key, kdf, state.updatedAt);
+    let head = initial.head, fail = false;
+    const clearCache = vi.fn();
+    const service = new SecureVaultService({
+      read: async () => structuredClone(head), write: vi.fn(), clear: vi.fn(),
+      records: {
+        blocks: async ids => new Map(ids.map(id => [id, initial.puts.get(id)!])),
+        stage: vi.fn(), activate: vi.fn(), checkpointDue: async () => false,
+        commit: async (_, plan) => {
+          if (fail) throw new Error("commit failed");
+          head = plan.head;
+          for (const [id, value] of plan.puts) initial.puts.set(id, value);
+        }
+      }
+    }, new MemoryVaultSessionStore(), undefined, undefined, undefined, undefined, clearCache);
+    await service.unlock(password);
+    const site = async (name: string) => (await service.readCredentialSaveContext("https://" + name + ".test")).items.map(item => item.id);
+    expect(await site("one")).toEqual([rows[0].id]);
+    await service.listLoginSummaries({ text: "one" });
+    rows[0].uris = ["https://three.test"];
+    rows[0].uriRules = [{ uri: rows[0].uris[0], matchType: "base-domain" }];
+    fail = true;
+    await expect(service.applyProviderSync("bw", rows)).rejects.toThrow("commit failed");
+    expect(await site("three")).toEqual([]);
+    expect(await site("one")).toEqual([rows[0].id]);
+    fail = false;
+    await service.applyProviderSync("bw", rows);
+    expect(await site("one")).toEqual([]);
+    expect(await site("three")).toEqual([rows[0].id]);
+    rows[1].uris = ["https://four.test"];
+    rows[1].uriRules = [{ uri: rows[1].uris[0], matchType: "base-domain" }];
+    await service.applyProviderSync("bw", rows);
+    expect(await site("two")).toEqual([]);
+    expect(await site("four")).toEqual([rows[1].id]);
+    rows[0].totpSecret = "JBSWY3DPEHPK3PXP";
+    await service.applyProviderSync("bw", rows);
+    expect(await service.listLoginSummaries({ text: "three" })).toMatchObject({ items: [{ id: rows[0].id, hasTotp: true }] });
+    clearCache.mockClear();
+    await service.lock();
+    expect(clearCache).toHaveBeenCalled();
+    await expect(site("three")).rejects.toThrow(VaultLockedError);
   });
 
   it("limits save prompts to the matching site and provider labels in an unlocked vault", async () => {

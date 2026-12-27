@@ -3,7 +3,6 @@ import { createBitwardenSendRuntime } from './bitwarden-send-runtime';
 import { assertManagerPage } from './request-access';
 import { createProviderSyncRuntime } from './provider-sync-runtime';
 import { type ProviderAccount, type ProviderConflict, type ProviderConflictSummary } from "../core/model";
-import { readPasswordProjectRemovalJournal, isPasswordProjectRemovalPending } from '../core/password-project-removal-journal';
 import { type MonicaWebDavConfig } from "../providers/webdav/monica-webdav-provider";
 import { redactProviderMessage } from "../providers/provider-diagnostics";
 import { SecureVaultService, VaultLockedError } from "../security/secure-vault-service";
@@ -25,7 +24,7 @@ interface Dependencies {
     providerSync: Pick<ReturnType<typeof createProviderSyncRuntime>, "activity">;
     providers: Pick<import("../core/provider").ProviderRegistry, "get">;
     runKeePassMutationExclusive: KeePassRuntime["runKeePassMutationExclusive"];
-    service: Pick<import("../security/secure-vault-service").SecureVaultService, "exportProviderDiagnostics" | "getProvider" | "listProviderConflicts" | "listProviders" | "readState" | "recordProviderDiagnostic" | "removeProvider" | "resolveProviderConflict" | "upsertProvider">;
+    service: Pick<import("../security/secure-vault-service").SecureVaultService, "exportProviderDiagnostics" | "getProvider" | "listProviderConflicts" | "listProviders" | "providerQueueStatus" | "recordProviderDiagnostic" | "removeProvider" | "resolveProviderConflict" | "upsertProvider">;
 }
 export type ProviderCommandRuntimeRequest = Extract<ExtensionRequest, {
     type: "PROVIDER_LIST" | "PROVIDER_QUEUE_STATUS" | "PROVIDER_CONFLICT_LIST" | "PROVIDER_CONFLICT_RESOLVE" | "PROVIDER_DIAGNOSTIC_EXPORT" | "WEBDAV_TEST" | "WEBDAV_SAVE" | "PROVIDER_REMOVE";
@@ -70,30 +69,7 @@ export function createProviderCommandRuntime(deps: Dependencies) {
         },
         "PROVIDER_QUEUE_STATUS": async (request, sender) => {
             assertManagerPage(sender);
-            const state = await deps.service.readState();
-            const preparationRecoveries = readPasswordProjectRemovalJournal(state.passwordProjectRemovals)
-                .filter(record => isPasswordProjectRemovalPending(record) && record.bitwardenPreparationRecovery);
-            const providerIds = new Set([
-                ...state.providers.map((provider) => provider.id),
-                ...state.mutationQueue.map((item) => item.providerId),
-                ...state.providerMutationReceipts.map((receipt) => receipt.providerId)
-            ]);
-            return [...providerIds].map((providerId) => {
-                const entries = state.mutationQueue.filter((item) => item.providerId === providerId);
-                const receipts = state.providerMutationReceipts.filter((receipt) => receipt.providerId === providerId);
-                const lastError = [...entries].reverse().find((item) => item.lastError)?.lastError;
-                return {
-                    providerId,
-                    pending: entries.length,
-                    failed: entries.filter((item) => item.lastError).length,
-                    recovering: receipts.filter((receipt) => receipt.stage !== "prepared").length
-                        + (state.mdbx2LocalWrites || []).filter(journal => journal.groups.some(group => group.account.id === providerId)).length
-                        + (state.mdbx2LocalWriteAcks || []).filter(ack => ack.providerId === providerId).length
-                        + preparationRecoveries.filter(record => record.providerBindings.some(binding => binding.id === providerId)).length,
-                    maxAttempts: Math.max(0, ...entries.map((item) => item.attempts), ...receipts.map((receipt) => receipt.attemptCount)),
-                    lastError: lastError ? redactProviderMessage(lastError) : undefined
-                };
-            });
+            return deps.service.providerQueueStatus();
         },
         "PROVIDER_CONFLICT_LIST": async (request, sender) => {
             assertManagerPage(sender);

@@ -119,7 +119,13 @@ export function installCredentialCapture(options: CaptureOptions): () => void {
     root.addEventListener("submit", onSubmit, true);
     root.addEventListener("click", onClick, true);
     const observer = new view.MutationObserver((records) => {
-      if (records.some((record) => record.removedNodes.length)) {
+      // Text replacements cannot disconnect a shadow host.
+      if (roots.size > 1 && records.some(record => {
+        for (let i = 0; i < record.removedNodes.length; i++) {
+          if (record.removedNodes[i].nodeType !== view.Node.TEXT_NODE) return true;
+        }
+        return false;
+      })) {
         for (const tracked of roots) {
           if (tracked instanceof view.ShadowRoot && !tracked.host.isConnected) {
             tracked.removeEventListener("submit", onSubmit, true);
@@ -132,12 +138,15 @@ export function installCredentialCapture(options: CaptureOptions): () => void {
       }
       // SPA renders often insert a container and then populate it in the same
       // tick. Scan only the outermost added subtrees in their final locations.
-      const added = new Set<Element>();
+      let added: Set<Element> | undefined;
       for (const record of records) {
-        for (const node of record.addedNodes) {
-          if (node instanceof view.Element && node.isConnected) added.add(node);
+        const nodes = record.addedNodes;
+        for (let i = 0; i < nodes.length; i++) {
+          const node = nodes[i];
+          if (node instanceof view.Element && node.isConnected) (added ??= new Set()).add(node);
         }
       }
+      if (!added) return;
       for (const node of added) {
         let parent = node.parentElement;
         while (added.size > 1 && parent && !added.has(parent)) parent = parent.parentElement;

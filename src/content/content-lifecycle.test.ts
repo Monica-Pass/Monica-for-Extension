@@ -34,14 +34,23 @@ describe("dynamic credential capture lifecycle", () => {
     await settle(dom);
     submit(dom, form);
     expect(count).toBe(1);
-    wrapper.remove();
-    await settle(dom);
-    submit(dom, form);
-    expect(count).toBe(1);
-    doc.body.append(wrapper);
+    // Pure text churn must leave the observed roots intact. A mixed batch
+    // containing both text and a detached host must still release both roots.
+    const label = doc.querySelector("#app")!;
+    label.textContent = "first";
+    label.textContent = "second";
     await settle(dom);
     submit(dom, form);
     expect(count).toBe(2);
+    label.textContent = "third";
+    wrapper.remove();
+    await settle(dom);
+    submit(dom, form);
+    expect(count).toBe(2);
+    doc.body.append(wrapper);
+    await settle(dom);
+    submit(dom, form);
+    expect(count).toBe(3);
     stop();
     dom.window.close();
   });

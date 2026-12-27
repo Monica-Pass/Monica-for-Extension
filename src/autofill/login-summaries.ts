@@ -80,7 +80,10 @@ export function createLoginIndex(items: VaultItem[]) {
     if (active[position] !== before || after.deletedAt || after.archivedAt) return false;
     const prior = active[position];
     if (prior.totpSecret !== after.totpSecret || prior.boundTotpItemId !== after.boundTotpItemId
-      || JSON.stringify(prior.providerRefs) !== JSON.stringify(after.providerRefs)) return false;
+      // Only the provider and remote IDs participate in reverse OTP binding.
+      || prior.providerRefs.length !== after.providerRefs.length
+      || prior.providerRefs.some((ref, i) => ref.providerId !== after.providerRefs[i].providerId
+        || ref.remoteId !== after.providerRefs[i].remoteId)) return false;
     if (sorted) {
       const old = insertionPoint(sorted, prior);
       if (sorted[old] !== prior) return false;

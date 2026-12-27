@@ -330,7 +330,8 @@ export class BitwardenClient {
   }
 
   /** Fetch the authoritative Cipher; a notification is only a hint, never item data. */
-  getCipherDetails(session: BitwardenSessionConfig, cipherId: string, signal?: AbortSignal): Promise<{ session: BitwardenSessionConfig; payload: Record<string, unknown> | null }> {
+  getCipherDetails(session: BitwardenSessionConfig, cipherId: string, signal?: AbortSignal,
+    refresh?: (current: BitwardenSessionConfig) => Promise<BitwardenSessionConfig>): Promise<{ session: BitwardenSessionConfig; payload: Record<string, unknown> | null }> {
     assertPathId(cipherId, "Cipher");
     return this.authorizedRequest(session, `/ciphers/${encodeURIComponent(cipherId)}/details`, { method: "GET", signal }, "读取 Bitwarden 项目失败", async (response, requestSignal) => {
       if (response.status === 404) return null;
@@ -338,7 +339,7 @@ export class BitwardenClient {
       if (!response.ok) throw bitwardenHttpError("读取 Bitwarden 项目失败", response, payload);
       if (stringValue(payload, "Id", "id") !== cipherId || !bitwardenRevision(stringValue(payload, "RevisionDate", "revisionDate"))) throw new Error("Bitwarden 项目响应的标识或修订无效。");
       return payload;
-    });
+    }, undefined, refresh);
   }
 
   async revoke(session: BitwardenSessionConfig, signal?: AbortSignal): Promise<void> {
@@ -874,9 +875,10 @@ export class BitwardenClient {
     init: RequestInit,
     errorPrefix: string,
     consume: ProviderResponseConsumer<T>,
-    idempotent?: boolean
+    idempotent?: boolean,
+    refresh = (current: BitwardenSessionConfig) => this.refresh(current, init.signal || undefined)
   ): Promise<{ session: BitwardenSessionConfig; payload: T }> {
-    let active = session.expiresAt <= Date.now() + 60_000 ? await this.refresh(session, init.signal || undefined) : session;
+    let active = session.expiresAt <= Date.now() + 60_000 ? await refresh(session) : session;
     const execute = async (current: BitwardenSessionConfig): Promise<T> => {
       const headers = new Headers(init.headers);
       for (const [name, value] of authorizedHeaders(current.accessToken)) headers.set(name, value);
@@ -892,7 +894,7 @@ export class BitwardenClient {
       // replay the request; never loop or retry a second time.
       if (!(error instanceof ProviderTransportError) || error.status !== 401 || !active.refreshToken) throw error;
       try {
-        active = await this.refresh(active, init.signal || undefined);
+        active = await refresh(active);
         return { session: active, payload: await execute(active) };
       } catch {
         // Preserve the original authenticated-request error. Refresh failures

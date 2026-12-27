@@ -215,12 +215,16 @@ export function createProviderSyncRuntime(dependencies: ProviderSyncDependencies
   }
 
   function stopAutomaticSync(): void {
+    stopAutomaticTransport();
+    bitwardenProvider.lock();
+  }
+
+  function stopAutomaticTransport(): void {
     automaticSyncGeneration += 1;
     automaticSync.stop();
     for (const controller of automaticSyncControllers) controller.abort(new DOMException("自动同步已暂停", "AbortError"));
     for (const { channel } of notificationChannels.values()) channel.stop();
     notificationChannels.clear();
-    bitwardenProvider.lock();
     keePassDurableSync.clearProjectionCache();
   }
 
@@ -230,7 +234,9 @@ export function createProviderSyncRuntime(dependencies: ProviderSyncDependencies
       do {
         reconcileSyncAgain = false;
         const generation = automaticSyncGeneration;
-        if (!await readAutomaticSyncEnabled()) { stopAutomaticSync(); return; }
+        // The preference change itself stops and clears the cache. Later manual
+        // syncs can reuse verified decryptions until the vault session ends.
+        if (!await readAutomaticSyncEnabled()) { stopAutomaticTransport(); return; }
         // This must not call status(): a periodic background tick must never
         // auto-unlock a device-key vault or renew its inactivity timeout.
         const state = await service.readProviderSyncSchedule();
@@ -342,6 +348,7 @@ export function createProviderSyncRuntime(dependencies: ProviderSyncDependencies
       pausedSyncOverrides.set(id, paused);
       if (paused) {
         automaticSync.remove(id);
+        bitwardenProvider.lockAccount(id);
         activity.abort(id, new DOMException("密码源已锁定", "AbortError"));
       }
     }

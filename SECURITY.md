@@ -36,6 +36,8 @@ Both content scripts exclude Cloudflare challenge documents at registration. On 
 
 Setup, password unlock and Windows Hello unlock messages return only a success flag. The background can reuse authenticated records for the first snapshot while the session ID, key, expiry and encrypted vault head still validate. Session invalidation clears the in-memory snapshot and indexes.
 
+Queue and conflict reads copy only the requested projection from an authenticated vault. Site matches are updated after the encrypted transaction commits. Structural changes, changed OTP bindings or a failed index update invalidate the derived index. Manual Bitwarden sync can reuse verified decryptions while automatic sync is off. The cache stays in worker memory and is invalidated with the unlocked snapshot. Concurrent detail reads share refreshes only within a single account and token generation.
+
 Manager snapshots require an unlocked vault and a trusted manager page. Each read copies only the items and locked-autofill IDs. The popup uses separate summaries. Optional query failures can leave valid matches visible, but locking or losing the runtime invalidates pending results. A failed refresh after a confirmed write may retry the read only.
 
 The manager reuses a saved row only when the full snapshot record matches it. An equal timestamp alone cannot suppress a background change. Batch actions validate every selected anchor and expand each explicit password group within its provider and database scope, including archived members but excluding deleted ones.

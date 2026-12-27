@@ -178,6 +178,7 @@ export class SecureVaultService {
   clearDecryptedState(): void {
     this.snapshotEpoch++;
     this.unifiedBackupLeases.clear();
+    this.clearProviderCache?.();
     this.decodedSnapshot = undefined;
     this.recordIndex = undefined;
     this.loginIndex = undefined;
@@ -192,7 +193,8 @@ export class SecureVaultService {
     private readonly now: () => number = () => Date.now(),
     private readonly deviceKeys: VaultDeviceKeyStore = new MemoryVaultDeviceKeyStore(),
     private readonly lockedAutofill: LockedAutofillCache = new LockedAutofillCache(),
-    private readonly directory?: ExternalVault
+    private readonly directory?: ExternalVault,
+    private readonly clearProviderCache?: () => void
   ) {}
 
   private damagedHead?: StoredHead;
@@ -938,6 +940,38 @@ export class SecureVaultService {
       const current = state.providers.find(row => row.id === account.id);
       if (!current?.enabled || !sameProviderBinding(current, account)) throw new Error('Bitwarden 密码源已变化，已停止同步。');
       return probe.sessionId === session.id && probe.epoch === this.snapshotEpoch;
+    });
+  }
+
+  pendingSyncProviderIds() {
+    return this.readProjection(state => [...new Set(state.mutationQueue.filter(row => !row.lastError).map(row => row.providerId))]);
+  }
+
+  providerQueueStatus() {
+    return this.readProjection(state => {
+      const preparationRecoveries = readPasswordProjectRemovalJournal(state.passwordProjectRemovals)
+        .filter(record => isPasswordProjectRemovalPending(record) && record.bitwardenPreparationRecovery);
+      const providerIds = new Set([
+        ...state.providers.map((provider) => provider.id),
+        ...state.mutationQueue.map((item) => item.providerId),
+        ...state.providerMutationReceipts.map((receipt) => receipt.providerId)
+      ]);
+      return [...providerIds].map((providerId) => {
+        const entries = state.mutationQueue.filter((item) => item.providerId === providerId);
+        const receipts = state.providerMutationReceipts.filter((receipt) => receipt.providerId === providerId);
+        const lastError = [...entries].reverse().find((item) => item.lastError)?.lastError;
+        return {
+          providerId,
+          pending: entries.length,
+          failed: entries.filter((item) => item.lastError).length,
+          recovering: receipts.filter((receipt) => receipt.stage !== "prepared").length
+            + (state.mdbx2LocalWrites || []).filter(journal => journal.groups.some(group => group.account.id === providerId)).length
+            + (state.mdbx2LocalWriteAcks || []).filter(ack => ack.providerId === providerId).length
+            + preparationRecoveries.filter(record => record.providerBindings.some(binding => binding.id === providerId)).length,
+          maxAttempts: Math.max(0, ...entries.map((item) => item.attempts), ...receipts.map((receipt) => receipt.attemptCount)),
+          lastError: lastError ? redactProviderMessage(lastError) : undefined
+        };
+      });
     });
   }
 
@@ -1913,8 +1947,9 @@ export class SecureVaultService {
       detectedAt
     }));
     const globalConflict = persistedConflicts.find((conflict) => conflict.itemId === providerId || !conflict.local && !conflict.remote);
-    const previousById = new Map(state.items.map(item => [item.id, item]));
-    const incomingById = new Map(items.map(item => [item.id, item]));
+    const hasPasskeys = merge.items.some(item => item.kind === "passkey");
+    const previousById = new Map(hasPasskeys ? state.items.map(item => [item.id, item] as const) : []);
+    const incomingById = new Map(hasPasskeys ? items.map(item => [item.id, item] as const) : []);
     state.items = merge.items.map(item => {
       if (item.kind !== "passkey") return item;
       const previous = previousById.get(item.id);
@@ -2061,24 +2096,25 @@ export class SecureVaultService {
   }
 
   async listProviderConflicts(providerId?: string): Promise<ProviderConflict[]> {
-    const state = await this.readState();
-    const reviews: ProviderConflict[] = readMdbx2LocalWrites(state.mdbx2LocalWrites).flatMap(row => row.groups.map(group => ({
-      id: `${row.id}:${group.account.id}`, providerId: group.account.id, itemId: row.items[0].after.id, nativeReview: true as const, requiresExplicitResolution: true as const,
-      ...(row.phase === 'reviewed' ? { nativeReviewed: true as const } : {}),
-      ...(!row.phase ? { nativePending: true as const } : {}),
-      ...(row.stopRequested ? { nativeStopped: true as const } : {}),
-      detectedAt: row.createdAt, local: row.items[0].after,
-      reason: !row.phase ? row.stopRequested ? '已请求停止原操作。已提交部分不会撤销；未知来源仍保留恢复材料，只能查询或重试停止。' : '原操作结果尚待确认。可只读核对各来源，或确认停止未执行部分；原草稿继续保留。'
-        : row.phase === 'reviewed' ? '已重新读取当前项目，原草稿仍加密保留，可查看或删除草稿。'
-        : group.expired ? '旧请求已过期，原结果尚不能确定。原草稿与当前来源已保留，请重新审阅完整项目。'
-        : '完整项目未全部保存。已提交部分和原草稿已保留，后续删除不会自动继续。请重新审阅当前项目。'
-    })));
-    return [...state.providerConflicts, ...reviews].filter((conflict) => !providerId || conflict.providerId === providerId).map((conflict) => {
-      const current = state.items.find((item) => item.id === conflict.itemId);
-      const bitwarden = state.providers.some(provider => provider.id === conflict.providerId && provider.kind === 'bitwarden');
-      return structuredClone({ ...conflict,
-        remoteDeletedId: bitwarden && !canAcceptBitwardenDeletion(state, conflict) ? undefined : conflict.remoteDeletedId,
-        local: conflict.requiresExplicitResolution ? conflict.local : current || conflict.local });
+    return this.readProjection(state => {
+      const reviews: ProviderConflict[] = readMdbx2LocalWrites(state.mdbx2LocalWrites).flatMap(row => row.groups.map(group => ({
+        id: `${row.id}:${group.account.id}`, providerId: group.account.id, itemId: row.items[0].after.id, nativeReview: true as const, requiresExplicitResolution: true as const,
+        ...(row.phase === 'reviewed' ? { nativeReviewed: true as const } : {}),
+        ...(!row.phase ? { nativePending: true as const } : {}),
+        ...(row.stopRequested ? { nativeStopped: true as const } : {}),
+        detectedAt: row.createdAt, local: row.items[0].after,
+        reason: !row.phase ? row.stopRequested ? '已请求停止原操作。已提交部分不会撤销；未知来源仍保留恢复材料，只能查询或重试停止。' : '原操作结果尚待确认。可只读核对各来源，或确认停止未执行部分；原草稿继续保留。'
+          : row.phase === 'reviewed' ? '已重新读取当前项目，原草稿仍加密保留，可查看或删除草稿。'
+          : group.expired ? '旧请求已过期，原结果尚不能确定。原草稿与当前来源已保留，请重新审阅完整项目。'
+          : '完整项目未全部保存。已提交部分和原草稿已保留，后续删除不会自动继续。请重新审阅当前项目。'
+      })));
+      return [...state.providerConflicts, ...reviews].filter((conflict) => !providerId || conflict.providerId === providerId).map((conflict) => {
+        const current = state.items.find((item) => item.id === conflict.itemId);
+        const bitwarden = state.providers.some(provider => provider.id === conflict.providerId && provider.kind === 'bitwarden');
+        return { ...conflict,
+          remoteDeletedId: bitwarden && !canAcceptBitwardenDeletion(state, conflict) ? undefined : conflict.remoteDeletedId,
+          local: conflict.requiresExplicitResolution ? conflict.local : current || conflict.local };
+      });
     });
   }
 
@@ -4900,6 +4936,25 @@ export class SecureVaultService {
     await this.persistRaw(state, key, kdf, requireLockedAutofill, activity, beforeCommit, editedLoginIndex);
   }
 
+  private patchLoginIndex(previous: VaultState, next: VaultState, index: RecordIndex, plan: RecordIndex) {
+    const before = index.fields.find(field => field.name === 'items' && field.array)?.leaves;
+    const after = plan.fields.find(field => field.name === 'items' && field.array)?.leaves;
+    if (!before || !after || before.length !== after.length
+        || previous.items.length !== before.length || next.items.length !== after.length) return false;
+    let changed = 0;
+    for (let i = 0; i < before.length; i++) {
+      const old = previous.items[i], item = next.items[i];
+      if (before[i] === after[i]) {
+        // Login migration depends only on the row. Preserve its identity for subsequent patches.
+        if (old.kind === 'login' && item.kind === 'login') next.items[i] = old;
+        continue;
+      }
+      if (++changed > 64 || old.kind !== 'login' || item.kind !== 'login'
+          || old.passwordGroupId || item.passwordGroupId || !this.loginIndex?.replace(old, item)) return false;
+    }
+    return true;
+  }
+
   private async persistRaw(state: VaultState, key: CryptoKey, kdf: VaultKdfParameters, requireLockedAutofill = false, activity = true, beforeCommit?: () => Promise<void>, editedLoginIndex?: number): Promise<void> {
     // Old extensions reject schema 3 instead of ignoring a new authorization
     // gate and applying retained transport pending without user confirmation.
@@ -4962,6 +5017,12 @@ export class SecureVaultService {
           // never leave stale results or turn a successful save into a retry.
           try {
             if (!this.loginIndex?.replace(previous.items[editedLoginIndex], edited)) this.loginIndex = undefined;
+          } catch { this.loginIndex = undefined; }
+        } else if (this.loginIndex && previous) {
+          // Patch only exact same-position login replacements after a durable commit.
+          // Any structural change or failed patch discards the entire derived index.
+          try {
+            if (!this.patchLoginIndex(previous, next, index, plan)) this.loginIndex = undefined;
           } catch { this.loginIndex = undefined; }
         } else this.loginIndex = undefined;
         this.decodedSnapshot = { ...this.decodedSnapshot, envelope: plan.head, state: next };
@@ -5389,8 +5450,11 @@ function mergeProviderSyncItems(
     const before = snapshotById.get(id);
     const local = currentById.get(id);
     const incoming = remoteById.get(id);
-    const localChanged = !sameVaultItem(local, before);
-    const remoteChanged = !sameVaultItem(incoming, before);
+    // Compare both sides against the same serialization. Passkey usage and
+    // counter history have separate merge rules in sameVaultItem.
+    const baseline = before?.kind === "login" && before !== local && before !== incoming ? JSON.stringify(before) : undefined;
+    const localChanged = baseline === undefined ? !sameVaultItem(local, before) : JSON.stringify(local) !== baseline;
+    const remoteChanged = baseline === undefined ? !sameVaultItem(incoming, before) : JSON.stringify(incoming) !== baseline;
     const acknowledgement = acknowledgementsByItemId.get(id);
     if (localChanged) locallyChangedIds.add(id);
 

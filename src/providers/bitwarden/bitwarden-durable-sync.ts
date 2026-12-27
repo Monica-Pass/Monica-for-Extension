@@ -101,6 +101,19 @@ export function bitwardenComparablePayload(item: VaultItem, version: 1 | 2 = 2):
   ])) as Record<string, unknown>;
 }
 
+// Keep the comparison baseline detached from the adapter without monopolizing
+// the worker during a large copy. No vault lock is held between batches.
+async function cloneSyncItems(items: VaultItem[], signal?: AbortSignal) {
+  if (items.length < 1000) return structuredClone(items);
+  const copy: VaultItem[] = [];
+  for (let start = 0; start < items.length; start += 1000) {
+    await new Promise<void>(resolve => setTimeout(resolve, 0));
+    signal?.throwIfAborted();
+    copy.push(...structuredClone(items.slice(start, start + 1000)));
+  }
+  return copy;
+}
+
 export class BitwardenDurableSyncCoordinator {
   constructor(
     private readonly provider: BitwardenProvider,
@@ -233,7 +246,7 @@ export class BitwardenDurableSyncCoordinator {
     const result = await this.provider.sync(account, {
       signal,
       now: new Date().toISOString(),
-      localItems: structuredClone(snapshot),
+      localItems: await cloneSyncItems(snapshot, signal),
       passwordProjectRemovals,
       pendingMutations: structuredClone(activePending),
       acknowledgedMutations: committed,
@@ -259,6 +272,11 @@ export class BitwardenDurableSyncCoordinator {
     const acknowledgedIds = new Set(acknowledgements.map(row => row.mutationId));
     deferredMutationIds.push(...pending.filter(row => !acknowledgedIds.has(row.id)).map(row => row.id));
     if (acknowledgements.length) await this.vault.commitProviderMutationReceipts(account.id, acknowledgements);
+    // Let pending inline query/fill messages enter the vault queue before adoption.
+    if (snapshot.length >= 1000) {
+      await new Promise<void>(resolve => setTimeout(resolve, 0));
+      signal?.throwIfAborted();
+    }
     await this.vault.applyProviderSync(
       account.id,
       result.items,

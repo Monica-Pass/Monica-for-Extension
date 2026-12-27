@@ -30,8 +30,15 @@ async function open(key: CryptoKey, label: string, box?: Box): Promise<unknown> 
   const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: box.iv, additionalData: aad(label) }, key, box.data);
   try { return JSON.parse(decode.decode(plain)); } finally { new Uint8Array(plain).fill(0); }
 }
-function sameValue(old: Leaf | undefined, value: unknown, json: string) {
-  return old && (old.value === value || JSON.stringify(old.value) === json);
+// Source payloads are large strings. Compare every field in order without
+// re-escaping the payload twice. Other shapes use the normal JSON comparison.
+function sameStringRecord(left: unknown, right: unknown) {
+  if (!left || !right || typeof left !== 'object' || typeof right !== 'object'
+    || Object.getPrototypeOf(left) !== Object.prototype || Object.getPrototypeOf(right) !== Object.prototype
+    || 'toJSON' in right) return false;
+  const a = Object.keys(left), b = Object.keys(right);
+  return a.length === b.length && a.every((key, i) => key === b[i]
+    && typeof Reflect.get(left, key) === 'string' && Reflect.get(left, key) === Reflect.get(right, key));
 }
 const chunkSize = 256 * 1024;
 async function sealRow(key: CryptoKey, label: string, bytes: Uint8Array<ArrayBuffer>): Promise<Block> {
@@ -98,7 +105,8 @@ export async function prepareRecords(payload: object, key: CryptoKey, kdf: Vault
       }
       let json: string | undefined;
       if (prev && retired.has(prev.id) && ((name === 'items' && Array.isArray(before) && before.length === old?.leaves.length && before[i] === v && prev === old.leaves[i])
-        || prev.value === v || sameValue(prev, v, json = JSON.stringify(v)))) {
+        || prev.value === v || name === 'sourceRecords' && sameStringRecord(prev.value, v)
+        || JSON.stringify(prev.value) === (json = JSON.stringify(v)))) {
         leaves.push(prev); retired.delete(prev.id); continue;
       }
       json ??= JSON.stringify(v);

@@ -11,6 +11,7 @@ interface RemoteSnapshot {
   revision?: number;
   revisionUnsupported: boolean;
   fullReadAt: number;
+  fullReadMs: number;
   decoded: Map<string, DecodedCipherCacheEntry>;
   records: Map<string, ProviderSourceRecord>;
 }
@@ -26,6 +27,7 @@ export interface BitwardenRemoteRead {
 }
 
 const MAX_DELTA_IDS = 64;
+const DETAIL_CONCURRENCY = 4;
 const MAX_CACHED_ACCOUNTS = 4;
 const FULL_RECONCILE_MS = 15 * 60_000;
 
@@ -46,6 +48,28 @@ export class BitwardenSyncCache {
     else this.snapshots.clear();
   }
 
+  // A wave shares refreshes only within this account, request and token generation.
+  // Wait for all in-flight reads before propagating a failure or starting another wave.
+  private async readDetails(session: BitwardenSessionConfig, ids: string[], signal?: AbortSignal) {
+    signal?.throwIfAborted();
+    const refreshes = new Map<BitwardenSessionConfig, Promise<BitwardenSessionConfig>>();
+    let latest = session;
+    const refresh = (current: BitwardenSessionConfig) => {
+      const pending = refreshes.get(current);
+      if (pending) return pending;
+      const request = this.client.refresh(current, signal).then(next => latest = next);
+      refreshes.set(current, request);
+      return request;
+    };
+    const responses = await Promise.allSettled(ids.map(id => this.client.getCipherDetails(session, id, signal, refresh)));
+    signal?.throwIfAborted();
+    const rows = responses.map((response, i) => {
+      if (response.status === "rejected") throw response.reason;
+      return { id: ids[i], payload: response.value.payload };
+    });
+    return { session: latest, rows };
+  }
+
   async read(providerId: string, original: BitwardenSessionConfig, hint: BitwardenSyncHint | undefined, mayReuse: boolean, signal?: AbortSignal): Promise<BitwardenRemoteRead> {
     const generation = this.generation;
     const binding = JSON.stringify([original.apiUrl, original.identityUrl, original.email, original.deviceId, original.vaultKeyEnc, original.vaultKeyMac]);
@@ -55,6 +79,8 @@ export class BitwardenSyncCache {
     let revision = cached?.revision;
     let revisionUnsupported = cached?.revisionUnsupported ?? false;
     let fullReadAt = cached?.fullReadAt ?? 0;
+    let fullReadMs = cached?.fullReadMs ?? 0;
+    let reconcileIds: string[] | undefined;
     let payload: Record<string, unknown> | undefined;
     const deletedIds = new Set<string>();
     let unchanged = false;
@@ -62,17 +88,30 @@ export class BitwardenSyncCache {
     const fresh = cached && this.now() - cached.fullReadAt < FULL_RECONCILE_MS;
     if (hint?.type === "ciphers" && mayReuse && fresh && hint.ids.length > 0 && hint.ids.length <= MAX_DELTA_IDS) {
       const byId = new Map(ciphersOf(cached.payload).map(cipher => [textField(cipher, "Id", "id"), cipher]));
-      for (const id of new Set(hint.ids)) {
-        signal?.throwIfAborted();
-        const response = await this.client.getCipherDetails(session, id, signal);
-        session = response.session;
-        if (response.payload) byId.set(id, response.payload);
-        else { byId.delete(id); deletedIds.add(id); }
+      const ids = [...new Set(hint.ids)];
+      for (let start = 0; start < ids.length; start += DETAIL_CONCURRENCY) {
+        const began = this.now();
+        const wave = await this.readDetails(session, ids.slice(start, start + DETAIL_CONCURRENCY), signal);
+        session = wave.session;
+        for (const { id, payload: row } of wave.rows) {
+          if (row) byId.set(id, row);
+          else { byId.delete(id); deletedIds.add(id); }
+        }
+        // Sample the actual link once. Allow for a revision check and the CPU cost
+        // of parsing a full response. Small deltas always stay on the detail path.
+        const remaining = ids.length - DETAIL_CONCURRENCY;
+        if (!start && remaining >= 8 && (ids.length * 2 >= byId.size
+            || Math.ceil(remaining / DETAIL_CONCURRENCY) * (this.now() - began) > Math.max(200, fullReadMs * 2 + 80))) {
+          reconcileIds = ids;
+          break;
+        }
       }
-      // A Cipher may have moved to a newly shared organization or a new folder.
-      // Refresh its key/folder context before attempting decryption.
-      const next = withCiphers(cached.payload, [...byId.values()]);
-      if (hasOwnerAndFolderContext(next)) payload = next;
+      if (!reconcileIds) {
+        // A Cipher may have moved to a newly shared organization or a new folder.
+        // Refresh its key/folder context before attempting decryption.
+        const next = withCiphers(cached.payload, [...byId.values()]);
+        if (hasOwnerAndFolderContext(next)) payload = next;
+      }
     }
 
     if (!payload && hint && !revisionUnsupported) {
@@ -94,13 +133,29 @@ export class BitwardenSyncCache {
     }
 
     if (!payload) {
+      const began = this.now();
       const response = await this.client.sync(session, signal);
       session = response.session;
       payload = response.payload;
-      ciphersOf(payload); // Reject malformed/partial responses, never interpret them as an empty vault.
+      const entries = ciphersOf(payload); // Malformed responses must never look like an empty vault.
       fullReadAt = this.now();
+      fullReadMs = Math.max(0, fullReadAt - began);
       if (!hint) revision = undefined;
       deletedIds.clear();
+      if (reconcileIds) {
+        // Absence in a full response is not deletion evidence. Require an
+        // authenticated 404 for each missing hint, even after switching paths.
+        const present = new Set(entries.map(row => textField(row, "Id", "id")));
+        const missing = reconcileIds.filter(id => !present.has(id));
+        for (let start = 0; start < missing.length; start += DETAIL_CONCURRENCY) {
+          const wave = await this.readDetails(session, missing.slice(start, start + DETAIL_CONCURRENCY), signal);
+          session = wave.session;
+          for (const { id, payload: row } of wave.rows) {
+            if (row) throw new Error("Bitwarden 同步响应不完整，已保留本地数据。");
+            deletedIds.add(id);
+          }
+        }
+      }
     }
     signal?.throwIfAborted();
     const selectedPayload = payload;
@@ -121,7 +176,7 @@ export class BitwardenSyncCache {
         for (const id of decoded.keys()) if (!ids.has(id)) decoded.delete(id);
         for (const id of records.keys()) if (!ids.has(id)) records.delete(id);
         this.snapshots.delete(providerId);
-        this.snapshots.set(providerId, { binding, payload: next, revision, revisionUnsupported, fullReadAt, decoded, records });
+        this.snapshots.set(providerId, { binding, payload: next, revision, revisionUnsupported, fullReadAt, fullReadMs, decoded, records });
         while (this.snapshots.size > MAX_CACHED_ACCOUNTS) this.snapshots.delete(this.snapshots.keys().next().value!);
       }
     };

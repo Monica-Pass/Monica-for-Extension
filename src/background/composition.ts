@@ -56,10 +56,10 @@ export function startBackground() {
     const AUTO_SYNC_ALARM = "monica-provider-auto-sync";
     const vaultSessions = new ChromeVaultSessionStore();
     const storage = new IndexedDbVaultStorage(chrome.storage.local);
-    const service = new SecureVaultService(storage, vaultSessions, () => Date.now(), new ChromeVaultDeviceKeyStore(), new LockedAutofillCache(new IndexedDbLockedAutofillStorage()), new ExternalVault());
+    const bitwardenProvider = new BitwardenProvider();
+    const service = new SecureVaultService(storage, vaultSessions, () => Date.now(), new ChromeVaultDeviceKeyStore(), new LockedAutofillCache(new IndexedDbLockedAutofillStorage()), new ExternalVault(), () => bitwardenProvider.lock());
     const providers = new ProviderRegistry();
     const monicaWebDavProvider = new MonicaWebDavProvider();
-    const bitwardenProvider = new BitwardenProvider();
     const bitwardenDurableSync = new BitwardenDurableSyncCoordinator(bitwardenProvider, service);
     const providerOperations = new ProviderOperationQueue();
     const executeCommand = createCommandExecutor(service, providerOperations);

@@ -5,7 +5,7 @@ interface Dependencies {
     bitwardenProvider: Pick<import("../providers/bitwarden/bitwarden-provider").BitwardenProvider, "lockAccount">;
     providerSync: Pick<ReturnType<typeof createProviderSyncRuntime>, "pause" | "reconcile" | "request" | "wake">;
     publishVaultChanged: LiveViews["publishVaultChanged"];
-    service: Pick<import("../security/secure-vault-service").SecureVaultService, "readState" | "recordUserActivity">;
+    service: Pick<import("../security/secure-vault-service").SecureVaultService, "pendingSyncProviderIds" | "recordUserActivity">;
 }
 export function createCommandEffects(deps: Dependencies) {
     async function dismissInlineMenus(reason?: "items-changed"): Promise<void> {
@@ -59,8 +59,7 @@ export function createCommandEffects(deps: Dependencies) {
         if (unlocked)
             deps.providerSync.wake();
         if (itemMutation || type === "MDBX2_BATCH_TRANSFER_EXECUTE") {
-            const state = await deps.service.readState(false);
-            for (const id of new Set(state.mutationQueue.filter(mutation => !mutation.lastError).map(mutation => mutation.providerId)))
+            for (const id of await deps.service.pendingSyncProviderIds())
                 deps.providerSync.request(id, { type: "full" }, 700);
         }
         if (providerMutation && "providerId" in request && request.providerId) {

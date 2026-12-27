@@ -13,11 +13,7 @@ export function queryComposedAll<T extends Element>(root: ParentNode, selector: 
     if (visited.has(current)) return;
     visited.add(current);
     matches.push(...Array.from(current.querySelectorAll<T>(selector)));
-    const rootElement = asElement(current);
-    if (rootElement?.shadowRoot) visit(rootElement.shadowRoot);
-    for (const element of Array.from(current.querySelectorAll<HTMLElement>("*"))) {
-      if (element.shadowRoot) visit(element.shadowRoot);
-    }
+    for (const shadow of directShadowRoots(current)) visit(shadow);
   };
 
   visit(root);
@@ -32,15 +28,21 @@ export function elementByIdInRoot(element: Element, id: string): Element | null 
 
 // The caller registers and observes each discovered root before descending into it.
 export function* directShadowRoots(root: ParentNode): Generator<ShadowRoot> {
-  const own = asElement(root)?.shadowRoot;
-  if (own) yield own;
-  for (const element of root.querySelectorAll("*")) {
-    if (element.shadowRoot) yield element.shadowRoot;
+  const doc = root.nodeType === 9 ? root as Document : root.ownerDocument;
+  if (!doc || typeof doc.createTreeWalker !== "function") {
+    // A named form control can shadow ownerDocument.
+    for (const node of root.querySelectorAll("*")) {
+      if (node.shadowRoot?.nodeType === 11) yield node.shadowRoot;
+    }
+    return;
   }
-}
-
-function asElement(root: ParentNode): Element | null {
-  const ownerDocument = "defaultView" in root ? root as Document : root.ownerDocument;
-  const view = ownerDocument?.defaultView;
-  return view && root instanceof view.Element ? root : null;
+  const own = root.nodeType === 1 && (root as Element).shadowRoot;
+  if (own && own.nodeType === 11) yield own;
+  // Avoid allocating a static NodeList and a JS array for every SPA subtree.
+  // A TreeWalker stays in this tree, so nested roots are still visited once.
+  const walker = doc.createTreeWalker(root, 1 /* NodeFilter.SHOW_ELEMENT */);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const shadow = (node as Element).shadowRoot;
+    if (shadow && shadow.nodeType === 11) yield shadow;
+  }
 }

@@ -4,6 +4,18 @@ import { indexPayload, prepareRecords, readRecords, type Blocks, type RecordInde
 
 function reader(db: Blocks) { return async (ids: string[]) => new Map([...ids].filter(id => db.has(id)).map(id => [id,db.get(id)!])); }
 describe('record vault authenticated directory', () => {
+  it('reuses identical source strings but persists changed payloads and unknown fields', async () => {
+    const { key, kdf } = await createDeviceVaultKey();
+    const row = { providerId: 'test', remoteId: 'row', revision: 'same', payload: '{"title":"one"}' };
+    const first = await prepareRecords({ sourceRecords: [row] }, key, kdf, 'a');
+    const same = await prepareRecords({ sourceRecords: [{ ...row }] }, key, kdf, 'b', first);
+    expect(same.puts.size).toBe(0);
+    for (const changed of [{ ...row, payload: '{"title":"two"}' }, { ...row, future: { fields: [1] } }, { ...row, revision: 'new' }]) {
+      const next = await prepareRecords({ sourceRecords: [changed] }, key, kdf, 'c', same);
+      const stored = await readRecords(next.head, key, reader(new Map([...first.puts, ...next.puts])));
+      expect(indexPayload(stored)).toEqual({ sourceRecords: [changed] });
+    }
+  });
   it('preserves order, duplicates and future fields, reuses rows after inserts, and rejects swapped or stale ciphertext', async () => {
     const {key,kdf} = await createDeviceVaultKey();
     const rows = Array.from({length:150},(_,i)=>({id:String(i),title:'synthetic '+i}));
