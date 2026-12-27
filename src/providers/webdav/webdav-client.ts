@@ -68,13 +68,15 @@ export class WebDavClient {
     if (file.size !== undefined && (!Number.isSafeInteger(file.size) || file.size < 0 || file.size > limits.maxDownloadBytes)) {
       throw new Error("WebDAV 备份下载超过安全上限。");
     }
-    const headers: Record<string, string> = file.etag && !file.etag.startsWith("W/") ? { "If-Match": file.etag } : {};
+    const expectedEtag = normalizeEtag(file.etag);
+    if (file.etag && !expectedEtag) throw new Error("WebDAV 备份在下载期间发生变化，请重新同步。");
+    const headers: Record<string, string> = expectedEtag && !expectedEtag.startsWith("W/") ? { "If-Match": expectedEtag } : {};
     return this.request(file.url, { method: "GET", headers, signal }, "WebDAV 下载备份", async (response, requestSignal) => {
       if (!response.ok) throw webDavError(`下载备份 ${file.name} 失败`, response);
       const receivedEtag = response.headers.get("etag");
       // Read-only weak comparison tolerates Apache's fresh-file W/ transition.
       // Weak validators are still never sent as If-Match or used to overwrite.
-      if (file.etag && receivedEtag && file.etag.replace(/^W\//, "") !== receivedEtag.replace(/^W\//, "")) throw new Error("WebDAV 备份在下载期间发生变化，请重新同步。");
+      if (expectedEtag && receivedEtag !== null && !sameEtagEntity(expectedEtag, receivedEtag)) throw new Error("WebDAV 备份在下载期间发生变化，请重新同步。");
       return readBoundedResponseBytes(response, limits.maxDownloadBytes, "WebDAV 备份下载", requestSignal);
     });
   }
@@ -113,7 +115,7 @@ export class WebDavClient {
       if (received.length !== intended.length || !received.every((byte, index) => byte === intended[index])) {
         throw new Error("WebDAV 备份上传后内容校验失败，请重新同步。");
       }
-      return { ...file, etag: response.headers.get("etag") || undefined,
+      return { ...file, etag: normalizeEtag(response.headers.get("etag")) || undefined,
         lastModified: response.headers.get("last-modified") || file.lastModified };
     });
   }
@@ -163,6 +165,37 @@ export class WebDavClient {
   }
 }
 
+const MAX_ETAG_LENGTH = 1024;
+// RFC 9110 §8.8.3: etagc = %x21 / %x23-7E / obs-text (no DQUOTE, SP, or CTL).
+const OPAQUE_ETAG_PATTERN = /^[\x21\x23-\x7e\x80-\xff]+$/;
+const STRONG_ETAG_PATTERN = /^"[\x21\x23-\x7e\x80-\xff]*"$/;
+
+export function normalizeEtag(raw: string | null | undefined): string {
+  if (!raw || raw.length > MAX_ETAG_LENGTH || /[\r\n]/.test(raw)) return "";
+  const value = raw.replace(/^[ \t]+|[ \t]+$/g, "");
+  const isWeak = value.startsWith("W/");
+  const body = isWeak ? value.slice(2) : value;
+  if (STRONG_ETAG_PATTERN.test(body)) return value;
+  // Tolerate servers (e.g., Seafile seafdav / older WsgiDAV) that omit quotes in DAV:getetag.
+  if (value.length + 2 <= MAX_ETAG_LENGTH && body !== "*" && !body.startsWith("w/") && OPAQUE_ETAG_PATTERN.test(body)) {
+    return `${isWeak ? "W/" : ""}"${body}"`;
+  }
+  return "";
+}
+
+export function sameEtagEntity(left: string | null | undefined, right: string | null | undefined): boolean {
+  const normalizedLeft = normalizeEtag(left);
+  const normalizedRight = normalizeEtag(right);
+  if (!normalizedLeft || !normalizedRight) return false;
+  return normalizedLeft.replace(/^W\//, "") === normalizedRight.replace(/^W\//, "");
+}
+
+export function normalizeStrongEtag(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const normalized = normalizeEtag(raw);
+  return STRONG_ETAG_PATTERN.test(normalized) ? normalized : undefined;
+}
+
 export function normalizeServerUrl(raw: string): string {
   const trimmed = raw.trim();
   if (!trimmed) throw new Error("WebDAV 地址不能为空。");
@@ -201,7 +234,7 @@ export function parseMultiStatus(xml: string, folderUrl: string): WebDavBackupFi
     return [{
       name,
       url: resolvedUrl.toString(),
-      etag: xmlValue(block, "getetag") || undefined,
+      etag: normalizeEtag(xmlValue(block, "getetag")) || undefined,
       size: optionalNumber(xmlValue(block, "getcontentlength")),
       lastModified: xmlValue(block, "getlastmodified") || undefined,
       encrypted: /\.enc\.zip$/i.test(name)

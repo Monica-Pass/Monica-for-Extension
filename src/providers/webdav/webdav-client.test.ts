@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { backupFolderUrl, DEFAULT_WEBDAV_CLIENT_LIMITS, normalizeServerUrl, parseMultiStatus, WebDavClient } from "./webdav-client";
+import { backupFolderUrl, DEFAULT_WEBDAV_CLIENT_LIMITS, normalizeEtag, normalizeStrongEtag, normalizeServerUrl, parseMultiStatus, WebDavClient } from "./webdav-client";
 import { DEFAULT_ZIP_SAFETY_LIMITS } from "./zip-safety";
 
 const MULTISTATUS = `<?xml version="1.0"?><d:multistatus xmlns:d="DAV:">
@@ -63,6 +63,34 @@ describe("WebDAV client", () => {
     const client = new WebDavClient({ baseUrl: "https://cloud.example.com/dav", username: "synthetic", password: "synthetic" }, fetcher);
     await expect(client.upload(Uint8Array.of(1), true, controller.signal)).rejects.toMatchObject({ code: "cancelled" });
     expect(methods).toEqual(["PROPFIND", "PUT"]);
+  });
+
+  it("normalizes unquoted PROPFIND getetag against quoted GET ETag and sends quoted If-Match", async () => {
+    const bare = "ebcc46c992cb30a23e2bf1d6ae43d1b9bbb7e2b4";
+    const quoted = `"${bare}"`;
+    const xml = MULTISTATUS.replace('"new"', bare);
+    const parsed = parseMultiStatus(xml, "https://cloud.example.com/dav/Monica_Backups");
+    const target = parsed.find((item) => item.encrypted)!;
+    expect(target.etag).toBe(quoted);
+
+    const fetcher = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => {
+      return new Response(Uint8Array.of(7, 8), { status: 200, headers: { ETag: quoted } });
+    });
+    const client = new WebDavClient({ baseUrl: "https://cloud.example.com/dav", username: "test", password: "synthetic" }, fetcher as typeof fetch);
+    await expect(client.download({ ...target, etag: bare })).resolves.toEqual(Uint8Array.of(7, 8));
+    expect(new Headers(fetcher.mock.calls[0]?.[1]?.headers).get("If-Match")).toBe(quoted);
+    await expect(client.download({ ...target, etag: "*" })).rejects.toThrow("发生变化");
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not treat malformed validators as strong ETags", () => {
+    for (const invalid of ["*", "w/legacy", 'W/ "value"', '"has space"', '"has\ttab"', '"value"\r\n', "x".repeat(1023)]) {
+      expect(normalizeEtag(invalid)).toBe("");
+      expect(normalizeStrongEtag(invalid)).toBeUndefined();
+    }
+    expect(normalizeEtag('W/"value"')).toBe('W/"value"');
+    expect(normalizeStrongEtag('W/"value"')).toBeUndefined();
+    expect(normalizeStrongEtag(' "*" ')).toBe('"*"');
   });
 
   it("accepts Apache weak-to-strong read validation without ever using the weak tag in If-Match", async () => {

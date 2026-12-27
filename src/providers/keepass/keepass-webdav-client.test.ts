@@ -148,6 +148,46 @@ describe("KeePass WebDAV client", () => {
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
 
+  it("normalizes unquoted PROPFIND getetag against quoted GET ETag and sends quoted If-Match", async () => {
+    const bare = "ebcc46c992cb30a23e2bf1d6ae43d1b9bbb7e2b4";
+    const quoted = `"${bare}"`;
+    const bytes = Uint8Array.of(1, 2, 3);
+    const fetcher = sequenceFetcher([
+      () => new Response(multistatus(bare, bytes.length), { status: 207, headers: { "Content-Type": "application/xml" } }),
+      (init) => {
+        expect(new Headers(init?.headers).get("If-Match")).toBe(quoted);
+        return new Response(bytes, { status: 200, headers: { ETag: quoted } });
+      }
+    ]);
+    const client = new KeePassWebDavClient(CONFIG, fetcher, { maxAttempts: 1 });
+    await expect(client.read()).resolves.toMatchObject({ etag: quoted, bytes, sizeBytes: bytes.length });
+  });
+
+  it("rejects wildcard, malformed, and weak ETag tokens when writing", async () => {
+    const fetcher = vi.fn(async () => new Response(null, { status: 204 }));
+    const client = new KeePassWebDavClient(CONFIG, fetcher as typeof fetch, { maxAttempts: 1 });
+    for (const invalid of ["*", 'W/"weak"', "W/weak", '"a"b"', "a\r\nb", 'w/"lowercase"']) {
+      await expect(client.write(Uint8Array.of(1), invalid)).rejects.toMatchObject({ code: "remote-etag-required" });
+    }
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it("normalizes a legacy unquoted ETag before sending PUT If-Match", async () => {
+    const bytes = new TextEncoder().encode("updated");
+    const bare = "ebcc46c992cb30a23e2bf1d6ae43d1b9bbb7e2b4";
+    const quoted = `"${bare}"`;
+    const fetcher = sequenceFetcher([
+      (init) => {
+        expect(new Headers(init?.headers).get("If-Match")).toBe(quoted);
+        return new Response(null, { status: 204 });
+      },
+      () => new Response(multistatus(bare, bytes.length), { status: 207 }),
+      () => new Response(bytes, { status: 200, headers: { ETag: quoted } })
+    ]);
+    const client = new KeePassWebDavClient(CONFIG, fetcher, { maxAttempts: 1 });
+    await expect(client.write(bytes, bare)).resolves.toMatchObject({ etag: quoted, alreadyApplied: false });
+  });
+
   it("rejects a different response validator instead of pairing a stale token with bytes", async () => {
     const fetcher = sequenceFetcher([
       () => new Response(multistatus('"before"', 1), { status: 207 }),

@@ -6,6 +6,7 @@
 
 **未发布**
 
+- 兼容 Seafile 等 WebDAV 服务返回的不带引号的 ETag，修复读取时的误报。KeePass 和 MDBX 条件替换仍要求有效的强 ETag。见 [#38](https://github.com/Monica-Pass/Monica-for-Extension/issues/38)、[#39](https://github.com/Monica-Pass/Monica-for-Extension/pull/39)。
 - 修复窄屏放大字体后，俄语等语言的免解锁填写说明可能撑宽登录项编辑器、导致操作按钮超出窗口的问题。
 - 在大型密码库编辑或同步少量项目时，可复用已校验且未变化的记录，减少保存耗时。单条 Bitwarden 推送可更早开始同步，通知密集时仍会先合并成批处理。
 - 自动同步关闭期间，手动同步结束后释放重复的 Bitwarden 服务器快照，后续手动同步仍可复用已验证的解密结果。动态网页逐个插入节点时减少临时集合和重复扫描。
@@ -171,6 +172,7 @@
 
 **Unreleased**
 
+- Fixed false change warnings when Seafile and other WebDAV servers return unquoted ETags. KeePass and MDBX conditional replacements still require a valid strong ETag. See [#38](https://github.com/Monica-Pass/Monica-for-Extension/issues/38) and [#39](https://github.com/Monica-Pass/Monica-for-Extension/pull/39).
 - Fixed long words in the locked autofill description pushing login editor buttons off narrow screens at large text sizes, including in Russian.
 - Editing or syncing a few items in a large vault can now reuse unchanged, validated records to save time. An isolated Bitwarden push can start sooner, while bursts still coalesce into batches.
 - With automatic sync off, manual sync releases the duplicate Bitwarden server snapshot and keeps verified results for subsequent reads. Dynamic pages allocate fewer temporary sets and skip redundant scans when inserting nodes one at a time.

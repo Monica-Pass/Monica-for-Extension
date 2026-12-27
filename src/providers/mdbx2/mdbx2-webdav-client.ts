@@ -8,7 +8,7 @@ import {
   type ProviderResponseConsumer,
   type ProviderTransportPolicy
 } from "../provider-transport";
-import { normalizeServerUrl, type WebDavCredentials } from "../webdav/webdav-client";
+import { normalizeEtag, normalizeServerUrl, normalizeStrongEtag, type WebDavCredentials } from "../webdav/webdav-client";
 import { MDBX2_MAX_BINARY_CHUNK_BYTES, MDBX2_MAX_INBOUND_FILE_BYTES } from "./native-contract";
 import { mdbx2ParentPath, normalizeMdbx2RemotePath } from "./mdbx2-sync-paths";
 
@@ -188,7 +188,7 @@ export class Mdbx2WebDavClient {
         path: normalized,
         sizeBytes: offset,
         sha256: hasher.digest("hex"),
-        etag: optionalHeader(response.headers.get("etag")),
+        etag: normalizeEtag(response.headers.get("etag")) || undefined,
         lastModified: optionalHeader(response.headers.get("last-modified"))
       };
     }, { maxAttempts: 1 });
@@ -198,12 +198,13 @@ export class Mdbx2WebDavClient {
     const normalized = normalizeMdbx2RemotePath(path);
     const limits = this.limits();
     if (!(body instanceof Blob) || body.size < 1 || body.size > limits.maxObjectBytes) throw new Error("MDBX2 WebDAV 上传大小超过安全上限。");
-    if (options.mode === "if-match" && !options.expectedEtag?.trim()) throw new Error("MDBX2 WebDAV 条件更新缺少 ETag。");
+    const expectedEtag = options.mode === "if-match" ? normalizeStrongEtag(options.expectedEtag) : undefined;
+    if (options.mode === "if-match" && !expectedEtag) throw new Error("MDBX2 WebDAV 条件更新缺少有效的强 ETag。");
     const parent = mdbx2ParentPath(normalized);
     if (parent) await this.ensureDirectory(parent, signal);
     const headers = new Headers({ "Content-Type": "application/octet-stream" });
     if (options.mode === "create-only") headers.set("If-None-Match", "*");
-    if (options.mode === "if-match") headers.set("If-Match", options.expectedEtag!.trim());
+    if (expectedEtag) headers.set("If-Match", expectedEtag);
     const responseMetadata = await this.request(this.objectUrl(normalized), {
       method: "PUT",
       headers,
@@ -212,7 +213,7 @@ export class Mdbx2WebDavClient {
     }, `MDBX2 WebDAV 上传 ${normalized}`, async (response) => {
       if (!response.ok) throw providerHttpError(`MDBX2 WebDAV 上传 ${normalized} 失败`, response);
       return {
-        etag: optionalHeader(response.headers.get("etag")),
+        etag: normalizeEtag(response.headers.get("etag")) || undefined,
         lastModified: optionalHeader(response.headers.get("last-modified"))
       };
     });
@@ -357,7 +358,7 @@ export function parseMdbx2MultiStatus(xml: string, configuredBaseUrl: string): M
       path,
       isDirectory,
       sizeBytes,
-      etag: optionalText(xmlValue(block, "getetag")),
+      etag: normalizeEtag(xmlValue(block, "getetag")) || undefined,
       lastModified: optionalText(xmlValue(block, "getlastmodified"))
     }];
   });
