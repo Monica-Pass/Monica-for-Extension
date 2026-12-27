@@ -205,6 +205,12 @@ for (const language of extraLanguages) {
       await expect(notes).toBeFocused();
       await notes.fill("保留原文 <>& {0}");
       await usable(editor);
+      const option = editor.locator(".locked-autofill-option");
+      await expect(option).toBeVisible();
+      expect(await option.evaluate(label => {
+        const flow = label.closest(".desktop-editor-flow")!;
+        return Math.max(label.scrollWidth - label.clientWidth, label.getBoundingClientRect().width - flow.clientWidth);
+      })).toBeLessThanOrEqual(1);
       await expect(save).toBeInViewport({ ratio: 1 });
       await manager.screenshot({ path: testInfo.outputPath(`editor-${language.value}-200.png`), animations: "disabled" });
       await save.click();

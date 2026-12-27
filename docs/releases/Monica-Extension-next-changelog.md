@@ -6,6 +6,7 @@
 
 **未发布**
 
+- 修复窄屏放大字体后，俄语等语言的免解锁填写说明可能撑宽登录项编辑器、导致操作按钮超出窗口的问题。
 - 在大型密码库编辑或同步少量项目时，可复用已校验且未变化的记录，减少保存耗时。单条 Bitwarden 推送可更早开始同步，通知密集时仍会先合并成批处理。
 - 自动同步关闭期间，手动同步结束后释放重复的 Bitwarden 服务器快照，后续手动同步仍可复用已验证的解密结果。动态网页逐个插入节点时减少临时集合和重复扫描。
 - 编辑密码后，后台只读取同步队列和冲突所需的数据。少量普通登录项同步成功后，自动填充可直接更新网站匹配索引。动态网页替换文字时减少重复检查。
@@ -170,6 +171,7 @@
 
 **Unreleased**
 
+- Fixed long words in the locked autofill description pushing login editor buttons off narrow screens at large text sizes, including in Russian.
 - Editing or syncing a few items in a large vault can now reuse unchanged, validated records to save time. An isolated Bitwarden push can start sooner, while bursts still coalesce into batches.
 - With automatic sync off, manual sync releases the duplicate Bitwarden server snapshot and keeps verified results for subsequent reads. Dynamic pages allocate fewer temporary sets and skip redundant scans when inserting nodes one at a time.
 - After a password edit, the background reads only the data needed for sync status and conflicts. Small login updates can refresh site matches after a successful save. Dynamic pages do less work when replacing text.
