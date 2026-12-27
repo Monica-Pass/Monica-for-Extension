@@ -6,6 +6,7 @@
 
 **未发布**
 
+- 将开发工具 Vite 升级至 8.1.7，修复开发服务器暴露在网络上时的远程代码执行风险。同步更新 `postcss-selector-parser`、`parse5` 和 `semver`，修复解析特定输入时可能导致的拒绝服务问题。
 - 加入 Monica Cloud v1 的内部条目编解码器。未知类型保留原始格式，设备绑定 Passkey 不会通过条目编码导出密钥。见 [#41](https://github.com/Monica-Pass/Monica-for-Extension/pull/41)。
 - 加入 Monica Cloud v1 的内部 API 客户端和加密组件。此阶段没有启用登录入口或同步功能。见 [#40](https://github.com/Monica-Pass/Monica-for-Extension/pull/40)。
 - 兼容 Seafile 等 WebDAV 服务返回的不带引号的 ETag，修复读取时的误报。KeePass 和 MDBX 条件替换仍要求有效的强 ETag。见 [#38](https://github.com/Monica-Pass/Monica-for-Extension/issues/38)、[#39](https://github.com/Monica-Pass/Monica-for-Extension/pull/39)。
@@ -174,6 +175,7 @@
 
 **Unreleased**
 
+- Updated Vite to 8.1.7 to fix a remote code execution risk on network-exposed development servers. Updated `postcss-selector-parser`, `parse5` and `semver` to fix denial-of-service risks when parsing certain inputs.
 - Added an internal Monica Cloud v1 item codec. It preserves the original format for unknown types and omits key material when encoding device-bound Passkeys. See [#41](https://github.com/Monica-Pass/Monica-for-Extension/pull/41).
 - Added internal Monica Cloud v1 API and encryption components. Login and sync are not enabled yet. See [#40](https://github.com/Monica-Pass/Monica-for-Extension/pull/40).
 - Fixed false change warnings when Seafile and other WebDAV servers return unquoted ETags. KeePass and MDBX conditional replacements still require a valid strong ETag. See [#38](https://github.com/Monica-Pass/Monica-for-Extension/issues/38) and [#39](https://github.com/Monica-Pass/Monica-for-Extension/pull/39).
