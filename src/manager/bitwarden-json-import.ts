@@ -216,7 +216,12 @@ function inferSshAlgorithm(publicKey: string): string {
 }
 
 function matchType(value: unknown): string {
-  return ({ 0: "base-domain", 1: "domain", 2: "starts-with", 3: "exact", 4: "regex", 5: "never" } as Record<number, string>)[Number(value)] || "base-domain";
+  if (value == null) return "default";
+  if (typeof value === "number" || (typeof value === "string" && value.trim() !== "")) {
+    const mapped = ({ 0: "base-domain", 1: "host", 2: "starts-with", 3: "exact", 4: "regex", 5: "never" } as Record<number, string>)[Number(value)];
+    if (mapped) return mapped;
+  }
+  return "base-domain";
 }
 
 function asArray(value: unknown): unknown[] { return Array.isArray(value) ? value : []; }

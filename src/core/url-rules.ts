@@ -3,6 +3,8 @@ import type { LoginItem, LoginUriRule, SecureCustomField } from './model';
 
 export const ANDROID_URL_RULE_FIELD = 'monica.autofill.url_rules';
 const MODES = { DEFAULT: 'default', BASE_DOMAIN: 'base-domain', HOST: 'host', STARTS_WITH: 'starts-with', EXACT: 'exact', REGEX: 'regex', NEVER: 'never' } as const;
+const ROOT_KEYS = new Set(['version', 'urls', 'native']);
+const ROW_KEYS = new Set(['url', 'mode']);
 type JsonObject = Record<string, unknown>;
 const object = (value: unknown): value is JsonObject => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -11,7 +13,9 @@ function document(value: string): { raw: JsonObject; rows: JsonObject[]; rules: 
   try {
     if (value.length > 1024 * 1024) return undefined;
     const raw = parseLosslessJson(value);
-    if (!object(raw) || raw.version !== 1 || !Array.isArray(raw.urls) || !raw.urls.length || raw.urls.length > 1024) return undefined;
+    if (!object(raw) || raw.version !== 1 || !Array.isArray(raw.urls) || raw.urls.length > 1024) return undefined;
+    if (raw.native !== undefined && typeof raw.native !== 'boolean') return undefined;
+    if (!raw.urls.length && (raw.native !== true || !Object.keys(raw).every(key => ROOT_KEYS.has(key)))) return undefined;
     const rules: LoginUriRule[] = [], rows: JsonObject[] = [];
     for (const row of raw.urls) {
       if (!object(row) || typeof row.url !== 'string' || !row.url.trim() || row.url.length > 8192
@@ -23,6 +27,13 @@ function document(value: string): { raw: JsonObject; rows: JsonObject[]; rules: 
 }
 
 export function decodeAndroidUrlRules(value: string): LoginUriRule[] | undefined { return document(value)?.rules; }
+/** True only when the carrier holds no unknown future keys beyond Android's native URI rule schema. */
+export function isStandardAndroidUrlRules(value: string): boolean {
+  const parsed = document(value);
+  if (!parsed) return false;
+  return Object.keys(parsed.raw).every(key => ROOT_KEYS.has(key))
+    && parsed.rows.every(row => Object.keys(row).every(key => ROW_KEYS.has(key)));
+}
 export function hasAndroidUrlRules(fields: SecureCustomField[]): boolean { return fields.some(field => field.name === ANDROID_URL_RULE_FIELD); }
 export function readAndroidUrlRules(fields: SecureCustomField[]): LoginUriRule[] | undefined {
   const found = fields.filter(field => field.name === ANDROID_URL_RULE_FIELD);

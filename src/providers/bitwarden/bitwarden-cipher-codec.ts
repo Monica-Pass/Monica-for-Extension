@@ -5,7 +5,7 @@ import { encodeProjected, project, withoutLegacyMirror } from './bitwarden-seale
 import { check, keyHex } from './bitwarden-cose';
 import { bitwardenRevision } from './bitwarden-revision';
 import type { CardItem, IdentityItem, LoginItem, LoginUriMatchType, LoginUriRule, PasskeyItem, ProviderReference, SecureCustomField, SecureNoteItem, TotpItem, VaultItem } from "../../core/model";
-import { hasAndroidUrlRules, readAndroidUrlRules, writeAndroidUrlRules } from '../../core/url-rules';
+import { ANDROID_URL_RULE_FIELD, hasAndroidUrlRules, isStandardAndroidUrlRules, readAndroidUrlRules } from '../../core/url-rules';
 import { decryptBitwardenString, decryptBitwardenSymmetricKey, encryptBitwardenString, reuseBitwardenCryptoKey, type BitwardenSymmetricKey } from "./bitwarden-crypto";
 import { parseTotpParameters } from "../../core/totp";
 import { parsePortablePasskeyPrivateKey } from "../../passkey/private-key-portability";
@@ -120,8 +120,9 @@ export async function decodeBitwardenCipher(raw: Record<string, unknown>, provid
     const uris = uriRules.map((rule) => rule.uri);
     const decodedFields = await decodeBitwardenCustomFields(arrayValue(raw, "Fields", "fields"), key);
     const systemFields = bitwardenSystemFieldMap(decodedFields);
+    const dropStandardUrlRules = isSingleStandardRemoteUrlRules(decodedFields);
     const customFields = decodedFields
-      .filter(isEditableBitwardenUserField)
+      .filter((field) => isEditableBitwardenUserField(field) && !(dropStandardUrlRules && field.name === ANDROID_URL_RULE_FIELD))
       .map((field) => ({ name: field.name, value: field.value, protected: field.type === BITWARDEN_HIDDEN_FIELD }));
     if (options.requireReadableProjectMembership && (decodedFields.some(field => !field.readable)
       || decodedFields.some(field => field.name === PROJECT_CREDENTIAL_FIELD && !isEditableBitwardenUserField(field))
@@ -322,8 +323,6 @@ export async function encodeBitwardenCipher(item: VaultItem, encryptionKey: Bitw
 }
 
 async function encodeBitwardenCipherFields(item: VaultItem, encryptionKey: BitwardenSymmetricKey, preservedRaw?: Record<string, unknown>): Promise<Record<string, unknown>> {
-  if (item.kind === 'login' && !hasAndroidUrlRules(item.customFields) && item.uriRules?.some(rule => rule.matchType === 'host'))
-    item = { ...item, customFields: writeAndroidUrlRules(item.customFields, effectiveLoginUriRules(item)) };
   if (item.kind === 'login') assertWritableSshKeyData(item.sshKeyData);
   if (item.kind === "opaque") throw new Error("未知 Bitwarden 类型仅可只读查看，不能编辑或新建。");
   if (preservedRaw) assertKnownBitwardenCipher(preservedRaw);
@@ -358,23 +357,44 @@ async function encodeBitwardenCipherFields(item: VaultItem, encryptionKey: Bitwa
       base.sshKey = sshKey;
       base.fields = await mergeCipherFieldsPreservingUnknown(item, arrayValue(preserved, "Fields", "fields"), encryptionKey, false);
     } else {
-      const login = cipherRequestBody(recordValue(preserved, "Login", "login") || {});
+      const preservedLogin = recordValue(preserved, "Login", "login") || {};
+      const login = cipherRequestBody(preservedLogin);
       login.username = await encryptOptional(item.username, encryptionKey);
       login.password = await encryptOptional(item.password, encryptionKey);
       login.totp = await encryptOptional(item.totpSecret || "", encryptionKey);
-      const previousUris = await Promise.all(arrayValue(recordValue(preserved, "Login", "login") || {}, "Uris", "uris").map(async (entry) => ({ raw: record(entry), uri: await decryptField(record(entry), encryptionKey, "Uri", "uri") })));
-      const uris = await Promise.all(effectiveLoginUriRules(item).map(async (rule) => {
-        const index = previousUris.findIndex((entry) => entry.uri === rule.uri);
-        const previous = index < 0 ? undefined : previousUris.splice(index, 1)[0];
-        const raw = { ...previous?.raw };
-        delete raw.Uri; delete raw.Match; delete raw.UriChecksum;
-        const match = hasAndroidUrlRules(item.customFields) ? previous ? value(previous.raw, 'Match', 'match') ?? null : null
-          : previous && bitwardenMatchType(value(previous.raw, 'Match', 'match')) === rule.matchType ? value(previous.raw, 'Match', 'match') : bitwardenMatchCode(rule.matchType);
-        const uriChecksum = await encryptBitwardenUriChecksum(rule.uri, encryptionKey, previous ? value(previous.raw, "UriChecksum", "uriChecksum") : undefined);
-        return { ...raw, uri: previous ? value(previous.raw, "Uri", "uri") : await encryptBitwardenString(rule.uri, encryptionKey), match, uriChecksum };
-      }));
-      login.uris = uris;
-      if ('uri' in login) login.uri = uris[0]?.uri ?? null;
+      const unsupportedUrlRules = hasAndroidUrlRules(item.customFields) && !readAndroidUrlRules(item.customFields);
+      if (unsupportedUrlRules) {
+        login.uris = preservedRaw ? await ensureBitwardenUriChecksums(value(preservedLogin, "Uris", "uris"), encryptionKey) : [];
+        if (!preservedRaw && 'uri' in login) login.uri = null;
+      } else {
+        const previousUris = await Promise.all(arrayValue(preservedLogin, "Uris", "uris").map(async (entry) => ({ raw: record(entry), uri: await decryptField(record(entry), encryptionKey, "Uri", "uri") })));
+        const rules = effectiveLoginUriRules(item);
+        const usedPrevious = new Set<number>();
+        const matchedIndexes = rules.map((rule) => {
+          const index = previousUris.findIndex((entry, idx) => !usedPrevious.has(idx) && entry.uri === rule.uri && bitwardenMatchType(value(entry.raw, "Match", "match")) === rule.matchType);
+          if (index >= 0) usedPrevious.add(index);
+          return index;
+        });
+        for (let position = 0; position < rules.length; position++) {
+          if (matchedIndexes[position] >= 0) continue;
+          const index = previousUris.findIndex((entry, idx) => !usedPrevious.has(idx) && entry.uri === rules[position].uri);
+          if (index >= 0) {
+            usedPrevious.add(index);
+            matchedIndexes[position] = index;
+          }
+        }
+        const uris = await Promise.all(rules.map(async (rule, position) => {
+          const previous = matchedIndexes[position] < 0 ? undefined : previousUris[matchedIndexes[position]];
+          const raw = { ...previous?.raw };
+          delete raw.Uri; delete raw.Match; delete raw.UriChecksum;
+          const previousMatch = previous ? value(previous.raw, "Match", "match") : undefined;
+          const match = previous && bitwardenMatchType(previousMatch) === rule.matchType ? (previousMatch ?? null) : bitwardenMatchCode(rule.matchType);
+          const uriChecksum = await encryptBitwardenUriChecksum(rule.uri, encryptionKey, previous ? value(previous.raw, "UriChecksum", "uriChecksum") : undefined);
+          return { ...raw, uri: previous ? value(previous.raw, "Uri", "uri") : await encryptBitwardenString(rule.uri, encryptionKey), match, uriChecksum };
+        }));
+        login.uris = uris;
+        if ('uri' in login) login.uri = uris[0]?.uri ?? null;
+      }
       login.fido2Credentials = login.fido2Credentials ?? null;
       base.login = login;
       base.fields = await mergeCipherFieldsPreservingUnknown(item, arrayValue(preserved, "Fields", "fields"), encryptionKey);
@@ -606,7 +626,11 @@ async function mergeCipherFieldsPreservingUnknown(
     }
   }
   const generatedSystemNames = new Set(systemFields.map((field) => field.name));
+  const hasRemoteEditableUrlRules = remotePlain.some((field) => field.name === ANDROID_URL_RULE_FIELD && (isEditableBitwardenUserField(field) || !field.readable));
+  const stripStandardRemoteUrlRules = includeSystemFields && isSingleStandardRemoteUrlRules(remotePlain);
+  const stripStandardLocalUrlRules = includeSystemFields && isSingleStandardLocalUrlRules(item.customFields) && (!hasRemoteEditableUrlRules || stripStandardRemoteUrlRules);
   const localFields = item.customFields.filter((field) => field.name.trim() && !generatedSystemNames.has(field.name)
+    && !(stripStandardLocalUrlRules && field.name === ANDROID_URL_RULE_FIELD)
     && !(field.name === GROUP_COVER_FIELD && parsePasswordCoverField(field.value) !== undefined)
     && !(managesSsh && SSH_METADATA_NAMES.has(field.name))
     && !(includeSystemFields && initialized && PASSWORD_METADATA_NAMES.has(field.name)));
@@ -641,6 +665,7 @@ async function mergeCipherFieldsPreservingUnknown(
       (field.name === "monica_sso_ref_logical_id" ||
         field.name === "monica_sso_ref_entry_id" && optionalPositiveOrZeroInteger(field.value) !== undefined)) continue;
     if (field.readable && field.name && generatedSystemNames.has(field.name)) continue;
+    if (stripStandardRemoteUrlRules && field.name === ANDROID_URL_RULE_FIELD && isEditableBitwardenUserField(field)) continue;
     if (!isEditableBitwardenUserField(field)) {
       preserved.push(field.raw);
       continue;
@@ -735,8 +760,9 @@ export function mergeBitwardenCustomFieldOccurrences(
 ): { fields: SecureCustomField[]; needsUpload: boolean } {
   const remainingRemote = occurrenceCounts(remote);
   const additions: SecureCustomField[] = [];
+  const skipStandardUrlRules = isSingleStandardLocalUrlRules(legacyLocal);
   for (const field of legacyLocal) {
-    if (!field.name.trim() || RESERVED_PASSWORD_FIELD_NAMES.has(field.name)) continue;
+    if (!field.name.trim() || RESERVED_PASSWORD_FIELD_NAMES.has(field.name) || (skipStandardUrlRules && field.name === ANDROID_URL_RULE_FIELD)) continue;
     const key = secureFieldOccurrenceKey(field);
     const remaining = remainingRemote.get(key) || 0;
     if (remaining > 0) {
@@ -1285,14 +1311,55 @@ function value(raw: Record<string, unknown>, ...names: string[]): unknown {
   return undefined;
 }
 
+const STANDARD_BITWARDEN_FIELD_KEYS = new Set(["name", "value", "type", "linkedid"]);
+
+function hasOnlyStandardRawFieldKeys(raw: unknown): boolean {
+  const entry = record(raw);
+  return Object.keys(entry).every((key) => STANDARD_BITWARDEN_FIELD_KEYS.has(key.toLowerCase()));
+}
+
+function isSingleStandardRemoteUrlRules(fields: PlainBitwardenCustomField[]): boolean {
+  const matches = fields.filter((field) => field.name === ANDROID_URL_RULE_FIELD && (isEditableBitwardenUserField(field) || !field.readable));
+  return matches.length === 1 && isEditableBitwardenUserField(matches[0])
+    && hasOnlyStandardRawFieldKeys(matches[0].raw)
+    && isStandardAndroidUrlRules(matches[0].value);
+}
+
+export function isSingleStandardLocalUrlRules(fields: SecureCustomField[]): boolean {
+  const matches = fields.filter((field) => field.name === ANDROID_URL_RULE_FIELD);
+  return matches.length === 1 && isStandardAndroidUrlRules(matches[0].value);
+}
+
+/**
+ * Strip a single standard Android URL-rule carrier when comparing a local LoginItem against a
+ * decoded Bitwarden Cipher, since Bitwarden stores standard URL rules natively in `login.uris`.
+ */
+export function bitwardenComparableLoginUrlFields(item: LoginItem): Pick<LoginItem, "customFields" | "uris" | "uriRules"> | undefined {
+  if (item.loginType === "SSH_KEY" && item.bitwardenSshKeyMode === "native") return undefined;
+  if (!isSingleStandardLocalUrlRules(item.customFields)) return undefined;
+  const rules = readAndroidUrlRules(item.customFields)!.filter((rule) => rule.uri.trim());
+  return {
+    customFields: item.customFields.filter((field) => field.name !== ANDROID_URL_RULE_FIELD),
+    uris: [...new Set(rules.map((rule) => rule.uri))],
+    uriRules: rules
+  };
+}
+
 function effectiveLoginUriRules(item: LoginItem): LoginUriRule[] {
+  const androidRules = readAndroidUrlRules(item.customFields);
+  if (androidRules) return androidRules.filter((rule) => rule.uri.trim());
   const rules = item.uriRules?.filter((rule) => rule.uri.trim()) || [];
   const known = new Set(rules.map((rule) => rule.uri));
   return [...rules, ...item.uris.filter((uri) => uri.trim() && !known.has(uri)).map((uri) => ({ uri, matchType: "base-domain" as const }))];
 }
 
 function bitwardenMatchType(value: unknown): LoginUriMatchType {
-  return ({ 0: "base-domain", 1: "domain", 2: "starts-with", 3: "exact", 4: "regex", 5: "never" } as Record<number, LoginUriMatchType>)[Number(value)] || "base-domain";
+  if (value == null) return "default";
+  if (typeof value === "number" || (typeof value === "string" && value.trim() !== "")) {
+    const mapped = ({ 0: "base-domain", 1: "host", 2: "starts-with", 3: "exact", 4: "regex", 5: "never" } as Record<number, LoginUriMatchType>)[Number(value)];
+    if (mapped) return mapped;
+  }
+  return "base-domain";
 }
 
 function bitwardenMatchCode(value: LoginUriMatchType): number | null {

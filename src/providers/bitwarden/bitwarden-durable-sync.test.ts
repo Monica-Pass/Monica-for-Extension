@@ -59,6 +59,43 @@ describe("Bitwarden durable item synchronization", () => {
     expect(bitwardenComparablePayload(item, 1)).not.toEqual(bitwardenComparablePayload(returnedFromBitwarden, 1));
   });
 
+  it("matches v2 recovery fingerprints when an editor-saved login carries standard Android URL rule metadata", async () => {
+    const editedLocally: LoginItem = {
+      id: "url-rule-login",
+      kind: "login",
+      title: "Subdomain Login",
+      username: "alice",
+      password: "secret",
+      uris: ["https://sub.example.test"],
+      uriRules: [{ uri: "https://sub.example.test", matchType: "host" }],
+      customFields: [
+        { name: "monica.autofill.url_rules", value: '{"version":1,"urls":[{"url":"https://sub.example.test","mode":"HOST"}]}', protected: false },
+        { name: "Department", value: "Core", protected: false }
+      ],
+      favorite: false,
+      notes: "",
+      createdAt: REVISION,
+      updatedAt: REVISION,
+      providerRefs: []
+    };
+    const decodedFromBitwarden: LoginItem = {
+      ...editedLocally,
+      customFields: [{ name: "Department", value: "Core", protected: false }]
+    };
+
+    expect(bitwardenComparablePayload(editedLocally, 2)).toEqual(bitwardenComparablePayload(decodedFromBitwarden, 2));
+    await expect(bitwardenMutationFingerprint(editedLocally, 2)).resolves.toBe(await bitwardenMutationFingerprint(decodedFromBitwarden, 2));
+    // Future carrier metadata stays part of the fingerprint.
+    const withFutureCarrier: LoginItem = {
+      ...editedLocally,
+      customFields: [
+        { name: "monica.autofill.url_rules", value: '{"version":1,"future":9007199254740993,"urls":[{"url":"https://sub.example.test","mode":"HOST"}]}', protected: false },
+        { name: "Department", value: "Core", protected: false }
+      ]
+    };
+    expect(bitwardenComparablePayload(withFutureCarrier, 2)).not.toEqual(bitwardenComparablePayload(decodedFromBitwarden, 2));
+  });
+
   it("rechecks a metadata response after an unrelated local commit, but never reuses another unlock", async () => {
     const account = bitwardenAccount(), service = new SecureVaultService(new MemoryVaultStorage(), new MemoryVaultSessionStore());
     const master = "Synthetic metadata rebase test";

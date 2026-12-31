@@ -3,7 +3,7 @@ import { createSHA256 } from "hash-wasm";
 import type { PendingMutation, ProviderAccount, ProviderMutationReceipt, VaultItem, VaultState } from "../../core/model";
 import type { ProviderAcknowledgedMutation, ProviderSyncContext, ProviderSyncGuard, ProviderSyncResult } from "../../core/provider";
 import type { BitwardenProvider } from "./bitwarden-provider";
-import { bitwardenSshComparableData } from "./bitwarden-cipher-codec";
+import { bitwardenComparableLoginUrlFields, bitwardenSshComparableData } from "./bitwarden-cipher-codec";
 import { assertPasswordProjectRemovalSyncSafe } from "../../core/password-project-removal-sync";
 import { passwordGroupKey } from "../../core/password-groups";
 import { decodeBitwardenCredentialId, normalizeCredentialId } from '../../passkey/source-policy';
@@ -79,8 +79,9 @@ export function bitwardenComparablePayload(item: VaultItem, version: 1 | 2 = 2):
       "appPackageName", "appName", "email", "phone", "addressLine", "city", "state", "zipCode", "country",
       "passkeyBindings", "ssoProvider", "ssoRefLogicalId", "wifiMetadata"
     ];
-    if (item.loginType === "PASSWORD" || optionalStrings.some((key) => payload[key] === "")) {
-      comparablePayload = { ...payload };
+    const normalizedUrlFields = bitwardenComparableLoginUrlFields(item);
+    if (normalizedUrlFields || item.loginType === "PASSWORD" || optionalStrings.some((key) => payload[key] === "")) {
+      comparablePayload = { ...payload, ...(normalizedUrlFields || {}) };
       if (item.loginType === "PASSWORD") comparablePayload.loginType = undefined;
       for (const key of optionalStrings) if (comparablePayload[key] === "") comparablePayload[key] = undefined;
     }

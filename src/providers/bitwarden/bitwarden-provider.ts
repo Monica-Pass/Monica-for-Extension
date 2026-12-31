@@ -6,7 +6,7 @@ import { BitwardenClient, type BitwardenSessionConfig } from "./bitwarden-client
 import { assertWritableSshKeyData } from "../../core/ssh-key-data";
 import { assertPortablePasswordHistory } from '../../core/password-history';
 import { preserveLocalWalletContentOrder } from '../../core/wallet-content-order';
-import { assertKnownBitwardenCipher, bitwardenSshComparableData, decodeBitwardenCipher, encodeBitwardenCipher, encodeBitwardenPasskeyCipher, mergeBitwardenCipherProjection, mergeBitwardenCustomFieldOccurrences, mergeBitwardenSshLocalMetadata, resolveBitwardenCipherKey } from "./bitwarden-cipher-codec";
+import { assertKnownBitwardenCipher, bitwardenComparableLoginUrlFields, bitwardenSshComparableData, decodeBitwardenCipher, encodeBitwardenCipher, encodeBitwardenPasskeyCipher, mergeBitwardenCipherProjection, mergeBitwardenCustomFieldOccurrences, mergeBitwardenSshLocalMetadata, resolveBitwardenCipherKey } from "./bitwarden-cipher-codec";
 import { extractBitwardenUserId, resolveBitwardenUserId, withBitwardenEncryptedFor } from "./bitwarden-cipher-protocol";
 import { bitwardenOrganizationRecords, resolveBitwardenOrganizationKeys } from "./bitwarden-organization";
 import { decryptBitwardenString, encryptBitwardenString, reuseBitwardenCryptoKey, type BitwardenSymmetricKey } from "./bitwarden-crypto";
@@ -829,12 +829,14 @@ function withCreatedReference(local: VaultItem, created: VaultItem, providerId: 
   if (!reference?.remoteId) throw new Error("Bitwarden 创建响应缺少远端 Cipher ID。");
   if (local.kind === 'passkey' && (created.kind !== 'passkey' || !samePasskeyCredential(local, created) || local.signCount !== created.signCount))
     throw new Error("Bitwarden 创建响应无法映射回 Monica 项目。");
+  const normalizedUrlFields = local.kind === "login" ? bitwardenComparableLoginUrlFields(local) : undefined;
   return {
     ...local,
     ...(local.kind === 'passkey' ? { backupState: true } : {}),
     updatedAt: created.updatedAt,
     ...(local.kind === "login" && created.kind === "login"
       ? {
+          ...(normalizedUrlFields || {}),
           bitwardenCustomFieldsVersion: created.bitwardenCustomFieldsVersion,
           bitwardenCipherId: created.bitwardenCipherId,
           bitwardenSshKeyMode: created.bitwardenSshKeyMode
@@ -1051,8 +1053,8 @@ function withRecoveredReference(local: VaultItem, providerId: string, remoteId: 
 }
 
 function sameVaultPayload(left: VaultItem, right: VaultItem): boolean {
-  if (left.kind === "passkey" && right.kind === "passkey") {
-    return JSON.stringify(bitwardenComparablePayload(left)) === JSON.stringify(bitwardenComparablePayload(right));
+  if ((left.kind === "passkey" && right.kind === "passkey") || (left.kind === "login" && right.kind === "login")) {
+    return JSON.stringify(bitwardenComparablePayload(left, 2)) === JSON.stringify(bitwardenComparablePayload(right, 2));
   }
   return JSON.stringify(comparableVaultPayload(left)) === JSON.stringify(comparableVaultPayload(right));
 }
@@ -1064,7 +1066,9 @@ function comparableVaultPayload(item: VaultItem): Record<string, unknown> {
     return comparable;
   }
   if (payload.kind !== "login") return payload;
-  const { bitwardenCustomFieldsVersion: _version, bitwardenSshKeyMode: _sshMode, bitwardenCipherId: _cipherId, ...comparable } = payload;
+  const { bitwardenCustomFieldsVersion: _version, bitwardenSshKeyMode: _sshMode, bitwardenCipherId: _cipherId, ...baseComparable } = payload;
+  const normalizedUrlFields = bitwardenComparableLoginUrlFields(item as LoginItem);
+  const comparable = normalizedUrlFields ? { ...baseComparable, ...normalizedUrlFields } : baseComparable;
   return comparable.loginType === "SSH_KEY"
     ? { ...comparable, sshKeyData: bitwardenSshComparableData(item as LoginItem) }
     : comparable;

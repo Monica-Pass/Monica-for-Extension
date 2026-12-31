@@ -71,9 +71,10 @@ describe('Android 1.0.321 portable fields', () => {
     const updated = vaultItemToAndroidRecord({ ...original, walletFields: { future: original.walletFields!.future } }, raw, original)!;
     expect(JSON.parse(updated.itemData as string).walletFields).toEqual({ future: sourceData.walletFields.future });
   });
-  it('carries new HOST semantics in Bitwarden metadata without writing native host match', async () => {
+  it('writes native Bitwarden host match without emitting redundant URL rule metadata', async () => {
     const raw = await encodeBitwardenCipher({ ...base, uriRules: [{ uri: 'www.example.test', matchType: 'host' }] }, key);
-    expect((raw.login as { uris: { match: unknown }[] }).uris[0].match).toBe(null);
+    expect((raw.login as { uris: { match: unknown }[] }).uris[0].match).toBe(1);
+    expect(raw.fields).toBeNull();
     const result = (await decodeBitwardenCipher({ ...raw, id: 'fresh' }, 'bw', key)).items[0] as LoginItem;
     expect(effectiveLoginUriRules(result)).toEqual([{ uri: 'www.example.test', matchType: 'host' }]);
   });

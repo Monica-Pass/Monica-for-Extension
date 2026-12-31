@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createLoginItem } from './model';
-import { ANDROID_URL_RULE_FIELD, decodeAndroidUrlRules, effectiveLoginUriRules, writeAndroidUrlRules } from './url-rules';
+import { ANDROID_URL_RULE_FIELD, decodeAndroidUrlRules, effectiveLoginUriRules, isStandardAndroidUrlRules, writeAndroidUrlRules } from './url-rules';
 import { loginMatchScore } from './matching';
 
 const carrier = (value: string) => ({ name: ANDROID_URL_RULE_FIELD, value, protected: true });
@@ -34,12 +34,25 @@ describe('Android URL rule metadata', () => {
     expect(() => writeAndroidUrlRules([], [{ uri: 'example.test', matchType: 'domain' }, { uri: 'www.example.test', matchType: 'host' }])).toThrow('不能转换');
   });
 
-  it.each(['{"version":2,"urls":[]}', '{"version":1,"urls":[{"url":"example.test","mode":"FUTURE"}]}', 'broken'])('fails closed on unknown carrier %s', value => {
+  it.each(['{"version":2,"urls":[]}', '{"version":1,"urls":[]}', '{"version":1,"native":true,"future":1,"urls":[]}', '{"version":1,"native":"yes","urls":[]}', '{"version":1,"urls":[{"url":"example.test","mode":"FUTURE"}]}', 'broken'])('fails closed on unknown carrier %s', value => {
     const item = { ...createLoginItem({ title: 'Rules', uris: ['example.test'] }), customFields: [carrier(value)] };
     expect(loginMatchScore(item, 'https://example.test')).toBe(0);
     expect(() => writeAndroidUrlRules(item.customFields, [{ uri: 'example.test', matchType: 'host' }])).toThrow();
+    expect(isStandardAndroidUrlRules(value)).toBe(false);
     item.customFields.push(carrier(value));
     expect(loginMatchScore(item, 'https://example.test')).toBe(0);
+  });
+
+  it('accepts Android native empty carriers and distinguishes standard from future metadata', () => {
+    const emptyNative = '{"version":1,"native":true,"urls":[]}';
+    const standard = '{"version":1,"urls":[{"url":"https://sub.example.test","mode":"HOST"}]}';
+    const futureRoot = '{"version":1,"future":9007199254740993,"urls":[{"url":"https://sub.example.test","mode":"HOST"}]}';
+    const futureRow = '{"version":1,"urls":[{"url":"https://sub.example.test","mode":"HOST","extra":1}]}';
+    expect(decodeAndroidUrlRules(emptyNative)).toEqual([]);
+    expect(isStandardAndroidUrlRules(emptyNative)).toBe(true);
+    expect(isStandardAndroidUrlRules(standard)).toBe(true);
+    expect(isStandardAndroidUrlRules(futureRoot)).toBe(false);
+    expect(isStandardAndroidUrlRules(futureRow)).toBe(false);
   });
 
   it('uses host boundaries including www, prefix authority and case-sensitive regex', () => {

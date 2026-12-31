@@ -1307,6 +1307,96 @@ describe("Bitwarden provider", () => {
     expect(postCount).toBe(1);
     expect(recovered.items.find((item) => item.id === local.id)?.providerRefs).toContainEqual(expect.objectContaining({ remoteId: "created-after-restart" }));
   });
+
+  it("recovers an interrupted create and reconciles identical concurrent host-rule edits without false conflicts", async () => {
+    let storedCipher: Record<string, unknown> | null = null;
+    let postCount = 0;
+    const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/profile")) return new Response(JSON.stringify({ id: "user-1" }), { status: 200 });
+      if (url.endsWith("/sync?excludeDomains=true")) {
+        return new Response(JSON.stringify({ Profile: { Id: "user-1" }, Folders: [], Ciphers: storedCipher ? [storedCipher] : [] }), { status: 200 });
+      }
+      if (url.endsWith("/ciphers") && init?.method === "POST") {
+        postCount++;
+        const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+        storedCipher = { ...body, id: "created-host-rule", creationDate: OLD_REVISION, revisionDate: "2026-07-15T11:01:00.000Z" };
+        return new Response("upstream timeout", { status: 504 });
+      }
+      if (url.endsWith("/ciphers/created-host-rule") && init?.method === "PUT") {
+        const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+        storedCipher = { ...body, id: "created-host-rule", creationDate: OLD_REVISION, revisionDate: "2026-07-15T11:03:00.000Z" };
+        return new Response(JSON.stringify(storedCipher), { status: 200 });
+      }
+      throw new Error(`Unexpected request: ${init?.method || "GET"} ${url}`);
+    }) as unknown as typeof fetch;
+    const provider = new BitwardenProvider(fetcher);
+    const local: LoginItem = {
+      id: "create-host-after-restart",
+      kind: "login",
+      title: "Subdomain",
+      username: "alice",
+      password: "secret",
+      uris: ["https://sub.example.test"],
+      uriRules: [{ uri: "https://sub.example.test", matchType: "host" }],
+      customFields: [
+        { name: "monica.autofill.url_rules", value: '{"version":1,"urls":[{"url":"https://sub.example.test","mode":"HOST"}]}', protected: false }
+      ],
+      favorite: false,
+      notes: "",
+      createdAt: OLD_REVISION,
+      updatedAt: "2026-07-15T11:00:00.000Z",
+      providerRefs: [{ providerId: "provider-1" }]
+    };
+    const fingerprint = await bitwardenMutationFingerprint(local, 2);
+    const mutation = { id: "mutation-create-host", providerId: "provider-1", itemId: local.id, operation: "create" as const, createdAt: local.updatedAt, attempts: 0 };
+    const prepared = {
+      version: 1 as const,
+      providerId: "provider-1",
+      mutationId: mutation.id,
+      itemId: local.id,
+      operation: "create" as const,
+      stage: "prepared" as const,
+      intentFingerprint: fingerprint,
+      fingerprintVersion: 2 as const,
+      attemptCount: 0,
+      createdAt: local.createdAt,
+      updatedAt: local.updatedAt
+    };
+    const first = await provider.sync(account(), {
+      now: "2026-07-15T11:00:01.000Z",
+      localItems: [local],
+      pendingMutations: [mutation],
+      mutationReceipts: [prepared],
+      markMutationsAttempted: async () => {}
+    });
+    expect(first.conflicts).toHaveLength(1);
+    expect(postCount).toBe(1);
+    expect(((storedCipher!.login as { uris: Array<{ match: unknown }> }).uris)[0].match).toBe(1);
+    expect(storedCipher!.fields).toBeNull();
+
+    const recovered = await provider.sync(account(), {
+      now: "2026-07-15T11:02:00.000Z",
+      localItems: [local],
+      pendingMutations: [mutation],
+      mutationReceipts: [{ ...prepared, stage: "attempted", attemptCount: 1, attemptedAt: "2026-07-15T11:00:01.000Z", updatedAt: "2026-07-15T11:00:01.000Z" }]
+    });
+    expect(recovered.conflicts).toEqual([]);
+    expect(recovered.acknowledgedMutations).toMatchObject([{ mutationId: mutation.id, itemId: local.id, operation: "create", remoteId: "created-host-rule" }]);
+    expect(postCount).toBe(1);
+
+    // Concurrent identical edit with a newer remote revision resolves without a false conflict.
+    const staleLocal: LoginItem = {
+      ...local,
+      providerRefs: [{ providerId: "provider-1", remoteId: "created-host-rule", revision: OLD_REVISION }]
+    };
+    const reconciled = await provider.sync(account(), {
+      now: "2026-07-15T11:03:00.000Z",
+      localItems: [staleLocal],
+      pendingMutations: [{ id: "mutation-update-host", providerId: "provider-1", itemId: local.id, operation: "update", createdAt: "2026-07-15T11:02:30.000Z", attempts: 0 }]
+    });
+    expect(reconciled.conflicts).toEqual([]);
+  });
 });
 
 function account(): ProviderAccount {

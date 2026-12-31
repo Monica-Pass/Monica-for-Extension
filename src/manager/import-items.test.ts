@@ -8,7 +8,7 @@ describe("manager vault import", () => {
       encrypted: false,
       folders: [{ id: "folder-1", name: "Personal" }],
       items: [
-        { type: 1, name: "Login", notes: "note", folderId: "folder-1", login: { username: "alice", password: "secret", uris: [{ uri: "https://example.test", match: 3 }], totp: "JBSWY3DPEHPK3PXP" }, fields: [{ name: "PIN", type: 1, value: "1234" }] },
+        { type: 1, name: "Login", notes: "note", folderId: "folder-1", login: { username: "alice", password: "secret", uris: [{ uri: "https://example.test", match: 3 }, { uri: "https://host.example.test", match: 1 }, { uri: "https://default.example.test", match: null }], totp: "JBSWY3DPEHPK3PXP" }, fields: [{ name: "PIN", type: 1, value: "1234" }] },
         { type: 2, name: "Note", notes: "body", secureNote: { type: 0 }, fields: [] },
         { type: 3, name: "Card", card: { cardholderName: "Alice", number: "4111111111111111", expMonth: "12", expYear: "2030", code: "123", brand: "Visa" }, fields: [] },
         { type: 4, name: "Identity", identity: { firstName: "Alice", lastName: "Example", email: "alice@example.test", address1: "1 Main St" }, fields: [] },
@@ -19,7 +19,7 @@ describe("manager vault import", () => {
     const { items } = await importPlainBitwardenJson(source);
     expect(items.map(item => item.kind)).toEqual(["login", "secure-note", "card", "identity", "login"]);
     expect(items.every(item => item.kind !== "opaque" && item.providerRefs.length === 0)).toBe(true);
-    expect(items[0]).toMatchObject({ title: "Login", categoryName: "Personal", username: "alice", password: "secret", totpSecret: "JBSWY3DPEHPK3PXP", uriRules: [{ matchType: "exact" }], customFields: [{ name: "PIN", protected: true }] });
+    expect(items[0]).toMatchObject({ title: "Login", categoryName: "Personal", username: "alice", password: "secret", totpSecret: "JBSWY3DPEHPK3PXP", uriRules: [{ matchType: "exact" }, { matchType: "host" }, { matchType: "default" }], customFields: [{ name: "PIN", protected: true }] });
     expect(items[1]).toMatchObject({ kind: "secure-note", content: "body" });
     expect(items[2]).toMatchObject({ kind: "card", number: "4111111111111111", expiryMonth: "12", expiryYear: "2030" });
     expect(items[3]).toMatchObject({ kind: "identity", firstName: "Alice", lastName: "Example", address: { streetAddress: "1 Main St" } });

@@ -3,7 +3,7 @@ import { applySsoAccountChoice, resolveSsoAccount, ssoLogicalId } from "../../co
 import type { CardItem, IdentityItem, LoginItem, PasskeyItem, SecureNoteItem, TotpItem } from "../../core/model";
 import { resolveLoginOtp } from "../../core/login-otp";
 import { createAssertion } from "../../passkey/webauthn-core";
-import { decodeBitwardenCipher, encodeBitwardenCipher, encodeBitwardenPasskeyCipher } from "./bitwarden-cipher-codec";
+import { decodeBitwardenCipher, encodeBitwardenCipher, encodeBitwardenPasskeyCipher, mergeBitwardenCustomFieldOccurrences } from "./bitwarden-cipher-codec";
 import { decryptBitwardenString, encryptBitwardenBytes, encryptBitwardenString, type BitwardenSymmetricKey } from "./bitwarden-crypto";
 
 const KEY: BitwardenSymmetricKey = {
@@ -473,18 +473,30 @@ describe("Bitwarden Cipher codec", () => {
     expect(encoded.futureTopLevel).toEqual({ keep: true });
   });
 
-  it("writes every Bitwarden URI match mode without collapsing it to the default", async () => {
+  it("writes every Bitwarden URI match mode natively and round-trips all seven modes", async () => {
     const item: LoginItem = {
       id: "uri-rules",
       kind: "login",
       title: "URI rules",
       username: "",
       password: "",
-      uris: ["example.com", "https://example.com/login", "^https://example\\.com"],
+      uris: [
+        "https://default.example.test",
+        "https://base.example.test",
+        "https://host.example.test",
+        "https://example.test/login",
+        "https://exact.example.test/login",
+        "^https://example\\.test",
+        "https://never.example.test"
+      ],
       uriRules: [
-        { uri: "example.com", matchType: "domain" },
-        { uri: "https://example.com/login", matchType: "starts-with" },
-        { uri: "^https://example\\.com", matchType: "regex" }
+        { uri: "https://default.example.test", matchType: "default" },
+        { uri: "https://base.example.test", matchType: "base-domain" },
+        { uri: "https://host.example.test", matchType: "host" },
+        { uri: "https://example.test/login", matchType: "starts-with" },
+        { uri: "https://exact.example.test/login", matchType: "exact" },
+        { uri: "^https://example\\.test", matchType: "regex" },
+        { uri: "https://never.example.test", matchType: "never" }
       ],
       customFields: [],
       favorite: false,
@@ -494,10 +506,233 @@ describe("Bitwarden Cipher codec", () => {
       providerRefs: []
     };
     const encoded = await encodeBitwardenCipher(item, KEY);
-    const encodedUris = (encoded.login as { uris: Array<{ uri: string; match: number }> }).uris;
-    expect(encodedUris.map((entry) => entry.match)).toEqual([1, 2, 4]);
+    const encodedUris = (encoded.login as { uris: Array<{ uri: string; match: number | null }> }).uris;
+    expect(encodedUris.map((entry) => entry.match)).toEqual([null, 0, 1, 2, 3, 4, 5]);
+    expect(encoded.fields).toBeNull();
     const decoded = await decodeBitwardenCipher({ ...encoded, id: "uri-rules", revisionDate: REVISION, creationDate: REVISION }, "provider-1", KEY);
-    expect(decoded.items[0]).toMatchObject({ uriRules: item.uriRules });
+    expect(decoded.items[0]).toMatchObject({ uriRules: item.uriRules, customFields: [] });
+  });
+
+  it("updates native Bitwarden match codes when editor saves standard Android URL rule metadata", async () => {
+    const raw = {
+      Id: "bw-host-sync",
+      Type: 1,
+      Name: await encryptBitwardenString("Subdomain", KEY),
+      RevisionDate: REVISION,
+      CreationDate: REVISION,
+      Login: {
+        Username: await encryptBitwardenString("alice", KEY),
+        Password: await encryptBitwardenString("secret", KEY),
+        Uris: [{ Uri: await encryptBitwardenString("https://sub.example.test", KEY), Match: 0, FutureUri: { keep: true } }]
+      },
+      Fields: [
+        { Type: 0, Name: await encryptBitwardenString("monica.autofill.url_rules", KEY), Value: await encryptBitwardenString('{"version":1,"native":true,"urls":[{"url":"https://sub.example.test","mode":"BASE_DOMAIN"}]}', KEY) }
+      ]
+    };
+    const decoded = (await decodeBitwardenCipher(raw, "provider-1", KEY)).items[0] as LoginItem;
+    expect(decoded.uriRules).toEqual([{ uri: "https://sub.example.test", matchType: "base-domain" }]);
+    expect(decoded.customFields).toEqual([]);
+
+    const editedHost: LoginItem = {
+      ...decoded,
+      uriRules: [{ uri: "https://sub.example.test", matchType: "host" }],
+      customFields: [{ name: "monica.autofill.url_rules", value: '{"version":1,"urls":[{"url":"https://sub.example.test","mode":"HOST"}]}', protected: false }]
+    };
+    const encodedHost = await encodeBitwardenCipher(editedHost, KEY, raw);
+    const hostUris = (encodedHost.login as { uris: Array<Record<string, unknown>> }).uris;
+    expect(hostUris).toHaveLength(1);
+    expect(hostUris[0].match).toBe(1);
+    expect(hostUris[0].FutureUri).toEqual({ keep: true });
+    expect(encodedHost.fields).toBeNull();
+
+    const editedDefault: LoginItem = {
+      ...decoded,
+      uriRules: [{ uri: "https://sub.example.test", matchType: "default" }],
+      customFields: []
+    };
+    const encodedDefault = await encodeBitwardenCipher(editedDefault, KEY, encodedHost);
+    expect(((encodedDefault.login as { uris: Array<Record<string, unknown>> }).uris)[0].match).toBeNull();
+    expect(encodedDefault.fields).toBeNull();
+  });
+
+  it("treats native Bitwarden login URIs as authoritative over stale standard URL rule fields and empty native carriers", async () => {
+    const enc = (value: string) => encryptBitwardenString(value, KEY);
+    const staleRaw = {
+      Id: "bw-native-authoritative",
+      Type: 1,
+      Name: await enc("Native Authoritative"),
+      RevisionDate: REVISION,
+      CreationDate: REVISION,
+      Login: {
+        Username: await enc("alice"),
+        Password: await enc("secret"),
+        Uris: [{ Uri: await enc("https://sub.example.test"), Match: 1 }]
+      },
+      Fields: [
+        { Type: 0, Name: await enc("monica.autofill.url_rules"), Value: await enc('{"version":1,"urls":[{"url":"https://stale.example.test","mode":"BASE_DOMAIN"}]}') },
+        { Type: 0, Name: await enc("Department"), Value: await enc("Core") }
+      ]
+    };
+    const decoded = (await decodeBitwardenCipher(staleRaw, "provider-1", KEY)).items[0] as LoginItem;
+    expect(decoded.uriRules).toEqual([{ uri: "https://sub.example.test", matchType: "host" }]);
+    expect(decoded.customFields).toEqual([{ name: "Department", value: "Core", protected: false }]);
+
+    const emptyNativeRaw = {
+      Id: "bw-empty-native",
+      Type: 1,
+      Name: await enc("No Website"),
+      RevisionDate: REVISION,
+      CreationDate: REVISION,
+      Login: { Username: await enc("alice"), Password: await enc("secret"), Uris: [] },
+      Fields: [
+        { Type: 0, Name: await enc("monica.autofill.url_rules"), Value: await enc('{"version":1,"native":true,"urls":[]}') }
+      ]
+    };
+    const emptyDecoded = (await decodeBitwardenCipher(emptyNativeRaw, "provider-1", KEY)).items[0] as LoginItem;
+    expect(emptyDecoded.uriRules).toEqual([]);
+    expect(emptyDecoded.customFields).toEqual([]);
+  });
+
+  it("preserves unsupported URL rule metadata, unknown native match codes, and non-editable URL rule fields fail-closed", async () => {
+    const enc = (value: string) => encryptBitwardenString(value, KEY);
+    const unsupportedField = { Type: 0, Name: await enc("monica.autofill.url_rules"), Value: await enc('{"version":2,"urls":[{"url":"https://future.example.test","mode":"FUTURE"}]}') };
+    const rawUnsupported = {
+      Id: "bw-unsupported-rules",
+      Type: 1,
+      Name: await enc("Future Rules"),
+      RevisionDate: REVISION,
+      CreationDate: REVISION,
+      Login: {
+        Username: await enc("alice"),
+        Password: await enc("secret"),
+        Uris: [{ Uri: await enc("https://future.example.test"), Match: 99, FutureUri: { keep: 1 } }]
+      },
+      Fields: [unsupportedField]
+    };
+    const decodedUnsupported = (await decodeBitwardenCipher(rawUnsupported, "provider-1", KEY)).items[0] as LoginItem;
+    expect(decodedUnsupported.customFields).toEqual([{ name: "monica.autofill.url_rules", value: '{"version":2,"urls":[{"url":"https://future.example.test","mode":"FUTURE"}]}', protected: false }]);
+    const encodedUnsupported = await encodeBitwardenCipher({ ...decodedUnsupported, title: "Renamed" }, KEY, rawUnsupported);
+    expect((encodedUnsupported.login as { uris: Array<Record<string, unknown>> }).uris[0]).toMatchObject({ match: 99, FutureUri: { keep: 1 } });
+    expect(encodedUnsupported.fields).toHaveLength(1);
+
+    const rawUnknownMatch = {
+      Id: "bw-unknown-match",
+      Type: 1,
+      Name: await enc("Unknown Match"),
+      RevisionDate: REVISION,
+      CreationDate: REVISION,
+      Login: {
+        Username: await enc("alice"),
+        Password: await enc("secret"),
+        Uris: [{ Uri: await enc("https://unknown.example.test"), Match: 99 }]
+      },
+      Fields: [
+        { Type: 2, Name: await enc("monica.autofill.url_rules"), Value: await enc("true"), FutureBool: "keep" }
+      ]
+    };
+    const decodedUnknown = (await decodeBitwardenCipher(rawUnknownMatch, "provider-1", KEY)).items[0] as LoginItem;
+    const encodedUnknown = await encodeBitwardenCipher({ ...decodedUnknown, title: "Renamed" }, KEY, rawUnknownMatch);
+    expect(((encodedUnknown.login as { uris: Array<Record<string, unknown>> }).uris)[0].match).toBe(99);
+    expect((encodedUnknown.fields as Array<Record<string, unknown>>)[0]).toMatchObject({ FutureBool: "keep" });
+
+    // Empty native carrier with an unknown future key fails closed and preserves native Login.Uris.
+    const rawEmptyFuture = {
+      Id: "bw-empty-future",
+      Type: 1,
+      Name: await enc("Empty Future"),
+      RevisionDate: REVISION,
+      CreationDate: REVISION,
+      Login: { Username: await enc("alice"), Password: await enc("secret"), Uris: [{ Uri: await enc("https://keep.example.test"), Match: 1 }] },
+      Fields: [{ Type: 0, Name: await enc("monica.autofill.url_rules"), Value: await enc('{"version":1,"native":true,"future":1,"urls":[]}') }]
+    };
+    const decodedEmptyFuture = (await decodeBitwardenCipher(rawEmptyFuture, "provider-1", KEY)).items[0] as LoginItem;
+    expect(decodedEmptyFuture.customFields).toHaveLength(1);
+    const encodedEmptyFuture = await encodeBitwardenCipher({ ...decodedEmptyFuture, title: "Renamed" }, KEY, rawEmptyFuture);
+    expect(((encodedEmptyFuture.login as { uris: Array<Record<string, unknown>> }).uris)[0].match).toBe(1);
+    expect(encodedEmptyFuture.fields).toHaveLength(1);
+
+    // Creating a brand-new Bitwarden cipher with an unsupported carrier fails closed (empty uris, preserved raw field).
+    const newUnsupported = await encodeBitwardenCipher({ ...decodedUnsupported, uris: ["https://future.example.test"], uriRules: [{ uri: "https://future.example.test", matchType: "base-domain" }] }, KEY);
+    expect((newUnsupported.login as { uris: unknown[] }).uris).toEqual([]);
+    expect(newUnsupported.fields).toHaveLength(1);
+
+    // Mixed non-editable (Type 2) + stale standard editable (Type 0): native Login.Uris stays authoritative and Type 2 survives.
+    const rawMixed = {
+      Id: "bw-mixed-fields",
+      Type: 1,
+      Name: await enc("Mixed"),
+      RevisionDate: REVISION,
+      CreationDate: REVISION,
+      Login: { Username: await enc("alice"), Password: await enc("secret"), Uris: [{ Uri: await enc("https://host.example.test"), Match: 1 }] },
+      Fields: [
+        { Type: 2, Name: await enc("monica.autofill.url_rules"), Value: await enc("true"), FutureBool: "keep" },
+        { Type: 0, Name: await enc("monica.autofill.url_rules"), Value: await enc('{"version":1,"urls":[{"url":"https://stale.example.test","mode":"BASE_DOMAIN"}]}') }
+      ]
+    };
+    const decodedMixed = (await decodeBitwardenCipher(rawMixed, "provider-1", KEY)).items[0] as LoginItem;
+    expect(decodedMixed.uriRules).toEqual([{ uri: "https://host.example.test", matchType: "host" }]);
+    expect(decodedMixed.customFields).toEqual([]);
+    const encodedMixed = await encodeBitwardenCipher({ ...decodedMixed, bitwardenCustomFieldsVersion: undefined, title: "Renamed" }, KEY, rawMixed);
+    expect(encodedMixed.fields).toHaveLength(1);
+    expect((encodedMixed.fields as Array<Record<string, unknown>>)[0]).toMatchObject({ FutureBool: "keep" });
+
+    // Unknown Bitwarden field-level property on monica.autofill.url_rules is preserved instead of stripped.
+    const rawFutureFieldProp = {
+      Id: "bw-future-field-prop",
+      Type: 1,
+      Name: await enc("Future Field Prop"),
+      RevisionDate: REVISION,
+      CreationDate: REVISION,
+      Login: { Username: await enc("alice"), Password: await enc("secret"), Uris: [{ Uri: await enc("https://host.example.test"), Match: 1 }] },
+      Fields: [
+        { Type: 0, Name: await enc("monica.autofill.url_rules"), Value: await enc('{"version":1,"urls":[{"url":"https://host.example.test","mode":"HOST"}]}'), FutureFieldMeta: 42 }
+      ]
+    };
+    const decodedFutureFieldProp = (await decodeBitwardenCipher(rawFutureFieldProp, "provider-1", KEY)).items[0] as LoginItem;
+    expect(decodedFutureFieldProp.customFields).toHaveLength(1);
+    const encodedFutureFieldProp = await encodeBitwardenCipher({ ...decodedFutureFieldProp, title: "Renamed" }, KEY, rawFutureFieldProp);
+    expect((encodedFutureFieldProp.fields as Array<Record<string, unknown>>)[0]).toMatchObject({ FutureFieldMeta: 42 });
+
+    // Two-pass URI matching preserves unchanged duplicate URI metadata when another duplicate changes mode.
+    const rawDuplicateUris = {
+      Id: "bw-duplicate-uris",
+      Type: 1,
+      Name: await enc("Dup URIs"),
+      RevisionDate: REVISION,
+      CreationDate: REVISION,
+      Login: {
+        Username: await enc("alice"),
+        Password: await enc("secret"),
+        Uris: [
+          { Uri: await enc("https://dup.example.test"), Match: 1, FutureTag: "keep-host" },
+          { Uri: await enc("https://dup.example.test"), Match: 0, FutureTag: "was-base" }
+        ]
+      }
+    };
+    const decodedDup = (await decodeBitwardenCipher(rawDuplicateUris, "provider-1", KEY)).items[0] as LoginItem;
+    const reorderedDup = await encodeBitwardenCipher({
+      ...decodedDup,
+      uriRules: [
+        { uri: "https://dup.example.test", matchType: "exact" },
+        { uri: "https://dup.example.test", matchType: "host" }
+      ]
+    }, KEY, rawDuplicateUris);
+    const dupUris = (reorderedDup.login as { uris: Array<Record<string, unknown>> }).uris;
+    expect(dupUris[0]).toMatchObject({ match: 3, FutureTag: "was-base" });
+    expect(dupUris[1]).toMatchObject({ match: 1, FutureTag: "keep-host" });
+
+    // Legacy custom-field migration skips redundant standard URL rule carriers but preserves future metadata.
+    const standardMigration = mergeBitwardenCustomFieldOccurrences(
+      [],
+      [{ name: "monica.autofill.url_rules", value: '{"version":1,"urls":[{"url":"https://host.example.test","mode":"HOST"}]}', protected: false }]
+    );
+    expect(standardMigration).toEqual({ fields: [], needsUpload: false });
+    const futureMigration = mergeBitwardenCustomFieldOccurrences(
+      [],
+      [{ name: "monica.autofill.url_rules", value: '{"version":1,"future":1,"urls":[{"url":"https://host.example.test","mode":"HOST"}]}', protected: false }]
+    );
+    expect(futureMigration.needsUpload).toBe(true);
+    expect(futureMigration.fields).toHaveLength(1);
   });
 
   it("decodes organization Ciphers with item keys and preserves shared ownership metadata", async () => {
