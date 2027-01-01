@@ -13,6 +13,9 @@ export type NearbyOperation =
 
 const CHUNK = 256 * 1024;
 const INLINE = 600 * 1024;
+// One 512 KiB asset chunk is ~683 KiB after Base64. Keep its ASCII envelope
+// in one request with headroom for the host's 1 MiB input frame limit.
+const INLINE_ASSET = 704 * 1024;
 const MAX_INPUT = 8 * 1024 * 1024;
 const MAX_OUTPUT = 16 * 1024 * 1024;
 const encoder = new TextEncoder();
@@ -138,7 +141,8 @@ export class NearbyNativeTransport {
       let result: unknown;
       // Send serialized JSON text through the upload path even for small values.
       // Browser structured-message serialization must not reinterpret RawJSON.
-      if (bytes.length <= INLINE && !raw) result = await this.client.request("nearby.call", { operation, params });
+      const inlineLimit = operation === "asset_append" ? INLINE_ASSET : INLINE;
+      if (bytes.length <= inlineLimit && !raw) result = await this.client.request("nearby.call", { operation, params });
       else {
         const sha256 = await nearbySha256(bytes); this.check(signal);
         const begin = nearbyObject(await this.client.request("nearby.input.begin", { size: bytes.length, sha256 }));
@@ -213,18 +217,34 @@ export async function appendNearbyAsset(transport: NearbyNativeTransport, snapsh
   } while (offset < bytes.length);
 }
 
-export async function readNearbyAsset(transport: NearbyNativeTransport, session: string, asset: NearbyAsset, signal?: AbortSignal): Promise<Uint8Array> {
-  const length = size(asset.size, 64 * 1024 * 1024); const expectedHash = hash(asset.id);
+async function assetOffsets(transport: NearbyNativeTransport, session: string, signal?: AbortSignal): Promise<Map<string, number>> {
   const listing = nearbyObject(await transport.call("asset_list", { session }, signal));
   if (!Array.isArray(listing.items) || listing.items.length > 100_000) throw invalid();
-  const ids = new Set<string>(); let offset: number | undefined;
+  const offsets = new Map<string, number>();
   for (const entry of listing.items) {
     const item = nearbyObject(entry); const id = hash(item.id);
-    if (ids.has(id)) throw new NearbyTransportError("duplicate-asset");
-    ids.add(id);
-    if (id === expectedHash) offset = size(item.offset, 512 * 1024 * 1024);
+    if (offsets.has(id)) throw new NearbyTransportError("duplicate-asset");
+    offsets.set(id, size(item.offset, 512 * 1024 * 1024));
   }
-  if (offset === undefined) throw new NearbyTransportError("asset-missing");
+  return offsets;
+}
+
+// A continuous RTC session can receive a different archive on the same handle.
+// One reader belongs to one adoption round, including its application batches.
+export function createNearbyAssetReader(transport: NearbyNativeTransport, session: string, signal?: AbortSignal) {
+  let offsets: Promise<Map<string, number>> | undefined;
+  return async (asset: NearbyAsset): Promise<Uint8Array> => {
+    const length = size(asset.size, 64 * 1024 * 1024);
+    const expectedHash = hash(asset.id);
+    offsets ??= assetOffsets(transport, session, signal);
+    const offset = (await offsets).get(expectedHash);
+    if (signal?.aborted) throw new NearbyTransportError("cancelled");
+    if (offset === undefined) throw new NearbyTransportError("asset-missing");
+    return readAssetChunks(transport, session, offset, expectedHash, length, signal);
+  };
+}
+
+async function readAssetChunks(transport: NearbyNativeTransport, session: string, offset: number, expectedHash: string, length: number, signal?: AbortSignal): Promise<Uint8Array> {
   const bytes = new Uint8Array(length); let written = 0; let index = 0;
   try {
     for (;;) {

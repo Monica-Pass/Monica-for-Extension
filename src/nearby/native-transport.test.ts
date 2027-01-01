@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { appendNearbyAsset, NearbyNativeTransport, nearbySha256, readNearbyAsset } from "./native-transport";
+import { appendNearbyAsset, NearbyNativeTransport, nearbySha256, createNearbyAssetReader } from "./native-transport";
 import { bytesToBase64, base64ToBytes } from "../security/encoding";
 import type { Mdbx2NativeClient } from "../providers/mdbx2/native-client";
 import { parseLosslessJson } from '../core/lossless-json';
@@ -153,6 +153,45 @@ describe("nearby native boundary", () => {
 });
 
 describe("nearby authenticated assets", () => {
+  it("lists once per archive and refreshes offsets on the same continuous session", async () => {
+    const files = await Promise.all([1, 2].map(async value => {
+      const bytes = Uint8Array.of(value);
+      return { id: await nearbySha256(bytes), size: bytes.length, bytes };
+    }));
+    let listings = 0;
+    const { transport } = native(async (_, request) => {
+      if (request.operation === "asset_list") {
+        listings++;
+        return pack({ items: files.map((file, i) => ({ id: file.id, offset: 100 * listings + i })) });
+      }
+      const offset = (request.params as { offset: number }).offset;
+      const file = files[offset - 100 * listings];
+      return pack({ id: file.id, index: 0, final: true, data: bytesToBase64(file.bytes) });
+    });
+    const controller = new AbortController();
+    const read = createNearbyAssetReader(transport, uuid, controller.signal);
+    expect(listings).toBe(0);
+    for (const file of files) expect(await read(file)).toEqual(file.bytes);
+    expect(listings).toBe(1);
+    controller.abort();
+    await expect(read(files[0])).rejects.toMatchObject({ code: "cancelled" });
+    expect(await createNearbyAssetReader(transport, uuid)(files[0])).toEqual(files[0].bytes);
+    expect(listings).toBe(2);
+  });
+
+  it("sends a full asset chunk in one native request below the host frame limit", async () => {
+    const bytes = new Uint8Array(512 * 1024).fill(255);
+    const id = await nearbySha256(bytes);
+    const { transport, client } = native(async (method, params) => {
+      expect(method).toBe("nearby.call");
+      expect(encoder.encode(JSON.stringify({ method, params, protocol: 2, requestId: uuid })).length).toBeLessThan(1024 * 1024);
+      expect(params).toEqual({ operation: "asset_append", params: { handle: uuid, id, index: 0, final: true, data: bytesToBase64(bytes) } });
+      return pack({});
+    });
+    await appendNearbyAsset(transport, uuid, { id, size: bytes.length }, bytes);
+    expect(client.request).toHaveBeenCalledTimes(2); // hello + append
+  });
+
   it("reassembles two chunks and verifies the declared whole-file hash", async () => {
     const bytes = new Uint8Array(600_000).fill(23); const id = await nearbySha256(bytes);
     const { transport } = native(async (_, p) => {
@@ -161,7 +200,7 @@ describe("nearby authenticated assets", () => {
       const index = offset === 20 ? 0 : 1; const chunk = bytes.subarray(index * 512 * 1024, (index + 1) * 512 * 1024);
       return pack({ id, index, final: index === 1, data: bytesToBase64(chunk), next: 600_500 });
     });
-    await expect(readNearbyAsset(transport, uuid, { id, size: bytes.length })).resolves.toEqual(bytes);
+    await expect(createNearbyAssetReader(transport, uuid)({ id, size: bytes.length })).resolves.toEqual(bytes);
   });
 
   it.each(["duplicate", "wrong-index", "wrong-bytes", "oversized", "missing"])("fails closed for %s assets", async fault => {
@@ -170,7 +209,7 @@ describe("nearby authenticated assets", () => {
       if (p.operation === "asset_list") return pack({ items: fault === "missing" ? [] : Array.from({ length: fault === "duplicate" ? 2 : 1 }, () => ({ id, offset: 20 })) });
       return pack({ id, index: fault === "wrong-index" ? 1 : 0, final: true, data: bytesToBase64(fault === "wrong-bytes" ? encoder.encode("oops") : fault === "oversized" ? encoder.encode("extra") : bytes), next: 50 });
     });
-    await expect(readNearbyAsset(transport, uuid, { id, size: bytes.length })).rejects.toThrow();
+    await expect(createNearbyAssetReader(transport, uuid)({ id, size: bytes.length })).rejects.toThrow();
   });
 
   it("sends an empty file once and verifies bytes before any append", async () => {

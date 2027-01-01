@@ -7,7 +7,7 @@ import { NEARBY_ENTRY_TYPES, remapNearbyReferences, type NearbyEntryType, type N
 import { parseLosslessJson } from '../core/lossless-json';
 import { bytesToBase64 } from '../security/encoding';
 import type { SecureVaultService } from '../security/secure-vault-service';
-import { NearbyNativeTransport, NearbyTransportError, nearbySha256, appendNearbyAsset, readNearbyAsset, type NearbyAsset, type NearbyOperation } from './native-transport';
+import { NearbyNativeTransport, NearbyTransportError, nearbySha256, appendNearbyAsset, createNearbyAssetReader, type NearbyAsset, type NearbyOperation } from './native-transport';
 import { NearbyPasskeyConsent, type NearbyPasskeyReview } from './passkey-consent';
 import { nearbyDeviceHello, nearbySettingsCounter, type NearbyPreferences, type NearbySavedPeer } from './preferences';
 import { collectNearbyPending, groupNearbyPending, nearbyApplicationReferences } from './pending';
@@ -897,14 +897,18 @@ export class NearbyLocalCoordinator {
     else this.pendingRemote = structuredClone(remote);
     await this.call('acknowledge', { handle: this.transfer, success: true }); this.acknowledged = true;
   }
-  private async readIncomingAsset(asset: NearbyAsset, captured?: NearbySourceSnapshot): Promise<Uint8Array> {
-    try { return await readNearbyAsset(this.transport!, this.transfer!, asset, this.abort.signal); }
+  private async readIncomingAsset(
+    asset: NearbyAsset,
+    read: ReturnType<typeof createNearbyAssetReader>,
+    capture: () => Promise<NearbySourceSnapshot>
+  ): Promise<Uint8Array> {
+    try { return await read(asset); }
     catch (error) {
       if (!this.transport?.supportsIncrementalSync || !(error instanceof NearbyTransportError) || error.code !== 'asset-missing') throw error;
       // A delta can omit bytes already verified by this receiver. Reuse only
       // an asset present in the current authorized source, never peer claims.
       await this.guard(true);
-      const source = captured ?? await this.source!.capture();
+      const source = await capture();
       if (source.sourceHash !== this.sourceHash) failure('source-changed');
       const present = source.records.some(row => Array.isArray(row.data.assets) && row.data.assets.some(raw => {
         const entry = wireObject(raw);
@@ -920,15 +924,20 @@ export class NearbyLocalCoordinator {
   }
   private async adoptPending(reviewed?: NearbyIncomingRecord[]): Promise<void> {
     await this.guard(true);
+    const readAsset = createNearbyAssetReader(this.transport!, this.transfer!, this.abort.signal);
     const reviewedById = reviewed && new Map(reviewed.map(row => [row.id, row]));
     let rounds = 0;
     do {
     if (++rounds > 20_000) failure('pending-adoption-limit');
-    const nativeSnapshot = this.source!.native ? await this.captureCurrentSource() : undefined;
     const pending = await collectNearbyPending(this.transport!, this.replica!, this.abort.signal, this.source!.scope);
     this.checkPendingScope(pending);
+    if (!pending.length) {
+      await this.guard(true);
+      break;
+    }
+    const nativeSnapshot = this.source!.native ? await this.captureCurrentSource() : undefined;
     const types = this.selectedTypes();
-    if (types && pending.length) {
+    if (types) {
       // An incoming row can keep the same identity while changing its type.
       // Check both ends of a binding before replacing any application item.
       const source = nativeSnapshot ?? await this.captureCurrentSource();
@@ -956,7 +965,6 @@ export class NearbyLocalCoordinator {
         record.expectedGuard = current.guard;
       }
     }
-    if (!pending.length) break;
     const lookup = new Map(pending.map(row => [row.id, row]));
     const canonicalIds = new Map<string, string>();
     const references: Array<{ id: string; localId: string }> = [];
@@ -986,6 +994,10 @@ export class NearbyLocalCoordinator {
     for (const batch of nativeGroups ? [nativeGroups.flat()] : groupNearbyPending(pending, canonicalIds, localGroups)) {
       const adopt = async (records: NearbyIncomingRecord[]) => {
       const saved = new Set((await this.source!.saved(records)).map(row => row.recordId));
+      // A local commit changes the source revision. Share a fallback snapshot
+      // only until this batch is written, and still reauthorize every read.
+      let fallback = nativeSnapshot;
+      const capture = async () => fallback ??= await this.source!.capture();
       const assets = new Map<string, { id: string; dataBase64: string }>(); let bytesTotal = 0;
       for (const record of records) if (!saved.has(record.id)) {
         const data = wireObject(parseLosslessJson(record.dataJson));
@@ -993,7 +1005,7 @@ export class NearbyLocalCoordinator {
           const asset = wireObject(raw), id = string(asset.id, 64).toLowerCase(), size = Number(wireInteger(asset.size, 16n * 1024n * 1024n));
           if (assets.has(id)) continue;
           bytesTotal += size; if (bytesTotal > 32 * 1024 * 1024 || assets.size >= 512) failure('asset-batch-limit');
-          await this.guard(); const bytes = await this.readIncomingAsset({ id, size }, nativeSnapshot);
+          await this.guard(); const bytes = await this.readIncomingAsset({ id, size }, readAsset, capture);
           try { assets.set(id, { id, dataBase64: bytesToBase64(bytes) }); } finally { bytes.fill(0); }
         }
       }

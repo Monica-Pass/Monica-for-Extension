@@ -92,10 +92,13 @@ export function scheduleNearbyNativeGroups(groups: NearbyIncomingRecord[][], sna
     for (const child of dependents[group]) if (--counts[child] === 0) push(child);
   }
   if (ordered.length !== groups.length) invalidNearby('native-folder-cycle');
+  // Reserve the root command before fetching any attachments. A single
+  // indivisible project still goes to the planner for the exact limit check.
+  const budget = snapshot.needsNativeRoot ? maximum - 1 : maximum;
   const result: NearbyIncomingRecord[][] = []; let size = 0;
   for (const index of ordered) {
     if (groups[index].length > maximum) invalidNearby('project-batch-limit');
-    if (size + groups[index].length > maximum) break;
+    if (result.length && size + groups[index].length > budget) break;
     result.push(groups[index]); size += groups[index].length;
   }
   return result;

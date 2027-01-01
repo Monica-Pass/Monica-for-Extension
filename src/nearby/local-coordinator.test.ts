@@ -12,7 +12,7 @@ import { nearbyLocalItemToWire } from './application-codec';
 import type { NearbyIncomingRecord } from './local-adoption';
 import { localNearbySource } from './source-adapter';
 import { NearbyDataError } from './wire-shape';
-import { nearbySha256 } from './native-transport';
+import { createNearbyAssetReader, nearbySha256 } from './native-transport';
 
 const handle = '11111111-1111-4111-8111-111111111111';
 const peer = { deviceId: 'phone', name: 'Synthetic phone', pairId: 'pair-one', trustedKey: Buffer.alloc(32, 9).toString('base64url'),
@@ -203,7 +203,8 @@ describe('authenticated incremental receive and resume lifecycle', () => {
     }));
     const call = f.transport.call.getMockImplementation()!;
     f.transport.call.mockImplementation(async (op, params) => op === 'asset_list' ? { items: [] } : call(op, params));
-    const result = (f.coordinator as any).readIncomingAsset({ id, size: 3 });
+    const read = createNearbyAssetReader(f.transport as unknown as NearbyNativeTransport, handle);
+    const result = (f.coordinator as any).readIncomingAsset({ id, size: 3 }, read, (f.coordinator as any).source.capture);
     if (mode === 'valid') expect(await result).toEqual(bytes);
     else await expect(result).rejects.toThrow();
     if (mode === 'missing' || mode === 'legacy' || mode === 'changed-source' || mode === 'wrong-size') expect(readAsset).not.toHaveBeenCalled();

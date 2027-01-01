@@ -67,17 +67,23 @@ export function nativeNearbySource(options: {
     capture: () => options.exclusive(async () => {
       const source = await capture(), projection = requireCompleteNearbyNativeProjection(await projectNearbyNativeRecords(source, signal)); active();
       planningSource = source;
-      return { sourceHash: source.sourceHash, records: projection.records, async readAsset(id) {
+      const attachments = new Map(projection.assets.map(asset => [asset.contentHash, asset]));
+      const profiles = new Map<string, (typeof projection.profileAssets)[number]>();
+      for (const profile of projection.profileAssets) {
+        if (!profiles.has(profile.sha256)) profiles.set(profile.sha256, profile);
+      }
+      const needsNativeRoot = !source.collections.some(row => row.collectionId === source.rootId);
+      return { sourceHash: source.sourceHash, records: projection.records, needsNativeRoot, async readAsset(id) {
         // Reauthorize each outgoing profile read at the captured revision. A
         // retained plaintext scan is not authority for later disclosure.
-        const profile=projection.profileAssets.find(p=>p.sha256===id);
+        const profile = profiles.get(id);
         if(profile){
           active();const found=await client.readContentProfiles(source.vaultHandle,{writeRevision:source.writeRevision,collections:[{
             collectionId:profile.collectionId,collectionTypeId:profile.collectionTypeId,profileSchemaVersion:profile.payloadSchemaVersion,headCommitId:profile.headCommitId,deleted:profile.deleted}]},signal);
           active();if(found.profiles.length!==1||found.profiles[0].sha256!==id)invalidNearby('source-profile-changed');
           return base64ToBytes(found.profiles[0].payloadBase64);
         }
-        const attachment = projection.assets.find(a => a.contentHash === id); if (!attachment) invalidNearby('source-asset-missing');
+        const attachment = attachments.get(id); if (!attachment) invalidNearby('source-asset-missing');
         active(); return client.readContentAttachmentBytes(source.vaultHandle, { writeRevision: source.writeRevision, attachment }, signal);
       } };
     }),

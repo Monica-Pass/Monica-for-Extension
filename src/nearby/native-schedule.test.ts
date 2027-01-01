@@ -19,6 +19,13 @@ const components=(rows:NearbyIncomingRecord[])=>groupNearbyPending(rows,new Map(
 const ids=(groups:NearbyIncomingRecord[][])=>groups.flat().map(row=>row.id);
 
 describe('native hierarchy scheduling across batches',()=>{
+  it('reserves the initial root command without splitting a connected project', () => {
+    const rows = Array.from({ length: 128 }, (_, i) => record('item' + i, 'note', false, []));
+    const empty = { ...snapshot([]), needsNativeRoot: true };
+    expect(scheduleNearbyNativeGroups(components(rows), empty).flat()).toHaveLength(127);
+    expect(scheduleNearbyNativeGroups(components(rows), snapshot([])).flat()).toHaveLength(128);
+    expect(scheduleNearbyNativeGroups([rows], empty)).toEqual([rows]);
+  });
   it('restores ancestors before child folders and 301 items without grouping the whole directory',()=>{
     const rows=[...Array.from({length:301},(_,i)=>record(`item${i}`,'note')),record('child'),record('parent','folder',false,path.slice(0,1))];
     const before=snapshot(rows.map(row=>({...row,deleted:true})));

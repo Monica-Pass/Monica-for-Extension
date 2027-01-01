@@ -7,6 +7,8 @@ import type { NearbyRecoveryReviewView } from './native-recovery-review';
 
 export interface NearbySourceSnapshot {
   sourceHash: string;
+  /** Creating the MDBX root consumes one command in the first object write. */
+  needsNativeRoot?: boolean;
   records: { local_id: string; global_id: string; scope: string; guard: string; deleted: boolean; data: NearbyWireData | Record<string, never> }[];
   /** Local ids that must stay live in the replica even though no record is captured. */
   retained?: string[];
@@ -31,9 +33,11 @@ export function localNearbySource(store: Pick<SecureVaultService, 'captureNearby
     scope: 'local', native: false,
     async capture() {
       const source = await store.captureNearbyLocalRecords();
+      const assets = new Map(source.assets.map(asset => [asset.id, asset.dataBase64]));
       return { sourceHash: source.sourceHash, records: source.records, retained: source.retained, async readAsset(id) {
-        const asset = source.assets.find(a => a.id === id); if (!asset) throw new Error('Nearby source asset missing');
-        return base64ToBytes(asset.dataBase64);
+        const data = assets.get(id);
+        if (data === undefined) throw new Error('Nearby source asset missing');
+        return base64ToBytes(data);
       } };
     },
     snapshotHash: () => store.nearbyLocalSnapshotHash(), recover: async () => [],
