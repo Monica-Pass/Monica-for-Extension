@@ -582,13 +582,13 @@ function isSensitivePageAllowed(raw: string): boolean {
             <span>{{ vaultPill.label }}</span>
           </span>
         </div>
-        <m3e-icon-button class="popup-settings-btn" :aria-label="tr('打开密码库管理')" :title="tr('打开密码库管理')" @click="openManager">
+        <m3e-icon-button class="popup-settings-btn" variant="tonal" :aria-label="tr('打开密码库管理')" :title="tr('打开密码库管理')" @click="openManager">
           <m3e-icon name="settings" aria-hidden="true" />
         </m3e-icon-button>
       </header>
 
       <section v-if="showSiteContext" class="site-summary" :aria-label="tr('当前网站')">
-        <M3eIconBadge class="popup-site-badge" :tone="siteBadgeTone" size="36px" icon-size="18px" :animate-on-hover="false">
+        <M3eIconBadge class="popup-site-badge" :active="fillPageAllowed && Boolean(capabilityLabel)" :tone="siteBadgeTone" size="36px" icon-size="18px" :animate-on-hover="false">
           <WebsiteIcon class="site-icon" :url="scan?.url || tabUrl" :fallback="siteFallbackIcon" />
         </M3eIconBadge>
         <div class="site-summary-copy">
@@ -601,13 +601,13 @@ function isSensitivePageAllowed(raw: string): boolean {
         </span>
       </section>
 
-      <div v-if="loading" class="popup-state popup-stage-card" aria-live="polite">
+      <div v-if="loading" class="popup-state" aria-live="polite">
         <m3e-loading-indicator variant="contained" aria-hidden="true" />
         <strong>{{ tr('正在检查页面与密码库…') }}</strong>
         <small>{{ tr('敏感数据尚未发送到网页') }}</small>
       </div>
 
-      <div v-else-if="error" class="popup-state popup-stage-card error-state" :class="{ 'runtime-reload': runtimeReloadRequired }" role="alert">
+      <div v-else-if="error" class="popup-state error-state" :class="{ 'runtime-reload': runtimeReloadRequired }" role="alert">
         <M3eIconBadge class="popup-state-badge" tone="error" size="52px" icon-size="24px" :animate-on-hover="false" aria-hidden="true">
           <m3e-icon :name="runtimeReloadRequired ? 'restart_alt' : 'block'" />
         </M3eIconBadge>
@@ -637,8 +637,8 @@ function isSensitivePageAllowed(raw: string): boolean {
         </div>
       </div>
 
-      <div v-else-if="lifecycle === 'uninitialized'" class="popup-state popup-stage-card">
-        <M3eIconBadge class="popup-state-badge" tone="primary" size="52px" icon-size="24px" :animate-on-hover="false" aria-hidden="true">
+      <div v-else-if="lifecycle === 'uninitialized'" class="popup-state">
+        <M3eIconBadge class="popup-state-badge" shape="flower" tone="primary" size="72px" icon-size="24px" :animate-on-hover="false" aria-hidden="true">
           <m3e-icon name="shield_lock" />
         </M3eIconBadge>
         <strong>{{ tr('尚未创建加密密码库') }}</strong>
@@ -652,7 +652,7 @@ function isSensitivePageAllowed(raw: string): boolean {
       </div>
 
       <template v-else-if="lifecycle === 'locked'">
-        <section v-if="matches.length" id="popup-locked-matches" tabindex="-1" class="match-section locked-autofill-section popup-stage-flow" :aria-label="tr('免解锁填写')">
+        <section v-if="matches.length" id="popup-locked-matches" tabindex="-1" class="match-section locked-autofill-section" :aria-label="tr('免解锁填写')">
           <div class="section-title">
             <div class="section-title-group">
               <h2>{{ tr('免解锁填写') }}</h2>
@@ -684,10 +684,10 @@ function isSensitivePageAllowed(raw: string): boolean {
           <ListPagination :page="matchPagination.page.value" :total="matches.length" :page-size="20" target="popup-locked-matches" @change="matchPagination.change" />
         </section>
 
-        <div class="popup-unlock-stack popup-stage-card" :class="{ 'popup-unlock-stack-compact': matches.length > 0 }">
+        <div class="popup-unlock-stack" :class="{ 'popup-unlock-stack-compact': matches.length > 0 }">
           <form class="popup-unlock" :class="{ 'popup-unlock-compact': matches.length > 0 }" @submit.prevent="unlock">
             <div class="popup-unlock-head">
-              <M3eIconBadge class="unlock-icon" tone="primary" :size="matches.length ? '34px' : '38px'" :icon-size="matches.length ? '18px' : '20px'" :animate-on-hover="false" aria-hidden="true">
+              <M3eIconBadge class="unlock-icon" tone="primary" :shape="showUnlockHelp ? 'flower' : '9-sided-cookie'" :active="unlocking" :size="matches.length ? '36px' : '48px'" :icon-size="matches.length ? '18px' : '20px'" :animate-on-hover="false" aria-hidden="true">
                 <m3e-icon name="lock" />
               </M3eIconBadge>
               <div class="popup-unlock-copy">
@@ -813,7 +813,7 @@ function isSensitivePageAllowed(raw: string): boolean {
           <input slot="input" v-model="search" type="search" :placeholder="tr('搜索全部登录项')" :aria-label="tr('搜索全部登录项')" />
         </m3e-search-bar>
 
-        <section v-if="visibleMatches.length" id="popup-matches" tabindex="-1" class="match-section popup-stage-flow">
+        <section v-if="visibleMatches.length" id="popup-matches" tabindex="-1" class="match-section">
           <div class="section-title">
             <div class="section-title-group">
               <h2>{{ tr('匹配的登录项') }}</h2>
@@ -832,7 +832,7 @@ function isSensitivePageAllowed(raw: string): boolean {
           <m3e-icon slot="trailing-icon" :name="otherLoginsOpen ? 'expand_less' : 'expand_more'" aria-hidden="true" />
         </m3e-button>
         <span v-if="otherLoginsOpen && !loginQueryLoading && !loginPageError && !loginTotal" class="section-title" role="status">{{ tr('没有匹配的登录项') }}</span>
-        <section v-if="needsLoginPage && loginTotal" id="popup-login-results" tabindex="-1" class="match-section popup-stage-flow">
+        <section v-if="needsLoginPage && loginTotal" id="popup-login-results" tabindex="-1" class="match-section">
           <div class="section-title">
             <div class="section-title-group">
               <h2>{{ search.trim() ? tr('搜索结果') : tr('全部登录项') }}</h2>
@@ -845,7 +845,7 @@ function isSensitivePageAllowed(raw: string): boolean {
           <ListPagination :page="loginPage" :total="loginTotal" :page-size="20" target="popup-login-results" @change="changeLoginPage" />
         </section>
 
-        <section v-if="passkeys.length" id="popup-passkeys" tabindex="-1" class="match-section popup-stage-flow">
+        <section v-if="passkeys.length" id="popup-passkeys" tabindex="-1" class="match-section">
           <div class="section-title">
             <div class="section-title-group">
               <h2>Passkey</h2>
@@ -883,7 +883,7 @@ function isSensitivePageAllowed(raw: string): boolean {
           <ListPagination :page="passkeyPagination.page.value" :total="passkeys.length" :page-size="20" target="popup-passkeys" @change="passkeyPagination.change" />
         </section>
 
-        <section v-if="walletItems.length" id="popup-wallet" tabindex="-1" class="match-section popup-stage-flow">
+        <section v-if="walletItems.length" id="popup-wallet" tabindex="-1" class="match-section">
           <div class="section-title">
             <div class="section-title-group">
               <h2>{{ tr('证件与支付方式') }}</h2>
@@ -911,8 +911,8 @@ function isSensitivePageAllowed(raw: string): boolean {
           <span>{{ tr('正在加载…') }}</span>
         </div>
 
-        <div v-else-if="!currentFieldBlocked && !supplementError && !loginPageError && !visibleMatches.length && !passkeys.length && !walletItems.length && !loginTotal" class="popup-state popup-stage-card empty-popup">
-          <M3eIconBadge class="popup-state-badge" tone="surface" size="52px" icon-size="24px" :animate-on-hover="false" aria-hidden="true">
+        <div v-else-if="!currentFieldBlocked && !supplementError && !loginPageError && !visibleMatches.length && !passkeys.length && !walletItems.length && !loginTotal" class="popup-state empty-popup">
+          <M3eIconBadge class="popup-state-badge" :shape="search ? 'circle' : 'flower'" tone="secondary" size="64px" icon-size="24px" :animate-on-hover="false" aria-hidden="true">
             <m3e-icon :name="search.trim() ? 'search_off' : 'key_off'" />
           </M3eIconBadge>
           <strong>{{ search.trim() ? tr('没有匹配的登录项') : tr('密码库还是空的') }}</strong>
@@ -933,17 +933,19 @@ function isSensitivePageAllowed(raw: string): boolean {
       <p class="popup-status" aria-live="polite">{{ status || loginPageError || supplementError }}</p>
 
       <footer v-if="sidePanelAvailable" class="popup-footer">
-        <m3e-button class="popup-dock-btn" variant="text" type="button" @click="openManager">
-          <m3e-icon slot="icon" name="database" aria-hidden="true" />
-          {{ tr('管理密码库') }}
-        </m3e-button>
-        <m3e-button class="popup-dock-btn" variant="text" type="button" :disabled="windowId === null" :aria-label="tr('在侧栏打开密码库')" @click="openSidePanel">
-          <m3e-icon slot="icon" name="browse" aria-hidden="true" />
-          {{ tr('打开侧栏') }}
-        </m3e-button>
+        <m3e-button-group variant="connected" size="small" disable-role>
+          <m3e-button class="popup-dock-btn" variant="tonal" type="button" @click="openManager">
+            <m3e-icon slot="icon" name="database" aria-hidden="true" />
+            {{ tr('管理密码库') }}
+          </m3e-button>
+          <m3e-button class="popup-dock-btn" variant="tonal" type="button" :disabled="windowId === null" :aria-label="tr('在侧栏打开密码库')" @click="openSidePanel">
+            <m3e-icon slot="icon" name="browse" aria-hidden="true" />
+            {{ tr('打开侧栏') }}
+          </m3e-button>
+        </m3e-button-group>
       </footer>
       <footer v-else class="popup-footer popup-footer-single">
-        <m3e-button class="popup-dock-btn" variant="text" type="button" @click="openManager">
+        <m3e-button class="popup-dock-btn" variant="tonal" type="button" @click="openManager">
           <m3e-icon slot="icon" name="database" aria-hidden="true" />
           {{ tr('管理密码库') }}
         </m3e-button>

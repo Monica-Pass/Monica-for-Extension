@@ -14,8 +14,8 @@ body.popup-body {
 
 .popup-shell {
   --popup-action-color: var(--md-sys-color-primary, var(--app-primary));
-  --popup-spring: var(--m3e-spring-spatial, 240ms cubic-bezier(0.32, 0.72, 0, 1));
-  --popup-ease: var(--m3e-ease-effects, 150ms cubic-bezier(0.2, 0.7, 0.2, 1));
+  --popup-spring: var(--md-sys-motion-spring-fast-spatial);
+  --popup-ease: var(--md-sys-motion-spring-fast-effects);
   --popup-card-surface: var(--md-sys-color-surface-container, var(--app-surface));
   --popup-row-surface-hover: var(--md-sys-color-surface-container-high, var(--app-surface-high));
   --popup-field-surface: var(--md-sys-color-surface-container-lowest, var(--app-surface));
@@ -120,7 +120,7 @@ body.popup-body {
 }
 
 .popup-wordmark {
-  font: 700 1.0625rem/1.15 var(--font-ui);
+  font: 700 1.25rem/1.15 var(--font-ui);
   letter-spacing: -0.025em;
   color: var(--md-sys-color-on-surface, var(--app-text));
 }
@@ -154,27 +154,15 @@ body.popup-body {
   flex: 0 0 14px;
 }
 
-.popup-settings-btn {
-  --m3e-icon-button-icon-color: var(--md-sys-color-on-surface-variant, var(--app-muted));
-}
-
-/* ---------------------------------------------------------------------------
-   Site Context Strip (Unboxed contextual anchor directly on the base surface)
-   --------------------------------------------------------------------------- */
 .site-summary {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 6px 10px;
   min-height: 44px;
-  padding: 2px 2px 4px;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-}
-
-.popup-header + .site-summary {
-  margin-top: -2px;
+  padding: 8px 12px;
+  border-radius: var(--md-sys-shape-corner-large-increased, 20px);
+  background: var(--md-sys-color-surface-container-low);
 }
 
 .site-summary-copy {
@@ -362,7 +350,7 @@ body.popup-body {
 }
 
 .popup-unlock-copy strong {
-  font-size: 0.95rem;
+  font-size: 1.125rem;
   font-weight: 600;
   letter-spacing: -0.015em;
   line-height: 1.3;
@@ -392,7 +380,6 @@ body.popup-body {
   color: var(--md-sys-color-on-surface-variant, var(--app-muted));
   font-size: 0.74rem;
   line-height: 1.45;
-  animation: popup-settle var(--popup-spring);
 }
 
 #popup-root .popup-unlock .auth-password-field {
@@ -823,16 +810,11 @@ body.popup-body {
   height: 15px;
   font-size: 15px;
   flex: 0 0 15px;
-  transition: transform var(--popup-spring);
 }
 
 .match-list > :is(.credential-card, .wallet-row):is(:hover, :focus-within) .fill-action {
   background: var(--md-sys-color-primary, var(--app-primary));
   color: var(--md-sys-color-on-primary, var(--app-on-primary));
-}
-
-.match-list > :is(.credential-card, .wallet-row):is(:hover, :focus-within) .fill-action m3e-icon {
-  transform: translateX(2px);
 }
 
 /* ---------------------------------------------------------------------------
@@ -870,11 +852,10 @@ body.popup-body {
   border: 0;
   border-radius: 16px;
   background: var(--md-sys-color-secondary-container, var(--app-surface-high));
-  animation: popup-settle var(--popup-spring);
 }
 
 .popup-footer {
-  margin-top: 2px;
+  margin-top: auto;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -910,48 +891,8 @@ body.popup-body {
   overflow-wrap: anywhere;
 }
 
-/* ---------------------------------------------------------------------------
-   Short Expressive Arrival Motion & Reduced Motion / Forced Colors Safeguards
-   --------------------------------------------------------------------------- */
-.popup-stage-card {
-  animation: popup-settle var(--popup-spring);
-}
-
-.popup-stage-flow {
-  animation: popup-fade var(--popup-ease);
-}
-
-@keyframes popup-settle {
-  from {
-    opacity: 0;
-    transform: translateY(5px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-@keyframes popup-fade {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .popup-stage-card,
-  .popup-stage-flow,
-  .popup-disclosure-well,
-  .popup-status {
-    animation: none !important;
-  }
-  .popup-vault-pill,
-  .match-list > :is(.credential-card, .passkey-card, .wallet-row),
-  .popup-copy-btn,
-  .fill-action,
-  .fill-action m3e-icon {
-    transition: none !important;
-    transform: none !important;
-  }
+.popup-footer m3e-button-group {
+  width: 100%;
 }
 
 @media (forced-colors: active) {

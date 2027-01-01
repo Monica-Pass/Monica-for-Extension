@@ -69,9 +69,9 @@ if (FilterChip && Array.isArray(FilterChip.elementStyles)) {
         padding-block: 6px;
         border-radius: var(--m3e-chip-container-shape, 999px);
         transition:
-          background-color 160ms cubic-bezier(0.2, 0.7, 0.2, 1),
-          color 160ms cubic-bezier(0.2, 0.7, 0.2, 1),
-          border-radius 220ms cubic-bezier(0.32, 0.72, 0, 1);
+          background-color var(--md-sys-motion-spring-fast-effects),
+          color var(--md-sys-motion-spring-fast-effects),
+          border-radius var(--md-sys-motion-spring-fast-spatial);
       }
       :host([selected]) .base {
         border-radius: var(--m3e-chip-selected-container-shape, 12px);

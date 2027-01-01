@@ -6,6 +6,8 @@
 
 **未发布**
 
+- 重新设计首次使用、解锁、管理页和工具栏弹窗。导航、列表和设置图标使用 Material 3 Expressive 形状，随焦点、选择和操作步骤变化。启用系统减少动态效果时直接切换形状。
+
 - 手动导入 Android 备份并连接同一份 WebDAV 备份后，管理页的“全部项目”和“登录项”会把可一一核对的相同登录项显示为一条。可按数据库分别查看和编辑，内容出现差异后会分开显示。见 [#42](https://github.com/Monica-Pass/Monica-for-Extension/issues/42)。
 - 修复 Bitwarden 和 Vaultwarden 网址匹配方式与 Android 同步不一致的问题。同步和 JSON 导入均区分默认、主域名和完整主机名，未知匹配代码停用自动填充推荐。见 [#43](https://github.com/Monica-Pass/Monica-for-Extension/pull/43)。
 - 将 SignalR 的间接依赖 `ws` 更新至 7.5.16，修复 WebSocket 消息处理中的拒绝服务风险。
@@ -177,6 +179,8 @@
 ## English
 
 **Unreleased**
+
+- Redesigned setup, unlock, the vault manager and the toolbar popup. Navigation, list and settings icons use Material 3 Expressive shapes that respond to focus, selection and setup steps. Shapes switch instantly when reduced motion is enabled.
 
 - After importing an Android backup and connecting the same backup over WebDAV, All items and Logins show a single row for each unambiguous pair of identical logins. Filter by database to view or edit either copy. Both rows appear when their contents differ. See [#42](https://github.com/Monica-Pass/Monica-for-Extension/issues/42).
 - Fixed URI match settings falling out of sync between Bitwarden, Vaultwarden and Android. Sync and JSON import distinguish default, base domain and host matching. Unknown match codes disable autofill suggestions for that URI. See [#43](https://github.com/Monica-Pass/Monica-for-Extension/pull/43).

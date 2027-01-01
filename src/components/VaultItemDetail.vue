@@ -369,7 +369,7 @@ const fieldSections = computed(() => {
     <section class="editor-dialog vault-item-dialog detail-dialog" :data-item-kind="item.kind" :data-nested-dialog="readOnly?'':undefined" role="dialog" aria-modal="true" :aria-labelledby="titleId">
         <header class="detail-header">
           <div class="detail-heading">
-            <M3eIconBadge class="detail-hero-badge" :tone="detailTone" size="56px" icon-size="28px">
+            <M3eIconBadge class="detail-hero-badge" shape="12-sided-cookie" :tone="detailTone" size="56px" icon-size="28px">
               <WebsiteIcon class="row-icon" :item="item" :fallback="detailIcon" />
             </M3eIconBadge>
             <div class="detail-title-block">

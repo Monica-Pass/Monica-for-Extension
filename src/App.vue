@@ -268,6 +268,9 @@ const recoveryRequired = ref(false);
 type FirstRunAction = "start" | "create" | "mdbx" | "restore" | "wifi";
 const firstRunWifi = ref(new URL(location.href).searchParams.get("onboarding") === "wifi");
 const authAction = ref<FirstRunAction>("start");
+const authShapes = {
+  start: "flower", create: "12-sided-cookie", mdbx: "4-sided-cookie", wifi: "8-leaf-clover", restore: "4-leaf-clover"
+} as const;
 const firstRunImportBusy = ref(false);
 const runtimeReloadRequired = ref(false);
 const mobileNavOpen = ref(false);
@@ -1443,6 +1446,30 @@ function clearManagerFilters() {
 function sectionTitle(section: Section): string {
   return ({ vault: tr('全部项目'), 'api-tokens': tr('API 密钥'), passwords: tr('登录项'), wallet: tr('钱包与身份'), notes: tr('安全笔记'), totp: tr('动态验证码'), steam: "Steam", passkeys: "Passkey", sends: tr('安全发送'), archive: tr('归档'), trash: tr('回收站'), generator: tr('生成器'), providers: tr('密码源'), settings: tr('设置与备份') } as const)[section];
 }
+
+const navigationGroups = computed(() => [
+  { title: tr('密码库'), items: [
+    { section: 'vault', icon: 'list', count: vaultCount.value },
+    { section: 'passwords', icon: 'password', count: loginCount.value },
+    { section: 'wallet', icon: 'wallet', count: walletItems.value.length },
+    { section: 'notes', icon: 'note_stack', count: noteItems.value.length },
+    { section: 'totp', icon: 'timer', count: authenticatorCount.value }
+  ] },
+  { title: tr('专项凭据'), items: [
+    { section: 'passkeys', icon: 'key_vertical', count: passkeyItems.value.length },
+    { section: 'steam', icon: 'sports_esports', count: steamItems.value.length },
+    { section: 'sends', icon: 'send' }
+  ] },
+  { title: tr('来源与整理'), items: [
+    { section: 'providers', icon: 'cloud_sync' },
+    { section: 'archive', icon: 'archive', count: archivedItems.value.length },
+    { section: 'trash', icon: 'delete', count: deletedItems.value.length }
+  ] },
+  { title: tr('工具与设置'), items: [
+    { section: 'generator', icon: 'tune' },
+    { section: 'settings', icon: 'settings' }
+  ] }
+] as const);
 
 const sectionLead = computed(() => {
   switch (activeSection.value) {
@@ -3528,10 +3555,16 @@ function errorCode(error: unknown): string | undefined {
       <h1>Monica</h1><p>{{ tr('正在检查加密密码库…') }}</p>
     </div>
 
-    <section v-else-if="lifecycle !== 'unlocked'" class="login vault-auth">
+    <section v-else-if="lifecycle !== 'unlocked'" class="login vault-auth" :class="{ 'vault-auth--locked': lifecycle === 'locked' }">
       <m3e-card variant="filled" class="login-card">
         <div slot="content" class="stack login-stack">
-          <div class="login-brand"><img class="brand-logo" src="/icons/logo-256.png" width="48" height="48" alt="" /><span class="login-brand-copy">Monica<small>{{ tr('浏览器插件') }}</small></span></div>
+          <div v-if="lifecycle !== 'locked'" class="login-brand">
+            <M3eIconBadge class="login-emblem" :shape="authShapes[authAction]"
+              :active="authBusy || firstRunImportBusy" :animate-on-hover="false" size="var(--emblem-size)" aria-hidden="true">
+              <img class="brand-logo" src="/icons/logo-256.png" width="64" height="64" alt="" />
+            </M3eIconBadge>
+            <span class="login-brand-copy">Monica<small>{{ tr('浏览器插件') }}</small></span>
+          </div>
           <div v-if="runtimeReloadRequired" class="stack runtime-reload" role="alert">
             <h1>{{ tr('重新加载扩展') }}</h1>
             <p class="supporting">{{ tr('Monica 已更新，请重新加载扩展后再解锁。') }}</p>
@@ -3550,12 +3583,20 @@ function errorCode(error: unknown): string | undefined {
               <button type="button" @click="chooseFirstRunAction('create')"><M3eIconBadge class="first-run-icon" tone="primary" size="40px" icon-size="22px" aria-hidden="true"><m3e-icon name="add" /></M3eIconBadge><span>{{ tr('创建密码库') }}</span><m3e-icon name="chevron_right" aria-hidden="true" /></button>
               <button type="button" @click="chooseFirstRunAction('mdbx')"><M3eIconBadge class="first-run-icon" tone="secondary" size="40px" icon-size="22px" aria-hidden="true"><m3e-icon name="folder_open" /></M3eIconBadge><span>{{ tr('打开已有的密码库') }}</span><m3e-icon name="chevron_right" aria-hidden="true" /></button>
               <button type="button" @click="chooseFirstRunAction('wifi')"><M3eIconBadge class="first-run-icon" tone="tertiary" size="40px" icon-size="22px" aria-hidden="true"><m3e-icon name="wifi" /></M3eIconBadge><span>{{ tr('通过 Wi-Fi 导入') }}</span><m3e-icon name="chevron_right" aria-hidden="true" /></button>
-              <button type="button" @click="chooseFirstRunAction('restore')"><M3eIconBadge class="first-run-icon" tone="tertiary" size="40px" icon-size="22px" aria-hidden="true"><m3e-icon name="restore" /></M3eIconBadge><span>{{ tr('恢复备份') }}</span><m3e-icon name="chevron_right" aria-hidden="true" /></button>
+              <button type="button" @click="chooseFirstRunAction('restore')"><M3eIconBadge class="first-run-icon" shape="4-leaf-clover" tone="secondary" size="40px" icon-size="22px" aria-hidden="true"><m3e-icon name="restore" /></M3eIconBadge><span>{{ tr('恢复备份') }}</span><m3e-icon name="chevron_right" aria-hidden="true" /></button>
             </div>
           </section>
           <form v-else class="stack auth-form" @submit.prevent="submitAuthForm">
           <button v-if="lifecycle === 'uninitialized'" type="button" class="auth-back" :disabled="authBusy || Boolean(securityBusy) || firstRunImportBusy" @click="chooseFirstRunAction('start')"><m3e-icon name="arrow_back" aria-hidden="true" />{{ tr('返回') }}</button>
-          <div class="login-heading"><h1 class="auth-step-heading" tabindex="-1">{{ lifecycle === 'uninitialized' ? authAction === 'wifi' ? tr('通过 Wi-Fi 导入') : authAction === 'create' ? tr('创建加密密码库') : authAction === 'mdbx' ? tr('打开已有的密码库') : tr('恢复备份') : tr('解锁 Monica') }}</h1><p v-if="lifecycle === 'uninitialized' && authAction !== 'create'" class="supporting">{{ authAction === 'wifi' ? tr('先设置本机保护，再从另一台设备接收。Wi-Fi 导入需要本机通信组件；取消或失败会保留已创建的密码库。') : authAction === 'mdbx' ? tr('打开已有的 MDBX、KDBX 或完整备份，并同时选择插件保护方式。') : tr('选择备份并核对内容，再确认恢复。原文件会保留。') }}</p></div>
+          <div class="login-heading">
+            <M3eIconBadge v-if="lifecycle === 'locked'" class="unlock-emblem" size="80px" icon-size="36px"
+              :shape="auth.masterPassword ? '4-sided-cookie' : '9-sided-cookie'" :active="authBusy || windowsHelloBusy === 'verify'"
+              :animate-on-hover="false" aria-hidden="true">
+              <m3e-icon name="lock" />
+            </M3eIconBadge>
+            <h1 class="auth-step-heading" tabindex="-1">{{ lifecycle === 'uninitialized' ? authAction === 'wifi' ? tr('通过 Wi-Fi 导入') : authAction === 'create' ? tr('创建加密密码库') : authAction === 'mdbx' ? tr('打开已有的密码库') : tr('恢复备份') : tr('解锁 Monica') }}</h1>
+            <p v-if="lifecycle === 'uninitialized' && authAction !== 'create'" class="supporting">{{ authAction === 'wifi' ? tr('先设置本机保护，再从另一台设备接收。Wi-Fi 导入需要本机通信组件；取消或失败会保留已创建的密码库。') : authAction === 'mdbx' ? tr('打开已有的 MDBX、KDBX 或完整备份，并同时选择插件保护方式。') : tr('选择备份并核对内容，再确认恢复。原文件会保留。') }}</p>
+          </div>
           <template v-if="lifecycle !== 'uninitialized' || authAction === 'create' || authAction === 'wifi'">
           <m3e-form-field v-field-label variant="filled" hide-subscript="always" hide-required-marker class="field auth-password-field">
             <label slot="label">{{ lifecycle === 'uninitialized' || protectionMode === 'device-key' ? tr('主密码（可选）') : tr('主密码') }}</label>
@@ -3573,7 +3614,10 @@ function errorCode(error: unknown): string | undefined {
           <p v-else-if="lifecycle === 'locked' && windowsHelloError" class="supporting hello-status-note">{{ tr('Windows Hello 状态检查失败。') }}</p>
           <p v-if="authError" class="form-error" role="alert">{{ authError }}</p>
           <p v-if="authError && lifecycle === 'locked'" class="supporting">{{ tr('请先检查输入法、大小写和主密码后重试。若仍无法解锁，可展开备份恢复；恢复前请保留当前数据与原始备份。') }}</p>
-          <m3e-button v-if="lifecycle !== 'uninitialized' || authAction === 'create' || authAction === 'wifi'" variant="filled" type="submit" :disabled="authBusy || Boolean(securityBusy) || windowsHelloBusy === 'verify'">{{ authBusy ? tr('处理中…') : lifecycle === 'uninitialized' ? authAction === 'wifi' ? tr('继续到 Wi-Fi 接收') : tr('创建并解锁') : tr('解锁') }}</m3e-button>
+          <m3e-button v-if="lifecycle !== 'uninitialized' || authAction === 'create' || authAction === 'wifi'" class="auth-submit" variant="filled" type="submit" :disabled="authBusy || Boolean(securityBusy) || windowsHelloBusy === 'verify'">
+            <m3e-icon v-if="lifecycle === 'locked' && !authBusy" slot="icon" name="lock_open" aria-hidden="true" />
+            {{ authBusy ? tr('处理中…') : lifecycle === 'uninitialized' ? authAction === 'wifi' ? tr('继续到 Wi-Fi 接收') : tr('创建并解锁') : tr('解锁') }}
+          </m3e-button>
           <FirstRunMdbxImport v-if="lifecycle === 'uninitialized' && authAction === 'mdbx'" @completed="finishFirstRunMdbx" @busy-change="firstRunImportBusy = $event" />
           <div v-if="lifecycle === 'uninitialized' && authAction === 'restore' || lifecycle === 'locked' && (windowsHelloStatus?.vaultEnrolled || authError)" class="recovery-panel stack">
             <m3e-button v-if="lifecycle === 'uninitialized'" variant="filled" type="button" @click="unifiedBackupIntent = 'restore'"><m3e-icon slot="icon" name="restore" aria-hidden="true" />{{ tr('选择备份并恢复') }}</m3e-button>
@@ -3598,30 +3642,19 @@ function errorCode(error: unknown): string | undefined {
       <aside id="primary-navigation" class="sidebar" :inert="narrowNavigation && !mobileNavOpen" :aria-hidden="narrowNavigation && !mobileNavOpen ? true : undefined" :role="narrowNavigation && mobileNavOpen ? 'dialog' : undefined" :aria-modal="narrowNavigation && mobileNavOpen ? true : undefined" :aria-label="narrowNavigation && mobileNavOpen ? tr('主导航') : undefined">
         <div class="brand sidebar-brand"><img class="brand-logo" src="/icons/logo-256.png" width="40" height="40" alt="" /><span class="sidebar-wordmark">Monica<small>{{ tr('浏览器插件') }}</small></span><m3e-icon-button class="navigation-close" :aria-label="tr('关闭导航')" @click="closeNavigation()"><m3e-icon name="close"></m3e-icon></m3e-icon-button></div>
         <nav :aria-label="tr('主导航')">
-          <section>
-            <p class="nav-title">{{ tr('密码库') }}</p>
-            <button class="nav-item" :class="{ selected: activeSection === 'vault' }" :aria-current="activeSection === 'vault' ? 'page' : undefined" type="button" @click="navigate('vault')"><m3e-icon name="list"></m3e-icon><span>{{ tr('全部项目') }}</span><span class="nav-count" :class="{ 'nav-count--zero': vaultCount === 0 }">{{ vaultCount }}</span></button>
-            <button class="nav-item" :class="{ selected: activeSection === 'passwords' }" :aria-current="activeSection === 'passwords' ? 'page' : undefined" type="button" @click="navigate('passwords')"><m3e-icon name="password"></m3e-icon><span>{{ tr('登录项') }}</span><span class="nav-count" :class="{ 'nav-count--zero': loginCount === 0 }">{{ loginCount }}</span></button>
-            <button class="nav-item" :class="{ selected: activeSection === 'wallet' }" :aria-current="activeSection === 'wallet' ? 'page' : undefined" type="button" @click="navigate('wallet')"><m3e-icon name="wallet"></m3e-icon><span>{{ tr('钱包与身份') }}</span><span class="nav-count" :class="{ 'nav-count--zero': walletItems.length === 0 }">{{ walletItems.length }}</span></button>
-            <button class="nav-item" :class="{ selected: activeSection === 'notes' }" :aria-current="activeSection === 'notes' ? 'page' : undefined" type="button" @click="navigate('notes')"><m3e-icon name="note_stack"></m3e-icon><span>{{ tr('安全笔记') }}</span><span class="nav-count" :class="{ 'nav-count--zero': noteItems.length === 0 }">{{ noteItems.length }}</span></button>
-            <button class="nav-item" :class="{ selected: activeSection === 'totp' }" :aria-current="activeSection === 'totp' ? 'page' : undefined" type="button" @click="navigate('totp')"><m3e-icon name="timer"></m3e-icon><span>{{ tr('动态验证码') }}</span><span class="nav-count" :class="{ 'nav-count--zero': authenticatorCount === 0 }">{{ authenticatorCount }}</span></button>
-          </section>
-          <section>
-            <p class="nav-title">{{ tr('专项凭据') }}</p>
-            <button class="nav-item" :class="{ selected: activeSection === 'passkeys' }" :aria-current="activeSection === 'passkeys' ? 'page' : undefined" type="button" @click="navigate('passkeys')"><m3e-icon name="key_vertical"></m3e-icon><span>Passkey</span><span class="nav-count" :class="{ 'nav-count--zero': passkeyItems.length === 0 }">{{ passkeyItems.length }}</span></button>
-            <button class="nav-item" :class="{ selected: activeSection === 'steam' }" :aria-current="activeSection === 'steam' ? 'page' : undefined" type="button" @click="navigate('steam')"><m3e-icon name="sports_esports"></m3e-icon><span>Steam</span><span class="nav-count" :class="{ 'nav-count--zero': steamItems.length === 0 }">{{ steamItems.length }}</span></button>
-            <button class="nav-item" :class="{ selected: activeSection === 'sends' }" :aria-current="activeSection === 'sends' ? 'page' : undefined" type="button" @click="navigate('sends')"><m3e-icon name="send"></m3e-icon><span>{{ tr('安全发送') }}</span></button>
-          </section>
-          <section>
-            <p class="nav-title">{{ tr('来源与整理') }}</p>
-            <button class="nav-item" :class="{ selected: activeSection === 'providers' }" :aria-current="activeSection === 'providers' ? 'page' : undefined" type="button" @click="navigate('providers')"><m3e-icon name="cloud_sync"></m3e-icon><span>{{ tr('密码源') }}</span><span v-if="providerAttentionCount" class="nav-status-dot nav-status-dot--attention" aria-hidden="true"></span><span v-else-if="externalProviderCount" class="nav-status-dot" aria-hidden="true"></span></button>
-            <button class="nav-item" :class="{ selected: activeSection === 'archive' }" :aria-current="activeSection === 'archive' ? 'page' : undefined" type="button" @click="navigate('archive')"><m3e-icon name="archive"></m3e-icon><span>{{ tr('归档') }}</span><span class="nav-count" :class="{ 'nav-count--zero': archivedItems.length === 0 }">{{ archivedItems.length }}</span></button>
-            <button class="nav-item" :class="{ selected: activeSection === 'trash' }" :aria-current="activeSection === 'trash' ? 'page' : undefined" type="button" @click="navigate('trash')"><m3e-icon name="delete"></m3e-icon><span>{{ tr('回收站') }}</span><span class="nav-count" :class="{ 'nav-count--zero': deletedItems.length === 0 }">{{ deletedItems.length }}</span></button>
-          </section>
-          <section>
-            <p class="nav-title">{{ tr('工具与设置') }}</p>
-            <button class="nav-item" :class="{ selected: activeSection === 'generator' }" :aria-current="activeSection === 'generator' ? 'page' : undefined" type="button" @click="navigate('generator')"><m3e-icon name="tune"></m3e-icon><span>{{ tr('生成器') }}</span></button>
-            <button class="nav-item" :class="{ selected: activeSection === 'settings' }" :aria-current="activeSection === 'settings' ? 'page' : undefined" type="button" @click="navigate('settings')"><m3e-icon name="settings"></m3e-icon><span>{{ tr('设置与备份') }}</span></button>
+          <section v-for="group in navigationGroups" :key="group.items[0].section">
+            <p class="nav-title">{{ group.title }}</p>
+            <button v-for="item in group.items" :key="item.section" class="nav-item" type="button"
+              :class="{ selected: activeSection === item.section }" :aria-current="activeSection === item.section ? 'page' : undefined"
+              @click="navigate(item.section)">
+              <M3eIconBadge class="nav-icon" tone="surface" :active="activeSection === item.section" size="36px" icon-size="20px" aria-hidden="true">
+                <m3e-icon :name="item.icon" />
+              </M3eIconBadge>
+              <span>{{ sectionTitle(item.section) }}</span>
+              <span v-if="'count' in item" class="nav-count" :class="{ 'nav-count--zero': !item.count }">{{ item.count }}</span>
+              <span v-else-if="item.section === 'providers' && (providerAttentionCount || externalProviderCount)"
+                class="nav-status-dot" :class="{ 'nav-status-dot--attention': providerAttentionCount }" aria-hidden="true"></span>
+            </button>
           </section>
         </nav>
         <div class="sidebar-footer">
@@ -3678,7 +3711,7 @@ function errorCode(error: unknown): string | undefined {
             @view="changeWalletView" @move="moveWalletCard">
             <VaultItemTile :item="item" :selection="itemSelection(item)" :selected="selectedItemIds.has(item.id)" :group-size="item.kind==='login'?credentialGroupSize(item):undefined" :provider-label="providerName(item)" :shared-period="tileOtpPeriod" :has-attachments="Boolean(attachmentProvidersFor(item).length)" :has-history="Boolean(keePassHistoryProvidersFor(item).length)" :consume-otp="advanceHotpItem" @open="openTile(item)" @details="runTileAction('details', item)" @edit="runTileAction('edit', item)" @remove="runTileAction('remove', item)" @attachments="runTileAction('attachments', item)" @history="runTileAction('history', item)" />
           </WalletBrowser>
-          <div v-else class="empty-state tile-page-empty"><M3eIconBadge class="empty-state-badge" :tone="emptyStateTone(activeSection)" size="72px" icon-size="32px" aria-hidden="true"><m3e-icon :name="activeSection === 'steam' ? 'sports_esports' : activeSection === 'wallet' ? 'wallet' : 'timer'" /></M3eIconBadge><h2>{{ query || hasActiveManagerFilter ? tr('没有匹配项目') : activeSection === 'steam' ? tr('还没有 Steam 验证器') : tr('还没有{0}', { 0: sectionTitle(activeSection) }) }}</h2><p>{{ query ? tr('换一个关键词试试。') : hasActiveManagerFilter ? tr('调整分类或快捷筛选条件。')  : tr('从密码源同步，或使用右上角的添加操作。') }}</p><m3e-button v-if="activeSection === 'steam' && !query && !hasActiveManagerFilter" variant="filled" :aria-label="tr('添加 Steam Guard 验证器')" @click="openVaultCreate('totp')">{{ tr('添加 Steam') }}</m3e-button></div>
+          <div v-else class="empty-state tile-page-empty"><M3eIconBadge class="empty-state-badge" :shape="query || hasActiveManagerFilter ? 'circle' : 'flower'" :tone="emptyStateTone(activeSection)" size="88px" icon-size="36px" aria-hidden="true"><m3e-icon :name="activeSection === 'steam' ? 'sports_esports' : activeSection === 'wallet' ? 'wallet' : 'timer'" /></M3eIconBadge><h2>{{ query || hasActiveManagerFilter ? tr('没有匹配项目') : activeSection === 'steam' ? tr('还没有 Steam 验证器') : tr('还没有{0}', { 0: sectionTitle(activeSection) }) }}</h2><p>{{ query ? tr('换一个关键词试试。') : hasActiveManagerFilter ? tr('调整分类或快捷筛选条件。')  : tr('从密码源同步，或使用右上角的添加操作。') }}</p><m3e-button v-if="activeSection === 'steam' && !query && !hasActiveManagerFilter" variant="filled" :aria-label="tr('添加 Steam Guard 验证器')" @click="openVaultCreate('totp')">{{ tr('添加 Steam') }}</m3e-button></div>
         </section>
         <GeneratorPanel v-else-if="activeSection === 'generator'" :providers="webDavProviders" />
 
@@ -3700,7 +3733,7 @@ function errorCode(error: unknown): string | undefined {
                 <div class="item-card-actions" @click.stop><m3e-icon-button class="item-card-more" type="button" :aria-label="tr('更多操作：{0}', { 0: item.title })" :title="tr('更多操作')" aria-haspopup="menu" :aria-expanded="contextMenu?.item.id === item.id" @click="openItemMoreMenu($event, item)"><m3e-icon name="more_vert"></m3e-icon></m3e-icon-button></div>
               </article>
             </div>
-            <div v-else class="empty-state" slot="content"><M3eIconBadge class="empty-state-badge" :tone="emptyStateTone(activeSection)" size="72px" icon-size="32px" aria-hidden="true"><m3e-icon :name="activeSection === 'archive' ? 'archive' : 'delete'" /></M3eIconBadge><h2>{{ query || hasActiveManagerFilter ? tr('没有匹配项目') : activeSection === 'archive' ? tr('还没有归档项目') : tr('回收站为空') }}</h2><p>{{ query ? tr('换一个关键词试试。') : hasActiveManagerFilter ? tr('调整分类或快捷筛选条件。') : activeSection === 'archive' ? tr('归档项目会从普通列表和自动填充候选中隐藏。') : tr('Bitwarden 软删除项目会保留在这里，恢复前不会永久清除。') }}</p></div>
+            <div v-else class="empty-state" slot="content"><M3eIconBadge class="empty-state-badge" :shape="query || hasActiveManagerFilter ? 'circle' : 'flower'" :tone="emptyStateTone(activeSection)" size="88px" icon-size="36px" aria-hidden="true"><m3e-icon :name="activeSection === 'archive' ? 'archive' : 'delete'" /></M3eIconBadge><h2>{{ query || hasActiveManagerFilter ? tr('没有匹配项目') : activeSection === 'archive' ? tr('还没有归档项目') : tr('回收站为空') }}</h2><p>{{ query ? tr('换一个关键词试试。') : hasActiveManagerFilter ? tr('调整分类或快捷筛选条件。') : activeSection === 'archive' ? tr('归档项目会从普通列表和自动填充候选中隐藏。') : tr('Bitwarden 软删除项目会保留在这里，恢复前不会永久清除。') }}</p></div>
           </m3e-card>
         </section>
 
@@ -3724,7 +3757,7 @@ function errorCode(error: unknown): string | undefined {
                 <div v-else class="item-card-actions" @click.stop><m3e-icon-button class="item-card-more" type="button" :aria-label="tr('更多操作：{0}', { 0: item.title })" :title="tr('更多操作')" aria-haspopup="menu" :aria-expanded="contextMenu?.item.id === item.id" @click="openItemMoreMenu($event, item)"><m3e-icon name="more_vert"></m3e-icon></m3e-icon-button></div>
               </article>
             </div>
-            <div v-else class="empty-state" slot="content"><M3eIconBadge class="empty-state-badge" :tone="emptyStateTone(activeSection)" size="72px" icon-size="32px" aria-hidden="true"><m3e-icon :name="activeSection === 'notes' ? 'note_stack' : 'key_vertical'"></m3e-icon></M3eIconBadge><h2>{{ query || hasActiveManagerFilter ? tr('没有匹配项目') : activeSection === 'vault' ? tr('还没有保存的项目') : tr('还没有{0}', { 0: sectionTitle(activeSection) }) }}</h2><p>{{ query ? tr('换一个关键词试试。') : hasActiveManagerFilter ? tr('调整分类或快捷筛选条件。') : activeSection === 'passkeys' ? tr('在网站的账号安全设置中创建通行密钥，并选择 Monica 保存。') : tr('从密码源同步，或使用右上角的添加操作。') }}</p></div>
+            <div v-else class="empty-state" slot="content"><M3eIconBadge class="empty-state-badge" :shape="query || hasActiveManagerFilter ? 'circle' : 'flower'" :tone="emptyStateTone(activeSection)" size="88px" icon-size="36px" aria-hidden="true"><m3e-icon :name="activeSection === 'notes' ? 'note_stack' : 'key_vertical'"></m3e-icon></M3eIconBadge><h2>{{ query || hasActiveManagerFilter ? tr('没有匹配项目') : activeSection === 'vault' ? tr('还没有保存的项目') : tr('还没有{0}', { 0: sectionTitle(activeSection) }) }}</h2><p>{{ query ? tr('换一个关键词试试。') : hasActiveManagerFilter ? tr('调整分类或快捷筛选条件。') : activeSection === 'passkeys' ? tr('在网站的账号安全设置中创建通行密钥，并选择 Monica 保存。') : tr('从密码源同步，或使用右上角的添加操作。') }}</p></div>
           </m3e-card>
         </section>
 

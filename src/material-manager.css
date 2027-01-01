@@ -9,7 +9,6 @@ img.brand-logo { display: block; flex: 0 0 44px; width: 44px; height: 44px; obje
 #root .nav-item { min-height: 48px; padding: 10px 16px; border-radius: 28px; font: 500 .875rem/1.5 var(--font-ui); }
 #root .nav-item > span:not(.nav-count) { white-space: normal; overflow-wrap: anywhere; }
 #root .nav-item.selected { background: var(--app-selected); color: var(--app-text); }
-#root .nav-item.selected > m3e-icon { color: var(--app-primary); font-variation-settings: 'FILL' 1, 'wght' 500; }
 #root .nav-count { background: transparent; color: var(--app-muted); font: 500 .75rem/1.5 var(--font-ui); }
 #root .sidebar-footer { border-top: 1px solid var(--app-outline); padding: 16px 8px 0; gap: 12px; }
 .local-badge { background: transparent; font-size: .75rem; }

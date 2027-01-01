@@ -2,7 +2,7 @@ import { chromium, expect, test } from '@playwright/test';
 import path from 'node:path';
 
 for (const reducedMotion of ['no-preference', 'reduce'] as const) {
-  test(`M3E icon circles and shadow animations respect ${reducedMotion}`, async ({}, info) => {
+  test(`M3E icon morphs and shadow animations respect ${reducedMotion}`, async ({}, info) => {
     const extension = path.resolve('dist');
     const context = await chromium.launchPersistentContext(info.outputPath('profile'), {
       channel: 'chromium', headless: true, locale: 'en-US', reducedMotion,
@@ -14,13 +14,32 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
       await page.goto(`chrome-extension://${new URL(worker.url()).host}/index.html`);
       const action = page.locator('.first-run-actions > button').first();
       const shape = action.locator('m3e-shape');
-      await expect(shape).toHaveAttribute('name', 'circle');
-      const restingClip = await shape.evaluate(el => getComputedStyle(el.shadowRoot!.querySelector('.wrapper')!).clipPath);
+      await expect(shape).toHaveAttribute('name', '6-sided-cookie');
+      const wrapper = shape.locator('.wrapper');
+      const restingClip = await wrapper.evaluate(el => getComputedStyle(el).clipPath);
       expect(restingClip).toMatch(/^polygon\(/);
+      const bounds = await shape.boundingBox();
+      await wrapper.evaluate(el => {
+        el.addEventListener('transitionrun', event => {
+          if ((event as TransitionEvent).propertyName === 'clip-path') el.setAttribute('data-morphed', '');
+        });
+      });
       await action.hover();
       await expect(shape).toHaveAttribute('name', 'circle');
+      if (reducedMotion === 'reduce') {
+        await expect(wrapper).toHaveCSS('transition-duration', '0s');
+        await expect(wrapper).not.toHaveAttribute('data-morphed');
+      } else {
+        await expect(wrapper).toHaveAttribute('data-morphed');
+      }
+      await expect(wrapper).not.toHaveCSS('clip-path', restingClip);
       await action.focus();
-      expect(await shape.evaluate(el => getComputedStyle(el.shadowRoot!.querySelector('.wrapper')!).clipPath)).toBe(restingClip);
+      await page.mouse.move(0, 0);
+      await expect(shape).toHaveAttribute('name', 'circle');
+      expect(await shape.boundingBox()).toEqual(bounds);
+      await page.keyboard.press('Tab');
+      await expect(shape).toHaveAttribute('name', '6-sided-cookie');
+      await expect(wrapper).toHaveCSS('clip-path', restingClip);
       // Probe the registered loading component inside the real app theme. Startup
       // loading is too brief to reliably sample its Shadow DOM across machines.
       await page.locator('.first-run-start').evaluate(el => {
@@ -102,6 +121,18 @@ test('locking removes a revealed detail on the first locked frame with motion en
     expect(firstLockedFrame).toEqual({ detailCount: 0, secretPresent: false });
     await expect(page.locator('.vault-auth')).toBeVisible();
     await expect(detail).toHaveCount(0);
+    const locked = page.locator('.vault-auth');
+    await expect(locked.locator('.login-brand')).toHaveCount(0);
+    const emblem = locked.locator('.unlock-emblem m3e-shape');
+    const input = locked.locator('.auth-password-field input');
+    await expect(emblem).toHaveAttribute('name', '9-sided-cookie');
+    await input.fill('synthetic');
+    await expect(emblem).toHaveAttribute('name', '4-sided-cookie');
+    await input.clear();
+    await expect(emblem).toHaveAttribute('name', '9-sided-cookie');
+    await input.fill('Synthetic motion test master password');
+    await locked.locator('.auth-submit').click();
+    await expect(page.locator('.shell')).toBeVisible();
   } finally {
     await context.close();
   }
