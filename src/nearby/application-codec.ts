@@ -1,4 +1,4 @@
-import type { VaultItem } from '../core/model';
+import type { LoginItem, PasswordHistoryRecord, VaultItem } from '../core/model';
 import { cloneLosslessJson, parseLosslessJson } from '../core/lossless-json';
 import { decodeMdbx2Object, encodeMdbx2Object } from '../providers/mdbx2/mdbx2-item-codec';
 import type { Mdbx2ObjectRecord, Mdbx2ObjectUpsertInput } from '../providers/mdbx2/native-contract';
@@ -7,7 +7,7 @@ import { API_TOKEN_METADATA_SCHEMA, decodeApiTokenMetadata } from '../core/api-t
 import { assertPasskeyCounterNotRegressed, preservePasskeyCounterHistory } from '../passkey/ownership-policy';
 import { prepareNearbyPasskey, retainNearbyPasskey } from './passkey-material';
 import { invalidNearby, LOCAL_FIELDS, NEARBY_ENTRY_TYPES, PASSWORD_FIELDS, nearbyNativeBusinessPayload, nearbyNativePayload, normalizeNearbyNativeData,
-  validateNearbyWireData, wireObject, type NearbyEntryType, type NearbyWireData } from './wire-shape';
+  validateNearbyWireData, wireObject, wireText, type NearbyEntryType, type NearbyWireData } from './wire-shape';
 
 /** Raw relationship/asset metadata from the authenticated source catalog. The
  * caller must retain this alongside the item projection and save attachments
@@ -101,6 +101,32 @@ export async function nearbyNativeObjectToWire(record: Mdbx2ObjectRecord, metada
   return data;
 }
 
+// Room writes ISO instants. Legacy native records can carry epoch milliseconds.
+// Retain the original row (including any future fields) across unrelated edits.
+function historyEntry(raw: unknown): PasswordHistoryRecord {
+  const row = wireObject(raw);
+  const time = row.lastUsedAt ?? row.last_used_at ?? 0;
+  const millis = typeof time === 'string' ? Date.parse(time) : time;
+  if (typeof millis !== 'number' || !Number.isSafeInteger(millis) || Math.abs(millis) > 8.64e15) invalidNearby('history-time');
+  return { password: wireText(row.password), lastUsedAt: new Date(millis).toISOString() };
+}
+
+function exportHistory(item: LoginItem, original: unknown) {
+  if (item.passwordHistoryIncomplete) invalidNearby('history-incomplete');
+  const retained = new Map<string, unknown[]>();
+  const key = (row: PasswordHistoryRecord) => JSON.stringify([row.password, row.lastUsedAt]);
+  if (Array.isArray(original)) for (const raw of original) {
+    const id = key(historyEntry(raw));
+    const rows = retained.get(id) ?? [];
+    rows.push(raw);
+    retained.set(id, rows);
+  }
+  return item.passwordHistory!.map(row => {
+    const entry = historyEntry(row);
+    return retained.get(key(entry))?.shift() ?? entry;
+  });
+}
+
 /** Maps a local editor item without reading a remote provider. Original wire
  * data and its original item projection preserve unknown fields on later edits. */
 export async function nearbyLocalItemToWire(item: VaultItem, metadata: NearbyContentMetadata,
@@ -118,6 +144,9 @@ export async function nearbyLocalItemToWire(item: VaultItem, metadata: NearbyCon
   // Apply intentional editor changes before checking the native catalog. Passing
   // the old companion labels would incorrectly reject every subsequent edit.
   let currentMetadata = metadata;
+  if (item.kind === 'login' && (item.passwordHistory !== undefined || item.passwordHistoryIncomplete)) {
+    currentMetadata = { ...metadata, password_history: exportHistory(item, previous?.data.password_history) };
+  }
   if (encoded.apiTokenMetadataJson !== undefined) {
     const previousLabels = cloneLosslessJson(metadata.labels ?? previous?.data.labels ?? []) as Record<string, unknown>[];
     if (!Array.isArray(previousLabels)) invalidNearby('api-token-metadata');
@@ -197,7 +226,17 @@ export async function nearbyWireToLocalItem(data: NearbyWireData, target: { id: 
   if (item.kind === 'passkey' && target.previous?.kind === 'passkey') item = preservePasskeyCounterHistory(target.previous, item);
   // The OTP owner link is carried by the authenticator record on the wire.
   // A login-only update must not erase this local reverse index.
-  if (item.kind === 'login' && target.previous?.kind === 'login') item.boundTotpItemId = target.previous.boundTotpItemId;
+  if (item.kind === 'login') {
+    if (target.previous?.kind === 'login') {
+      item.boundTotpItemId = target.previous.boundTotpItemId;
+      item.passwordHistory = target.previous.passwordHistory;
+      item.passwordHistoryIncomplete = target.previous.passwordHistoryIncomplete;
+    }
+    if (Array.isArray(data.password_history)) {
+      item.passwordHistory = data.password_history.map(historyEntry);
+      delete item.passwordHistoryIncomplete;
+    }
+  }
   item.id = target.id; item.providerRefs = [{ providerId: target.providerId }]; item.replicaGroupId = target.id;
   for (const field of ['mdbxFolderId', 'mdbxDatabaseId', 'keepassDatabaseId', 'keepassGroupPath', 'keepassEntryUuid', 'keepassGroupUuid', 'boundNoteId'] as const) delete item[field];
   return item;

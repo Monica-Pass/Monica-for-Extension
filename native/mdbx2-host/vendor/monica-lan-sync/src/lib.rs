@@ -3,12 +3,18 @@
 
 mod assets;
 mod discovery;
+mod exact_json;
+
+pub mod json {
+    pub use super::exact_json::{from_slice, from_str};
+}
 mod network;
 mod peering;
 mod replica;
 mod resume;
 #[cfg(test)]
 mod resume_transfer_tests;
+mod rtc;
 mod storage;
 mod transport;
 
@@ -28,62 +34,6 @@ use std::{
 };
 use zeroize::Zeroizing;
 
-/// Preserve user JSON as literal containers and validated number tokens. Serde's
-/// private Number/RawValue marker keys are legal user fields, not type tags.
-/// This extension overlay changes parsing only, never the wire or storage format.
-pub mod json {
-    use serde::{de::Error as _, Deserialize, Deserializer};
-    use serde_json::{value::RawValue, Number, Value};
-    use std::collections::BTreeMap;
-
-    pub fn from_str(input: &str) -> serde_json::Result<Value> {
-        let raw: &RawValue = serde_json::from_str(input)?;
-        from_raw(raw, 0)
-    }
-
-    pub fn from_slice(input: &[u8]) -> serde_json::Result<Value> {
-        let raw: &RawValue = serde_json::from_slice(input)?;
-        from_raw(raw, 0)
-    }
-
-    pub fn deserialize<'de, D: Deserializer<'de>>(
-        deserializer: D,
-    ) -> std::result::Result<Value, D::Error> {
-        let raw = Box::<RawValue>::deserialize(deserializer)?;
-        from_raw(&raw, 0).map_err(serde::de::Error::custom)
-    }
-
-    fn from_raw(raw: &RawValue, depth: usize) -> serde_json::Result<Value> {
-        if depth >= 128 {
-            return Err(serde_json::Error::custom("JSON nesting limit exceeded"));
-        }
-        match raw.get().as_bytes()[0] {
-            b'{' => {
-                let fields: BTreeMap<String, &RawValue> = serde_json::from_str(raw.get())?;
-                fields
-                    .into_iter()
-                    .map(|(key, value)| Ok((key, from_raw(value, depth + 1)?)))
-                    .collect::<serde_json::Result<_>>()
-                    .map(Value::Object)
-            }
-            b'[' => {
-                let elements: Vec<&RawValue> = serde_json::from_str(raw.get())?;
-                elements
-                    .into_iter()
-                    .map(|value| from_raw(value, depth + 1))
-                    .collect::<serde_json::Result<_>>()
-                    .map(Value::Array)
-            }
-            // RawValue validated the complete token. Preserve its lexeme rather
-            // than round through f64 or normalize -0/exponent spelling.
-            b'-' | b'0'..=b'9' => Ok(Value::Number(Number::from_string_unchecked(
-                raw.get().to_owned(),
-            ))),
-            _ => serde_json::from_str(raw.get()),
-        }
-    }
-}
-
 /// Shared by the JSON dispatcher and native ABI wrappers before reading requests.
 pub const MAX_REQUEST_BYTES: usize = 8 * 1024 * 1024;
 const MAX_JOBS: usize = 8;
@@ -95,6 +45,10 @@ type Result<T> = std::result::Result<T, &'static str>;
 
 #[derive(Clone, Serialize)]
 struct Progress {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    rtc_check: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    rtc_code: Option<String>,
     phase: &'static str,
     transferred: u64,
     resumed: u64,
@@ -110,6 +64,7 @@ struct Progress {
 }
 
 struct Job {
+    rtc: rtc::Control,
     cancel: AtomicBool,
     applied: AtomicU8,
     progress: Mutex<Progress>,
@@ -118,9 +73,12 @@ struct Job {
 impl Job {
     fn new(phase: &'static str) -> Arc<Self> {
         Arc::new(Self {
+            rtc: rtc::Control::default(),
             cancel: AtomicBool::new(false),
             applied: AtomicU8::new(0),
             progress: Mutex::new(Progress {
+                rtc_check: None,
+                rtc_code: None,
                 phase,
                 transferred: 0,
                 resumed: 0,
@@ -579,6 +537,9 @@ fn connect(value: &Value) -> Result<Value> {
 }
 
 fn request(value: Value) -> Result<Value> {
+    if string(&value, "operation")?.starts_with("rtc_") {
+        return rtc::request(&value);
+    }
     if string(&value, "operation")?.starts_with("resume_") {
         let path = Path::new(string(&value, "root")?);
         if !path.is_absolute() {
@@ -688,7 +649,7 @@ pub fn request_json(input: &str) -> String {
         if input.len() > MAX_REQUEST_BYTES {
             return Err("request_too_large");
         }
-        request(json::from_str(input).map_err(|_| "invalid_request")?)
+        request(exact_json::from_str(input).map_err(|_| "invalid_request")?)
     })
     .unwrap_or(Err("unavailable"));
     match result {

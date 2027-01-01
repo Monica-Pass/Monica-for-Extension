@@ -1,6 +1,8 @@
 # Monica MDBX Native Host
 
-This optional process provides native MDBX and LAN synchronization functions for Monica Extension. Ordinary MDBX creation, import and editing use the bundled browser WASM engine and do not require installing this helper. Existing native working copies keep their backend until explicitly migrated.
+This optional process provides native MDBX, LAN and WebRTC synchronization functions for Monica Extension. Ordinary MDBX creation, import and editing use the bundled browser WASM engine and do not require installing this helper. Existing native working copies keep their backend until explicitly migrated.
+
+Version 0.1.8 adds `nearbyWebRtcVersion: 1` alongside LAN protocol 2. The foreground manager can exchange manual QR codes or use user-provided HTTPS WebDAV or WSS signaling. STUN and authenticated UDP TURN are optional. No signaling or relay service is preconfigured. Update the helper before using WebRTC. Source pin, license and the lossless JSON overlay are recorded in `LAN-PROVENANCE.json`.
 
 Version 0.1.7 writes MDBX-3 and upgrades supported MDBX1, draft and MDBX2 working copies with the original credentials after backup. Close the browser before replacing the helper. Run the installer with the same browser IDs and installation path. Keep the original database for older clients. The Native Messaging registration name, protocol 2 and existing data paths are unchanged.
 

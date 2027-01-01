@@ -9,6 +9,7 @@ export interface NearbySavedPeer {
   lastSyncedAt: number; sentRevision: string; receivedRevision: string; receivedRequest: string;
   /** Last private IPv4 address the authenticated peer used; a discovery hint only. */
   address?: string;
+  webRtc?: true;
 }
 export interface NearbyPreferences {
   version: 1;
@@ -27,7 +28,7 @@ export interface NearbyPreferences {
 }
 export interface NearbyPreferencesView {
   epoch: string; name: string; enabled: boolean; mode: NearbySyncMode; intervalSeconds: number; incrementalOnly: boolean; categories?: TransferCategory[]; localProviderId: string;
-  peers: Array<Pick<NearbySavedPeer, 'deviceId' | 'name' | 'lastSyncedAt'>>;
+  peers: Array<Pick<NearbySavedPeer, 'deviceId' | 'name' | 'lastSyncedAt' | 'webRtc'>>;
 }
 export type NearbyPreferencesChange =
   | { kind: 'preferences'; name?: string; enabled?: boolean; mode?: NearbySyncMode; intervalSeconds?: number; incrementalOnly?: boolean; categories?: TransferCategory[] }
@@ -81,7 +82,8 @@ function privateIpv4(value: string): boolean {
 function base64url(bytes: Uint8Array): string { return bytesToBase64(bytes).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_'); }
 function peer(value: unknown): NearbySavedPeer {
   const p = object(value);
-  fields(p, ['deviceId', 'name', 'pairId', 'trustedKey', 'lastSyncedAt', 'sentRevision', 'receivedRevision', 'receivedRequest', 'address']);
+  fields(p, ['deviceId', 'name', 'pairId', 'trustedKey', 'lastSyncedAt', 'sentRevision', 'receivedRevision', 'receivedRequest', 'address', 'webRtc']);
+  if (p.webRtc !== undefined && (p.webRtc !== true || p.address !== undefined)) fail('invalid-state');
   if (p.address !== undefined && (typeof p.address !== 'string' || !privateIpv4(p.address))) fail('invalid-address');
   id(p.deviceId); id(p.pairId); name(p.name, false); secret(p.trustedKey); long(p.receivedRequest);
   if (typeof p.lastSyncedAt !== 'number' || !Number.isSafeInteger(p.lastSyncedAt) || p.lastSyncedAt < 0 || p.lastSyncedAt > 253402300799999) fail('invalid-time');
@@ -131,7 +133,7 @@ export function nearbyPreferencesView(p: NearbyPreferences): NearbyPreferencesVi
   const value = readNearbyPreferences(p)!;
   return { epoch: value.epoch, name: value.name, enabled: value.enabled, mode: value.mode, intervalSeconds: value.intervalSeconds,
     ...(value.categories ? { categories: [...value.categories] } : {}), incrementalOnly: value.incrementalOnly, localProviderId: value.localProviderId,
-    peers: value.peers.map(({ deviceId, name, lastSyncedAt }) => ({ deviceId, name, lastSyncedAt })) };
+    peers: value.peers.map(({ deviceId, name, lastSyncedAt, webRtc }) => ({ deviceId, name, lastSyncedAt, ...(webRtc ? { webRtc } : {}) })) };
 }
 
 export function changeNearbyPreferences(saved: NearbyPreferences, change: NearbyPreferencesChange, expectedEpoch: string): NearbyPreferences {
@@ -169,7 +171,7 @@ export function changeNearbyPreferences(saved: NearbyPreferences, change: Nearby
       fields(input, ['kind', 'peer', 'enrollment']);
       if (typeof change.enrollment !== 'boolean') fail('invalid-enrollment');
       const incoming = peer(change.peer), old = p.peers.find(peer => peer.deviceId === incoming.deviceId);
-      if (old && (old.pairId !== incoming.pairId || old.trustedKey !== incoming.trustedKey)) fail('peer-key-changed');
+      if (old && (old.webRtc !== incoming.webRtc || old.pairId !== incoming.pairId || old.trustedKey !== incoming.trustedKey)) fail('peer-key-changed');
       if (!old && !change.enrollment) fail('peer-forgotten');
       if (old && (incoming.lastSyncedAt < old.lastSyncedAt || long(incoming.receivedRequest) < long(old.receivedRequest))) fail('peer-history-regression');
       p.peers = [...p.peers.filter(peer => peer.deviceId !== incoming.deviceId), incoming];
@@ -186,6 +188,9 @@ export function changeNearbyPreferences(saved: NearbyPreferences, change: Nearby
       break;
     }
     default: fail('unsupported-change');
+  }
+  if (p.mode !== saved.mode || p.incrementalOnly !== saved.incrementalOnly || JSON.stringify(p.categories) !== JSON.stringify(saved.categories)) {
+    for (const peer of p.peers) if (peer.webRtc) peer.sentRevision = peer.receivedRevision = '';
   }
   // Even a no-op forget invalidates in-flight enrollment results for that peer.
   p.epoch = crypto.randomUUID();

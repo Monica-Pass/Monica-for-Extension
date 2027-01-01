@@ -1,3 +1,4 @@
+import { Mdbx2NativeHostError } from '../providers/mdbx2/native-contract';
 import type { Mdbx2NativeClient } from "../providers/mdbx2/native-client";
 import { base64ToBytes, bytesToBase64 } from "../security/encoding";
 import { parseLosslessJson } from "../core/lossless-json";
@@ -7,6 +8,7 @@ export type NearbyOperation =
   | "replica_revision" | "replica_local" | "replica_resolve" | "replica_rebind" | "replica_export"
   | "replica_merge" | "replica_merge_preview" | "replica_pending" | "replica_applied_batch" | "snapshot_release" | "snapshot_pairing" | "snapshot_receive_only"
   | "asset_append" | "asset_list" | "asset_read" | "start" | "connect" | "progress"
+  | "rtc_validate" | "rtc_test_ice" | "rtc_start" | "rtc_answer" | "rtc_confirm" | "rtc_next"
   | "cancel" | "release" | "acknowledge" | "discover" | "discovery_result" | "close_all" | "resume_clear" | "resume_prune";
 
 const CHUNK = 256 * 1024;
@@ -75,6 +77,8 @@ function jsonValue(value: unknown, depth = 0, seen = new Set<object>()): boolean
 export class NearbyNativeTransport {
   private closed = false;
   private ready = false;
+  private rtc = false;
+  private rtcActive = false;
   private incremental = false;
   private contentSelection = false;
   private tail: Promise<unknown> = Promise.resolve();
@@ -97,10 +101,18 @@ export class NearbyNativeTransport {
           if (hello.nearbyTransportVersion !== 2) throw new NearbyTransportError("host-update-required");
           this.contentSelection = hello.nearbyContentSelection === 1;
           this.incremental = hello.nearbyIncrementalSync === 1;
+          this.rtc = hello.nearbyWebRtcVersion === 1;
           this.ready = true;
         }
-        return await this.execute(operation, params, signal);
+        if (operation.startsWith('rtc_') && !this.rtc) throw new NearbyTransportError('host-update-required');
+        const result = await this.execute(operation, params, signal);
+        if (operation === 'rtc_start') this.rtcActive = true;
+        if (operation === 'release') this.rtcActive = false;
+        return result;
       } catch (error) {
+        // A definitive engine rejection leaves the port usable for a negative
+        // receipt. A timeout or malformed response still invalidates it.
+        if (this.rtcActive && error instanceof Mdbx2NativeHostError && error.code === 'nearby-engine-error') throw error;
         // A timed-out mutation may have succeeded. Never silently reconnect and
         // repeat it; reopen the encrypted replica in a new explicit session.
         this.close();

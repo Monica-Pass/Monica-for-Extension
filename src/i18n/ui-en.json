@@ -4778,5 +4778,18 @@
   "maFile 与当前验证器的密钥不一致或缺少已有的会话信息，无法导入。": "Cannot import the maFile. Its keys differ from the current authenticator or it lacks existing session data.",
   "高级选项": "Advanced options",
   "默认自动输入序列": "Default Auto-Type sequence",
-  "默认自动输入序列无效。": "Invalid default Auto-Type sequence."
+  "默认自动输入序列无效。": "Invalid default Auto-Type sequence.",
+  "跨网络同步": "Sync across networks",
+  "连接码无效或已过期。": "The connection code is invalid or expired.",
+  "请检查连接设置。": "Check the connection settings.",
+  "轮询间隔（秒）": "Polling interval (seconds)",
+  "仅通过 TURN 中继": "Use TURN relay only",
+  "本机 ICE 候选采集成功。": "Local ICE candidates gathered.",
+  "在本页自动同步": "Sync automatically while this page is open",
+  "留空以发起连接，或扫描、粘贴对方的邀请。": "Leave blank to start a connection, or scan or paste the other device’s invitation.",
+  "核对两台设备上的六位数字，完全一致后在两端确认。": "Compare the six digits on both devices. Confirm on both only if they match.",
+  "数字一致": "Digits match",
+  "返回码": "Answer code",
+  "停止扫描": "Stop scanning",
+  "扫描二维码": "Scan QR code"
 }

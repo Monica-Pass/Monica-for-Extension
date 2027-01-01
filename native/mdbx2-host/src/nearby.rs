@@ -101,6 +101,40 @@ fn args(value: Value, allowed: &[&str]) -> Result<Args> {
     }
     Ok(std::mem::take(map))
 }
+fn valid_rtc_code(value: &Value) -> bool {
+    value
+        .as_str()
+        .is_some_and(|s| s.starts_with("MRTC1:") && s.len() <= 32768 && s.is_ascii())
+}
+
+fn rtc_settings(p: &mut Args) -> Result<Value> {
+    let fields = args(
+        p.remove("rtc").unwrap_or_default(),
+        &[
+            "mode",
+            "endpoint",
+            "username",
+            "password",
+            "poll",
+            "stun",
+            "turn",
+            "turn_user",
+            "turn_password",
+            "relay_only",
+        ],
+    )?;
+    for (name, value) in &fields {
+        let valid = match name.as_str() {
+            "poll" => value.as_u64().is_some_and(|n| (3..=60).contains(&n)),
+            "relay_only" => value.is_boolean(),
+            _ => value.as_str().is_some_and(|s| s.len() <= 4096),
+        };
+        if !valid {
+            return Err(failure("nearby-invalid-request"));
+        }
+    }
+    Ok(Value::Object(fields))
+}
 fn text(a: &mut Args, name: &str) -> Result<String> {
     match a.remove(name) {
         Some(Value::String(s)) if !s.is_empty() => Ok(s),
@@ -206,6 +240,7 @@ struct Transfer {
     handle: u64,
     incoming: BackupScratch,
     // Keeps all encrypted output alive until the native worker has stopped.
+    rtc: bool,
     _snapshot: Arc<Snapshot>,
     // The cache lease must outlive cancelled workers, including port shutdown.
     _resume: Arc<BackupScratch>,
@@ -227,6 +262,7 @@ pub(crate) struct Nearby {
     root: PathBuf,
     replicas: HashMap<String, Replica>,
     snapshots: HashMap<String, Arc<Snapshot>>,
+    ice_jobs: HashMap<String, u64>,
     transfers: HashMap<String, Transfer>,
     input: HashMap<String, Buffer>,
     output: HashMap<String, Buffer>,
@@ -248,6 +284,7 @@ impl Nearby {
             root,
             replicas: HashMap::new(),
             snapshots: HashMap::new(),
+            ice_jobs: HashMap::new(),
             transfers: HashMap::new(),
             input: HashMap::new(),
             output: HashMap::new(),
@@ -493,7 +530,9 @@ impl Nearby {
                 Ok(json!({}))
             }
             "asset_append" => self.append_asset(params),
-            "start" | "connect" => self.start(&operation, params),
+            "rtc_validate" | "rtc_test_ice" => self.rtc_config(&operation, params),
+            "rtc_answer" | "rtc_confirm" => self.session(&operation, params),
+            "start" | "connect" | "rtc_start" | "rtc_next" => self.start(&operation, params),
             "progress" | "cancel" | "release" | "acknowledge" => self.session(&operation, params),
             "replica_merge" | "replica_merge_preview" => self.merge(&operation, params),
             "resume_prune" | "resume_clear" => {
@@ -657,7 +696,7 @@ impl Nearby {
         // Always omit positive-counter credentials, including older aliases. Never
         // reset counters or delete a local record to make it appear portable.
         let mut result = Secret(engine(
-            json!({"operation":"replica_export","handle":handle,"path":directory.path().join("changes.mdbxsync"),"skip_nonzero_passkeys":true}),
+            json!({"operation":"replica_export","handle":handle,"path":directory.path().join("changes.mdbxsync"),"skip_nonzero_passkeys":true,"applied_only":true}),
         )?);
         let content_key = result.0["content_key"]
             .as_str()
@@ -727,7 +766,7 @@ impl Nearby {
             .as_u64()
             .ok_or_else(|| failure("nearby-engine-invalid"))?;
         let exported = engine(json!({"operation":"replica_export","handle":replica,
-            "path":directory.path().join("changes.mdbxsync"),"skip_nonzero_passkeys":true}));
+            "path":directory.path().join("changes.mdbxsync"),"skip_nonzero_passkeys":true,"applied_only":true}));
         let closed = engine(json!({"operation":"replica_close","handle":replica}));
         let exported = Secret(exported?);
         closed?;
@@ -823,21 +862,75 @@ impl Nearby {
         Ok(json!({}))
     }
 
+    fn rtc_config(&mut self, operation: &str, params: Value) -> Result<Value> {
+        let mut p = args(params, &["rtc"])?;
+        let mut rtc = Secret(rtc_settings(&mut p)?);
+        if operation == "rtc_test_ice" {
+            for name in ["endpoint", "username", "password"] {
+                wipe(&mut rtc.0[name]);
+                rtc.0[name] = json!("");
+            }
+            rtc.0["mode"] = json!("manual");
+        }
+        let result = engine(json!({"operation":operation,"rtc":rtc.0}))?;
+        if operation == "rtc_validate" {
+            return Ok(json!({}));
+        }
+        let opaque = id();
+        self.ice_jobs.insert(
+            opaque.clone(),
+            result["handle"]
+                .as_u64()
+                .ok_or_else(|| failure("nearby-engine-invalid"))?,
+        );
+        Ok(json!({"handle":opaque}))
+    }
+
     fn start(&mut self, operation: &str, params: Value) -> Result<Value> {
-        let mut p = args(
-            params,
-            &[
-                "snapshot",
-                "device",
-                "invitation",
-                "expected_device_id",
-                "trusted_key",
-                "listen_address",
-            ],
-        )?;
+        let rtc = operation.starts_with("rtc_");
+        let next = operation == "rtc_next";
+        let mut allowed = vec!["snapshot", "device", "expected_device_id", "trusted_key"];
+        if next {
+            allowed.push("handle");
+        } else {
+            allowed.push("invitation");
+        }
+        if rtc {
+            allowed.extend(["rtc", "rtc_continuous", "rtc_sent", "rtc_previous"]);
+        } else {
+            allowed.push("listen_address");
+        }
+        let mut p = args(params, &allowed)?;
         let snapshot_id = token(&mut p, "snapshot")?;
-        if self.transfers.len() >= 8 {
-            return Err(failure("nearby-session-limit"));
+        let handle = if next {
+            let opaque = token(&mut p, "handle")?;
+            let transfer = self.transfer(&opaque)?;
+            if !transfer.rtc {
+                return Err(failure("nearby-invalid-request"));
+            }
+            p.insert("handle".into(), json!(transfer.handle));
+            opaque
+        } else {
+            if self.transfers.len() + self.ice_jobs.len() >= 8 {
+                return Err(failure("nearby-session-limit"));
+            }
+            id()
+        };
+        if rtc {
+            let config = rtc_settings(&mut p)?;
+            if next {
+                engine(json!({"operation":"rtc_validate", "rtc":config}))?;
+            }
+            p.insert("rtc".into(), config);
+            if p.get("invitation").is_some_and(|v| !valid_rtc_code(v))
+                || p.get("rtc_continuous").is_some_and(|v| !v.is_boolean())
+                || ["rtc_sent", "rtc_previous"].iter().any(|k| {
+                    p.get(*k)
+                        .is_some_and(|v| v.as_str().is_none_or(|s| s.len() > 128))
+                })
+            {
+                return Err(failure("nearby-invalid-request"));
+            }
         }
         let snapshot = self
             .snapshots
@@ -895,6 +988,13 @@ impl Nearby {
                 .get("pair_id")
                 .and_then(Value::as_str)
                 .is_some_and(|s| !s.is_empty());
+        if rtc
+            && (paired != p.contains_key("trusted_key")
+                || paired != (snapshot.revision != PAIRING_REVISION)
+                || next && !paired)
+        {
+            return Err(failure("nearby-invalid-request"));
+        }
         let inventory = paired
             && snapshot.revision != PAIRING_REVISION
             && snapshot.revision != "receive-only-v1";
@@ -922,17 +1022,21 @@ impl Nearby {
         request["content_key"] = json!(*snapshot.key);
         request["incoming_directory"] = json!(leaf);
         request["outgoing_directory"] = json!(snapshot.directory.path());
+        if rtc && snapshot.revision == "receive-only-v1" {
+            request["content_key"] = json!("");
+            request["outgoing_directory"] = Value::Null;
+        }
         request["resume_root"] = json!(self.resume.path().join("resume"));
         let mut started = engine(request)?;
         let native_handle = started["handle"]
             .as_u64()
             .ok_or_else(|| failure("nearby-engine-invalid"))?;
-        let handle = id();
         self.transfers.insert(
             handle.clone(),
             Transfer {
                 handle: native_handle,
                 incoming,
+                rtc,
                 _snapshot: snapshot,
                 _resume: self.resume.clone(),
                 replica: None,
@@ -944,13 +1048,27 @@ impl Nearby {
     }
 
     fn session(&mut self, operation: &str, params: Value) -> Result<Value> {
-        let allowed = if operation == "acknowledge" {
+        let allowed = if operation == "rtc_answer" {
+            &["handle", "code"][..]
+        } else if operation == "rtc_confirm" {
+            &["handle", "digits"][..]
+        } else if operation == "acknowledge" {
             &["handle", "success"][..]
         } else {
             &["handle"][..]
         };
         let mut p = args(params, allowed)?;
         let handle = token(&mut p, "handle")?;
+        if let Some(native) = self.ice_jobs.get(&handle) {
+            if !matches!(operation, "progress" | "cancel" | "release") {
+                return Err(failure("nearby-invalid-request"));
+            }
+            let result = engine(json!({"operation":operation,"handle":native}))?;
+            if operation == "release" {
+                self.ice_jobs.remove(&handle);
+            }
+            return Ok(json!({"phase":result["phase"],"error":result["error"]}));
+        }
         let Some(transfer) = self.transfers.get(&handle) else {
             return if operation == "release" || operation == "cancel" {
                 Ok(json!({}))
@@ -958,6 +1076,17 @@ impl Nearby {
                 Err(failure("nearby-session-closed"))
             };
         };
+        let rtc = transfer.rtc;
+        if (operation.starts_with("rtc_") && !rtc)
+            || (operation == "rtc_answer" && !p.get("code").is_some_and(valid_rtc_code))
+            || (operation == "rtc_confirm"
+                && !p
+                    .get("digits")
+                    .and_then(Value::as_str)
+                    .is_some_and(|s| s.len() == 6 && s.bytes().all(|b| b.is_ascii_digit())))
+        {
+            return Err(failure("nearby-invalid-request"));
+        }
         if operation == "acknowledge" && p.get("success") == Some(&json!(true)) {
             let progress = Secret(engine(
                 json!({"operation":"progress","handle":transfer.handle}),
@@ -997,17 +1126,33 @@ impl Nearby {
         if operation == "progress" {
             if let Some(map) = result.as_object_mut() {
                 map.remove("received_directory");
+                if !matches!(map["phase"].as_str(), Some("rtc_answer" | "rtc_connecting")) {
+                    if let Some(mut code) = map.remove("rtc_code") {
+                        wipe(&mut code);
+                    }
+                }
+                if map["phase"] != "rtc_verify" {
+                    if let Some(mut digits) = map.remove("rtc_check") {
+                        wipe(&mut digits);
+                    }
+                }
             }
             // Content keys stay inside the Host; pairing secrets are returned only
             // after the complete authenticated transport, for encrypted persistence.
-            if !matches!(
-                result["phase"].as_str(),
-                Some("received" | "confirming" | "completed")
-            ) {
+            if (rtc && result["phase"] != "received")
+                || !matches!(
+                    result["phase"].as_str(),
+                    Some("received" | "confirming" | "completed")
+                )
+            {
                 wipe(&mut result["peer"]);
                 result["peer"] = Value::Null;
             }
-            if let Some(pairing) = result["peer"]["pairing"].as_object_mut() {
+            if let Some(pairing) = result
+                .get_mut("peer")
+                .and_then(|peer| peer.get_mut("pairing"))
+                .and_then(Value::as_object_mut)
+            {
                 if let Some(mut value) = pairing.remove("content_key") {
                     wipe(&mut value);
                 }
@@ -1119,6 +1264,14 @@ impl Nearby {
         self.input.clear();
         self.output.clear();
         self.discoveries.clear();
+        for (_, handle) in self.ice_jobs.drain() {
+            let _ = engine(json!({"operation":"cancel","handle":handle}));
+            std::thread::spawn(move || {
+                while engine(json!({"operation":"release","handle":handle})).is_err() {
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+            });
+        }
         // Closing a browser port/locking must not delete files still used by a
         // native worker. Cancel immediately and retire ownership asynchronously.
         let transfers = std::mem::take(&mut self.transfers);

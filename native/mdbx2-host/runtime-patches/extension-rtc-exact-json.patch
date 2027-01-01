@@ -1,0 +1,45 @@
+--- a/src/exact_json.rs
++++ b/src/exact_json.rs
+@@ -19 +18,0 @@
+-#[cfg(test)]
+@@ -45,0 +45,4 @@
++        // RawValue already validated the token. Keep -0 and exponent notation intact.
++        b'-' | b'0'..=b'9' => Ok(Value::Number(serde_json::Number::from_string_unchecked(
++            raw.get().to_owned(),
++        ))),
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -6,0 +7,4 @@
++
++pub mod json {
++    pub use super::exact_json::{from_slice, from_str};
++}
+@@ -652 +656,5 @@
+-        Ok(data) => json!({"ok": true, "data": data}),
++        Ok(data) => {
++            let mut response = json!({"ok": true});
++            response["data"] = data;
++            response
++        }
+--- a/src/replica.rs
++++ b/src/replica.rs
+@@ -1158 +1158,3 @@
+-            Ok(json!({"items":items}))
++            let mut response = json!({});
++            response["items"] = Value::Array(items);
++            Ok(response)
+@@ -1192 +1194,3 @@
+-            Ok(json!({"items":items}))
++            let mut response = json!({});
++            response["items"] = Value::Array(items);
++            Ok(response)
+@@ -1358 +1362,3 @@
+-                let item = json!({"record":record,"local_id":binding.map(|(id,_)|id),"scope":binding.map(|(_,b)|&b.scope),"expected_guard":binding.map(|(_,b)|&b.guard)});
++                let mut item = json!({"local_id":binding.map(|(id,_)|id),"scope":binding.map(|(_,b)|&b.scope),"expected_guard":binding.map(|(_,b)|&b.guard)});
++                let serialized = Zeroizing::new(serde_json::to_vec(record).map_err(|_| "invalid_record")?);
++                item["record"] = crate::json::from_slice(&serialized).map_err(|_| "invalid_record")?;
+@@ -1371 +1377,3 @@
+-            Ok(json!({"items":pending,"next_cursor":next_cursor,"total":total}))
++            let mut response = json!({"next_cursor":next_cursor,"total":total});
++            response["items"] = Value::Array(pending);
++            Ok(response)

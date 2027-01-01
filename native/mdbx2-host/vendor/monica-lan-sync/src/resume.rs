@@ -94,7 +94,7 @@ pub(super) struct Offer {
 
 fn regular(path: &Path) -> Result<std::fs::Metadata> {
     let metadata = path.symlink_metadata().map_err(|_| "storage_read_failed")?;
-    if !metadata.is_file() || crate::storage::is_link(&metadata) {
+    if !metadata.is_file() || metadata.file_type().is_symlink() {
         return Err("invalid_destination");
     }
     Ok(metadata)
@@ -163,7 +163,7 @@ fn cleanup(root: &Path, clear: bool) -> Result<()> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(_) => return Err("storage_read_failed"),
     };
-    if !metadata.is_dir() || crate::storage::is_link(&metadata) {
+    if !metadata.is_dir() || metadata.file_type().is_symlink() {
         return Err("invalid_destination");
     }
     let root = root.canonicalize().map_err(|_| "storage_read_failed")?;
@@ -270,7 +270,7 @@ impl Partial {
             let _ = created;
         }
         let metadata = root.symlink_metadata().map_err(|_| "storage_read_failed")?;
-        if !metadata.is_dir() || crate::storage::is_link(&metadata) {
+        if !metadata.is_dir() || metadata.file_type().is_symlink() {
             return Err("invalid_destination");
         }
         let root = root.canonicalize().map_err(|_| "storage_read_failed")?;
@@ -394,7 +394,7 @@ impl Partial {
             .map_err(|_| "storage_read_failed")?;
         if !destination.is_absolute()
             || !parent_metadata.is_dir()
-            || crate::storage::is_link(&parent_metadata)
+            || parent_metadata.file_type().is_symlink()
             || destination.file_name().and_then(|name| name.to_str())
                 != Some(self.artifact.name.as_str())
             || self.offset != self.artifact.size

@@ -106,7 +106,7 @@ fn load_wire(directory: &Path, key: &[u8; 32]) -> Result<SensitiveWire> {
     let path = directory.join("changes.mdbxsync");
     let metadata = path.symlink_metadata().map_err(|_| "storage_read_failed")?;
     if !metadata.is_file()
-        || crate::storage::is_link(&metadata)
+        || metadata.file_type().is_symlink()
         || metadata.len() > (MAX_STATE + 1024) as u64
     {
         return Err("invalid_replica");
@@ -148,7 +148,7 @@ fn assets(directory: &Path, key: &[u8; 32], job: &Job) -> Result<BTreeMap<String
         return Ok(BTreeMap::new());
     }
     let metadata = path.symlink_metadata().map_err(|_| "asset_unavailable")?;
-    if !metadata.is_file() || crate::storage::is_link(&metadata) || metadata.len() > MAX_FILE {
+    if !metadata.is_file() || metadata.file_type().is_symlink() || metadata.len() > MAX_FILE {
         return Err("invalid_asset");
     }
     let mut file = std::fs::File::open(path).map_err(|_| "asset_unavailable")?;
@@ -309,7 +309,7 @@ impl Snapshot {
             let metadata = destination
                 .symlink_metadata()
                 .map_err(|_| "storage_read_failed")?;
-            if !metadata.is_dir() || crate::storage::is_link(&metadata) {
+            if !metadata.is_dir() || metadata.file_type().is_symlink() {
                 return Err("invalid_destination");
             }
             let mut existing = load_wire(&destination, &self.key)?;
@@ -343,13 +343,13 @@ impl Snapshot {
                 .path()
                 .symlink_metadata()
                 .map_err(|_| "storage_read_failed")?;
-            if !metadata.is_dir() || crate::storage::is_link(&metadata) {
+            if !metadata.is_dir() || metadata.file_type().is_symlink() {
                 return Err("invalid_destination");
             }
             cache_count += 1;
             for name in ["changes.mdbxsync", "assets.monica"] {
                 if let Ok(metadata) = entry.path().join(name).symlink_metadata() {
-                    if !metadata.is_file() || crate::storage::is_link(&metadata) {
+                    if !metadata.is_file() || metadata.file_type().is_symlink() {
                         return Err("invalid_destination");
                     }
                     cache_bytes = cache_bytes

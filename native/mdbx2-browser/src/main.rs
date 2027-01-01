@@ -136,6 +136,7 @@ impl Engine {
                             if request.method == "host.hello" {
                                 value["runtimeKind"] = json!("browser");
                                 value["nearbyTransportVersion"] = json!(0);
+                                value["nearbyWebRtcVersion"] = json!(0);
                                 value["supportsWindowsHello"] = json!(false);
                                 value["supportsVaultCreation"] = json!(true);
                             }

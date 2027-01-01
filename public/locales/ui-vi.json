@@ -4778,5 +4778,18 @@
   "maFile 与当前验证器的密钥不一致或缺少已有的会话信息，无法导入。": "Không thể nhập maFile vì khóa khác với trình xác thực hiện tại hoặc thiếu dữ liệu phiên hiện có.",
   "高级选项": "Tùy chọn nâng cao",
   "默认自动输入序列": "Chuỗi tự động nhập mặc định",
-  "默认自动输入序列无效。": "Chuỗi tự động nhập mặc định không hợp lệ."
+  "默认自动输入序列无效。": "Chuỗi tự động nhập mặc định không hợp lệ.",
+  "跨网络同步": "Đồng bộ giữa các mạng",
+  "连接码无效或已过期。": "Mã kết nối không hợp lệ hoặc đã hết hạn.",
+  "请检查连接设置。": "Kiểm tra cài đặt kết nối.",
+  "轮询间隔（秒）": "Khoảng thăm dò (giây)",
+  "仅通过 TURN 中继": "Chỉ chuyển tiếp qua TURN",
+  "本机 ICE 候选采集成功。": "Đã thu thập các ứng viên ICE cục bộ.",
+  "在本页自动同步": "Tự động đồng bộ trên trang này",
+  "留空以发起连接，或扫描、粘贴对方的邀请。": "Để trống để bắt đầu kết nối hoặc quét hay dán lời mời từ thiết bị kia.",
+  "核对两台设备上的六位数字，完全一致后在两端确认。": "So sánh sáu chữ số và chỉ xác nhận trên cả hai thiết bị nếu trùng khớp.",
+  "数字一致": "Các chữ số trùng khớp",
+  "返回码": "Mã phản hồi",
+  "停止扫描": "Dừng quét",
+  "扫描二维码": "Quét mã QR"
 }

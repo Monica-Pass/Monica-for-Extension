@@ -1,3 +1,4 @@
+import { validRtcCode, validRtcSettings, type RtcConnect, type RtcSettings } from './rtc';
 import { validCategories } from '../core/transfer-categories';
 import type { NearbyEndpoint } from './local-coordinator';
 import type { NearbyPreferencesChange } from './preferences';
@@ -10,6 +11,10 @@ export type NearbyManagerRequest = { id: number } & (
   | { type: 'recovery-confirm'; reviewId: string }
   | { type: 'discover'; target?: string }
   | { type: 'update'; epoch: string; change: NearbyManagerChange }
+  | ({ type: 'rtc-connect' } & RtcConnect)
+  | { type: 'rtc-ice'; rtc: RtcSettings }
+  | { type: 'rtc-answer'; code: string; operationId: string }
+  | { type: 'rtc-confirm'; digits: string; operationId: string }
   | { type: 'pair'; invitation?: string }
   | { type: 'prepare'; peerId: string; confirmReceive?: boolean }
   | { type: 'confirm' | 'confirm-receive'; reviewId: string }
@@ -41,6 +46,20 @@ export function readNearbyManagerRequest(value: unknown): NearbyManagerRequest {
       fields(p, ['id', 'type', 'target']);
       if (p.target !== undefined && (typeof p.target !== 'string' || p.target.length > 15)) invalid();
       break;
+    case 'rtc-connect':
+      fields(p, ['id', 'type', 'rtc', 'invitation', 'peerId', 'continuous', 'confirmReceive', 'automatic']);
+      if (!validRtcSettings(p.rtc) || typeof p.continuous !== 'boolean' || typeof p.confirmReceive !== 'boolean') invalid();
+      if (p.peerId !== undefined) text(p.peerId, identifier);
+      if (p.automatic !== undefined && (typeof p.automatic !== 'boolean' || !p.peerId || p.rtc.mode === 'manual')) invalid();
+      if (p.invitation !== undefined && !validRtcCode(p.invitation, p.peerId ? 'T' : 'P', p.rtc.mode === 'manual')) invalid();
+      break;
+    case 'rtc-ice': fields(p, ['id', 'type', 'rtc']); if (!validRtcSettings(p.rtc) || p.rtc.mode !== 'manual') invalid(); break;
+    case 'rtc-answer':
+      fields(p, ['id', 'type', 'operationId', 'code']); text(p.operationId, uuid);
+      if (!validRtcCode(p.code, 'A')) invalid();
+      break;
+    case 'rtc-confirm':
+      fields(p, ['id', 'type', 'operationId', 'digits']); text(p.operationId, uuid); text(p.digits, /^\d{6}$/); break;
     case 'pair':
       fields(p, ['id', 'type', 'invitation']);
       if (p.invitation !== undefined && (typeof p.invitation !== 'string' || p.invitation.length > 1100

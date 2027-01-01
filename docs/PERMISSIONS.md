@@ -11,9 +11,13 @@ Monica 的单一用途是安全管理并按用户明确操作保存、同步和�
 | `favicon` | 为用户保存的登录网址读取 Chrome／Edge 本地缓存的网站图标，显示于列表、详情与 Popup。 | 不枚举浏览历史，不使用第三方图标服务。未命中时的网站图标请求范围见隐私政策。 |
 | `cookies` | 用户切换 Steam 账号、刷新或操作确认、库存和市场时，按需临时设置 `steamcommunity.com` 的会话 Cookie。同一 Cookie 存储中的请求串行处理，成功或失败后均尝试恢复原值。 | 不读取或修改其他网站的 Cookie。Steam API 请求不携带浏览器 Cookie。 |
 | `identity` | 为用户明确发起的 Bitwarden 企业 SSO 和 WebAuthn 两步验证打开官方 OAuth/connector 窗口，并接收一次性回调。 | 不读取其他扩展的身份数据，不保存 OAuth code、PKCE verifier 或 WebAuthn token。 |
-| `nativeMessaging` | 保留已有本机助手中的 MDBX 工作副本，以及 Windows Hello 等可选本机能力。新建或导入 MDBX 使用内置浏览器引擎，无需安装助手。Host 清单只授权精确插件 ID。 | 不自动移动或转换旧工作副本，不向 Host 暴露网页来源；不再连接 CLI 宿主。 |
+| `nativeMessaging` | 通过可选本机助手访问已有 MDBX 工作副本、Windows Hello、局域网同步和 WebRTC 设备同步。新建或导入 MDBX 使用内置浏览器引擎，无需安装助手。Host 清单只授权精确插件 ID。 | 不自动移动或转换旧工作副本，不向 Host 暴露网页来源；不再连接 CLI 宿主。 |
 | `offscreen` | 在受控后台文档中运行内置 MDBX 专用 Worker，以支持数据库、附件、备份和重启恢复。 | 文档先认证自身上下文，连接只接受本扩展后台；普通页面不能接管，脚本和 WASM 不对网站开放。 |
 | `sidePanel` | 用户点击 Popup 的“打开侧栏”后，在 Edge 真实侧栏中打开同一个 `index.html` 管理页；查询参数只标识呈现位置。 | 不自动打开、不替换 Popup、不绕过主密码或锁定状态；不扩大网页、内容脚本或可访问资源的权限。 |
+
+## 设备同步与扫码
+
+可信管理页通过专用 Native Messaging 连接启动本机助手。助手负责局域网发现和 WebRTC 传输，以及用户选择的 HTTPS WebDAV、WSS、UDP STUN 和 TURN 连接。仅在用户点击扫描时请求浏览器摄像头授权，使用本地解码器识别画面。停止、配对阶段切换、收起或离开页面时关闭摄像头。也可以选择图片或手动粘贴。
 
 ## 主机权限
 

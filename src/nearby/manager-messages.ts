@@ -75,6 +75,9 @@ export function nearbyClosedMessage(reason: string): NearbyMessage | undefined {
 }
 
 const stages: Record<string, () => string> = {
+  rtc_connecting: () => tr('正在连接或传输'),
+  rtc_answer: () => tr('返回码'),
+  rtc_verify: () => tr('正在验证加密连接'),
   waiting: () => tr('等待手机就绪'),
   connecting: () => tr('正在连接手机'),
   authenticating: () => tr('正在验证加密连接'),

@@ -30,7 +30,8 @@ test("nearby sync page pairs through the background owner and explains a missing
 
     const page = manager.locator("[data-settings-page=wifi-sync]");
     await expect(manager.locator('[data-settings-entry="nearby-sync"]')).toHaveCount(0);
-    await expect(page.getByText('先配对设备，再开始同步。', { exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '配对新设备', exact: true })).toBeVisible();
+    await expect(page.locator('[data-nearby-rtc] > summary')).toContainText('WebRTC');
 
     // Settings round-trip through the encrypted preferences store.
     await page.locator('[data-nearby-preferences] [slot="header"]').click();
@@ -62,6 +63,11 @@ test("nearby sync page pairs through the background owner and explains a missing
     await page.getByRole("button", { name: "显示本机邀请" }).click();
     await expect(page.getByRole("alert")).toContainText("本机通信组件");
     await expect(page.getByRole("button", { name: "配置本机通信组件" })).toBeVisible();
+    const rtc = page.locator('[data-nearby-rtc]');
+    await rtc.locator('summary').first().click();
+    await rtc.getByRole('button', { name: '连接设备', exact: true }).click();
+    await expect(page.getByRole('alert')).toContainText('本机通信组件');
+    await expect(rtc.locator('img, textarea[readonly]')).toHaveCount(0);
     await testInfo.attach("wifi-sync-page", { body: await manager.screenshot({ fullPage: true }), contentType: "image/png" });
 
     // Leaving the page releases the single manager lease; reopening works.

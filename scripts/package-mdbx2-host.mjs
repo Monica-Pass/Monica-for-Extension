@@ -43,6 +43,7 @@ const metadata = {
   runtimeProfile: "mdbx3-903920d-extension-v1",
   runtimeProvenanceSha256: sha256(entries.get("ENGINE-PROVENANCE.json")),
   nearbyTransportVersion: 2,
+  nearbyWebRtcVersion: 1,
   nearbyProvenanceSha256: sha256(entries.get("LAN-PROVENANCE.json")),
   source: { commit: sourceCommit, trackedWorktreeClean: sourceTreeClean },
   executable: { file: executableName, size: executableBytes.length, sha256: sha256(executableBytes) },

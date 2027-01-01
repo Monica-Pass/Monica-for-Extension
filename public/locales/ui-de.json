@@ -4778,5 +4778,18 @@
   "maFile 与当前验证器的密钥不一致或缺少已有的会话信息，无法导入。": "Import der maFile nicht möglich. Die Schlüssel stimmen nicht mit dem aktuellen Authentifikator überein oder vorhandene Sitzungsdaten fehlen.",
   "高级选项": "Erweiterte Optionen",
   "默认自动输入序列": "Standardsequenz für Auto-Type",
-  "默认自动输入序列无效。": "Die Standardsequenz für Auto-Type ist ungültig."
+  "默认自动输入序列无效。": "Die Standardsequenz für Auto-Type ist ungültig.",
+  "跨网络同步": "Netzwerkübergreifend synchronisieren",
+  "连接码无效或已过期。": "Der Verbindungscode ist ungültig oder abgelaufen.",
+  "请检查连接设置。": "Verbindungseinstellungen prüfen.",
+  "轮询间隔（秒）": "Abfrageintervall (Sekunden)",
+  "仅通过 TURN 中继": "Nur TURN-Relay verwenden",
+  "本机 ICE 候选采集成功。": "Lokale ICE-Kandidaten ermittelt.",
+  "在本页自动同步": "Auf dieser Seite automatisch synchronisieren",
+  "留空以发起连接，或扫描、粘贴对方的邀请。": "Leer lassen, um die Verbindung zu starten, oder die Einladung des anderen Geräts scannen oder einfügen.",
+  "核对两台设备上的六位数字，完全一致后在两端确认。": "Die sechs Ziffern vergleichen. Nur bei Übereinstimmung auf beiden Geräten bestätigen.",
+  "数字一致": "Ziffern stimmen überein",
+  "返回码": "Antwortcode",
+  "停止扫描": "Scan stoppen",
+  "扫描二维码": "QR-Code scannen"
 }

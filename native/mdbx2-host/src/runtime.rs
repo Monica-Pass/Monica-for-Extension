@@ -765,6 +765,7 @@ impl HostRuntime {
             "supportsAtomicObjectAttachmentMove": true,
             "supportsLosslessJson": true,
             "nearbyTransportVersion": 2,
+            "nearbyWebRtcVersion": 1,
             "nearbyIncrementalSync": 1,
             "nearbyContentSelection": 1,
             "nearbyResumeSync": 1,

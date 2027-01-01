@@ -1,3 +1,4 @@
+import { validRtcCode, type RtcConnect, type RtcSettings, type RtcView } from './rtc';
 import { selectedWireTypes } from '../core/transfer-categories';
 import { localNearbySource, type NearbySourceAdapter, type NearbySourceSnapshot } from './source-adapter';
 import type { NearbyAcknowledgement } from './native-journal';
@@ -35,6 +36,7 @@ export interface NearbyCoordinatorView {
   phase: 'idle' | 'pairing' | 'preparing' | 'review' | 'ready' | 'transferring' | 'saving' | 'confirming' | 'completed' | 'failed' | 'cancelled';
   kind?: 'pairing' | 'sync'; result?: NearbySyncResult;
   operationId?: string; peerId?: string; peerName?: string; recoveryOnly?: boolean;
+  rtc?: RtcView;
   pairing?: { code: string; invitations: string[] }; endpoint?: NearbyEndpoint; role?: NearbyConnectionRole;
   /** Native transfer stage and byte counters, for progress display only. */
   transport?: { stage: string; transferred: number; total: number };
@@ -122,6 +124,8 @@ export class NearbyLocalCoordinator {
   private source?: NearbySourceAdapter;
   private connectionDeadline = 0;
   private requireReceiveConfirmation = false;
+  private rtc?: RtcConnect & { deviceId: string; nextRound?: number; submitted?: string; received?: boolean };
+  private testingIce = false;
 
   constructor(private readonly store: Store, private readonly factory: () => NearbyNativeTransport, private readonly listenAddress?: string,
     private readonly assertOwner?: () => void,
@@ -131,6 +135,7 @@ export class NearbyLocalCoordinator {
     this.incomingReview = undefined;
     this.receiveReview = undefined;
     this.generation++;
+    this.rtc = undefined; this.testingIce = false;
     this.abort.abort(); this.transport?.close(); this.transport = undefined;
     this.consent.reset(); this.preferences = undefined; this.peer = undefined; this.sessionId = undefined;
     this.replica = this.snapshot = this.transfer = this.sourceHash = this.remoteAddress = undefined;
@@ -150,10 +155,25 @@ export class NearbyLocalCoordinator {
       }
       catch (error) {
         const code = error instanceof NearbyCoordinatorError || error instanceof NearbyDataError ? error.code : nearbyErrorCode(error);
+        if (this.rtc?.received && !this.acknowledged && this.transfer && !this.abort.signal.aborted) {
+          await this.rejectRound().catch(() => {});
+        }
         this.close(); this.view = { phase: 'failed', error: code }; throw new NearbyCoordinatorError(code);
       }
     });
     this.tail = result.catch(() => {}); return result;
+  }
+  private async rejectRound() {
+    await this.call('acknowledge', { handle: this.transfer, success: false });
+    this.acknowledged = true;
+    for (let attempt = 0; attempt < 40; attempt++) {
+      const state = await this.call('progress', { handle: this.transfer });
+      if (['failed', 'cancelled', 'completed'].includes(String(state.phase))) {
+        await this.call('release', { handle: this.transfer });
+        return;
+      }
+      await this.pause(100);
+    }
   }
   private async guard(source = false): Promise<void> {
     this.assertOwner?.();
@@ -174,7 +194,7 @@ export class NearbyLocalCoordinator {
     const result = wireObject(await this.transport!.call(operation, input, this.abort.signal));
     await this.guard(); return result;
   }
-  private async initialize(): Promise<void> {
+  private async initialize(deferSource = false): Promise<void> {
     if (!['idle', 'completed', 'failed', 'cancelled'].includes(this.view.phase)) failure('busy');
     const generation = this.generation;
     const previousSession = this.sessionId, previousStorage = this.preferences?.replicaStorageId;
@@ -189,9 +209,15 @@ export class NearbyLocalCoordinator {
     if (!this.transport) { this.abort = new AbortController(); this.transport = this.factory(); }
     this.peer = undefined; this.sourceHash = this.remoteAddress = undefined; this.enrolling = false; this.acknowledged = false; this.consent.reset();
     this.pendingRemote = undefined; this.result = { sent: false, received: false, processed: 0, deleted: 0, items: [] }; this.reported.clear();
-    this.source = this.sourceFactory ? await this.sourceFactory(this.preferences, this.sessionId, this.abort.signal, this.transactionGuard(), () => this.preferences!.epoch) : localNearbySource(this.store, this.sessionId, this.transactionGuard());
+    this.rtc = undefined; this.testingIce = false;
+    this.source = undefined;
+    if (!deferSource) await this.openSource();
     await this.guard();
     this.view = { phase: 'preparing', kind: 'sync', operationId: crypto.randomUUID(), applied: 0 };
+  }
+  private async openSource() {
+    this.source = this.sourceFactory ? await this.sourceFactory(this.preferences!, this.sessionId!, this.abort.signal, this.transactionGuard(), () => this.preferences!.epoch) : localNearbySource(this.store, this.sessionId!, this.transactionGuard());
+    await this.guard();
   }
   /** Discovery is only an address hint. Pair identity and the Noise handshake
    * authenticate the target; no advertised name or revision grants trust. */
@@ -218,7 +244,7 @@ export class NearbyLocalCoordinator {
         try {
           const row = wireObject(value);
           if (row.protocol !== 'monica-lan' || row.version !== 2 || row.trusted !== true) continue;
-          const peer = this.preferences!.peers.find(p => p.deviceId === row.device_id && p.pairId === row.session);
+          const peer = this.preferences!.peers.find(p => !p.webRtc && p.deviceId === row.device_id && p.pairId === row.session);
           if (!peer || seen.has(peer.deviceId)) continue;
           const address = endpoint({ addresses: row.address ? [row.address] : row.addresses, port: row.port });
           devices.push({ deviceId: peer.deviceId, name: peer.name, endpoint: address }); seen.add(peer.deviceId);
@@ -275,10 +301,121 @@ export class NearbyLocalCoordinator {
       this.view = { phase: 'idle' }; return { applied: receipts.length };
     });
   }
+  async testIce(rtc: RtcSettings): Promise<NearbyCoordinatorView> {
+    return this.run(async () => {
+      await this.initialize(true);
+      await this.call('rtc_validate', { rtc });
+      this.transfer = token((await this.call('rtc_test_ice', { rtc })).handle);
+      this.testingIce = true;
+      this.view.rtc = { ice: true };
+      this.view.phase = 'transferring';
+      return this.status();
+    });
+  }
+  async connectRtc(options: RtcConnect): Promise<NearbyCoordinatorView> {
+    return this.run(async () => {
+      await this.initialize(true);
+      const prefs = this.preferences!;
+      const deviceId = await nearbySha256(new TextEncoder().encode('rtc:' + prefs.deviceId));
+      await this.guard();
+      this.rtc = { ...options, deviceId };
+      if (options.invitation && !validRtcCode(options.invitation, options.peerId ? 'T' : 'P', options.rtc.mode === 'manual')) failure('pairing-expired');
+      this.view.rtc = {};
+      this.requireReceiveConfirmation = options.confirmReceive;
+      await this.call('rtc_validate', { rtc: options.rtc });
+      if (options.peerId) {
+        await this.prepareContent(options.peerId);
+        if (this.view.phase === 'review') return this.status();
+      } else {
+        if (prefs.peers.length >= 8) failure('peer-limit');
+        this.enrolling = true;
+        this.view.kind = 'pairing';
+        const snapshot = await this.call('snapshot_pairing', { device_id: deviceId });
+        if (snapshot.revision !== 'pairing-only-v1') failure('invalid-pairing-snapshot');
+        this.snapshot = token(snapshot.handle);
+        this.revision = snapshot.revision;
+      }
+      return this.startRtcRound();
+    });
+  }
+  private async startRtcRound(): Promise<NearbyCoordinatorView> {
+    const session = this.rtc!, peer = this.peer;
+    await this.guard(!this.enrolling);
+    const device = nearbyDeviceHello(this.preferences!, peer?.deviceId);
+    device.device_id = session.deviceId;
+    if (this.enrolling) device.sync_mode = 'bidirectional';
+    if (this.view.recoveryOnly) device.sync_mode = 'receive_only';
+    const canSkip = session.automatic && peer?.sentRevision && peer.receivedRevision && !this.view.recoveryOnly;
+    const started = await this.call(this.transfer ? 'rtc_next' : 'rtc_start', {
+      snapshot: this.snapshot, device, rtc: session.rtc, rtc_continuous: session.continuous,
+      ...(this.transfer ? { handle: this.transfer } : session.invitation ? { invitation: session.invitation } : {}),
+      ...(peer ? { expected_device_id: peer.deviceId, trusted_key: peer.trustedKey } : {}),
+      ...(canSkip ? { rtc_sent: peer.sentRevision, rtc_previous: peer.receivedRevision } : {})
+    });
+    if (this.transfer && started.handle !== this.transfer) failure('invalid-handle');
+    this.transfer = token(started.handle);
+    delete session.invitation;
+    this.view.phase = 'transferring';
+    this.view.rtc = {};
+    return this.status();
+  }
+  async answerRtc(operationId: string, code: string) {
+    return this.run(async () => {
+      if (!this.rtc || !validRtcCode(code, 'A') || operationId !== this.view.operationId || !this.view.rtc?.answer) failure('not-ready');
+      await this.call('rtc_answer', { handle: this.transfer, code });
+      this.rtc.submitted = 'rtc_answer';
+      this.view.rtc = {};
+      return this.status();
+    });
+  }
+  async confirmRtc(operationId: string, digits: string) {
+    return this.run(async () => {
+      if (!this.rtc || operationId !== this.view.operationId || this.view.rtc?.digits !== digits) failure('not-ready');
+      await this.call('rtc_confirm', { handle: this.transfer, digits });
+      this.rtc.submitted = 'rtc_verify';
+      this.view.rtc = {};
+      this.view.phase = 'confirming';
+      return this.status();
+    });
+  }
+  private async advanceRtc(idle: boolean) {
+    const session = this.rtc!;
+    if (idle) {
+      if (!session.nextRound) {
+        if (this.acknowledged && this.pendingRemote) {
+          await this.remember(this.pendingRemote);
+          this.pendingRemote = undefined;
+          this.view.result = structuredClone(this.result);
+        }
+        session.nextRound = Date.now() + Math.max(2, this.preferences!.intervalSeconds) * 1000;
+        this.view.rtc = { idle: true };
+        this.view.phase = 'transferring';
+      }
+      if (Date.now() < session.nextRound) return this.status();
+      delete session.nextRound;
+    } else if (!this.enrolling || !this.acknowledged) failure('unexpected-peer');
+    const peerId = this.view.peerId ?? failure('unexpected-peer');
+    await this.call('snapshot_release', { handle: this.snapshot });
+    this.snapshot = undefined;
+    this.enrolling = this.acknowledged = false;
+    session.received = false;
+    this.consent.reset();
+    this.reported.clear();
+    this.result = { sent: false, received: false, processed: 0, deleted: 0, items: [] };
+    this.view = { phase: 'preparing', kind: 'sync', operationId: crypto.randomUUID(), applied: 0, rtc: {} };
+    await this.prepareContent(peerId);
+    return this.view.review || this.view.deletionReview ? this.status() : this.startRtcRound();
+  }
   async prepare(peerId: string, confirmReceive = false): Promise<NearbyCoordinatorView> {
     return this.run(async () => {
-      await this.initialize(); this.peer = this.preferences!.peers.find(peer => peer.deviceId === peerId) ?? failure('peer-forgotten');
+      await this.initialize();
       this.requireReceiveConfirmation = confirmReceive;
+      return this.prepareContent(peerId);
+    });
+  }
+  private async prepareContent(peerId: string): Promise<NearbyCoordinatorView> {
+      this.peer = this.preferences!.peers.find(peer => peer.deviceId === peerId && !!peer.webRtc === !!this.rtc) ?? failure('peer-forgotten');
+      if (!this.source) await this.openSource();
       this.view.peerId = this.peer.deviceId; this.view.peerName = this.peer.name;
       if (!this.replica) this.replica = token((await this.call('replica_open', {
         storage_id: this.preferences!.replicaStorageId, device_id: this.preferences!.deviceId, key: this.preferences!.replicaKey
@@ -332,7 +469,6 @@ export class NearbyLocalCoordinator {
         this.view.phase = review || this.view.deletionReview ? 'review' : 'ready'; this.view.review = review;
       }
       return this.status();
-    });
   }
   /** With incremental-only on, a scanned deletion is replaced by the replica's
    * exact current record: omitting it would synthesize a tombstone, while
@@ -475,6 +611,7 @@ export class NearbyLocalCoordinator {
   async start(address?: NearbyEndpoint): Promise<NearbyCoordinatorView> {
     return this.run(async () => {
       if (this.view.phase !== 'ready' || !this.peer || !this.snapshot) failure('not-ready');
+      if (this.rtc) return this.startRtcRound();
       this.connectionDeadline = Date.now() + 120_000;
       return this.connectPrepared(address);
     });
@@ -661,10 +798,11 @@ export class NearbyLocalCoordinator {
     return this.run(async () => {
       if (!this.transfer) return this.status();
       if (this.incomingReview || this.receiveReview) { await this.guard(true); return this.status(); }
-      await this.guard(!this.enrolling && !this.acknowledged);
+      if (this.view.phase === 'review' || this.view.phase === 'ready') return this.status();
+      await this.guard(!this.testingIce && !this.enrolling && !this.acknowledged && !this.rtc?.nextRound);
       const progress = await this.call('progress', { handle: this.transfer });
       if (progress.phase === 'failed' || progress.phase === 'cancelled') {
-        if (progress.phase === 'failed' && !this.enrolling && !this.acknowledged &&
+        if (!this.rtc && !this.testingIce && progress.phase === 'failed' && !this.enrolling && !this.acknowledged &&
           Date.now() < this.connectionDeadline && ['connecting', 'authenticating', 'transferring'].includes(String(progress.failed_at)) &&
           ['connection_failed', 'connection_closed', 'transfer_timeout'].includes(String(progress.error))) {
           // A paired listener can be replaced while the phone finishes preparing.
@@ -684,10 +822,36 @@ export class NearbyLocalCoordinator {
         const count = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : 0;
         this.view.transport = { stage: progress.phase, transferred: count(progress.transferred) + count(progress.resumed), total: count(progress.total) };
       }
+      if (this.testingIce && progress.phase === 'completed') {
+        await this.call('release', { handle: this.transfer });
+        this.transfer = undefined;
+        this.testingIce = false;
+        this.view.phase = 'completed';
+        return this.status();
+      }
+      if (this.rtc) {
+        if (progress.phase === 'rtc_ready' || progress.phase === 'rtc_idle') return this.advanceRtc(progress.phase === 'rtc_idle');
+        this.view.rtc = {};
+        if (this.rtc.submitted !== progress.phase) {
+          if (progress.phase === 'rtc_verify') {
+            const digits = string(progress.rtc_check, 6);
+            if (!/^\d{6}$/.test(digits)) failure('invalid-response');
+            this.view.rtc.digits = digits;
+          } else if (progress.rtc_code && ['rtc_connecting', 'rtc_answer'].includes(String(progress.phase))) {
+            const kind = String(progress.rtc_code).startsWith('MRTC1:A:') ? 'A' : this.enrolling ? 'P' : 'T';
+            if (!validRtcCode(progress.rtc_code, kind, this.rtc.rtc.mode === 'manual')) failure('pairing-expired');
+            this.view.rtc.code = progress.rtc_code;
+            this.view.rtc.answer = progress.phase === 'rtc_answer';
+          }
+        }
+        if (progress.phase === 'received') this.rtc.received = true;
+      }
       if (typeof progress.remote_address === 'string') this.remoteAddress = progress.remote_address;
       if (progress.phase === 'received' && !this.acknowledged) {
         const remote = wireObject(progress.peer), id = validId(remote.device_id);
-        if (id === this.preferences!.deviceId || this.peer && this.peer.deviceId !== id || remote.content_type !== 'vault' || remote.vault_content_version !== 2) failure('unexpected-peer');
+        if (id === this.rtc?.deviceId || id === this.preferences!.deviceId || this.peer && this.peer.deviceId !== id || remote.content_type !== 'vault' || remote.vault_content_version !== 2) failure('unexpected-peer');
+        if (this.rtc && (remote.vault_id !== 'monica-passwords-v1' || remote.needs_bootstrap !== false
+          || this.peer && remote.pair_id !== this.peer.pairId)) failure('unexpected-peer');
         if (this.enrolling && remote.revision !== 'pairing-only-v1' || !this.enrolling && remote.revision === 'pairing-only-v1') failure('unexpected-pairing-mode');
         if (typeof remote.receive_content !== 'boolean') failure('invalid-peer');
         this.view.phase = 'saving'; delete this.view.pairing; delete this.view.endpoint;
@@ -710,15 +874,15 @@ export class NearbyLocalCoordinator {
         await this.finishReceive(remote);
       }
       if (progress.phase === 'completed') {
-        if (!this.acknowledged) failure('unexpected-completion');
-        if (!this.enrolling) {
+        if (!this.acknowledged && !(this.rtc?.automatic && !this.enrolling && !progress.peer && !this.rtc.received)) failure('unexpected-completion');
+        if (!this.enrolling && this.acknowledged) {
           if (!this.pendingRemote) failure('unexpected-completion');
           await this.remember(this.pendingRemote); this.pendingRemote = undefined;
           this.view.result = structuredClone(this.result);
         }
         await this.call('release', { handle: this.transfer }); this.transfer = undefined;
         if (this.snapshot) await this.call('snapshot_release', { handle: this.snapshot }); this.snapshot = undefined;
-        this.consent.reset(); this.view.phase = 'completed';
+        this.rtc = undefined; this.consent.reset(); this.view.phase = 'completed';
       }
       return this.status();
     });
@@ -857,14 +1021,14 @@ export class NearbyLocalCoordinator {
   private async remember(remote: Record<string, unknown>): Promise<void> {
     await this.guard(!this.enrolling);
     const p = this.preferences!, id = validId(remote.device_id), pairing = wireObject(remote.pairing);
-    const peer: NearbySavedPeer = { deviceId: id, name: string(remote.name, 128), pairId: this.peer?.pairId ?? validId(pairing.pair_id),
+    const peer: NearbySavedPeer = { ...(this.rtc ? { webRtc: true } : {}), deviceId: id, name: string(remote.name, 128), pairId: this.peer?.pairId ?? validId(pairing.pair_id),
       trustedKey: this.peer?.trustedKey ?? string(pairing.trusted_key, 43),
       lastSyncedAt: this.enrolling ? 0 : Math.max(Date.now(), this.peer?.lastSyncedAt ?? 0),
       sentRevision: this.enrolling ? '' : this.revision, receivedRevision: this.enrolling ? '' : string(remote.revision),
       receivedRequest: this.enrolling ? '0' : nearbySettingsCounter(remote.sync_request) };
     // Remember where the peer was reachable; later discovery probes it directly.
     const address = this.remoteAddress ?? this.peer?.address;
-    if (address && localAddress(address)) peer.address = address;
+    if (!this.rtc && address && localAddress(address)) peer.address = address;
     const view = await this.store.updateNearbyPreferences({ kind: 'remember', peer, enrollment: this.enrolling }, p.epoch, this.sessionId!, this.transactionGuard());
     this.preferences = { ...p, epoch: view.epoch, peers: [...p.peers.filter(entry => entry.deviceId !== id), peer] };
     await this.guard();
@@ -872,6 +1036,14 @@ export class NearbyLocalCoordinator {
       seconds: Number(wireInteger(remote.interval_seconds, 86400n)), version: nearbySettingsCounter(remote.settings_version), writer: string(remote.settings_writer, 64)
     }, this.preferences.epoch, this.sessionId!, this.transactionGuard());
     this.preferences.epoch = interval.epoch;
+    if (this.rtc) {
+      const version = nearbySettingsCounter(remote.settings_version), writer = string(remote.settings_writer, 64);
+      if (BigInt(version) > BigInt(p.settingsVersion) || version === p.settingsVersion && writer > p.settingsWriter) {
+        this.preferences.settingsVersion = version;
+        this.preferences.settingsWriter = writer;
+        this.preferences.intervalSeconds = interval.intervalSeconds;
+      }
+    }
     await this.guard(); this.view.peerId = id; this.view.peerName = peer.name;
   }
 }

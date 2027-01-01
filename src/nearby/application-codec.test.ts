@@ -121,11 +121,18 @@ describe('actual local editor mappings', () => {
       passwordHistory: [{ password: 'older', lastUsedAt: now }], createdAt: now, updatedAt: now };
     const wire = await nearbyLocalItemToWire(one, metadata);
     for (const field of PASSWORD_FIELDS) expect(typeof wire[field], field).toBe('string');
+    expect(wire.password_history).toEqual(one.passwordHistory);
+    const oldHistory = { password: 'older', last_used_at: Date.parse(now), extra: 'keep' };
+    wire.password_history = [oldHistory];
     wireObject(wire.extensions).unknown = parseLosslessJson('{"number":1.00000000000000001}');
     const projected = await nearbyWireToLocalItem(wire, target) as LoginItem;
     expect(projected).toMatchObject({ id: target.id, providerRefs: [{ providerId: target.providerId }], kind: 'login', password: one.password,
       appPackageName: one.appPackageName, email: one.email, addressLine: one.addressLine, customFields: one.customFields, passwordGroupId: folder });
     const edited = await nearbyLocalItemToWire({ ...projected, notes: 'edited' }, metadata, { item: projected, data: wire });
+    expect(projected.passwordHistory).toEqual(one.passwordHistory);
+    const added = { password: 'new', lastUsedAt: now };
+    const next = await nearbyLocalItemToWire({ ...projected, passwordHistory: [added, ...projected.passwordHistory!] }, metadata, { item: projected, data: wire });
+    expect(next.password_history).toEqual([added, oldHistory]);
     expect(edited.notes).toBe('edited'); expect(edited.labels).toEqual(wire.labels); expect(edited.assets).toEqual(wire.assets);
     expect(JSON.stringify(edited)).toContain('1.00000000000000001'); expect(edited.password_history).toEqual(wire.password_history);
   });

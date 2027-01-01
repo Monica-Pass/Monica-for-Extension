@@ -14,7 +14,7 @@ if(available){
   const probe=resolve(process.env.MONICA_HOST_PROBE_ROOT || '.artifacts/nearby-helper-probe');await mkdir(probe,{recursive:true});
   const hello=await probeRecoveryHost(executable,probe);
   const sha256=createHash('sha256').update(binary).digest('hex');
-  const metadata=JSON.stringify({platform:'windows-x64',nearbyTransportVersion:2,localRecoveryVersion:1,sha256,bytes:binary.length,
+  const metadata=JSON.stringify({platform:'windows-x64',nearbyTransportVersion:2,nearbyWebRtcVersion:1,localRecoveryVersion:1,sha256,bytes:binary.length,
     hostVersion:hello.hostVersion,mdbxFormatVersion:hello.mdbxFormatVersion,coreRevision:hello.mdbxCoreRevision,
     sourceInventorySha256:hash(JSON.stringify(record.sources))},null,2);
   const files={

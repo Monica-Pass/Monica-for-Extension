@@ -3,6 +3,8 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import TransferCategoryPicker from './TransferCategoryPicker.vue';
 import { TRANSFER_CATEGORIES } from '../core/transfer-categories';
 import QRCode from 'qrcode';
+import NearbyRtc from './NearbyRtc.vue';
+const rtcPanel = ref<InstanceType<typeof NearbyRtc>>();
 import { parseNearbyHotspotInvitation } from '../nearby/hotspot-invitation';
 import { nativeInstallerBrowser } from '../runtime/browser-platform';
 import { nearbyErrorMessage, nearbyStageLabel } from '../nearby/manager-messages';
@@ -69,9 +71,25 @@ const categoryRefresh = ref(0);
 const emptyCategories = computed(() => preferences.value?.categories?.length === 0);
 const limitedCategories = computed(() => (preferences.value?.categories?.length ?? TRANSFER_CATEGORIES.length) < TRANSFER_CATEGORIES.length);
 const editable = computed(() => connected.value && !busy.value && !active.value && !searching.value);
-const phaseText = computed(() => view.value.phase === 'transferring' && view.value.transport ? nearbyStageLabel(view.value.transport.stage) : tr(view.value.receiveReview ? '确认接收' : view.value.deletionReview && !view.value.review ? '请确认历史删除的处理方式' : view.value.phase==='completed' && view.value.kind==='pairing' ? '配对成功，尚未同步数据' : ({ idle: '准备同步', pairing: '等待配对设备', preparing: '正在准备同步', review: '请检查 Passkey 兼容性', ready: '准备完成', transferring: '正在连接或传输', saving: '正在安全保存', confirming:'等待对方确认保存', completed: '同步完成', failed: '同步未完成', cancelled: '同步已取消' })[view.value.phase]));
+const phaseText = computed(() => {
+  const { rtc, phase, transport, review, receiveReview, deletionReview, kind } = view.value;
+  if (rtc?.ice) return 'ICE · ' + tr(phase === 'completed' ? '本机 ICE 候选采集成功。' : '测试连接');
+  if (rtc?.idle || rtc && phase === 'completed' && !view.value.result) return tr('已连接');
+  if (rtc?.digits) return tr('核对两台设备上的六位数字，完全一致后在两端确认。');
+  if (phase === 'transferring' && transport) return nearbyStageLabel(transport.stage);
+  if (receiveReview) return tr('确认接收');
+  if (deletionReview && !review) return tr('请确认历史删除的处理方式');
+  if (phase === 'completed' && kind === 'pairing') return tr('配对成功，尚未同步数据');
+  return tr({
+    idle: '准备同步', pairing: '等待配对设备', preparing: '正在准备同步', review: '请检查 Passkey 兼容性',
+    ready: '准备完成', transferring: '正在连接或传输', saving: '正在安全保存', confirming: '等待对方确认保存',
+    completed: '同步完成', failed: '同步未完成', cancelled: '同步已取消'
+  }[phase]);
+});
 function errorText(code: string): string {
   const messages: Record<string, string> = {
+    'history-incomplete': '此数据库包含暂时无法完整同步的内容，已停止发送以保护原始数据。',
+    'rtc-config': '请检查连接设置。', 'rtc-signaling': '请检查连接设置。', 'turn-unavailable': '请检查连接设置。', 'stun-unavailable': '请检查连接设置。',
     'empty-selection': '请至少选择一个项目类别。',
     'selection-pending': '上次未完成的接收包含未选类别。请恢复原选择后单独审阅。',
     'selection-linked': '所选项目关联了范围外的项目。请同时勾选关联类别，或取消选择该项目类别后重试。',
@@ -116,8 +134,12 @@ async function run(work: () => Promise<void>) {
   busy.value = true; error.value = ''; copied.value = false; recovered.value = false;
   try { await work(); } catch (e) {
     if (!disposed && operationGeneration === generation) {
+      const refreshPeers = !!view.value.rtc;
       report(e);
-      if (connected.value) try { await loadRecovery(); } catch { /* Preserve the original operation failure. */ }
+      if (connected.value) try {
+        if (refreshPeers) await loadPreferences();
+        await loadRecovery();
+      } catch { /* Preserve the original operation failure. */ }
     }
   }
   finally { if (operationGeneration === generation) busy.value = false; }
@@ -180,6 +202,15 @@ async function checkConnection() {
   if (!connected.value) await connect();
   if (connected.value && !busy.value) await discover();
 }
+async function rtcCommand(command: NearbyManagerCommand) {
+  await run(async () => {
+    pendingEndpoint = undefined;
+    view.value = await request<NearbyCoordinatorView>(command);
+    clearTimeout(timer); timer = setTimeout(tick, 500);
+    waitingStarted = Date.now();
+    helperChecked.value = true;
+  });
+}
 async function pair(join: boolean) {
   if (!editable.value) return;
   await run(async () => { view.value = await request({ type: 'pair', ...(join ? { invitation: invitation.value.trim() } : {}) }); helperChecked.value = true; invitation.value = ''; waitingStarted = Date.now(); });
@@ -239,14 +270,20 @@ async function tick() {
         const result = await request<NearbyDiscoveryView>({ type: 'discovery-progress' }); searching.value = result.searching; discovered.value = result.devices;
       });
       else if (['pairing', 'transferring', 'saving', 'confirming'].includes(view.value.phase)) await run(async () => {
-        const state = await request<NearbyCoordinatorView>({ type: 'progress' }); view.value = state; if (state.error) error.value = errorText(state.error);
+        const wasIdle = view.value.rtc?.idle;
+        const state = await request<NearbyCoordinatorView>({ type: 'progress' });
+        view.value = state;
+        if (state.rtc?.idle && !wasIdle && state.result) await loadPreferences();
+        if (state.error) error.value = errorText(state.error);
         if (state.phase === 'completed') { await loadPreferences(); await loadRecovery(); deferAutomatic(); if(state.kind==='sync' && state.result) syncResult.value={result:state.result,peerName:state.peerName}; }
-        else if (Date.now() - waitingStarted > 180_000) { cancel(); error.value = tr('同步等待超时，请重新连接。'); }
+        else if (!state.rtc && Date.now() - waitingStarted > 180_000) { cancel(); error.value = tr('同步等待超时，请重新连接。'); }
       });
       else if (!props.receiveOnly && !emptyCategories.value && !active.value && !recovery.value && preferences.value?.enabled && preferences.value.intervalSeconds > 0 && preferences.value.peers.length && Date.now() >= nextAutomatic) {
         deferAutomatic();
         // No automatic consent: a Passkey review remains visible until approved.
-        const peers = preferences.value.peers, peer = peers[automaticCursor++ % peers.length];
+        const peers = preferences.value.peers.filter(row => !row.webRtc);
+        if (!peers.length) return;
+        const peer = peers[automaticCursor++ % peers.length];
         await run(() => synchronize(peer.deviceId, discovered.value.find(row => row.deviceId === peer.deviceId)?.endpoint));
       }
     }
@@ -346,10 +383,12 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); window.removeEventList
       </div>
     </section>
 
+    <NearbyRtc v-if="connected && preferences" :key="preferences.localProviderId" ref="rtcPanel" :preferences="preferences" :view="view" :editable="editable && !recovery && !emptyCategories" :busy="busy" :receive-only="!!props.receiveOnly" @command="rtcCommand" @cancel="cancel" />
+
     <section v-if="preferences" class="nearby-device-section" aria-labelledby="nearby-peers">
       <header class="nearby-device-header">
         <h2 id="nearby-peers">{{ tr('已配对设备') }} <span v-if="preferences.peers.length" class="nearby-count-pill">{{ preferences.peers.length }}</span></h2>
-        <m3e-button v-if="preferences.peers.length" variant="text" :disabled="!editable" @click="discover">{{ searching ? tr('正在查找…') : tr('查找附近设备') }}</m3e-button>
+        <m3e-button v-if="preferences.peers.some(peer => !peer.webRtc)" variant="text" :disabled="!editable" @click="discover">{{ searching ? tr('正在查找…') : tr('查找附近设备') }}</m3e-button>
       </header>
       <m3e-list variant="segmented" class="nearby-device-list" aria-labelledby="nearby-peers">
         <m3e-list-item v-if="!preferences.peers.length" class="nearby-empty-row">
@@ -358,7 +397,7 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); window.removeEventList
         </m3e-list-item>
         <m3e-list-item v-for="peer in preferences.peers" :key="peer.deviceId" class="peer-row">
           <M3eIconBadge slot="leading" :tone="discovered.some(row=>row.deviceId===peer.deviceId) ? 'primary' : 'secondary'" size="40px" icon-size="22px" :animate-on-hover="false" aria-hidden="true"><m3e-icon name="devices" /></M3eIconBadge>
-          <strong>{{ peer.name || tr('Monica 设备') }}</strong>
+          <strong>{{ peer.name || tr('Monica 设备') }}{{ peer.webRtc ? ' · WebRTC' : '' }}</strong>
           <div slot="supporting-text" class="nearby-peer-details">
             <span>{{ discovered.some(row=>row.deviceId===peer.deviceId) ? tr('附近可连接') : tr('等待另一端开启同步') }} · {{ peer.lastSyncedAt ? new Date(peer.lastSyncedAt).toLocaleString() : tr('尚未同步') }}</span>
             <div v-if="forgetId===peer.deviceId" class="forget">
@@ -370,7 +409,7 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); window.removeEventList
             </div>
           </div>
           <div slot="trailing" class="nearby-peer-actions">
-            <m3e-icon-button variant="tonal" :disabled="!editable || emptyCategories" :data-nearby-sync="peer.deviceId" :aria-label="tr('同步')" :title="tr('同步')" @click="sync(peer.deviceId)"><m3e-icon name="sync" aria-hidden="true" /></m3e-icon-button>
+            <m3e-icon-button variant="tonal" :disabled="!editable || emptyCategories" :data-nearby-sync="peer.deviceId" :aria-label="tr('同步')" :title="tr('同步')" @click="peer.webRtc ? rtcPanel?.select(peer.deviceId) : sync(peer.deviceId)"><m3e-icon name="sync" aria-hidden="true" /></m3e-icon-button>
             <m3e-icon-button :disabled="!editable" :aria-label="tr('移除设备 {0}',{0:peer.name})" :title="tr('移除设备 {0}',{0:peer.name})" @click="forgetId = peer.deviceId"><m3e-icon name="link_off" aria-hidden="true" /></m3e-icon-button>
           </div>
         </m3e-list-item>
@@ -384,14 +423,14 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); window.removeEventList
         <h2 id="nearby-status">{{ tr('同步状态') }}</h2>
       </header>
       <p class="nearby-phase-pill" :class="{ 'is-active': active || searching, 'is-completed': view.phase === 'completed', 'is-failed': view.phase === 'failed' }" role="status" aria-live="polite" data-nearby-phase>{{ phaseText }}<span v-if="view.peerName"> · {{ view.peerName }}</span><span v-if="view.applied"> · {{ tr('已保存 {0} 条记录',{0:view.applied}) }}</span></p>
-      <p v-if="view.phase==='transferring' && (!view.transport || ['waiting','connecting','authenticating'].includes(view.transport.stage))" class="supporting">{{ tr('两端各点一次同步即可，可先后操作；最多等待两分钟，请保持两端解锁。') }}</p>
+      <p v-if="!view.rtc && view.phase==='transferring' && (!view.transport || ['waiting','connecting','authenticating'].includes(view.transport.stage))" class="supporting">{{ tr('两端各点一次同步即可，可先后操作；最多等待两分钟，请保持两端解锁。') }}</p>
       <p v-if="view.recoveryOnly" class="supporting">{{ tr('正在恢复上次未完成的接收，完成后再次同步即可发送本机修改。') }}</p>
       <div v-if="view.review" class="nearby-review-card">
         <p>{{ tr('以下 Passkey 存在跨设备限制。原始密钥、凭据 ID 和计数历史会保留。') }}</p>
         <ul class="nearby-review-list"><li v-for="issue in view.review.issues" :key="issue.id"><strong>{{ issue.account }}</strong> · {{ issue.relyingParty }}<p>{{ tr(issue.skipForCounter ? '已有正计数历史，本次跳过发送，保留本机凭据。' : issue.restriction==='device-only' ? '仅本机可用，另一端只能收到凭据引用。' : issue.restriction==='backup-restricted' ? '此凭据限制备份，另一端的可用性取决于网站策略。' : '另一端可能不支持此密钥算法。') }}</p></li></ul>
         <m3e-button variant="filled" :disabled="busy" @click="confirm">{{ tr('了解限制并继续同步') }}</m3e-button>
       </div>
-      <m3e-button v-if="active || searching || busy" variant="tonal" @click="cancel">{{ tr('取消同步') }}</m3e-button>
+      <m3e-button v-if="!view.rtc && (active || searching || busy)" variant="tonal" @click="cancel">{{ tr('取消同步') }}</m3e-button>
     </section>
 
     <m3e-expansion-panel v-if="preferences" class="nearby-preferences" data-nearby-preferences>

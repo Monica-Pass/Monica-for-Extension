@@ -6,6 +6,8 @@
 
 **未发布**
 
+- 新增跨网络 WebRTC 设备同步。通过本机通信组件 0.1.8，使用手动扫码、HTTPS WebDAV 或自建 WSS 与 Android 配对并双向同步。支持前台连续同步、TURN 仅中继，补全本地登录项密码历史的设备同步。[验证记录](../verification/webrtc-device-sync.md)
+
 - 重新设计首次使用、解锁、管理页和工具栏弹窗。导航、列表和设置图标使用 Material 3 Expressive 形状，随焦点、选择和操作步骤变化。启用系统减少动态效果时直接切换形状。
 
 - 手动导入 Android 备份并连接同一份 WebDAV 备份后，管理页的“全部项目”和“登录项”会把可一一核对的相同登录项显示为一条。可按数据库分别查看和编辑，内容出现差异后会分开显示。见 [#42](https://github.com/Monica-Pass/Monica-for-Extension/issues/42)。
@@ -179,6 +181,8 @@
 ## English
 
 **Unreleased**
+
+- Sync devices across networks with WebRTC using native helper 0.1.8. Pair with Android using manual QR codes, HTTPS WebDAV or self-hosted WSS. Includes foreground sync, TURN-only connections and password history for local logins. [Verification](../verification/webrtc-device-sync.md)
 
 - Redesigned setup, unlock, the vault manager and the toolbar popup. Navigation, list and settings icons use Material 3 Expressive shapes that respond to focus, selection and setup steps. Shapes switch instantly when reduced motion is enabled.
 

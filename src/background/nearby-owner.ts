@@ -10,7 +10,7 @@ type Store = Pick<SecureVaultService, 'nearbySessionPreferences' | 'updateNearby
 type Coordinator = Pick<NearbyLocalCoordinator, keyof NearbyLocalCoordinator>;
 interface Lease {
   port: chrome.runtime.Port; session?: Session; coordinator?: Coordinator;
-  timer?: ReturnType<typeof setTimeout>; lastId: number; busy: boolean;
+  timer?: ReturnType<typeof setTimeout>; lastId: number; busy: boolean; notifiedRound?: string;
   message: (value: unknown) => void; disconnect: () => void;
 }
 
@@ -148,6 +148,10 @@ export class NearbyManagerOwner {
       }
       case 'discover': return coordinator.discover(request.target);
       case 'discovery-progress': return coordinator.discoveryProgress();
+      case 'rtc-connect': return coordinator.connectRtc(request);
+      case 'rtc-ice': return coordinator.testIce(request.rtc);
+      case 'rtc-answer': return coordinator.answerRtc(request.operationId, request.code);
+      case 'rtc-confirm': return coordinator.confirmRtc(request.operationId, request.digits);
       case 'pair': return coordinator.pair(request.invitation);
       case 'prepare': return coordinator.prepare(request.peerId, request.confirmReceive);
       case 'confirm': return coordinator.confirm(request.reviewId);
@@ -156,7 +160,10 @@ export class NearbyManagerOwner {
       case 'start': return coordinator.start(request.endpoint);
       case 'progress': {
         const view = await coordinator.poll(); assertActive();
-        if (view.phase === 'completed') this.options.changed();
+        if (view.phase === 'completed' || view.rtc?.idle && view.result && view.operationId !== lease.notifiedRound) {
+          lease.notifiedRound = view.operationId;
+          this.options.changed();
+        }
         return view;
       }
     }

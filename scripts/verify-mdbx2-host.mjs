@@ -29,9 +29,9 @@ if (provenance.source.commit !== coreRevision || provenance.source.tree !== "757
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const normalize = (path, bytes) => /\.(rs|toml|lock|md|json)$/.test(path) || path === "LICENSE" ? Buffer.from(bytes.toString("utf8").replace(/\r\n/g, "\n")) : bytes;
 const lanProvenance = JSON.parse(await readFile(resolve(hostRoot, "LAN-PROVENANCE.json"), "utf8"));
-if (lanProvenance.source.commit !== "15b5ec7203c1ba51e19e298aebf2daca82fa55c2" || lanProvenance.source.directory !== "Monica for Android/rust-lan-sync") throw new Error("Nearby protocol source must match the reviewed Android snapshot.");
+if (lanProvenance.source.commit !== "202cdeaea16dfae9cf03e1a69a4afd40b235923d" || lanProvenance.source.directory !== "Monica for Android/rust-lan-sync") throw new Error("Nearby protocol source must match the reviewed Android snapshot.");
 if (!manifest.includes('monica-lan-sync = { path = "vendor/monica-lan-sync" }')) throw new Error("Nearby Host must use the pinned local Android protocol core.");
-if (Object.keys(lanProvenance.files).length !== 11) throw new Error("Nearby source inventory differs.");
+if (Object.keys(lanProvenance.files).length !== 22) throw new Error("Nearby source inventory differs.");
 const lanExtensionHashes = {};
 const lanAddedHashes = {};
 for (const overlay of lanProvenance.extension_overlays || []) {
@@ -48,10 +48,15 @@ for (const overlay of lanProvenance.extension_overlays || []) {
   }
 }
 const lanFinalFiles = { ...lanProvenance.files, ...lanAddedHashes };
-const lanSourceNames = await readdir(resolve(hostRoot, 'vendor', 'monica-lan-sync', 'src'));
+const lanSourceRoot = resolve(hostRoot, 'vendor', 'monica-lan-sync', 'src');
+const lanSourceNames = (await readdir(lanSourceRoot, { recursive: true, withFileTypes: true }))
+  .filter(entry => !entry.isDirectory()).map(entry => {
+    if (!entry.isFile()) throw new Error('Unexpected nearby source entry.');
+    return resolve(entry.parentPath, entry.name).slice(lanSourceRoot.length + 1).replaceAll('\\', '/');
+  });
 if (lanSourceNames.some(name => !lanFinalFiles[`src/${name}`]) || lanSourceNames.length !== Object.keys(lanFinalFiles).filter(path => path.startsWith('src/')).length) throw new Error('Nearby compiled source inventory differs.');
 for (const [path, expected] of Object.entries(lanFinalFiles)) {
-  if (!/^(?:Cargo\.(?:toml|lock)|LICENSE|src\/[a-z_]+\.rs)$/.test(path)) throw new Error("Invalid nearby provenance path.");
+  if (!/^(?:Cargo\.(?:toml|lock)|LICENSE|src\/(?:(?:rtc|transport)\/)?[a-z_]+\.rs)$/.test(path)) throw new Error("Invalid nearby provenance path.");
   if (sha256(normalize(path, await readFile(resolve(hostRoot, "vendor", "monica-lan-sync", path)))) !== (lanExtensionHashes[path] || expected)) throw new Error(`Nearby source differs from its recorded baseline/overlay: ${path}.`);
 }
 const extensionHashes = {};

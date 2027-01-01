@@ -7,7 +7,7 @@ import { releaseExecutable, verifyRelease, hostSourceInventory, hash, receiptPat
 
 test('Windows helper packages require the current executable version and MDBX3 engine', async () => {
   const hello = {
-    hostName: 'com.monica_pass.mdbx2', protocolVersion: 2, hostVersion: '0.1.7',
+    hostName: 'com.monica_pass.mdbx2', protocolVersion: 2, hostVersion: '0.1.8',
     mdbxFormatVersion: 'MDBX-3', mdbxCoreRevision: '903920d3fb3f8a7acee25da683b6c5c97f49bb51'
   };
   await verifyHostIdentity(hello);

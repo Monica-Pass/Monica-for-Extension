@@ -51,6 +51,7 @@ export async function verifyRelease(executable) {
 }
 export async function probeRecoveryHost(executable, localAppData) {
   const hello = expectHostSuccess(await requestWindowsHelloHost({ executable, localAppData, method: 'host.hello', params: {} }), 'host.hello');
+  if (hello.nearbyWebRtcVersion !== 1) throw Error('Missing WebRTC device sync support.');
   if (hello.nearbyTransportVersion !== 2) throw Error('Wi-Fi component must support transport version 2.');
   // An empty request exercises method dispatch and strict input parsing without
   // opening a vault or creating a mutation. Unknown-method is never accepted.

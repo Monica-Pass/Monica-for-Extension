@@ -843,3 +843,43 @@ fn partial_export_preserves_linked_records_until_their_categories_are_selected()
         json!({"handle":replica,"entry_types":["login","note"],"live_local_ids":["a","n"]}),
     );
 }
+
+#[test]
+fn rtc_boundary_rejects_foreign_handles_paths_and_invalid_network_settings() {
+    let _serial = SERIAL.lock().unwrap();
+    let mut host = Host::new();
+    for request in [
+        json!({"operation":"rtc_validate","params":{"rtc":{"mode":"manual","path":"foreign"}}}),
+        json!({"operation":"rtc_validate","params":{"rtc":{"mode":"dav","endpoint":"http://localhost/"}}}),
+        json!({"operation":"rtc_validate","params":{"rtc":{"mode":"ws","endpoint":"wss://user@localhost/"}}}),
+        json!({"operation":"rtc_validate","params":{"rtc":{"mode":"manual","relay_only":true}}}),
+        json!({"operation":"rtc_start","params":{"incoming_directory":"foreign"}}),
+        json!({"operation":"rtc_next","params":{"handle":1}}),
+        json!({"operation":"rtc_confirm","params":{"handle":1,"digits":"000001"}}),
+        json!({"operation":"rtc_answer","params":{"handle":id(),"code":"MRTC1:A:invalid"}}),
+    ] {
+        assert!(host.nearby.call(request).is_err());
+    }
+    let empty = host.call("snapshot_pairing", json!({"device_id":"fixture"}));
+    let begun = host.call(
+        "rtc_start",
+        json!({
+            "rtc":{"mode":"manual"},"snapshot":empty["handle"],
+            "device":{"device_id":"fixture","name":"Fixture","sync_mode":"bidirectional"}
+        }),
+    );
+    let offer = host.await_phase(&handle(&begun), "rtc_answer");
+    assert!(offer["peer"].is_null());
+    assert!(offer.get("received_directory").is_none());
+    assert!(valid_rtc_code(&offer["rtc_code"]));
+    host.call("cancel", json!({"handle":begun["handle"]}));
+    let cancelled = host.await_phase(&handle(&begun), "cancelled");
+    assert!(cancelled["peer"].is_null() && cancelled.get("rtc_code").is_none());
+    host.call("release", json!({"handle":begun["handle"]}));
+    let ice = host.call("rtc_test_ice", json!({"rtc":{"mode":"manual"}}));
+    let job = handle(&ice);
+    let progress = host.await_phase(&job, "completed");
+    assert!(progress.get("peer").is_none() && progress.get("received_directory").is_none());
+    host.call("release", json!({"handle":job}));
+    assert!(host.nearby.ice_jobs.is_empty());
+}
