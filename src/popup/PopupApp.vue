@@ -24,7 +24,7 @@ import { useMaterialThemePreferences } from "../lib/material-theme";
 import M3eIconBadge from "../components/M3eIconBadge.vue";
 import { vaultItemTone, type IconTone } from "../lib/m3e-icon-tones";
 import { ExtensionRuntimeError, vaultClient } from "../runtime/client";
-import type { LoginMatchSummary, PasskeyMatchSummary, WalletFillKind, WalletMatchSummary } from "../runtime/messages";
+import type { LoginMatchSummary, PasskeyMatchSummary, VaultWindowsHelloUnlockState, WalletFillKind, WalletMatchSummary } from "../runtime/messages";
 import type { VaultLifecycleStatus } from "../security/secure-vault-service";
 import type { AutofillFieldContext } from "../content/field-signature";
 import { isVerificationDocument } from "../content/verification-widget";
@@ -48,6 +48,8 @@ interface PageScan {
 const loading = ref(true);
 const matchesLoading = ref(false);
 const unlocking = ref(false);
+const helloUnlocking = ref(false);
+const helloState = shallowRef<VaultWindowsHelloUnlockState | null>(null);
 const fillingId = ref<string | null>(null);
 const status = ref("");
 const supplementError = ref('');
@@ -85,6 +87,8 @@ const needsLoginPage = computed(() => canBrowseOthers.value &&
 const fieldPolicyBusy = ref(false);
 let initializeRevision = 0;
 let matchRevision = 0;
+let helloRevision = 0;
+let helloPollTimer: ReturnType<typeof setTimeout> | undefined;
 let loginQueryRevision = 0;
 let loginQueryTimer: ReturnType<typeof setTimeout> | undefined;
 let liveVault: ReturnType<typeof connectLiveVault> | undefined;
@@ -101,6 +105,8 @@ const normalizedSiteHost = computed(() => normalizeHost(scan.value?.url || tabUr
 const fillPageAllowed = computed(() => isSensitivePageAllowed(scan.value?.url || tabUrl.value));
 const canFill = computed(() => !pageUnsupported.value && fillPageAllowed.value && !currentFieldBlocked.value && Boolean(scan.value));
 const readyPasskeys = computed(() => passkeys.value.filter((item) => item.availability === "ready"));
+const helloDirectUnlock = computed(() => Boolean(helloState.value?.unlockAvailable || helloState.value?.pending));
+const helloBusy = computed(() => helloUnlocking.value || Boolean(helloState.value?.pending));
 const capabilityLabel = computed(() => lifecycle.value === "locked" && matches.value.length ? tr('免解锁填写') : matches.value.length || walletItems.value.length ? tr('可选择填充') : readyPasskeys.value.length ? tr('Passkey 已保存') : "");
 
 // Smart deduplicated site heading & subheading so browser/blank pages never repeat "当前页面 / 当前页面".
@@ -158,10 +164,43 @@ onUnmounted(() => {
   liveVault?.disconnect();
   initializeRevision += 1;
   matchRevision += 1;
+  helloRevision += 1;
+  clearHelloPoll();
   loginQueryRevision += 1;
   if (loginQueryTimer !== undefined) clearTimeout(loginQueryTimer);
   chrome.storage.onChanged.removeListener(onSessionChanged);
 });
+
+function clearHelloPoll() {
+  if (helloPollTimer !== undefined) {
+    clearTimeout(helloPollTimer);
+    helloPollTimer = undefined;
+  }
+}
+
+async function loadHelloUnlockState() {
+  clearHelloPoll();
+  const revision = ++helloRevision;
+  const initRevision = initializeRevision;
+  try {
+    const next = await vaultClient.windowsHelloUnlockState();
+    if (revision !== helloRevision || initRevision !== initializeRevision || lifecycle.value !== 'locked') return;
+    helloState.value = next;
+    if (!next.pending && next.lastError && !status.value && !unlocking.value) {
+      status.value = next.lastError.message;
+    } else if (next.vaultEnrolled && !next.bindingConsistent && !status.value) {
+      status.value = tr('Windows Hello 绑定不可用。');
+    } else if (next.vaultEnrolled && !next.unlockAvailable && !next.pending && !status.value) {
+      status.value = tr('Windows Hello 暂不可用。');
+    }
+    if (next.pending && !helloUnlocking.value) {
+      // Wait for an in-flight background Hello prompt started before focus loss.
+      helloPollTimer = setTimeout(() => { void loadHelloUnlockState(); }, 1_000);
+    }
+  } catch {
+    if (revision === helloRevision && initRevision === initializeRevision) helloState.value = null;
+  }
+}
 
 function onSessionChanged(changes: Record<string, chrome.storage.StorageChange>, area: string) {
   if (area !== "session" || !Object.values(changes).some((change) => {
@@ -170,6 +209,10 @@ function onSessionChanged(changes: Record<string, chrome.storage.StorageChange>,
     return previous?.rawKey !== next?.rawKey;
   })) return;
   matchRevision += 1;
+  helloRevision += 1;
+  clearHelloPoll();
+  helloState.value = null;
+  helloUnlocking.value = false;
   clearMatches();
   status.value = '';
   search.value = "";
@@ -213,6 +256,9 @@ async function initialize(preserveTarget = false) {
   recoveryRequired.value = false;
   const revision = ++initializeRevision;
   matchRevision += 1;
+  helloRevision += 1;
+  clearHelloPoll();
+  helloState.value = null;
   clearMatches();
   matchesLoading.value = false;
   loading.value = true;
@@ -234,6 +280,7 @@ async function initialize(preserveTarget = false) {
       ?? fillTargets.value.find((candidate) => candidate.hasPasswordField || candidate.hasTotpField)?.frameId
       ?? fillTargets.value[0]?.frameId ?? nextScans[0]?.frameId ?? 0;
     lifecycle.value = nextLifecycle;
+    if (lifecycle.value === "locked") void loadHelloUnlockState();
     if (lifecycle.value !== "uninitialized") await loadMatches(() => {
       if (revision === initializeRevision) loading.value = false;
     });
@@ -253,6 +300,7 @@ async function initialize(preserveTarget = false) {
 }
 
 async function unlock() {
+  if (unlocking.value || helloBusy.value) return;
   const revision = initializeRevision;
   unlocking.value = true;
   status.value = "";
@@ -272,13 +320,46 @@ async function unlock() {
       error.value = cause.message;
     } else status.value = errorMessage(cause, tr('解锁失败。'));
   } finally {
-    unlocking.value = false;
+    if (revision === initializeRevision) unlocking.value = false;
+  }
+}
+
+async function unlockWithHello() {
+  if (unlocking.value || helloBusy.value) return;
+  const revision = initializeRevision;
+  helloUnlocking.value = true;
+  clearHelloPoll();
+  status.value = "";
+  try {
+    await vaultClient.unlockWithWindowsHello();
+    if (revision !== initializeRevision) return;
+    masterPassword.value = "";
+    showMasterPassword.value = false;
+    showUnlockHelp.value = false;
+    await initialize(true);
+  } catch (cause) {
+    if (revision !== initializeRevision || showRecovery(cause)) return;
+    if (cause instanceof ExtensionRuntimeError && cause.code === "RUNTIME_RELOAD_REQUIRED") {
+      masterPassword.value = "";
+      showMasterPassword.value = false;
+      runtimeReloadRequired.value = true;
+      error.value = cause.message;
+    } else {
+      status.value = errorMessage(cause, tr('Windows Hello 用户验证未完成。'));
+      void loadHelloUnlockState();
+    }
+  } finally {
+    if (revision === initializeRevision) helloUnlocking.value = false;
   }
 }
 
 function showRecovery(cause: unknown): boolean {
   if (!(cause instanceof ExtensionRuntimeError) || cause.code !== 'VAULT_RECOVERY_REQUIRED') return false;
   matchRevision++;
+  helloRevision++;
+  clearHelloPoll();
+  helloState.value = null;
+  helloUnlocking.value = false;
   clearMatches();
   matchesLoading.value = false;
   lifecycle.value = 'locked';
@@ -729,7 +810,7 @@ function isSensitivePageAllowed(raw: string): boolean {
               </m3e-icon-button>
             </m3e-form-field>
             <CapsLockHint id="unlock-caps-lock" />
-            <m3e-button variant="filled" type="submit" :disabled="unlocking">
+            <m3e-button variant="filled" type="submit" :disabled="unlocking || helloBusy">
               <m3e-icon v-if="!unlocking" slot="icon" name="lock_open" aria-hidden="true" />
               {{ unlocking ? tr('解锁中…') : tr('解锁') }}
             </m3e-button>
@@ -737,17 +818,31 @@ function isSensitivePageAllowed(raw: string): boolean {
               <span>{{ matches.length ? tr('解锁可使用验证码、Passkey 和其他项目。') : tr('仅解锁当前浏览器会话。') }}</span>
               <span>{{ tr('解锁以使用密码库，或先在管理页为该账号开启免解锁填写。') }}</span>
               <span>{{ tr('设备密钥模式可留空解锁。') }}</span>
-              <span>{{ tr('Windows Hello 仅在管理页验证') }}</span>
+              <span v-if="!helloDirectUnlock">{{ tr('Windows Hello 仅在管理页验证') }}</span>
             </p>
           </form>
 
           <div class="popup-manager-handoff">
             <m3e-button
+              v-if="helloDirectUnlock"
               variant="tonal"
               size="small"
               type="button"
               class="popup-hello-button"
-              :disabled="unlocking"
+              :disabled="unlocking || helloBusy"
+              :aria-label="tr('使用 Windows Hello 解锁')"
+              @click="unlockWithHello"
+            >
+              <m3e-icon slot="icon" name="fingerprint" aria-hidden="true" />
+              {{ helloBusy ? tr('正在等待 Windows Hello…') : tr('使用 Windows Hello 解锁') }}
+            </m3e-button>
+            <m3e-button
+              v-else
+              variant="tonal"
+              size="small"
+              type="button"
+              class="popup-hello-button"
+              :disabled="unlocking || helloBusy"
               :aria-label="tr('在管理页使用 Windows Hello')"
               @click="openManager"
             >

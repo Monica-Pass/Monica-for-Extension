@@ -37,6 +37,14 @@ test("Windows Hello remains manager-only and exposes a truthful device-key recov
       expect(popupMutation.ok).toBe(false);
       expect(popupMutation.error).toContain("只允许 Monica 管理页调用");
     }
+    const picker = await context.newPage();
+    await picker.goto(`chrome-extension://${extensionId}/autofill-picker.html`);
+    for (const request of [{ type: "VAULT_UNLOCK_HELLO" }, { type: "VAULT_HELLO_UNLOCK_STATE" }]) {
+      const rejected = await picker.evaluate(async (message) => chrome.runtime.sendMessage(message), request) as { ok: boolean; error?: string };
+      expect(rejected.ok).toBe(false);
+      expect(rejected.error).toContain("只允许 Monica 管理页或工具栏弹窗调用");
+    }
+    await picker.close();
 
     const lock = await manager.evaluate(async () => chrome.runtime.sendMessage({ type: "VAULT_LOCK" }));
     expect(lock).toMatchObject({ ok: true });

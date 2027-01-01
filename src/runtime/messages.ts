@@ -179,6 +179,16 @@ export interface VaultWindowsHelloStatus {
   unlockAvailable: boolean;
 }
 
+export interface VaultWindowsHelloUnlockState {
+  unlockAvailable: boolean;
+  vaultEnrolled: boolean;
+  bindingConsistent: boolean;
+  protectionMode: "master-password" | "device-key" | "unknown";
+  pending: boolean;
+  reason?: Mdbx2WindowsHelloStatus["reason"] | "native-host-unavailable";
+  lastError?: { message: string; code?: string };
+}
+
 export interface ProviderAttachmentRecoveryRecord {
   operationId: string;
   kind: "upload" | "replace" | "delete";
@@ -288,6 +298,7 @@ export type ExtensionRequest =
   | { type: "VAULT_UNLOCK_HELLO" }
   | { type: "VAULT_LOCK" }
   | { type: "VAULT_HELLO_STATUS" }
+  | { type: "VAULT_HELLO_UNLOCK_STATE" }
   | { type: "VAULT_HELLO_ENROLL" }
   | { type: "VAULT_HELLO_REVOKE"; confirmed: true }
   | { type: "VAULT_CHANGE_MASTER_PASSWORD"; currentPassword: string; newPassword: string }

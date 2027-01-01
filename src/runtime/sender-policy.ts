@@ -35,6 +35,34 @@ export function assertTrustedManagerPage(
   }
 }
 
+export function assertTrustedUnlockPage(
+  sender: chrome.runtime.MessageSender,
+  runtimeId: string,
+  extensionRoot: string
+): void {
+  assertTrustedExtensionPage(sender, runtimeId, extensionRoot);
+  let actual: URL;
+  let expected: URL;
+  try {
+    actual = new URL(sender.url || "");
+    expected = new URL(extensionRoot);
+  } catch {
+    throw new Error("此命令只允许 Monica 管理页或工具栏弹窗调用。");
+  }
+  const canonicalOrigin = actual.origin === "null" ? `${actual.protocol}//${actual.host}` : actual.origin;
+  const rawPath = (sender.url || "").slice(extensionRoot.length).split(/[?#]/, 1)[0];
+  if (
+    actual.protocol !== expected.protocol ||
+    actual.host !== expected.host ||
+    (sender.origin !== undefined && sender.origin !== canonicalOrigin) ||
+    (rawPath !== "index.html" && rawPath !== "popup.html") ||
+    (actual.pathname !== "/index.html" && actual.pathname !== "/popup.html") ||
+    (sender.frameId ?? 0) !== 0
+  ) {
+    throw new Error("此命令只允许 Monica 管理页或工具栏弹窗调用。");
+  }
+}
+
 export function requireTrustedWebPageSender(sender: chrome.runtime.MessageSender, runtimeId: string): WebPageSenderContext {
   let parsed: URL;
   try {

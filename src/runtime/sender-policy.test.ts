@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assertTrustedExtensionPage, assertTrustedManagerPage, isSecureSensitivePageUrl, requireTrustedWebPageSender } from "./sender-policy";
+import { assertTrustedExtensionPage, assertTrustedManagerPage, assertTrustedUnlockPage, isSecureSensitivePageUrl, requireTrustedWebPageSender } from "./sender-policy";
 
 const runtimeId = "monica-extension-id";
 const extensionRoot = `chrome-extension://${runtimeId}/`;
@@ -61,5 +61,28 @@ describe("runtime sender policy", () => {
     expect(isSecureSensitivePageUrl("http://127.0.0.1:8080")).toBe(true);
     expect(isSecureSensitivePageUrl("http://login.example")).toBe(false);
     expect(isSecureSensitivePageUrl("ftp://login.example")).toBe(false);
+  });
+
+  it("restricts unlock pages strictly to top-level manager and toolbar popup URLs", () => {
+    const firefoxRoot = 'moz-extension://12345678-1234-1234-1234-123456789abc/';
+    for (const [root, origin] of [[extensionRoot, `chrome-extension://${runtimeId}`], [firefoxRoot, undefined]] as const) {
+      expect(() => assertTrustedUnlockPage(sender({ id: runtimeId, url: `${root}index.html`, origin, frameId: 0 }), runtimeId, root)).not.toThrow();
+      expect(() => assertTrustedUnlockPage(sender({ id: runtimeId, url: `${root}index.html?surface=sidepanel`, origin, frameId: 0 }), runtimeId, root)).not.toThrow();
+      expect(() => assertTrustedUnlockPage(sender({ id: runtimeId, url: `${root}popup.html`, origin, frameId: 0, tab: { id: 3 } as chrome.tabs.Tab }), runtimeId, root)).not.toThrow();
+      for (const bad of [
+        sender({ id: runtimeId, url: `${root}autofill-picker.html`, origin, frameId: 0 }),
+        sender({ id: runtimeId, url: `${root}passkey-verify.html`, origin, frameId: 0 }),
+        sender({ id: runtimeId, url: `${root}mdbx-offscreen.html`, origin, frameId: 0 }),
+        sender({ id: runtimeId, url: `${root}popup.html`, origin, frameId: 1 }),
+        sender({ id: runtimeId, url: `${root}index.html/evil`, origin, frameId: 0 }),
+        sender({ id: runtimeId, url: `${root}../popup.html`, origin, frameId: 0 }),
+        sender({ id: runtimeId, url: `${root}popup.html`, origin: 'https://attacker.example', frameId: 0 }),
+        sender({ id: runtimeId, url: `${root}popup.html`, origin: 'null', frameId: 0 }),
+        sender({ id: runtimeId, url: 'https://attacker.example/popup.html', origin: 'https://attacker.example', frameId: 0 }),
+        sender({ id: 'other', url: `${root}popup.html`, origin, frameId: 0 })
+      ]) {
+        expect(() => assertTrustedUnlockPage(bad, runtimeId, root)).toThrow();
+      }
+    }
   });
 });

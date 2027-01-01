@@ -1,9 +1,10 @@
 import { createAttachmentRuntime } from './attachment-runtime';
 import { createBitwardenSendRuntime } from './bitwarden-send-runtime';
-import { assertManagerPage, assertExtensionPage } from './request-access';
+import { assertManagerPage, assertExtensionPage, assertUnlockPage } from './request-access';
 import { createProviderSyncRuntime } from './provider-sync-runtime';
 import { createLoginItem, type LoginItem, type VaultItem } from "../core/model";
-import { MDBX2_WINDOWS_HELLO_PROTOCOL_VERSION, MDBX2_WINDOWS_HELLO_RP_ID, type Mdbx2WindowsHelloStatus } from "../providers/mdbx2/native-contract";
+import { MDBX2_WINDOWS_HELLO_PROTOCOL_VERSION, MDBX2_WINDOWS_HELLO_RP_ID, Mdbx2NativeHostError, type Mdbx2WindowsHelloStatus } from "../providers/mdbx2/native-contract";
+import { VaultHelloRequiredError, VaultLockedError } from "../security/secure-vault-service";
 import { runtimeInfo } from "../runtime/version";
 import type { CredentialRuntime } from './credential-runtime';
 import type { KeePassRuntime } from './keepass-runtime';
@@ -30,13 +31,49 @@ interface Dependencies {
     nearbyOwner: Pick<import("./nearby-owner").NearbyManagerOwner, "close">;
     providerSync: Pick<ReturnType<typeof createProviderSyncRuntime>, "abortAll">;
     service: Pick<import("../security/secure-vault-service").SecureVaultService, "recoveryOptions" | "recoverVault" | "directoryStatus" | "flushDirectory" | "disableDirectory" | "checkUnifiedBackup" | "authenticatedExport" | "changeMasterPassword" | "getAutoLockMinutes" | "setAutoLockMinutes" | "getPasskeyPrfCreationEnabled" | "setPasskeyPrfCreationEnabled" | "clearRecoveryCopies" | "enrollWindowsHello" | "lock" | "protectionModeForRuntime" | "restoreEncryptedBackup" | "revokeWindowsHello" | "setup" | "status" | "storageOverview" | "unlock" | "unlockWithWindowsHello" | "windowsHelloBindingIdForRuntime">;
-    windowsHelloNativeClient: Pick<MdbxRuntime["windowsHelloNativeClient"], "enrollWindowsHello" | "revokeWindowsHello" | "verifyWindowsHello" | "windowsHelloStatus">;
+    windowsHelloNativeClient: Pick<MdbxRuntime["windowsHelloNativeClient"], "close" | "enrollWindowsHello" | "revokeWindowsHello" | "verifyWindowsHello" | "windowsHelloStatus">;
 }
 export type VaultRuntimeRequest = Extract<ExtensionRequest, {
-    type: "VAULT_RECOVERY_OPTIONS" | "VAULT_RECOVER" | "VAULT_DIRECTORY_STATUS" | "VAULT_DIRECTORY_SET" | "VAULT_DIRECTORY_FLUSH" | "VAULT_DIRECTORY_DISABLE" | "VAULT_UNIFIED_BACKUP_CHECK" | "RUNTIME_INFO" | "CLIPBOARD_ARM" | "VAULT_STATUS" | "VAULT_AUTO_LOCK_GET" | "VAULT_AUTO_LOCK_SET" | "VAULT_PASSKEY_PRF_CREATION_GET" | "VAULT_PASSKEY_PRF_CREATION_SET" | "VAULT_UNLOCK_HELLO" | "VAULT_HELLO_STATUS" | "VAULT_HELLO_ENROLL" | "VAULT_HELLO_REVOKE" | "VAULT_SETUP" | "VAULT_UNLOCK" | "VAULT_LOCK" | "VAULT_CHANGE_MASTER_PASSWORD" | "VAULT_EXPORT_ENCRYPTED" | "VAULT_AUTHENTICATED_EXPORT" | "VAULT_STORAGE_OVERVIEW" | "VAULT_RECOVERY_CLEAR" | "VAULT_RESTORE_ENCRYPTED";
+    type: "VAULT_RECOVERY_OPTIONS" | "VAULT_RECOVER" | "VAULT_DIRECTORY_STATUS" | "VAULT_DIRECTORY_SET" | "VAULT_DIRECTORY_FLUSH" | "VAULT_DIRECTORY_DISABLE" | "VAULT_UNIFIED_BACKUP_CHECK" | "RUNTIME_INFO" | "CLIPBOARD_ARM" | "VAULT_STATUS" | "VAULT_AUTO_LOCK_GET" | "VAULT_AUTO_LOCK_SET" | "VAULT_PASSKEY_PRF_CREATION_GET" | "VAULT_PASSKEY_PRF_CREATION_SET" | "VAULT_UNLOCK_HELLO" | "VAULT_HELLO_STATUS" | "VAULT_HELLO_UNLOCK_STATE" | "VAULT_HELLO_ENROLL" | "VAULT_HELLO_REVOKE" | "VAULT_SETUP" | "VAULT_UNLOCK" | "VAULT_LOCK" | "VAULT_CHANGE_MASTER_PASSWORD" | "VAULT_EXPORT_ENCRYPTED" | "VAULT_AUTHENTICATED_EXPORT" | "VAULT_STORAGE_OVERVIEW" | "VAULT_RECOVERY_CLEAR" | "VAULT_RESTORE_ENCRYPTED";
 }>;
 export function createVaultRuntime(deps: Dependencies) {
     const LEGACY_VAULT_KEY = "monica.extension.credentials.v1";
+    const HELLO_VERIFY_TIMEOUT_MS = 130_000;
+    const HELLO_STATUS_TIMEOUT_MS = 5_000;
+    const HELLO_FAILURE_TTL_MS = 60_000;
+    let helloUnlockAttempt = 0;
+    let activeHelloUnlockAttempt: number | undefined;
+    let lastHelloUnlockError: { message: string; code?: string; expiresAt: number } | undefined;
+    function invalidateHelloUnlock(alwaysClose = false) {
+        const hadActive = activeHelloUnlockAttempt !== undefined;
+        helloUnlockAttempt += 1;
+        activeHelloUnlockAttempt = undefined;
+        lastHelloUnlockError = undefined;
+        if (alwaysClose || hadActive)
+            deps.windowsHelloNativeClient.close();
+    }
+    function helloErrorMetadata(error: unknown): { message: string; code?: string } {
+        const message = (error instanceof Error && error.message ? error.message : 'Windows Hello 用户验证未完成。').slice(0, 512);
+        const code = error instanceof VaultLockedError
+            ? 'VAULT_LOCKED'
+            : error instanceof VaultHelloRequiredError
+                ? 'VAULT_HELLO_REQUIRED'
+                : error instanceof Mdbx2NativeHostError
+                    ? error.code
+                    : undefined;
+        return code ? { message, code } : { message };
+    }
+    function activeHelloFailure(): { message: string; code?: string } | undefined {
+        if (!lastHelloUnlockError)
+            return undefined;
+        if (lastHelloUnlockError.expiresAt <= Date.now()) {
+            lastHelloUnlockError = undefined;
+            return undefined;
+        }
+        return lastHelloUnlockError.code
+            ? { message: lastHelloUnlockError.message, code: lastHelloUnlockError.code }
+            : { message: lastHelloUnlockError.message };
+    }
     async function readLegacyItems(): Promise<VaultItem[]> {
         const result = await chrome.storage.local.get(LEGACY_VAULT_KEY);
         const records = result[LEGACY_VAULT_KEY];
@@ -63,6 +100,7 @@ export function createVaultRuntime(deps: Dependencies) {
         });
     }
     function prepareRestore() {
+        invalidateHelloUnlock(true);
         deps.nearbyOwner.close('vault-restored');
         deps.clearTransferSessions();
         deps.providerSync.abortAll();
@@ -74,9 +112,13 @@ export function createVaultRuntime(deps: Dependencies) {
         deps.attachmentRuntime.clear();
         deps.bitwardenSendRuntime.clear();
     }
-    async function verifyHello(bindingId: string, challenge: string) {
-        const result = await deps.windowsHelloNativeClient.verifyWindowsHello(bindingId, challenge);
-        if (!result.verified) throw new Error('Windows Hello 未确认用户身份。');
+    async function verifyHello(bindingId: string, challenge: string, guard?: () => void) {
+        const result = await deps.windowsHelloNativeClient.verifyWindowsHello(bindingId, challenge, HELLO_VERIFY_TIMEOUT_MS);
+        guard?.();
+        if (result.verified !== true || result.bindingId !== bindingId)
+            throw new Error('Windows Hello 未确认用户身份。');
+        if (!Number.isSafeInteger(result.expiresAtUnixSeconds) || result.expiresAtUnixSeconds <= Math.floor(Date.now() / 1000))
+            throw new Error('Windows Hello 用户验证未完成。');
     }
     const handlers: CommandHandlers<VaultRuntimeRequest> = {
         "RUNTIME_INFO": async () => {
@@ -106,9 +148,103 @@ export function createVaultRuntime(deps: Dependencies) {
             return deps.service.setAutoLockMinutes(request.minutes);
         },
         "VAULT_UNLOCK_HELLO": async (request, sender) => {
-            assertManagerPage(sender);
-            await deps.service.unlockWithWindowsHello((bindingId, challenge) => deps.windowsHelloNativeClient.verifyWindowsHello(bindingId, challenge).then(() => undefined));
-            return true;
+            assertUnlockPage(sender);
+            if (activeHelloUnlockAttempt !== undefined)
+                throw new Error('正在等待 Windows Hello…');
+            const attemptId = ++helloUnlockAttempt;
+            activeHelloUnlockAttempt = attemptId;
+            lastHelloUnlockError = undefined;
+            const guard = () => {
+                if (helloUnlockAttempt !== attemptId || activeHelloUnlockAttempt !== attemptId)
+                    throw new VaultLockedError('Windows Hello 验证期间密码库状态已变化。');
+            };
+            try {
+                await deps.service.unlockWithWindowsHello((bindingId, challenge) => verifyHello(bindingId, challenge, guard), guard);
+                return true;
+            }
+            catch (error) {
+                if (activeHelloUnlockAttempt === attemptId) {
+                    lastHelloUnlockError = { ...helloErrorMetadata(error), expiresAt: Date.now() + HELLO_FAILURE_TTL_MS };
+                }
+                throw error;
+            }
+            finally {
+                if (activeHelloUnlockAttempt === attemptId)
+                    activeHelloUnlockAttempt = undefined;
+            }
+        },
+        "VAULT_HELLO_UNLOCK_STATE": async (request, sender) => {
+            assertUnlockPage(sender);
+            const protectionMode = await deps.service.protectionModeForRuntime();
+            if (protectionMode !== "device-key") {
+                const lastError = activeHelloFailure();
+                return {
+                    unlockAvailable: false,
+                    vaultEnrolled: false,
+                    bindingConsistent: true,
+                    protectionMode,
+                    pending: false,
+                    ...(lastError ? { lastError } : {})
+                };
+            }
+            const bindingId = await deps.service.windowsHelloBindingIdForRuntime();
+            if (!bindingId) {
+                const lastError = activeHelloFailure();
+                return {
+                    unlockAvailable: false,
+                    vaultEnrolled: false,
+                    bindingConsistent: true,
+                    protectionMode,
+                    pending: false,
+                    ...(lastError ? { lastError } : {})
+                };
+            }
+            // The native host processes requests sequentially; do not queue a status probe
+            // behind an active Windows Hello modal.
+            if (activeHelloUnlockAttempt !== undefined) {
+                return {
+                    unlockAvailable: true,
+                    vaultEnrolled: true,
+                    bindingConsistent: true,
+                    protectionMode,
+                    pending: true,
+                    reason: "ready" as const
+                };
+            }
+            let reason: Mdbx2WindowsHelloStatus["reason"] | "native-host-unavailable";
+            let enrolled = false;
+            let supported = false;
+            let available = false;
+            try {
+                const native = await deps.windowsHelloNativeClient.windowsHelloStatus(bindingId, HELLO_STATUS_TIMEOUT_MS);
+                reason = native.reason;
+                enrolled = native.enrolled;
+                supported = native.supported;
+                available = native.available;
+            }
+            catch {
+                reason = "native-host-unavailable";
+            }
+            if (activeHelloUnlockAttempt !== undefined) {
+                return {
+                    unlockAvailable: true,
+                    vaultEnrolled: true,
+                    bindingConsistent: true,
+                    protectionMode,
+                    pending: true,
+                    reason: "ready" as const
+                };
+            }
+            const lastError = activeHelloFailure();
+            return {
+                unlockAvailable: Boolean(enrolled && supported && available && reason === "ready"),
+                vaultEnrolled: true,
+                bindingConsistent: enrolled,
+                protectionMode,
+                pending: false,
+                reason,
+                ...(lastError ? { lastError } : {})
+            };
         },
         "VAULT_HELLO_STATUS": async (request, sender) => {
             assertManagerPage(sender);
@@ -141,6 +277,7 @@ export function createVaultRuntime(deps: Dependencies) {
         },
         "VAULT_HELLO_ENROLL": async (request, sender) => {
             assertManagerPage(sender);
+            invalidateHelloUnlock(false);
             deps.nearbyOwner.close('protection-changed');
             const binding = await deps.service.enrollWindowsHello((bindingId) => deps.windowsHelloNativeClient.enrollWindowsHello(bindingId), (bindingId) => deps.windowsHelloNativeClient.revokeWindowsHello(bindingId).then(() => undefined));
             return binding;
@@ -149,11 +286,13 @@ export function createVaultRuntime(deps: Dependencies) {
             assertManagerPage(sender);
             if (request.confirmed !== true)
                 throw new Error("撤销 Windows Hello 需要明确确认。");
+            invalidateHelloUnlock(true);
             deps.nearbyOwner.close('protection-changed');
             return deps.service.revokeWindowsHello((bindingId) => deps.windowsHelloNativeClient.revokeWindowsHello(bindingId).then(() => undefined));
         },
         "VAULT_SETUP": async (request, sender) => {
             assertExtensionPage(sender);
+            invalidateHelloUnlock(false);
             const initialItems = await readLegacyItems();
             await deps.service.setup(request.masterPassword, initialItems);
             if (initialItems.length)
@@ -162,11 +301,13 @@ export function createVaultRuntime(deps: Dependencies) {
         },
         "VAULT_UNLOCK": async (request, sender) => {
             assertExtensionPage(sender);
+            invalidateHelloUnlock(false);
             await deps.service.unlock(request.masterPassword);
             return true;
         },
         "VAULT_LOCK": async (request, sender) => {
             assertExtensionPage(sender);
+            invalidateHelloUnlock(true);
             deps.nearbyOwner.close('vault-locked');
             deps.keePassRecoveryDownloads.clear();
             deps.providerSync.abortAll();
@@ -184,6 +325,7 @@ export function createVaultRuntime(deps: Dependencies) {
         },
         "VAULT_CHANGE_MASTER_PASSWORD": async (request, sender) => {
             assertExtensionPage(sender);
+            invalidateHelloUnlock(false);
             deps.nearbyOwner.close('protection-changed');
             return deps.service.changeMasterPassword(request.currentPassword, request.newPassword);
         },

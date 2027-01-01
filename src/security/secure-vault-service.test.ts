@@ -1285,6 +1285,45 @@ describe("encrypted vault", () => {
     expect(await service.windowsHelloBinding()).toBeUndefined();
   });
 
+  it("does not block status or lock while Windows Hello verification is pending and rejects late unlock", async () => {
+    const storage = new MemoryVaultStorage();
+    const deviceKeys = new MemoryVaultDeviceKeyStore();
+    const service = new SecureVaultService(storage, new MemoryVaultSessionStore(), () => 1_785_600_000_000, deviceKeys);
+    await service.setup("");
+    await service.enrollWindowsHello(async (bindingId) => ({ version: 1, bindingId, rpId: "monica-extension.local", enrolledAtUnixSeconds: 1_785_600_000, verified: true }));
+    await service.lock();
+    let entered!: () => void;
+    let release!: () => void;
+    const ready = new Promise<void>(resolve => { entered = resolve; });
+    const waiting = new Promise<void>(resolve => { release = resolve; });
+    const attempt = service.unlockWithWindowsHello(async () => { entered(); await waiting; });
+    await ready;
+    await expect(service.status()).resolves.toBe("locked");
+    await service.lock();
+    release();
+    await expect(attempt).rejects.toBeInstanceOf(VaultLockedError);
+    await expect(service.status()).resolves.toBe("locked");
+  });
+
+  it("rejects Windows Hello completion if the vault envelope changes during verification", async () => {
+    const storage = new MemoryVaultStorage();
+    const deviceKeys = new MemoryVaultDeviceKeyStore();
+    const service = new SecureVaultService(storage, new MemoryVaultSessionStore(), () => 1_785_600_000_000, deviceKeys);
+    await service.setup("");
+    await service.enrollWindowsHello(async (bindingId) => ({ version: 1, bindingId, rpId: "monica-extension.local", enrolledAtUnixSeconds: 1_785_600_000, verified: true }));
+    await service.lock();
+    let entered!: () => void;
+    let release!: () => void;
+    const ready = new Promise<void>(resolve => { entered = resolve; });
+    const waiting = new Promise<void>(resolve => { release = resolve; });
+    const attempt = service.unlockWithWindowsHello(async () => { entered(); await waiting; });
+    await ready;
+    if (storage.envelope) storage.envelope = { ...storage.envelope, ciphertext: `${storage.envelope.ciphertext}!` };
+    release();
+    await expect(attempt).rejects.toBeInstanceOf(VaultHelloRequiredError);
+    await expect(service.status()).resolves.toBe("locked");
+  });
+
   it("exports a device-key vault into a portable password-derived backup", async () => {
     const source = new SecureVaultService(new MemoryVaultStorage(), new MemoryVaultSessionStore(), () => Date.now(), new MemoryVaultDeviceKeyStore());
     await source.setup("", [createLoginItem({ title: "Portable device vault", password: "device-secret", uris: ["device.example"] })]);
