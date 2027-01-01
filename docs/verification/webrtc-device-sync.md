@@ -1,6 +1,6 @@
 # 浏览器扩展 WebRTC 设备同步验收
 
-2027-01-01，Windows x64，扩展 1.0.108 开发构建 9fa00184ee4f0027deef。本次变更与本文同一提交，基于 42db503c。Windows 助手 0.1.8 的生产构建 SHA-256 为 f79f9c2e5fc390ee0e2a7ef8a6afa48959a5166976ef0756e49dbf50a00b02c3。扩展使用 [Android 同步核心 202cdeae](https://github.com/Monica-Pass/Monica/tree/202cdeaea16dfae9cf03e1a69a4afd40b235923d/Monica%20for%20Android/rust-lan-sync)，保留精确 JSON 补丁。文件清单见 [LAN-PROVENANCE.json](../../native/mdbx2-host/LAN-PROVENANCE.json)。验收按 [Android 接入指南](https://github.com/Monica-Pass/Monica/blob/main/docs/storage/WEBRTC-DEVICE-SYNC-INTEGRATION.zh-CN.md) 第 6 节执行。
+2027-01-01，Windows x64，扩展 1.0.108 开发构建 9fa00184ee4f0027deef。首次接入提交为 [060e5f2](https://github.com/Monica-Pass/Monica-for-Extension/commit/060e5f20da409d4eb518b26403613d67c5da8fc8)，基于 42db503c。Windows 助手 0.1.8 的生产构建 SHA-256 为 f79f9c2e5fc390ee0e2a7ef8a6afa48959a5166976ef0756e49dbf50a00b02c3。扩展使用 [Android 同步核心 202cdeae](https://github.com/Monica-Pass/Monica/tree/202cdeaea16dfae9cf03e1a69a4afd40b235923d/Monica%20for%20Android/rust-lan-sync)，保留精确 JSON 补丁。文件清单见 [LAN-PROVENANCE.json](https://github.com/Monica-Pass/Monica-for-Extension/blob/060e5f20da409d4eb518b26403613d67c5da8fc8/native/mdbx2-host/LAN-PROVENANCE.json)。验收按 [Android 接入指南](https://github.com/Monica-Pass/Monica/blob/main/docs/storage/WEBRTC-DEVICE-SYNC-INTEGRATION.zh-CN.md) 第 6 节执行。
 
 ## A · 手动双向写库
 
@@ -55,3 +55,24 @@ Android Room 与每个浏览器分别执行了以下组合。两种模式均验�
 本次未用两台真机相互拍摄，也未验收公网运营商、公开证书链或长期部署的 TURN。检查 KMP 远端 main 214c5900 和本地开发分支 afce60a8，未找到 MRTC1 设备同步入口。Android 与 KMP、KMP 与扩展两组仍待具备兼容入口的构建联测。
 
 构建内置引擎、Windows 助手和扩展后，按本仓库 E2E 环境设置 MONICA_E2E_NATIVE_HOST_EXECUTABLE。运行 `npx playwright test tests/e2e/nearby-rtc.spec.ts tests/e2e/nearby-native-coordinator.spec.ts tests/e2e/nearby-manager-owner.spec.ts tests/e2e/nearby-manager-ui.spec.ts --workers=1 --trace off`。Android 联调另需前台隔离测试应用、测试信令服务和中继，参照上述指南逐项操作。测试日志仅记录阶段、固定错误与数量。
+
+## 2027-01-01 · 同步核心性能复测
+
+将 Windows 助手 0.1.8 的同步核心从 202cdeae 更新到 [Android 0574a515](https://github.com/Monica-Pass/Monica/commit/0574a5152c1c331af71b8f155b3a336303c633d6)。[来源清单](../../native/mdbx2-host/LAN-PROVENANCE.json)记录了上游文件和扩展的精确 JSON 补丁。该版本的生产助手 SHA-256 为 `04601423d22606e86aa66a731529c8eca113b9b3097da6a258e7adbecef13861`。
+
+在 Windows x64 上，用两个版本各自带扩展补丁的 Rust 测试构建运行 `assisted_pair_and_reconnect`。回环服务将符合 If-Match 的 WebDAV DELETE 延迟 800 毫秒。双方各发送 195,000 字节，逐字节核对接收文件，完成回执和重连。只在临时测试副本中记录时间和发送次数。
+
+| 指标 | 更新前，连续三轮 | 更新后，连续三轮 |
+| --- | --- | --- |
+| 首次收到 DELETE 至双方核对码就绪 | 850、831、835 ms | 40、28、38 ms |
+| WebDAV 数据通道发送次数 | 94、94、94 | 56、56、56 |
+| WebSocket 数据通道发送次数 | 94、94、94 | 56、56、56 |
+
+计时中位数从 835 ms 降到 38 ms。发送次数从双方核对码就绪计至双向文件核验并提交回执，减少 40.4%。测量范围限于本机信令服务和数据通道，未测公网吞吐量。预跑时旧版一次 WebSocket 配对在 rtc_connecting 超时，重新执行两版完整对照后得到表中结果。
+
+### 助手与客户端互通
+
+- Edge 159.0.4402.78 加载本轮生产助手，使用本机 UDP TURN 与 MuMu 普通版隔离应用手动配对。分别加载应用自带的旧 JNI、普通版 0574a515 和 F-Droid 4322989c 的 x86_64 JNI。每组互换首配发起方，各跑首次写入、反向编辑、无变化重连。18 轮均重新打开两端库，检查密码、备注、条数和原局域网配对。F-Droid 覆盖原生库，应用层使用普通版测试宿主。
+- Edge 与 MuMu 使用上文的隔离测试 CA、普通版测试 JNI 和本次更新后重新编译的测试助手。HTTPS WebDAV（DELETE 延迟 800 ms）与自建 WSS 各跑两种首配方向和三轮写库检查，共 12 轮通过。结束后信令槽为空。首次启动测试驱动在 Android 就绪前断开，改为明确等待就绪后完整复测通过。双 Edge 另验两种模式的错误凭据、反向写回和无变化跳过。
+- Edge 与前述采用 0574a515 的 Avalonia 隔离测试构建通过两种首配方向和重连。双 Edge 的 142 条记录、600,000 字节附件摘要、Passkey 验签、反向编辑、删除和恢复通过。另有 4 项 Edge 回归覆盖局域网写入、手动连续同步、二维码图片、错误核对码、过期审核和撤销配对。
+- Rust 核心常规 78 项和独立辅助信令 1 项通过，含跨缓冲区部分与完整前缀校验。Windows 助手 143 项、扩展相关 365 项通过。首次生产编译遇到 Windows 页面文件不足，首次 Clippy 检查无法加载依赖，单任务复跑均通过。Chromium、Firefox 构建、供应链、构建标识和助手包可复现校验通过。打包脚本测试通过 9 项，依赖另行提供旧版恢复助手的 1 项跳过。

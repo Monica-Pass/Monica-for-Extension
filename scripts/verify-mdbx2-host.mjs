@@ -29,7 +29,7 @@ if (provenance.source.commit !== coreRevision || provenance.source.tree !== "757
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const normalize = (path, bytes) => /\.(rs|toml|lock|md|json)$/.test(path) || path === "LICENSE" ? Buffer.from(bytes.toString("utf8").replace(/\r\n/g, "\n")) : bytes;
 const lanProvenance = JSON.parse(await readFile(resolve(hostRoot, "LAN-PROVENANCE.json"), "utf8"));
-if (lanProvenance.source.commit !== "202cdeaea16dfae9cf03e1a69a4afd40b235923d" || lanProvenance.source.directory !== "Monica for Android/rust-lan-sync") throw new Error("Nearby protocol source must match the reviewed Android snapshot.");
+if (lanProvenance.source.commit !== "0574a5152c1c331af71b8f155b3a336303c633d6" || lanProvenance.source.directory !== "Monica for Android/rust-lan-sync") throw new Error("Nearby protocol source must match the reviewed Android snapshot.");
 if (!manifest.includes('monica-lan-sync = { path = "vendor/monica-lan-sync" }')) throw new Error("Nearby Host must use the pinned local Android protocol core.");
 if (Object.keys(lanProvenance.files).length !== 22) throw new Error("Nearby source inventory differs.");
 const lanExtensionHashes = {};

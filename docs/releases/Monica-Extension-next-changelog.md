@@ -6,7 +6,7 @@
 
 **未发布**
 
-- 新增跨网络 WebRTC 设备同步。通过本机通信组件 0.1.8，使用手动扫码、HTTPS WebDAV 或自建 WSS 与 Android 配对并双向同步。支持前台连续同步、TURN 仅中继，补全本地登录项密码历史的设备同步。[验证记录](../verification/webrtc-device-sync.md)
+- 新增跨网络 WebRTC 设备同步。通过本机通信组件 0.1.8，使用手动扫码、HTTPS WebDAV 或自建 WSS 与 Android 配对并双向同步。支持前台连续同步、TURN 仅中继，补全本地登录项密码历史的设备同步。WebDAV 配对时并行清理临时文件和核验身份。合并加密帧与长度头，减少发送次数，断点续传时一次顺序读取即可核验文件前缀和完整摘要。[验证记录](../verification/webrtc-device-sync.md)
 
 - 重新设计首次使用、解锁、管理页和工具栏弹窗。导航、列表和设置图标使用 Material 3 Expressive 形状，随焦点、选择和操作步骤变化。启用系统减少动态效果时直接切换形状。
 
@@ -182,7 +182,7 @@
 
 **Unreleased**
 
-- Sync devices across networks with WebRTC using native helper 0.1.8. Pair with Android using manual QR codes, HTTPS WebDAV or self-hosted WSS. Includes foreground sync, TURN-only connections and password history for local logins. [Verification](../verification/webrtc-device-sync.md)
+- Sync devices across networks with WebRTC using native helper 0.1.8. Pair with Android using manual QR codes, HTTPS WebDAV or self-hosted WSS. Includes foreground sync, TURN-only connections and password history for local logins. WebDAV pairing now checks device identity while removing temporary files. The helper sends each encrypted frame with its length header to reduce message count and verifies both the prefix and full file in one read pass when resuming. [Verification](../verification/webrtc-device-sync.md)
 
 - Redesigned setup, unlock, the vault manager and the toolbar popup. Navigation, list and settings icons use Material 3 Expressive shapes that respond to focus, selection and setup steps. Shapes switch instantly when reduced motion is enabled.
 

@@ -1,7 +1,7 @@
 {
   "source": {
     "repository": "https://github.com/Monica-Pass/Monica",
-    "commit": "202cdeaea16dfae9cf03e1a69a4afd40b235923d",
+    "commit": "0574a5152c1c331af71b8f155b3a336303c633d6",
     "directory": "Monica for Android/rust-lan-sync",
     "working_tree_clean": true,
     "crate_declared_license": "MIT",
@@ -20,15 +20,15 @@
     "src/network.rs": "f28bde761596fb7d50489ef42afaae67b2ecae6feb076062e3e09ac90abd8f43",
     "src/peering.rs": "55ba561427f19cc89325056fa5f5ce5d30ccde0a02e9de254a4a59eeaa5de340",
     "src/replica.rs": "617722ce67de0e79e129d3bd715f8b0d906d099671ab629da55054aa3adc3a15",
-    "src/resume.rs": "3b94dc6aef5d0e27c1a0b03b6c074a4a054af6d6a25fa49e4edd98034c5e977a",
+    "src/resume.rs": "bff3ab5b3370358c7f1c5d1ae099a0ea67b7835cd14e6323d4b67418abae611d",
     "src/resume_transfer_tests.rs": "fccb3c78c57e4c98e7d5c02385f848283f4d58d4c4b0f349b78d44cf6a99a403",
-    "src/rtc.rs": "06c3c33341fd37b966a024cd4fdf2c5596e4de131f51e125466afe6af632fe8d",
-    "src/rtc/signal.rs": "03381d0fafa8444dfbcc3b38929e3d0e8c2a96109463e3e51f41d1d232ba6d38",
+    "src/rtc.rs": "ff7b5239c0cecad3262b83c32cf0eed29cfd00c1d0eff7204a270017e4305ed4",
+    "src/rtc/signal.rs": "6b772398341d830d0a52216978d001f6d70d9520c540276280f71b2d8440bc00",
     "src/rtc/stream.rs": "c4942340a01273c3f61de0ac9ef0f10017dc851433ea7dd5d4f7dc23fd40a6d2",
     "src/rtc/tests.rs": "52c1ad1e1cc255c001ed8ef0131ce80eefa9bfaac33f86ed965705eb5c99a10b",
     "src/storage.rs": "91178c438853299bc9a57a3ad6bc8a30acc66ccf8660aa65b454d5995ba974e7",
     "src/tests.rs": "48cbd1e2496a2e41385fbed5e2b3aa9d7339e6cac1323028ad1de0e6b23b8557",
-    "src/transport.rs": "0daa5342a0ba55fc26ea0f8b2acbc6f99ee5ac40961778bd00b7f8ad8ed77135",
+    "src/transport.rs": "39ff1cf6b2b5b8368ab0a68a554c2dd4bc11b601263cab2664d3cd8b347f8d3f",
     "src/transport/rtc_session.rs": "5cf6810fd4273e804c58cc6881d19b713d559708cd39b74de598f4046b710da5",
     "LICENSE": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
   },
