@@ -362,7 +362,7 @@ async function encodeBitwardenCipherFields(item: VaultItem, encryptionKey: Bitwa
       login.username = await encryptOptional(item.username, encryptionKey);
       login.password = await encryptOptional(item.password, encryptionKey);
       login.totp = await encryptOptional(item.totpSecret || "", encryptionKey);
-      const unsupportedUrlRules = hasAndroidUrlRules(item.customFields) && !readAndroidUrlRules(item.customFields);
+      const unsupportedUrlRules = hasAndroidUrlRules(item.customFields) && !isSingleStandardLocalUrlRules(item.customFields);
       if (unsupportedUrlRules) {
         login.uris = preservedRaw ? await ensureBitwardenUriChecksums(value(preservedLogin, "Uris", "uris"), encryptionKey) : [];
         if (!preservedRaw && 'uri' in login) login.uri = null;
@@ -1313,21 +1313,24 @@ function value(raw: Record<string, unknown>, ...names: string[]): unknown {
 
 const STANDARD_BITWARDEN_FIELD_KEYS = new Set(["name", "value", "type", "linkedid"]);
 
-function hasOnlyStandardRawFieldKeys(raw: unknown): boolean {
+export function isStandardBitwardenUrlField(raw: unknown, text: string): boolean {
   const entry = record(raw);
-  return Object.keys(entry).every((key) => STANDARD_BITWARDEN_FIELD_KEYS.has(key.toLowerCase()));
+  const type = value(entry, 'Type', 'type');
+  return (type === 0 || type === 1) && value(entry, 'LinkedId', 'linkedId') == null
+    && Object.keys(entry).every(key => STANDARD_BITWARDEN_FIELD_KEYS.has(key.toLowerCase()))
+    && isStandardAndroidUrlRules(text);
 }
 
 function isSingleStandardRemoteUrlRules(fields: PlainBitwardenCustomField[]): boolean {
   const matches = fields.filter((field) => field.name === ANDROID_URL_RULE_FIELD && (isEditableBitwardenUserField(field) || !field.readable));
   return matches.length === 1 && isEditableBitwardenUserField(matches[0])
-    && hasOnlyStandardRawFieldKeys(matches[0].raw)
-    && isStandardAndroidUrlRules(matches[0].value);
+    && isStandardBitwardenUrlField(matches[0].raw, matches[0].value);
 }
 
-export function isSingleStandardLocalUrlRules(fields: SecureCustomField[]): boolean {
+function isSingleStandardLocalUrlRules(fields: SecureCustomField[]): boolean {
   const matches = fields.filter((field) => field.name === ANDROID_URL_RULE_FIELD);
-  return matches.length === 1 && isStandardAndroidUrlRules(matches[0].value);
+  return matches.length === 1 && matches[0].fieldType !== 'BOOLEAN' && matches[0].type !== 'boolean'
+    && isStandardAndroidUrlRules(matches[0].value);
 }
 
 /**
@@ -1353,13 +1356,13 @@ function effectiveLoginUriRules(item: LoginItem): LoginUriRule[] {
   return [...rules, ...item.uris.filter((uri) => uri.trim() && !known.has(uri)).map((uri) => ({ uri, matchType: "base-domain" as const }))];
 }
 
-function bitwardenMatchType(value: unknown): LoginUriMatchType {
+const nativeMatches: LoginUriMatchType[] = ['base-domain', 'host', 'starts-with', 'exact', 'regex', 'never'];
+
+export function bitwardenMatchType(value: unknown): LoginUriMatchType {
   if (value == null) return "default";
-  if (typeof value === "number" || (typeof value === "string" && value.trim() !== "")) {
-    const mapped = ({ 0: "base-domain", 1: "host", 2: "starts-with", 3: "exact", 4: "regex", 5: "never" } as Record<number, LoginUriMatchType>)[Number(value)];
-    if (mapped) return mapped;
-  }
-  return "base-domain";
+  // Keep an unrecognized code on write-back, but never recommend it for filling.
+  if (typeof value === 'string' && /^[0-5]$/.test(value)) value = Number(value);
+  return typeof value === 'number' ? nativeMatches[value] ?? 'never' : 'never';
 }
 
 function bitwardenMatchCode(value: LoginUriMatchType): number | null {

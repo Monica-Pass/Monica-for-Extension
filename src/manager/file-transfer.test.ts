@@ -5,6 +5,8 @@ import { createTransferExport, independentItems, previewImport, MAX_IMPORT_BYTES
 import { generateOtpWithParameters } from '../core/totp';
 import { selectedFileItems } from '../core/transfer-categories';
 import { getAndroidBackupEncryptionFormat } from '../providers/webdav/android-backup-crypto';
+import { readAndroidBackup } from '../providers/webdav/android-backup-codec';
+import { webDavLoginCopies } from './webdav-login-copies';
 
 const login = { ...createLoginItem({ title: '迁移登录', username: '  用户@example.invalid  ', password: '  pass,"word\r\n🔑  ',
   notes: '第一行\nsecond line', uris: ['https://example.invalid/login'] }), id: 'synthetic-file-login', username: '  用户@example.invalid  ', categoryName: '工作', totpSecret: 'JBSWY3DPEHPK3PXP' };
@@ -14,6 +16,30 @@ const note: VaultItem = { id: 'synthetic-note', kind: 'secure-note', title: '笔
 const input = (text: unknown, name = 'test.json') => ({ name, bytes: strToU8(typeof text === 'string' ? text : JSON.stringify(text)) });
 
 describe('manual file migration', () => {
+  it('pairs only unambiguous, unchanged local and WebDAV logins from the same Android ZIP for display', async () => {
+    const provider = { id: 'dav', kind: 'monica-webdav' as const, enabled: true, name: 'WebDAV', config: {}, isDefaultSaveTarget: false };
+    const bytes = zipSync({ 'passwords/password_42.json': strToU8(JSON.stringify({
+      id: 42, title: 'Synthetic', username: 'alice', password: 'synthetic', website: 'https://login.example.test',
+      createdAt: 1234, updatedAt: 5678, categoryId: 9, replicaGroupId: 'password:42'
+    })) });
+    const [imported] = (await previewImport({ name: 'backup.zip', bytes })).items;
+    const [remote] = readAndroidBackup(bytes, provider.id).items;
+    if (imported.kind !== 'login' || remote.kind !== 'login') throw new Error('Expected two logins');
+    const local = { ...imported, updatedAt: new Date().toISOString() };
+    expect(webDavLoginCopies([local, remote], [provider]).get(local.id)).toBe(remote);
+    expect(webDavLoginCopies([remote, local], [provider]).get(local.id)).toBe(remote);
+    expect(local.providerRefs).toEqual([]);
+    expect(webDavLoginCopies([local, remote], [{ ...provider, enabled: false }]).size).toBe(0);
+    expect(webDavLoginCopies([local, remote, { ...local, id: 'other' }], [provider]).size).toBe(0);
+    for (const change of [{ password: 'changed' }, { notes: 'different' }, { createdAt: local.updatedAt },
+      { customFields: [{ name: 'Extra', value: 'value', protected: true }] }, { uriRules: [] }]) {
+      expect(webDavLoginCopies([{ ...local, ...change }, remote], [provider]).size).toBe(0);
+    }
+    for (const binding of [{ passwordGroupId: 'group' }, { passkeyBindings: 'bound' }, { boundTotpItemId: 'otp' }]) {
+      expect(webDavLoginCopies([{ ...local, ...binding }, { ...remote, ...binding }], [provider]).size).toBe(0);
+    }
+  });
+
   it('keeps embedded fields and links among chosen file copies without importing an excluded linked item', () => {
     const copies = independentItems([{...login, boundTotpItemId:totp.id, boundNoteEntryId:note.id},totp,note]);
     const selected = selectedFileItems(copies, ['logins','otp']);

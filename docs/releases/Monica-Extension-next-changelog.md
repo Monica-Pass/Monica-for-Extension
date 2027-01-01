@@ -6,6 +6,9 @@
 
 **未发布**
 
+- 手动导入 Android 备份并连接同一份 WebDAV 备份后，管理页的“全部项目”和“登录项”会把可一一核对的相同登录项显示为一条。可按数据库分别查看和编辑，内容出现差异后会分开显示。见 [#42](https://github.com/Monica-Pass/Monica-for-Extension/issues/42)。
+- 修复 Bitwarden 和 Vaultwarden 网址匹配方式与 Android 同步不一致的问题。同步和 JSON 导入均区分默认、主域名和完整主机名，未知匹配代码停用自动填充推荐。见 [#43](https://github.com/Monica-Pass/Monica-for-Extension/pull/43)。
+- 将 SignalR 的间接依赖 `ws` 更新至 7.5.16，修复 WebSocket 消息处理中的拒绝服务风险。
 - 将开发工具 Vite 升级至 8.1.7，修复开发服务器暴露在网络上时的远程代码执行风险。同步更新 `postcss-selector-parser`、`parse5` 和 `semver`，修复解析特定输入时可能导致的拒绝服务问题。
 - 加入 Monica Cloud v1 的内部条目编解码器。未知类型保留原始格式，设备绑定 Passkey 不会通过条目编码导出密钥。见 [#41](https://github.com/Monica-Pass/Monica-for-Extension/pull/41)。
 - 加入 Monica Cloud v1 的内部 API 客户端和加密组件。此阶段没有启用登录入口或同步功能。见 [#40](https://github.com/Monica-Pass/Monica-for-Extension/pull/40)。
@@ -175,6 +178,9 @@
 
 **Unreleased**
 
+- After importing an Android backup and connecting the same backup over WebDAV, All items and Logins show a single row for each unambiguous pair of identical logins. Filter by database to view or edit either copy. Both rows appear when their contents differ. See [#42](https://github.com/Monica-Pass/Monica-for-Extension/issues/42).
+- Fixed URI match settings falling out of sync between Bitwarden, Vaultwarden and Android. Sync and JSON import distinguish default, base domain and host matching. Unknown match codes disable autofill suggestions for that URI. See [#43](https://github.com/Monica-Pass/Monica-for-Extension/pull/43).
+- Updated SignalR’s transitive dependency `ws` to 7.5.16 to address denial-of-service risks in WebSocket message handling.
 - Updated Vite to 8.1.7 to fix a remote code execution risk on network-exposed development servers. Updated `postcss-selector-parser`, `parse5` and `semver` to fix denial-of-service risks when parsing certain inputs.
 - Added an internal Monica Cloud v1 item codec. It preserves the original format for unknown types and omits key material when encoding device-bound Passkeys. See [#41](https://github.com/Monica-Pass/Monica-for-Extension/pull/41).
 - Added internal Monica Cloud v1 API and encryption components. Login and sync are not enabled yet. See [#40](https://github.com/Monica-Pass/Monica-for-Extension/pull/40).

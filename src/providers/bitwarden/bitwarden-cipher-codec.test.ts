@@ -631,6 +631,7 @@ describe("Bitwarden Cipher codec", () => {
       ]
     };
     const decodedUnknown = (await decodeBitwardenCipher(rawUnknownMatch, "provider-1", KEY)).items[0] as LoginItem;
+    expect(decodedUnknown.uriRules).toEqual([{ uri: 'https://unknown.example.test', matchType: 'never' }]);
     const encodedUnknown = await encodeBitwardenCipher({ ...decodedUnknown, title: "Renamed" }, KEY, rawUnknownMatch);
     expect(((encodedUnknown.login as { uris: Array<Record<string, unknown>> }).uris)[0].match).toBe(99);
     expect((encodedUnknown.fields as Array<Record<string, unknown>>)[0]).toMatchObject({ FutureBool: "keep" });
@@ -650,6 +651,13 @@ describe("Bitwarden Cipher codec", () => {
     const encodedEmptyFuture = await encodeBitwardenCipher({ ...decodedEmptyFuture, title: "Renamed" }, KEY, rawEmptyFuture);
     expect(((encodedEmptyFuture.login as { uris: Array<Record<string, unknown>> }).uris)[0].match).toBe(1);
     expect(encodedEmptyFuture.fields).toHaveLength(1);
+
+    const futureRules = { ...rawEmptyFuture, Fields: [{ Type: 0, Name: await enc('monica.autofill.url_rules'),
+      Value: await enc('{"version":1,"urls":[{"url":"https://stale.example.test","mode":"BASE_DOMAIN","future":1}]}') }] };
+    const futureLogin = (await decodeBitwardenCipher(futureRules, 'provider-1', KEY)).items[0] as LoginItem;
+    const updated = await encodeBitwardenCipher({ ...futureLogin, title: 'Renamed' }, KEY, futureRules);
+    expect((updated.login as { uris: unknown[] }).uris).toMatchObject([{ uri: futureRules.Login.Uris[0].Uri, match: 1 }]);
+    expect(updated.fields).toMatchObject([{ value: futureRules.Fields[0].Value }]);
 
     // Creating a brand-new Bitwarden cipher with an unsupported carrier fails closed (empty uris, preserved raw field).
     const newUnsupported = await encodeBitwardenCipher({ ...decodedUnsupported, uris: ["https://future.example.test"], uriRules: [{ uri: "https://future.example.test", matchType: "base-domain" }] }, KEY);

@@ -6,14 +6,14 @@ import { BitwardenClient, type BitwardenSessionConfig } from "./bitwarden-client
 import { assertWritableSshKeyData } from "../../core/ssh-key-data";
 import { assertPortablePasswordHistory } from '../../core/password-history';
 import { preserveLocalWalletContentOrder } from '../../core/wallet-content-order';
-import { assertKnownBitwardenCipher, bitwardenComparableLoginUrlFields, bitwardenSshComparableData, decodeBitwardenCipher, encodeBitwardenCipher, encodeBitwardenPasskeyCipher, mergeBitwardenCipherProjection, mergeBitwardenCustomFieldOccurrences, mergeBitwardenSshLocalMetadata, resolveBitwardenCipherKey } from "./bitwarden-cipher-codec";
+import { assertKnownBitwardenCipher, bitwardenComparableLoginUrlFields, decodeBitwardenCipher, encodeBitwardenCipher, encodeBitwardenPasskeyCipher, mergeBitwardenCipherProjection, mergeBitwardenCustomFieldOccurrences, mergeBitwardenSshLocalMetadata, resolveBitwardenCipherKey } from "./bitwarden-cipher-codec";
 import { extractBitwardenUserId, resolveBitwardenUserId, withBitwardenEncryptedFor } from "./bitwarden-cipher-protocol";
 import { bitwardenOrganizationRecords, resolveBitwardenOrganizationKeys } from "./bitwarden-organization";
 import { decryptBitwardenString, encryptBitwardenString, reuseBitwardenCryptoKey, type BitwardenSymmetricKey } from "./bitwarden-crypto";
 import { generateOtpUri } from "../../core/totp";
 import { parametersFromItem } from "../../core/login-otp";
 import { createSourceRecord } from "../../core/source-records";
-import { bitwardenComparablePayload, bitwardenMutationFingerprint } from "./bitwarden-durable-sync";
+import { bitwardenComparablePayload, bitwardenMutationFingerprint, matchesLegacyUrlReceipt } from "./bitwarden-durable-sync";
 import { BitwardenAttachmentDownloadService } from "./bitwarden-attachments";
 import { isSteamMaFileLogin, isSteamMaFileName, parseSteamMaFile, STEAM_MAFILE_MAX_BYTES } from "./bitwarden-steam-mafile";
 import { PROVIDER_ATTACHMENT_CHUNK_BYTES, type ProviderAttachmentSummary } from "../attachments/attachment-contract";
@@ -217,13 +217,14 @@ export class BitwardenProvider implements ProviderAdapter {
     const requestedMutations: NonNullable<ProviderSyncResult["requestedMutations"]> = [];
     const fingerprintCache = new Map<string, string>();
     const remoteByCipher = groupByCipher(remoteItems, account.id);
-    // Earlier v2 login and OTP receipts used their v1 representations. Translate
-    // only our private copy, and only while the original intent is provable.
+    // Recognize both previous v2 representations only while the original intent is provable.
     for (const receipt of receiptsByMutationId.values()) {
       if (slice.expired()) await slice.yield(context.signal);
       if (receipt.fingerprintVersion !== 2 || receipt.stage === "prepared" || receipt.operation === "delete") continue;
       const local = localScoped.find(item => item.id === receipt.itemId);
-      if ((local?.kind === "login" || local?.kind === "totp") && await bitwardenMutationFingerprint(local, 1) === receipt.intentFingerprint) {
+      if (local?.kind !== 'login' && local?.kind !== 'totp') continue;
+      if (await bitwardenMutationFingerprint(local, 1) === receipt.intentFingerprint
+        || (local.kind === 'login' && await matchesLegacyUrlReceipt(local, receipt.intentFingerprint))) {
         receipt.intentFingerprint = await bitwardenMutationFingerprint(local, 2);
       }
     }
@@ -1053,7 +1054,8 @@ function withRecoveredReference(local: VaultItem, providerId: string, remoteId: 
 }
 
 function sameVaultPayload(left: VaultItem, right: VaultItem): boolean {
-  if ((left.kind === "passkey" && right.kind === "passkey") || (left.kind === "login" && right.kind === "login")) {
+  if (left.kind !== right.kind) return false;
+  if (left.kind === 'passkey' || left.kind === 'login') {
     return JSON.stringify(bitwardenComparablePayload(left, 2)) === JSON.stringify(bitwardenComparablePayload(right, 2));
   }
   return JSON.stringify(comparableVaultPayload(left)) === JSON.stringify(comparableVaultPayload(right));
@@ -1065,13 +1067,7 @@ function comparableVaultPayload(item: VaultItem): Record<string, unknown> {
     const { editorSectionOrder: _localOrder, ...comparable } = payload;
     return comparable;
   }
-  if (payload.kind !== "login") return payload;
-  const { bitwardenCustomFieldsVersion: _version, bitwardenSshKeyMode: _sshMode, bitwardenCipherId: _cipherId, ...baseComparable } = payload;
-  const normalizedUrlFields = bitwardenComparableLoginUrlFields(item as LoginItem);
-  const comparable = normalizedUrlFields ? { ...baseComparable, ...normalizedUrlFields } : baseComparable;
-  return comparable.loginType === "SSH_KEY"
-    ? { ...comparable, sshKeyData: bitwardenSshComparableData(item as LoginItem) }
-    : comparable;
+  return payload;
 }
 
 function cipherOwnerKey(

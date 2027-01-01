@@ -1,4 +1,5 @@
-import { assertWritableBitwardenPasskey } from '../providers/bitwarden/bitwarden-cipher-codec';
+import { assertWritableBitwardenPasskey, bitwardenMatchType, isStandardBitwardenUrlField } from '../providers/bitwarden/bitwarden-cipher-codec';
+import { ANDROID_URL_RULE_FIELD } from '../core/url-rules';
 import { bitwardenAlgorithm, bitwardenPrivateKey, assertBitwardenPasskeyPublicKey } from '../providers/bitwarden/bitwarden-passkey-public-key';
 import { bitwardenCurve } from '../passkey/registration-policy';
 import { decodeBitwardenCredentialId, toBitwardenCredentialId } from '../passkey/source-policy';
@@ -85,8 +86,11 @@ function toMonicaItem(raw: JsonRecord, folders: Map<string, string>): JsonRecord
     const uriRules = asArray(login.uris).flatMap((entry) => {
       const uri = asRecord(entry);
       const value = text(uri.uri).trim();
-      return value ? [{ uri: value, matchType: matchType(uri.match) }] : [];
+      return value ? [{ uri: value, matchType: bitwardenMatchType(uri.match) }] : [];
     });
+    const fields = asArray(raw.fields).map(asRecord);
+    const carriers = fields.filter(field => text(field.name).trim() === ANDROID_URL_RULE_FIELD);
+    const redundant = carriers.length === 1 && isStandardBitwardenUrlField(carriers[0], text(carriers[0].value));
     return {
       ...base,
       kind: "login",
@@ -95,7 +99,7 @@ function toMonicaItem(raw: JsonRecord, folders: Map<string, string>): JsonRecord
       uris: uriRules.map((rule) => rule.uri),
       uriRules,
       totpSecret: optional(login.totp),
-      customFields: customFields(raw.fields),
+      customFields: customFields(redundant ? fields.filter(field => field !== carriers[0]) : fields),
       ...sshMetadata(login)
     };
   }
@@ -213,15 +217,6 @@ function sshMetadata(login: JsonRecord): JsonRecord {
 function inferSshAlgorithm(publicKey: string): string {
   const prefix = publicKey.trim().split(/\s+/, 1)[0];
   return prefix === "ssh-rsa" ? "RSA" : prefix === "ssh-ed25519" ? "ED25519" : prefix.startsWith("ecdsa-") ? "ECDSA" : "UNKNOWN";
-}
-
-function matchType(value: unknown): string {
-  if (value == null) return "default";
-  if (typeof value === "number" || (typeof value === "string" && value.trim() !== "")) {
-    const mapped = ({ 0: "base-domain", 1: "host", 2: "starts-with", 3: "exact", 4: "regex", 5: "never" } as Record<number, string>)[Number(value)];
-    if (mapped) return mapped;
-  }
-  return "base-domain";
 }
 
 function asArray(value: unknown): unknown[] { return Array.isArray(value) ? value : []; }

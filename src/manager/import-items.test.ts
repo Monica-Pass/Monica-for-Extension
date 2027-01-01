@@ -3,6 +3,18 @@ import { normalizeImportedVaultItem } from "./import-items";
 import { importPlainBitwardenJson, isPlainBitwardenExport } from "./bitwarden-json-import";
 
 describe("manager vault import", () => {
+  it('uses native Bitwarden host rules over stale Android metadata and disables unknown matches', async () => {
+    const uri = 'https://login.example.test';
+    const carrier = { name: 'monica.autofill.url_rules', type: 0, value: JSON.stringify({ version: 1, urls: [{ url: uri, mode: 'BASE_DOMAIN' }] }) };
+    const login = { uris: [{ uri, match: 1 }, { uri: 'https://future.example.test', match: 99 }] };
+    const { items } = await importPlainBitwardenJson({ encrypted: false, items: [
+      { type: 1, name: 'Login', login, fields: [carrier] },
+      { type: 1, name: 'Duplicate fields', login, fields: [carrier, carrier] }
+    ] });
+    expect(items[0]).toMatchObject({ uriRules: [{ matchType: 'host' }, { matchType: 'never' }], customFields: [] });
+    expect(items[1]).toMatchObject({ customFields: [{ value: carrier.value }, { value: carrier.value }] });
+  });
+
   it("converts every standard unencrypted Bitwarden type into local editable items", async () => {
     const source = {
       encrypted: false,

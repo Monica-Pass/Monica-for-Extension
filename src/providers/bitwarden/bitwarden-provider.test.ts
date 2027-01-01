@@ -1308,7 +1308,7 @@ describe("Bitwarden provider", () => {
     expect(recovered.items.find((item) => item.id === local.id)?.providerRefs).toContainEqual(expect.objectContaining({ remoteId: "created-after-restart" }));
   });
 
-  it("recovers an interrupted create and reconciles identical concurrent host-rule edits without false conflicts", async () => {
+  it.each(['current', 'previous-v2', 'later-edit'])('recovers host-rule creates only with matching intent (%s)', async scenario => {
     let storedCipher: Record<string, unknown> | null = null;
     let postCount = 0;
     const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -1334,6 +1334,8 @@ describe("Bitwarden provider", () => {
     const local: LoginItem = {
       id: "create-host-after-restart",
       kind: "login",
+      loginType: 'PASSWORD',
+      appName: '',
       title: "Subdomain",
       username: "alice",
       password: "secret",
@@ -1375,12 +1377,21 @@ describe("Bitwarden provider", () => {
     expect(((storedCipher!.login as { uris: Array<{ match: unknown }> }).uris)[0].match).toBe(1);
     expect(storedCipher!.fields).toBeNull();
 
+    // Previous v2 receipts removed default editor values but still included the URL field.
+    const intentFingerprint = scenario === 'current' ? fingerprint
+      : await bitwardenMutationFingerprint({ ...local, loginType: undefined, appName: undefined }, 1);
     const recovered = await provider.sync(account(), {
       now: "2026-07-15T11:02:00.000Z",
-      localItems: [local],
+      localItems: [scenario === 'later-edit' ? { ...local, password: 'changed' } : local],
       pendingMutations: [mutation],
-      mutationReceipts: [{ ...prepared, stage: "attempted", attemptCount: 1, attemptedAt: "2026-07-15T11:00:01.000Z", updatedAt: "2026-07-15T11:00:01.000Z" }]
+      mutationReceipts: [{ ...prepared, intentFingerprint, stage: "attempted", attemptCount: 1, attemptedAt: "2026-07-15T11:00:01.000Z", updatedAt: "2026-07-15T11:00:01.000Z" }]
     });
+    if (scenario === 'later-edit') {
+      expect(recovered.conflicts).toHaveLength(1);
+      expect(recovered.acknowledgedMutations ?? []).toEqual([]);
+      expect(postCount).toBe(1);
+      return;
+    }
     expect(recovered.conflicts).toEqual([]);
     expect(recovered.acknowledgedMutations).toMatchObject([{ mutationId: mutation.id, itemId: local.id, operation: "create", remoteId: "created-host-rule" }]);
     expect(postCount).toBe(1);

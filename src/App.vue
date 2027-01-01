@@ -4,6 +4,7 @@ import { containTab, tabStops } from "./lib/material-dialog";
 import { tr, locale } from './i18n';
 import { normalizedTextMatcher, normalizeSearchQuery } from './autofill/login-search';
 import { createItemSearchText, createSectionSearch } from './manager/item-search';
+import { webDavLoginCopies } from './manager/webdav-login-copies';
 import { applyItemSnapshot, indexItemLists, type ItemLists } from './core/item-snapshot';
 import { useDraftClose } from './manager/draft-close';
 import DiscardChangesDialog from './components/DiscardChangesDialog.vue';
@@ -513,6 +514,7 @@ const keePassForm = reactive<KeePassFormState>({
 useMaterialThemePreferences();
 
 const credentials = vaultDerived(() => vaultItems.value.filter(isLoginItem));
+const localLoginCopies = vaultDerived(() => webDavLoginCopies(credentials.value, providers.value));
 let groupSource: VaultItem[] | undefined;
 let indexedGroups: ReturnType<typeof indexPasswordGroups>;
 const credentialGroups = vaultDerived(() => {
@@ -524,6 +526,8 @@ const credentialGroups = vaultDerived(() => {
   return { size: indexedGroups.groups.size, byId: indexedGroups.byId };
 });
 const credentialGroupSize = (item: LoginItem) => credentialGroups.value.byId.get(item.id)?.length ?? 0;
+const loginCount = vaultDerived(() => credentialGroups.value.size - localLoginCopies.value.size);
+const vaultCount = vaultDerived(() => vaultItems.value.length - credentials.value.length + loginCount.value);
 const projectTagsById = vaultDerived(() => {
   const result = new Map<string, string[]>();
   for (const item of vaultItems.value) {
@@ -600,7 +604,12 @@ const sectionSearch = vaultDerived(() => {
   if (!["vault", "passwords", "wallet", "notes", "totp", "api-tokens", "passkeys"].includes(section)) return undefined;
   const groups = section === 'vault' || section === 'passwords' ? credentialGroups.value.byId : undefined;
   const items = section === 'wallet' ? orderedWallet(walletItems.value, walletOrder.value) : vaultItems.value;
-  return createSectionSearch(items, item => itemMatchesManagerSection(item, section) && matchesManagerFilters(item), groups, searchText.value);
+  const copies = groups && databaseSourceFilter.value === 'all' ? localLoginCopies.value : undefined;
+  return createSectionSearch(items, item => {
+    if (!itemMatchesManagerSection(item, section) || !matchesManagerFilters(item)) return false;
+    const synced = copies?.get(item.id);
+    return !synced || !matchesManagerFilters(synced);
+  }, groups, searchText.value);
 });
 const filteredSectionItems = vaultDerived(() => {
   const matching = sectionSearch.value?.(query.value) ?? [];
@@ -3591,8 +3600,8 @@ function errorCode(error: unknown): string | undefined {
         <nav :aria-label="tr('主导航')">
           <section>
             <p class="nav-title">{{ tr('密码库') }}</p>
-            <button class="nav-item" :class="{ selected: activeSection === 'vault' }" :aria-current="activeSection === 'vault' ? 'page' : undefined" type="button" @click="navigate('vault')"><m3e-icon name="list"></m3e-icon><span>{{ tr('全部项目') }}</span><span class="nav-count" :class="{ 'nav-count--zero': vaultItems.length - credentials.length + credentialGroups.size === 0 }">{{ vaultItems.length - credentials.length + credentialGroups.size }}</span></button>
-            <button class="nav-item" :class="{ selected: activeSection === 'passwords' }" :aria-current="activeSection === 'passwords' ? 'page' : undefined" type="button" @click="navigate('passwords')"><m3e-icon name="password"></m3e-icon><span>{{ tr('登录项') }}</span><span class="nav-count" :class="{ 'nav-count--zero': credentialGroups.size === 0 }">{{ credentialGroups.size }}</span></button>
+            <button class="nav-item" :class="{ selected: activeSection === 'vault' }" :aria-current="activeSection === 'vault' ? 'page' : undefined" type="button" @click="navigate('vault')"><m3e-icon name="list"></m3e-icon><span>{{ tr('全部项目') }}</span><span class="nav-count" :class="{ 'nav-count--zero': vaultCount === 0 }">{{ vaultCount }}</span></button>
+            <button class="nav-item" :class="{ selected: activeSection === 'passwords' }" :aria-current="activeSection === 'passwords' ? 'page' : undefined" type="button" @click="navigate('passwords')"><m3e-icon name="password"></m3e-icon><span>{{ tr('登录项') }}</span><span class="nav-count" :class="{ 'nav-count--zero': loginCount === 0 }">{{ loginCount }}</span></button>
             <button class="nav-item" :class="{ selected: activeSection === 'wallet' }" :aria-current="activeSection === 'wallet' ? 'page' : undefined" type="button" @click="navigate('wallet')"><m3e-icon name="wallet"></m3e-icon><span>{{ tr('钱包与身份') }}</span><span class="nav-count" :class="{ 'nav-count--zero': walletItems.length === 0 }">{{ walletItems.length }}</span></button>
             <button class="nav-item" :class="{ selected: activeSection === 'notes' }" :aria-current="activeSection === 'notes' ? 'page' : undefined" type="button" @click="navigate('notes')"><m3e-icon name="note_stack"></m3e-icon><span>{{ tr('安全笔记') }}</span><span class="nav-count" :class="{ 'nav-count--zero': noteItems.length === 0 }">{{ noteItems.length }}</span></button>
             <button class="nav-item" :class="{ selected: activeSection === 'totp' }" :aria-current="activeSection === 'totp' ? 'page' : undefined" type="button" @click="navigate('totp')"><m3e-icon name="timer"></m3e-icon><span>{{ tr('动态验证码') }}</span><span class="nav-count" :class="{ 'nav-count--zero': authenticatorCount === 0 }">{{ authenticatorCount }}</span></button>

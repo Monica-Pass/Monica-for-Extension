@@ -1,6 +1,6 @@
 import { bitwardenCurve } from '../../passkey/registration-policy';
 import { createSHA256 } from "hash-wasm";
-import type { PendingMutation, ProviderAccount, ProviderMutationReceipt, VaultItem, VaultState } from "../../core/model";
+import type { LoginItem, PendingMutation, ProviderAccount, ProviderMutationReceipt, VaultItem, VaultState } from "../../core/model";
 import type { ProviderAcknowledgedMutation, ProviderSyncContext, ProviderSyncGuard, ProviderSyncResult } from "../../core/provider";
 import type { BitwardenProvider } from "./bitwarden-provider";
 import { bitwardenComparableLoginUrlFields, bitwardenSshComparableData } from "./bitwarden-cipher-codec";
@@ -45,9 +45,20 @@ export interface BitwardenDurableSyncVault {
  * without persisting plaintext in the durable receipt.
  */
 export async function bitwardenMutationFingerprint(item: VaultItem, version: 1 | 2 = 1): Promise<string> {
+  return fingerprintPayload(bitwardenComparablePayload(item, version));
+}
+
+/** v2 before native URI matching normalized editor defaults but kept the original URL fields. */
+export async function matchesLegacyUrlReceipt(item: LoginItem, fingerprint: string): Promise<boolean> {
+  if (!bitwardenComparableLoginUrlFields(item)) return false;
+  const { customFields, uris, uriRules } = item;
+  return await fingerprintPayload({ ...bitwardenComparablePayload(item, 2), customFields, uris, uriRules }) === fingerprint;
+}
+
+async function fingerprintPayload(payload: Record<string, unknown>): Promise<string> {
   const hasher = await createSHA256();
   hasher.init();
-  hasher.update(stableJson(bitwardenComparablePayload(item, version)));
+  hasher.update(stableJson(payload));
   return hasher.digest("hex");
 }
 
