@@ -1285,6 +1285,37 @@ describe("encrypted vault", () => {
     expect(await service.windowsHelloBinding()).toBeUndefined();
   });
 
+  it("does not invoke Windows Hello verification if locked while reading the vault envelope", async () => {
+    const storage = new MemoryVaultStorage();
+    const deviceKeys = new MemoryVaultDeviceKeyStore();
+    const service = new SecureVaultService(storage, new MemoryVaultSessionStore(), () => 1_785_600_000_000, deviceKeys);
+    await service.setup("");
+    await service.enrollWindowsHello(async (bindingId) => ({ version: 1, bindingId, rpId: "monica-extension.local", enrolledAtUnixSeconds: 1_785_600_000, verified: true }));
+    await service.lock();
+    const originalRead = storage.read.bind(storage);
+    let entered!: () => void;
+    let release!: () => void;
+    const ready = new Promise<void>(resolve => { entered = resolve; });
+    const waiting = new Promise<void>(resolve => { release = resolve; });
+    storage.read = async () => {
+      entered();
+      await waiting;
+      return originalRead();
+    };
+    const verify = vi.fn(async () => undefined);
+    const attempt = service.unlockWithWindowsHello(verify);
+    await ready;
+    const locking = service.lock();
+    release();
+    await expect(attempt).rejects.toBeInstanceOf(VaultLockedError);
+    await locking;
+    expect(verify).not.toHaveBeenCalled();
+    await expect(service.status()).resolves.toBe("locked");
+    storage.read = originalRead;
+    await expect(service.unlockWithWindowsHello(async () => undefined)).resolves.toBeTruthy();
+    await expect(service.status()).resolves.toBe("unlocked");
+  });
+
   it("does not block status or lock while Windows Hello verification is pending and rejects late unlock", async () => {
     const storage = new MemoryVaultStorage();
     const deviceKeys = new MemoryVaultDeviceKeyStore();

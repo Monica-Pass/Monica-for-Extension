@@ -519,8 +519,10 @@ export class SecureVaultService {
         .replace(/\+/g, "-")
         .replace(/\//g, "_")
         .replace(/=+$/g, "");
+      assertUnchanged();
       return { envelope, bindingId, challengeBase64Url };
     });
+    assertUnchanged();
     await verify(captured.bindingId, captured.challengeBase64Url);
     return this.runExclusive(async () => {
       assertUnchanged();

@@ -31,7 +31,8 @@ interface Dependencies {
     nearbyOwner: Pick<import("./nearby-owner").NearbyManagerOwner, "close">;
     providerSync: Pick<ReturnType<typeof createProviderSyncRuntime>, "abortAll">;
     service: Pick<import("../security/secure-vault-service").SecureVaultService, "recoveryOptions" | "recoverVault" | "directoryStatus" | "flushDirectory" | "disableDirectory" | "checkUnifiedBackup" | "authenticatedExport" | "changeMasterPassword" | "getAutoLockMinutes" | "setAutoLockMinutes" | "getPasskeyPrfCreationEnabled" | "setPasskeyPrfCreationEnabled" | "clearRecoveryCopies" | "enrollWindowsHello" | "lock" | "protectionModeForRuntime" | "restoreEncryptedBackup" | "revokeWindowsHello" | "setup" | "status" | "storageOverview" | "unlock" | "unlockWithWindowsHello" | "windowsHelloBindingIdForRuntime">;
-    windowsHelloNativeClient: Pick<MdbxRuntime["windowsHelloNativeClient"], "close" | "enrollWindowsHello" | "revokeWindowsHello" | "verifyWindowsHello" | "windowsHelloStatus">;
+    helloUnlockNativeClient: Pick<MdbxRuntime["helloUnlockNativeClient"], "close" | "verifyWindowsHello">;
+    windowsHelloNativeClient: Pick<MdbxRuntime["windowsHelloNativeClient"], "enrollWindowsHello" | "revokeWindowsHello" | "verifyWindowsHello" | "windowsHelloStatus">;
 }
 export type VaultRuntimeRequest = Extract<ExtensionRequest, {
     type: "VAULT_RECOVERY_OPTIONS" | "VAULT_RECOVER" | "VAULT_DIRECTORY_STATUS" | "VAULT_DIRECTORY_SET" | "VAULT_DIRECTORY_FLUSH" | "VAULT_DIRECTORY_DISABLE" | "VAULT_UNIFIED_BACKUP_CHECK" | "RUNTIME_INFO" | "CLIPBOARD_ARM" | "VAULT_STATUS" | "VAULT_AUTO_LOCK_GET" | "VAULT_AUTO_LOCK_SET" | "VAULT_PASSKEY_PRF_CREATION_GET" | "VAULT_PASSKEY_PRF_CREATION_SET" | "VAULT_UNLOCK_HELLO" | "VAULT_HELLO_STATUS" | "VAULT_HELLO_UNLOCK_STATE" | "VAULT_HELLO_ENROLL" | "VAULT_HELLO_REVOKE" | "VAULT_SETUP" | "VAULT_UNLOCK" | "VAULT_LOCK" | "VAULT_CHANGE_MASTER_PASSWORD" | "VAULT_EXPORT_ENCRYPTED" | "VAULT_AUTHENTICATED_EXPORT" | "VAULT_STORAGE_OVERVIEW" | "VAULT_RECOVERY_CLEAR" | "VAULT_RESTORE_ENCRYPTED";
@@ -44,24 +45,33 @@ export function createVaultRuntime(deps: Dependencies) {
     let helloUnlockAttempt = 0;
     let activeHelloUnlockAttempt: number | undefined;
     let lastHelloUnlockError: { message: string; code?: string; expiresAt: number } | undefined;
-    function invalidateHelloUnlock(alwaysClose = false) {
+    function invalidateHelloUnlock() {
         const hadActive = activeHelloUnlockAttempt !== undefined;
         helloUnlockAttempt += 1;
         activeHelloUnlockAttempt = undefined;
         lastHelloUnlockError = undefined;
-        if (alwaysClose || hadActive)
-            deps.windowsHelloNativeClient.close();
+        // Close only the dedicated unlock client; management writes on
+        // windowsHelloNativeClient must survive lock/restore/duplicate revoke.
+        if (hadActive)
+            deps.helloUnlockNativeClient.close();
     }
+    const ALLOWED_HELLO_ERROR_MESSAGES: Record<string, string> = {
+        'hello-cancelled': 'Windows Hello 用户验证未完成。',
+        'native-request-timeout': 'Windows Hello 暂不可用。',
+        'native-host-closed': 'Windows Hello 用户验证未完成。',
+        'hello-not-enrolled': 'Windows Hello 绑定不可用。',
+        'hello-window-unavailable': 'Windows Hello 暂不可用。',
+        'native-host-not-installed': 'Windows Hello 暂不可用。',
+        'native-host-unavailable': 'Windows Hello 暂不可用。'
+    };
     function helloErrorMetadata(error: unknown): { message: string; code?: string } {
-        const message = (error instanceof Error && error.message ? error.message : 'Windows Hello 用户验证未完成。').slice(0, 512);
-        const code = error instanceof VaultLockedError
-            ? 'VAULT_LOCKED'
-            : error instanceof VaultHelloRequiredError
-                ? 'VAULT_HELLO_REQUIRED'
-                : error instanceof Mdbx2NativeHostError
-                    ? error.code
-                    : undefined;
-        return code ? { message, code } : { message };
+        if (error instanceof VaultLockedError)
+            return { message: 'Windows Hello 验证期间密码库状态已变化。', code: 'VAULT_LOCKED' };
+        if (error instanceof VaultHelloRequiredError)
+            return { message: 'Windows Hello 绑定不可用。', code: 'VAULT_HELLO_REQUIRED' };
+        if (error instanceof Mdbx2NativeHostError && Object.prototype.hasOwnProperty.call(ALLOWED_HELLO_ERROR_MESSAGES, error.code))
+            return { message: ALLOWED_HELLO_ERROR_MESSAGES[error.code], code: error.code };
+        return { message: 'Windows Hello 用户验证未完成。' };
     }
     function activeHelloFailure(): { message: string; code?: string } | undefined {
         if (!lastHelloUnlockError)
@@ -100,7 +110,7 @@ export function createVaultRuntime(deps: Dependencies) {
         });
     }
     function prepareRestore() {
-        invalidateHelloUnlock(true);
+        invalidateHelloUnlock();
         deps.nearbyOwner.close('vault-restored');
         deps.clearTransferSessions();
         deps.providerSync.abortAll();
@@ -112,13 +122,20 @@ export function createVaultRuntime(deps: Dependencies) {
         deps.attachmentRuntime.clear();
         deps.bitwardenSendRuntime.clear();
     }
-    async function verifyHello(bindingId: string, challenge: string, guard?: () => void) {
-        const result = await deps.windowsHelloNativeClient.verifyWindowsHello(bindingId, challenge, HELLO_VERIFY_TIMEOUT_MS);
+    async function verifyHello(
+        bindingId: string,
+        challenge: string,
+        client: Pick<MdbxRuntime["windowsHelloNativeClient"], "verifyWindowsHello"> = deps.windowsHelloNativeClient,
+        guard?: () => void,
+        onProofExpiry?: (expiresAtUnixSeconds: number) => void
+    ) {
+        const result = await client.verifyWindowsHello(bindingId, challenge, HELLO_VERIFY_TIMEOUT_MS);
         guard?.();
         if (result.verified !== true || result.bindingId !== bindingId)
             throw new Error('Windows Hello 未确认用户身份。');
         if (!Number.isSafeInteger(result.expiresAtUnixSeconds) || result.expiresAtUnixSeconds <= Math.floor(Date.now() / 1000))
-            throw new Error('Windows Hello 用户验证未完成。');
+            throw new VaultHelloRequiredError('Windows Hello 用户验证未完成。');
+        onProofExpiry?.(result.expiresAtUnixSeconds);
     }
     const handlers: CommandHandlers<VaultRuntimeRequest> = {
         "RUNTIME_INFO": async () => {
@@ -154,12 +171,24 @@ export function createVaultRuntime(deps: Dependencies) {
             const attemptId = ++helloUnlockAttempt;
             activeHelloUnlockAttempt = attemptId;
             lastHelloUnlockError = undefined;
+            let proofExpiresAtUnixSeconds: number | undefined;
             const guard = () => {
                 if (helloUnlockAttempt !== attemptId || activeHelloUnlockAttempt !== attemptId)
                     throw new VaultLockedError('Windows Hello 验证期间密码库状态已变化。');
+                if (proofExpiresAtUnixSeconds !== undefined && proofExpiresAtUnixSeconds <= Math.floor(Date.now() / 1000))
+                    throw new VaultHelloRequiredError('Windows Hello 用户验证未完成。');
             };
             try {
-                await deps.service.unlockWithWindowsHello((bindingId, challenge) => verifyHello(bindingId, challenge, guard), guard);
+                await deps.service.unlockWithWindowsHello(
+                    (bindingId, challenge) => verifyHello(
+                        bindingId,
+                        challenge,
+                        deps.helloUnlockNativeClient,
+                        guard,
+                        expiresAt => { proofExpiresAtUnixSeconds = expiresAt; }
+                    ),
+                    guard
+                );
                 return true;
             }
             catch (error) {
@@ -277,7 +306,7 @@ export function createVaultRuntime(deps: Dependencies) {
         },
         "VAULT_HELLO_ENROLL": async (request, sender) => {
             assertManagerPage(sender);
-            invalidateHelloUnlock(false);
+            invalidateHelloUnlock();
             deps.nearbyOwner.close('protection-changed');
             const binding = await deps.service.enrollWindowsHello((bindingId) => deps.windowsHelloNativeClient.enrollWindowsHello(bindingId), (bindingId) => deps.windowsHelloNativeClient.revokeWindowsHello(bindingId).then(() => undefined));
             return binding;
@@ -286,13 +315,13 @@ export function createVaultRuntime(deps: Dependencies) {
             assertManagerPage(sender);
             if (request.confirmed !== true)
                 throw new Error("撤销 Windows Hello 需要明确确认。");
-            invalidateHelloUnlock(true);
+            invalidateHelloUnlock();
             deps.nearbyOwner.close('protection-changed');
             return deps.service.revokeWindowsHello((bindingId) => deps.windowsHelloNativeClient.revokeWindowsHello(bindingId).then(() => undefined));
         },
         "VAULT_SETUP": async (request, sender) => {
             assertExtensionPage(sender);
-            invalidateHelloUnlock(false);
+            invalidateHelloUnlock();
             const initialItems = await readLegacyItems();
             await deps.service.setup(request.masterPassword, initialItems);
             if (initialItems.length)
@@ -301,13 +330,13 @@ export function createVaultRuntime(deps: Dependencies) {
         },
         "VAULT_UNLOCK": async (request, sender) => {
             assertExtensionPage(sender);
-            invalidateHelloUnlock(false);
+            invalidateHelloUnlock();
             await deps.service.unlock(request.masterPassword);
             return true;
         },
         "VAULT_LOCK": async (request, sender) => {
             assertExtensionPage(sender);
-            invalidateHelloUnlock(true);
+            invalidateHelloUnlock();
             deps.nearbyOwner.close('vault-locked');
             deps.keePassRecoveryDownloads.clear();
             deps.providerSync.abortAll();
@@ -325,7 +354,7 @@ export function createVaultRuntime(deps: Dependencies) {
         },
         "VAULT_CHANGE_MASTER_PASSWORD": async (request, sender) => {
             assertExtensionPage(sender);
-            invalidateHelloUnlock(false);
+            invalidateHelloUnlock();
             deps.nearbyOwner.close('protection-changed');
             return deps.service.changeMasterPassword(request.currentPassword, request.newPassword);
         },

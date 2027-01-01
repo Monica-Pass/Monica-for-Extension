@@ -11,6 +11,7 @@ import "@m3e/web/icon-button";
 import ListPagination from "../components/ListPagination.vue";
 import CapsLockHint from "../components/CapsLockHint.vue";
 import PopupLoginRow from "./PopupLoginRow.vue";
+import { createPopupUnlockController } from "./popup-unlock-state";
 import { openVaultSidePanel } from "./side-panel";
 import { firefoxSidebar } from '../runtime/browser-platform';
 import WebsiteIcon from "../components/WebsiteIcon.vue";
@@ -107,6 +108,34 @@ const canFill = computed(() => !pageUnsupported.value && fillPageAllowed.value &
 const readyPasskeys = computed(() => passkeys.value.filter((item) => item.availability === "ready"));
 const helloDirectUnlock = computed(() => Boolean(helloState.value?.unlockAvailable || helloState.value?.pending));
 const helloBusy = computed(() => helloUnlocking.value || Boolean(helloState.value?.pending));
+const unlockController = createPopupUnlockController({
+  getInitializeRevision: () => initializeRevision,
+  isBusy: () => unlocking.value || helloBusy.value,
+  setUnlocking: (value) => { unlocking.value = value; },
+  setHelloUnlocking: (value) => { helloUnlocking.value = value; },
+  clearHelloPoll,
+  clearStatus: () => { status.value = ""; },
+  clearPassword: () => {
+    masterPassword.value = "";
+    showMasterPassword.value = false;
+  },
+  clearHelp: () => { showUnlockHelp.value = false; },
+  reinitialize: () => initialize(true),
+  handleError: (cause, kind, isCurrent) => {
+    if (!isCurrent || showRecovery(cause)) return;
+    if (cause instanceof ExtensionRuntimeError && cause.code === "RUNTIME_RELOAD_REQUIRED") {
+      masterPassword.value = "";
+      showMasterPassword.value = false;
+      runtimeReloadRequired.value = true;
+      error.value = cause.message;
+    } else if (kind === "hello") {
+      status.value = errorMessage(cause, tr('Windows Hello 用户验证未完成。'));
+      void loadHelloUnlockState();
+    } else {
+      status.value = errorMessage(cause, tr('解锁失败。'));
+    }
+  }
+});
 const capabilityLabel = computed(() => lifecycle.value === "locked" && matches.value.length ? tr('免解锁填写') : matches.value.length || walletItems.value.length ? tr('可选择填充') : readyPasskeys.value.length ? tr('Passkey 已保存') : "");
 
 // Smart deduplicated site heading & subheading so browser/blank pages never repeat "当前页面 / 当前页面".
@@ -212,7 +241,7 @@ function onSessionChanged(changes: Record<string, chrome.storage.StorageChange>,
   helloRevision += 1;
   clearHelloPoll();
   helloState.value = null;
-  helloUnlocking.value = false;
+  unlockController.resetBusy();
   clearMatches();
   status.value = '';
   search.value = "";
@@ -259,6 +288,7 @@ async function initialize(preserveTarget = false) {
   helloRevision += 1;
   clearHelloPoll();
   helloState.value = null;
+  unlockController.resetBusy();
   clearMatches();
   matchesLoading.value = false;
   loading.value = true;
@@ -300,57 +330,11 @@ async function initialize(preserveTarget = false) {
 }
 
 async function unlock() {
-  if (unlocking.value || helloBusy.value) return;
-  const revision = initializeRevision;
-  unlocking.value = true;
-  status.value = "";
-  try {
-    await vaultClient.unlock(masterPassword.value);
-    if (revision !== initializeRevision) return;
-    masterPassword.value = "";
-    showMasterPassword.value = false;
-    showUnlockHelp.value = false;
-    await initialize(true);
-  } catch (cause) {
-    if (revision !== initializeRevision || showRecovery(cause)) return;
-    if (cause instanceof ExtensionRuntimeError && cause.code === "RUNTIME_RELOAD_REQUIRED") {
-      masterPassword.value = "";
-      showMasterPassword.value = false;
-      runtimeReloadRequired.value = true;
-      error.value = cause.message;
-    } else status.value = errorMessage(cause, tr('解锁失败。'));
-  } finally {
-    if (revision === initializeRevision) unlocking.value = false;
-  }
+  await unlockController.runUnlock("password", () => vaultClient.unlock(masterPassword.value));
 }
 
 async function unlockWithHello() {
-  if (unlocking.value || helloBusy.value) return;
-  const revision = initializeRevision;
-  helloUnlocking.value = true;
-  clearHelloPoll();
-  status.value = "";
-  try {
-    await vaultClient.unlockWithWindowsHello();
-    if (revision !== initializeRevision) return;
-    masterPassword.value = "";
-    showMasterPassword.value = false;
-    showUnlockHelp.value = false;
-    await initialize(true);
-  } catch (cause) {
-    if (revision !== initializeRevision || showRecovery(cause)) return;
-    if (cause instanceof ExtensionRuntimeError && cause.code === "RUNTIME_RELOAD_REQUIRED") {
-      masterPassword.value = "";
-      showMasterPassword.value = false;
-      runtimeReloadRequired.value = true;
-      error.value = cause.message;
-    } else {
-      status.value = errorMessage(cause, tr('Windows Hello 用户验证未完成。'));
-      void loadHelloUnlockState();
-    }
-  } finally {
-    if (revision === initializeRevision) helloUnlocking.value = false;
-  }
+  await unlockController.runUnlock("hello", () => vaultClient.unlockWithWindowsHello());
 }
 
 function showRecovery(cause: unknown): boolean {
@@ -359,7 +343,7 @@ function showRecovery(cause: unknown): boolean {
   helloRevision++;
   clearHelloPoll();
   helloState.value = null;
-  helloUnlocking.value = false;
+  unlockController.resetBusy();
   clearMatches();
   matchesLoading.value = false;
   lifecycle.value = 'locked';
