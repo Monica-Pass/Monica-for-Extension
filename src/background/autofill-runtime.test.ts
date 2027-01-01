@@ -95,11 +95,14 @@ describe('inline unlock action routing', () => {
   function inlineFixture(options: {
     status?: 'uninitialized' | 'locked' | 'unlocked';
     inlineEnabled?: boolean;
+    senderWindowId?: number;
     tab?: { active: boolean; windowId?: number };
     secondTab?: { active: boolean; windowId?: number };
+    frameSequence?: Array<{ url: string; documentId: string; documentLifecycle?: string }>;
     window?: { type?: string; focused?: boolean };
     secondWindow?: { type?: string; focused?: boolean };
     windowError?: boolean;
+    windowsGetMissing?: boolean;
     fieldOk?: boolean;
     openPopup?: () => Promise<void>;
     browserOpenPopup?: () => Promise<void>;
@@ -120,6 +123,14 @@ describe('inline unlock action routing', () => {
         .mockResolvedValueOnce(options.window ?? { type: 'normal', focused: true })
         .mockResolvedValue(options.secondWindow ?? options.window ?? { type: 'normal', focused: true });
     }
+    const defaultFrame = { url, documentId, documentLifecycle: options.firefox ? undefined : 'active' };
+    const getFrame = vi.fn();
+    if (options.frameSequence?.length) {
+      for (const frame of options.frameSequence) getFrame.mockResolvedValueOnce(frame);
+      getFrame.mockResolvedValue(options.frameSequence[options.frameSequence.length - 1]);
+    } else {
+      getFrame.mockResolvedValue(defaultFrame);
+    }
     const action = options.openPopup ? { openPopup: options.openPopup } : undefined;
     const browserAction = options.browserOpenPopup ? { openPopup: options.browserOpenPopup } : undefined;
     sendMessage.mockResolvedValue(options.fieldOk === false
@@ -129,16 +140,19 @@ describe('inline unlock action routing', () => {
       runtime: { id: 'synthetic', getURL: (name: string) => extensionRoot + name },
       storage: { local: { get: vi.fn(async () => ({ 'monica.autofill.inline.enabled': options.inlineEnabled ?? true })) } },
       tabs: { get: tabsGet, create: tabsCreate, sendMessage },
-      windows: { get: windowsGet },
-      webNavigation: { getFrame: vi.fn(async () => ({ url, documentId, documentLifecycle: options.firefox ? undefined : 'active' })) },
+      ...(options.windowsGetMissing ? {} : { windows: { get: windowsGet } }),
+      webNavigation: { getFrame },
       ...(action ? { action } : {})
     });
     if (browserAction) vi.stubGlobal('browser', { action: browserAction });
     else vi.stubGlobal('browser', undefined);
     const service = { status: vi.fn(async () => options.status ?? 'locked') };
     const runtime = createAutofillRuntime({ service } as unknown as Parameters<typeof createAutofillRuntime>[0]);
-    const invoke = () => runtime.handlers.AUTOFILL_INLINE_OPEN({ type: 'AUTOFILL_INLINE_OPEN', sessionId }, webSender, false);
-    return { invoke, tabsCreate, tabsGet, windowsGet, service, managerUrl, action, browserAction };
+    const sender = options.senderWindowId === undefined
+      ? webSender
+      : { ...webSender, tab: { id: 7, windowId: options.senderWindowId } } as chrome.runtime.MessageSender;
+    const invoke = () => runtime.handlers.AUTOFILL_INLINE_OPEN({ type: 'AUTOFILL_INLINE_OPEN', sessionId }, sender, false);
+    return { invoke, tabsCreate, tabsGet, windowsGet, getFrame, service, managerUrl, action, browserAction };
   }
 
   afterEach(() => vi.stubGlobal('browser', undefined));
@@ -222,7 +236,7 @@ describe('inline unlock action routing', () => {
       secondTab: { active: false, windowId: 12 },
       openPopup
     });
-    await expect(f.invoke()).rejects.toThrow('已失效');
+    await expect(f.invoke()).rejects.toThrow('已阻止向非活动标签页填充敏感信息。');
     expect(openPopup).not.toHaveBeenCalled();
     expect(f.tabsCreate).not.toHaveBeenCalled();
   });
@@ -242,6 +256,68 @@ describe('inline unlock action routing', () => {
     const f = inlineFixture({ status: 'locked', openPopup });
     const runtime = createAutofillRuntime({ service: f.service } as unknown as Parameters<typeof createAutofillRuntime>[0]);
     await expect(runtime.handlers.AUTOFILL_INLINE_OPEN({ type: 'AUTOFILL_INLINE_OPEN', sessionId }, { ...webSender, origin: 'https://evil.example' }, false)).rejects.toThrow();
+    expect(openPopup).not.toHaveBeenCalled();
+    expect(f.tabsCreate).not.toHaveBeenCalled();
+  });
+
+  it('rejects when the tab moved to a different window before the first tab lookup', async () => {
+    const openPopup = vi.fn(async () => undefined);
+    const f = inlineFixture({ status: 'locked', senderWindowId: 12, tab: { active: true, windowId: 15 }, openPopup });
+    await expect(f.invoke()).rejects.toThrow('已失效');
+    expect(openPopup).not.toHaveBeenCalled();
+    expect(f.tabsCreate).not.toHaveBeenCalled();
+  });
+
+  it('rejects when the frame document changes while awaiting vault status', async () => {
+    const openPopup = vi.fn(async () => undefined);
+    const f = inlineFixture({
+      status: 'locked',
+      senderWindowId: 12,
+      frameSequence: [
+        { url, documentId, documentLifecycle: 'active' },
+        { url: 'https://other.example.test/', documentId: 'bbbbbbbb-cccc-dddd-eeee-ffffffffffff', documentLifecycle: 'active' }
+      ],
+      openPopup
+    });
+    await expect(f.invoke()).rejects.toThrow('页面已变化');
+    expect(openPopup).not.toHaveBeenCalled();
+    expect(f.tabsCreate).not.toHaveBeenCalled();
+  });
+
+  it('does not fall back to the manager tab when the frame document changes while openPopup fails', async () => {
+    const openPopup = vi.fn(async () => { throw new Error('popup rejected'); });
+    const f = inlineFixture({
+      status: 'locked',
+      senderWindowId: 12,
+      frameSequence: [
+        { url, documentId, documentLifecycle: 'active' },
+        { url, documentId, documentLifecycle: 'active' },
+        { url: 'https://other.example.test/', documentId: 'bbbbbbbb-cccc-dddd-eeee-ffffffffffff', documentLifecycle: 'active' }
+      ],
+      openPopup
+    });
+    await expect(f.invoke()).rejects.toThrow('页面已变化');
+    expect(openPopup).toHaveBeenCalledOnce();
+    expect(f.tabsCreate).not.toHaveBeenCalled();
+  });
+
+  it('fails closed without creating a manager tab when window lookups fail or windows.get is missing', async () => {
+    const openPopup = vi.fn(async () => { throw new Error('popup rejected'); });
+    const failing = inlineFixture({ status: 'locked', senderWindowId: 12, windowError: true, openPopup });
+    await expect(failing.invoke()).rejects.toThrow('已失效');
+    expect(openPopup).not.toHaveBeenCalled();
+    expect(failing.tabsCreate).not.toHaveBeenCalled();
+
+    const missing = inlineFixture({ status: 'locked', senderWindowId: 12, windowsGetMissing: true, openPopup });
+    await expect(missing.invoke()).rejects.toThrow('已失效');
+    expect(openPopup).not.toHaveBeenCalled();
+    expect(missing.tabsCreate).not.toHaveBeenCalled();
+  });
+
+  it('fails closed when no valid source windowId can be confirmed while locked', async () => {
+    const openPopup = vi.fn(async () => undefined);
+    const f = inlineFixture({ status: 'locked', tab: { active: true, windowId: undefined }, openPopup });
+    await expect(f.invoke()).rejects.toThrow('已失效');
     expect(openPopup).not.toHaveBeenCalled();
     expect(f.tabsCreate).not.toHaveBeenCalled();
   });
