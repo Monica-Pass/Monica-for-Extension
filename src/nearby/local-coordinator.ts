@@ -124,7 +124,7 @@ export class NearbyLocalCoordinator {
   private source?: NearbySourceAdapter;
   private connectionDeadline = 0;
   private requireReceiveConfirmation = false;
-  private rtc?: RtcConnect & { deviceId: string; nextRound?: number; submitted?: string; received?: boolean };
+  private rtc?: RtcConnect & { deviceId: string; nextRound?: number; reusableRevision?: string; submitted?: string; received?: boolean };
   private testingIce = false;
 
   constructor(private readonly store: Store, private readonly factory: () => NearbyNativeTransport, private readonly listenAddress?: string,
@@ -395,6 +395,18 @@ export class NearbyLocalCoordinator {
       delete session.nextRound;
     } else if (!this.enrolling || !this.acknowledged) failure('unexpected-peer');
     const peerId = this.view.peerId ?? failure('unexpected-peer');
+    // Only an uneventful round can reuse the host's frozen snapshot. A received
+    // archive, pending review or changed source must go through full preparation.
+    if (idle && session.reusableRevision && !session.received && !this.acknowledged
+      && this.sourceHash === await this.source!.snapshotHash()) {
+      const current = await this.call('replica_revision', { handle: this.replica });
+      if (current.pending === false && current.revision === session.reusableRevision
+        && !await this.store.nearbyReceiveState(this.sessionId!, undefined, this.transactionGuard())) {
+        this.view.operationId = crypto.randomUUID();
+        return this.startRtcRound();
+      }
+    }
+    delete session.reusableRevision;
     await this.call('snapshot_release', { handle: this.snapshot });
     this.snapshot = undefined;
     this.enrolling = this.acknowledged = false;
@@ -428,11 +440,13 @@ export class NearbyLocalCoordinator {
       if (consent && (consent.providerId !== this.preferences!.localProviderId || consent.scope !== this.source!.scope)) failure('review-stale');
       // Pending records may be left by an interrupted receive. A protected scan
       // must not shadow an actual deleted native item with that unapplied record.
+      let refreshed: { source: NearbySourceSnapshot; scanned: NearbySourceSnapshot['records'] } | undefined;
       if (this.source!.native && !pending.length) {
-        await this.refreshNativeBindings();
+        refreshed = await this.refreshNativeBindings();
         pending = await collectNearbyPending(this.transport!, this.replica, this.abort.signal, this.source!.scope);
       }
       if (pending.length) {
+        refreshed = undefined;
         const saved = await this.source!.saved(pending);
         if (saved.length) {
           await this.recordAppliedReceive(pending, saved);
@@ -459,13 +473,19 @@ export class NearbyLocalCoordinator {
         const empty = await this.call('snapshot_receive_only', { device_id: this.preferences!.deviceId });
         this.snapshot = token(empty.handle); this.revision = string(empty.revision); this.view.phase = 'ready';
       } else {
-        const source = await this.source!.capture(); this.sourceHash = source.sourceHash;
-        const scanned = await this.prepareScanRecords(source);
+        const source = refreshed?.source ?? await this.source!.capture(); this.sourceHash = source.sourceHash;
+        const scanned = refreshed?.scanned ?? await this.prepareScanRecords(source);
         const reviewRows = types ? source.records.filter(row => !row.deleted && row.data.trashed !== true && types.includes(String(row.data.entry_type))) : scanned;
         const review = await this.consent.review(reviewRows.map(row => ({ localId: row.local_id, deleted: row.deleted, data: row.data as NearbyWireData })),
           [peerId], `${this.sessionId}:${this.preferences!.epoch}:${source.sourceHash}:${this.view.operationId}`);
         await this.guard(true);
-        await this.scan(source, scanned);
+        if (!refreshed) await this.applyScan(scanned);
+        const count = await this.exportSource(source, this.preferences!.incrementalOnly ? 'omit' : undefined);
+        if (count > 0 && this.preferences!.incrementalOnly) this.view.deletionReview = { id: crypto.randomUUID(), count };
+        if (this.rtc?.continuous && !this.source!.native && !review && !this.view.deletionReview) {
+          const current = await this.call('replica_revision', { handle: this.replica });
+          if (current.pending === false) this.rtc.reusableRevision = string(current.revision);
+        }
         this.view.phase = review || this.view.deletionReview ? 'review' : 'ready'; this.view.review = review;
       }
       return this.status();
@@ -478,11 +498,12 @@ export class NearbyLocalCoordinator {
     if (this.source!.native) {
       const map = new Map<string, string>(), identified = new Set<string>();
       for (const part of chunks(records)) {
+        const byLocal = new Map(part.map(row => [row.local_id, row]));
         const result = await this.call('replica_local', { handle: this.replica, local_ids: part.map(r => r.local_id) });
         if (!Array.isArray(result.items)) failure('invalid-binding');
         for (const raw of result.items) {
           const row = wireObject(raw), localId = string(row.local_id, 256), globalId = validId(row.global_id);
-          const match = part.find(r => r.local_id === localId);
+          const match = byLocal.get(localId);
           if (!match || identified.has(match.global_id)) failure('invalid-binding');
           identified.add(match.global_id); map.set(match.global_id, globalId);
         }
@@ -519,22 +540,17 @@ export class NearbyLocalCoordinator {
     for (const entries of chunks(records)) await this.call('replica_scan_batch', { handle: this.replica, entries });
     await this.guard(true); await this.call('replica_scan_end', { handle: this.replica });
   }
-  private async refreshNativeBindings(): Promise<NearbySourceSnapshot> {
+  private async refreshNativeBindings() {
     const source = await this.source!.capture(); this.sourceHash = source.sourceHash;
-    source.records = await this.prepareScanRecords(source);
-    await this.applyScan(source.records);
-    return source;
+    const scanned = await this.prepareScanRecords(source);
+    await this.applyScan(scanned);
+    return { source, scanned };
   }
   private async captureCurrentSource(): Promise<NearbySourceSnapshot> {
     await this.guard(true);
     const source = await this.source!.capture();
     if (source.sourceHash !== this.sourceHash) failure('source-changed');
     return source;
-  }
-  private async scan(source: NearbySourceSnapshot, scanned: NearbySourceSnapshot['records']): Promise<void> {
-    await this.applyScan(scanned);
-    const count = await this.exportSource(source, this.preferences!.incrementalOnly ? 'omit' : undefined);
-    if (count > 0 && this.preferences!.incrementalOnly) this.view.deletionReview = { id: crypto.randomUUID(), count };
   }
   private selectedTypes(): string[] | undefined {
     const types = selectedWireTypes(this.preferences!.categories);
@@ -799,7 +815,7 @@ export class NearbyLocalCoordinator {
       if (!this.transfer) return this.status();
       if (this.incomingReview || this.receiveReview) { await this.guard(true); return this.status(); }
       if (this.view.phase === 'review' || this.view.phase === 'ready') return this.status();
-      await this.guard(!this.testingIce && !this.enrolling && !this.acknowledged && !this.rtc?.nextRound);
+      if (!this.testingIce && !this.enrolling && !this.acknowledged && !this.rtc?.nextRound) await this.guard(true);
       const progress = await this.call('progress', { handle: this.transfer });
       if (progress.phase === 'failed' || progress.phase === 'cancelled') {
         if (!this.rtc && !this.testingIce && progress.phase === 'failed' && !this.enrolling && !this.acknowledged &&
@@ -999,18 +1015,28 @@ export class NearbyLocalCoordinator {
       let fallback = nativeSnapshot;
       const capture = async () => fallback ??= await this.source!.capture();
       const assets = new Map<string, { id: string; dataBase64: string }>(); let bytesTotal = 0;
-      for (const record of records) if (!saved.has(record.id)) {
-        const data = wireObject(parseLosslessJson(record.dataJson));
-        for (const raw of (data.assets as unknown[] | undefined) ?? []) {
-          const asset = wireObject(raw), id = string(asset.id, 64).toLowerCase(), size = Number(wireInteger(asset.size, 16n * 1024n * 1024n));
-          if (assets.has(id)) continue;
-          bytesTotal += size; if (bytesTotal > 32 * 1024 * 1024 || assets.size >= 512) failure('asset-batch-limit');
-          await this.guard(); const bytes = await this.readIncomingAsset({ id, size }, readAsset, capture);
-          try { assets.set(id, { id, dataBase64: bytesToBase64(bytes) }); } finally { bytes.fill(0); }
+      const nativeAssets = new Map<string, Uint8Array>();
+      let result;
+      try {
+        for (const record of records) if (!saved.has(record.id)) {
+          const data = wireObject(parseLosslessJson(record.dataJson));
+          for (const raw of (data.assets as unknown[] | undefined) ?? []) {
+            const asset = wireObject(raw), id = string(asset.id, 64).toLowerCase(), size = Number(wireInteger(asset.size, 16n * 1024n * 1024n));
+            if (assets.has(id) || nativeAssets.has(id)) continue;
+            bytesTotal += size; if (bytesTotal > 32 * 1024 * 1024 || assets.size + nativeAssets.size >= 512) failure('asset-batch-limit');
+            await this.guard(); const bytes = await this.readIncomingAsset({ id, size }, readAsset, capture);
+            if (nativeSnapshot) nativeAssets.set(id, bytes);
+            else {
+              try { assets.set(id, { id, dataBase64: bytesToBase64(bytes) }); } finally { bytes.fill(0); }
+            }
+          }
         }
+        await this.guard(true);
+        result = await this.source!.adopt({ providerId: this.preferences!.localProviderId, sourceHash: this.sourceHash!,
+          records, references, assets: [...assets.values()] }, nativeAssets);
+      } finally {
+        for (const bytes of nativeAssets.values()) bytes.fill(0);
       }
-      await this.guard(true);
-      const result = await this.source!.adopt({ providerId: this.preferences!.localProviderId, sourceHash: this.sourceHash!, records, references, assets: [...assets.values()] });
       for (const record of records) if (!saved.has(record.id) && !this.reported.has(record.id)) {
         this.reported.add(record.id); this.result.processed++; if (record.deleted) this.result.deleted++;
         if (this.result.items.length < 100) {

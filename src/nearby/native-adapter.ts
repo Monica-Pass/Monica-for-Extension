@@ -1,7 +1,7 @@
 import type { SecureVaultService } from '../security/secure-vault-service';
 import type { Mdbx2NativeClient } from '../providers/mdbx2/native-client';
 import { Mdbx2NativeHostError } from '../providers/mdbx2/native-contract';
-import { requireMdbx2ContentWriteCapabilities, writeMdbx2Content } from '../providers/mdbx2/content-write';
+import { requireMdbx2ContentWriteCapabilities, writeMdbx2Content, type Mdbx2ContentWriteInput } from '../providers/mdbx2/content-write';
 import { mdbx2TransferOperationScope as hash } from '../providers/mdbx2/mdbx2-transfer-identity';
 import { clearNearbyNativeAdoption, planNearbyNativeAdoption } from './native-adoption';
 import { captureNearbyNativeSource, nativeActive, type NearbyNativeSource } from './native-source';
@@ -34,13 +34,16 @@ export function nativeNearbySource(options: {
     if (j && (j.providerId !== providerId || j.replicaStorageId !== replicaStorageId)) invalidNearby('native-journal-source');
     return j;
   };
-  const apply = async (intent: NearbyNativeIntent) => {
+  const apply = async (intent: NearbyNativeIntent, prepared?: Mdbx2ContentWriteInput) => {
     planningSource = undefined;
     for (;;) {
       const b = await binding(), revision = await client.readWriteRevision(b.vaultHandle); active();
       if (revision.vaultId !== intent.vaultId) invalidNearby('native-journal-vault');
       if (intent.sequence) { await validateMdbx2ContentWriteAnchor(intent.sequence.anchor); active(); }
-      const write = restoreNearbyNativeWrite(intent);
+      // The just-staged first write already owns verified bytes. Recovery and
+      // subsequent steps are reconstructed from their durable intent.
+      const write = prepared ?? restoreNearbyNativeWrite(intent);
+      prepared = undefined;
       try {
         // Never substitute a new operation/revision after an uncertain outcome.
         const receipt = await writeMdbx2Content(client, b.vaultHandle, write, signal); active();
@@ -132,7 +135,7 @@ export function nativeNearbySource(options: {
         return typeof group==='string' && group ? [[record.id,group] as [string,string]] : [];
       });
     }),
-    adopt: batch => options.exclusive(async () => {
+    adopt: (batch, nativeAssets) => options.exclusive(async () => {
       if ((await journal())?.intent) invalidNearby('native-recovery-required');
       const b = await binding();
       let source = planningSource;
@@ -145,7 +148,7 @@ export function nativeNearbySource(options: {
       // write still executes the native authorization/revision checks.
       source ??= await capture(); active();
       planningSource = source;
-      const plan = await planNearbyNativeAdoption(source, { ...batch, operationId: crypto.randomUUID() }, signal);
+      const plan = await planNearbyNativeAdoption(source, { ...batch, operationId: crypto.randomUUID() }, signal, nativeAssets);
       try {
         // A known unsupported engine must not leave a durable intent that can
         // never execute. The writer checks again before native staging.
@@ -156,7 +159,7 @@ export function nativeNearbySource(options: {
         const anchor = plan.remainingWrites?.length ? await readMdbx2ContentWriteAnchor(client, source.vaultHandle, source.writeRevision, signal) : undefined; active();
         const intent = await nearbyNativeIntent(plan, replicaStorageId, anchor); active();
         await store.stageNearbyNativeIntent(intent, options.epoch(), sessionId, active); active();
-        const acknowledgements = await apply(intent), after = await client.readWriteRevision(source.vaultHandle); active();
+        const acknowledgements = await apply(intent, plan.write), after = await client.readWriteRevision(source.vaultHandle); active();
         return { acknowledgements, sourceHash: await hash({ providerId, handle: source.vaultHandle, writeRevision: after }) };
       } finally { clearNearbyNativeAdoption(plan); }
     })

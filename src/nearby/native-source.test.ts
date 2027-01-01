@@ -93,6 +93,32 @@ describe('complete nearby native source inventory', () => {
   it('does not swallow native policy errors or synthesize a missing payload', async () => {
     const f = fixture(); f.client.revealObject.mockRejectedValue(Error('native policy denial')); await expect(f.read()).rejects.toThrow('native policy denial');
   });
+  it.each(['success', 'reject', 'abort'])('drains a bounded disclosure window on %s', async mode => {
+    const f = fixture(), controller = new AbortController();
+    const rows = Array.from({ length: 11 }, () => ({ ...f.active, objectId: randomUUID() }));
+    f.client.listObjects.mockImplementation(async (_, __, input) => ({ items: input.deleted ? [] : rows }));
+    let inFlight = 0, peak = 0;
+    f.client.revealObject.mockImplementation(async (_, objectId) => {
+      peak = Math.max(peak, ++inFlight);
+      try {
+        await Promise.resolve();
+        if (objectId === rows[0].objectId) {
+          if (mode === 'reject') throw Error('policy denied');
+          if (mode === 'abort') controller.abort();
+        }
+        await Promise.resolve();
+        return { ...f.record, objectId };
+      } finally { inFlight--; }
+    });
+    if (mode === 'success') expect((await f.read(controller.signal)).objects).toHaveLength(rows.length);
+    else {
+      await expect(f.read(controller.signal)).rejects.toThrow(mode === 'abort' ? 'cancelled' : 'policy denied');
+      expect(f.client.revealObject).toHaveBeenCalledTimes(4);
+      expect(f.client.readContentMetadata).not.toHaveBeenCalled();
+    }
+    expect(peak).toBe(4);
+    expect(inFlight).toBe(0);
+  });
   it('bounds an individual disclosure', async () => {
     const f = fixture(); f.record.payloadJson = 'x'.repeat(1024 * 1024 + 1); await expect(f.read()).rejects.toMatchObject({ code: 'native-payload-limit' });
   });

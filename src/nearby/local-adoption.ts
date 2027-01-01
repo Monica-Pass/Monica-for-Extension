@@ -151,6 +151,16 @@ export interface NearbyLocalSnapshot {
 
 function uuidFromDigest(digest: string): string { return `${digest.slice(0, 8)}-${digest.slice(8, 12)}-${digest.slice(12, 16)}-${digest.slice(16, 20)}-${digest.slice(20, 32)}`; }
 
+function indexAttachments(state: VaultState) {
+  const filesByItem = new Map<string, LocalItemAttachment[]>();
+  for (const file of state.localItemAttachments ?? []) {
+    const files = filesByItem.get(file.itemId) ?? [];
+    files.push(file);
+    filesByItem.set(file.itemId, files);
+  }
+  return filesByItem;
+}
+
 /** Capture all local items from one authenticated state. Provider-backed entries
  * retain their separate sync policy; a failed row rejects the entire scan. */
 export async function captureNearbyLocalSnapshot(state: VaultState): Promise<NearbyLocalSnapshot> {
@@ -165,26 +175,31 @@ export async function captureNearbyLocalSnapshot(state: VaultState): Promise<Nea
   const retained = readNearbyRetainedLocals(state.nearbyRetainedLocals).filter(id => !liveLocalIds.has(id));
   const identities = new Map<string, string>(), references = new Map<string, string>();
   const otpOwners = new Map<string, string[]>();
-  const filesByItem = new Map<string, LocalItemAttachment[]>();
-  for (const file of state.localItemAttachments ?? []) {
-    const files = filesByItem.get(file.itemId) ?? [];
-    files.push(file);
-    filesByItem.set(file.itemId, files);
-  }
+  const filesByItem = indexAttachments(state);
   requireUncontended(state, new Set(locals.map(item => item.id)));
-  for (const item of locals) {
-    if (item.kind === 'login' && item.boundTotpItemId) {
-      const owners = otpOwners.get(item.boundTotpItemId) ?? [];
-      owners.push(item.id);
-      otpOwners.set(item.boundTotpItemId, owners);
-    }
-    const receipt = receiptsByItem.get(item.id);
-    const id = receipt?.recordId ?? uuidFromDigest(await hash(['nearby-local', item.id]));
-    identities.set(item.id, id);
-    references.set(item.id, id); references.set(`password:${item.id}`, id); references.set(`note:${item.id}`, id);
-    if (item.replicaGroupId) {
-      if (references.has(item.replicaGroupId) && references.get(item.replicaGroupId) !== id) invalidNearby('ambiguous-local-reference');
-      references.set(item.replicaGroupId, id);
+  // Bound WebCrypto jobs and keep alias resolution in source order. Hash attachment
+  // guards separately so one window never encodes multiple large files at once.
+  const guards = new Map<VaultItem, string>();
+  for (let start = 0; start < locals.length; start += 32) {
+    const batch = locals.slice(start, start + 32);
+    const ids = await Promise.all(batch.map(async item => {
+      const id = receiptsByItem.get(item.id)?.recordId ?? uuidFromDigest(await hash(['nearby-local', item.id]));
+      if (!filesByItem.has(item.id)) guards.set(item, await itemGuard(item, [], originIndex.get(item.id) ?? []));
+      return id;
+    }));
+    for (const [index, item] of batch.entries()) {
+      const id = ids[index];
+      if (item.kind === 'login' && item.boundTotpItemId) {
+        const owners = otpOwners.get(item.boundTotpItemId) ?? [];
+        owners.push(item.id);
+        otpOwners.set(item.boundTotpItemId, owners);
+      }
+      identities.set(item.id, id);
+      references.set(item.id, id); references.set(`password:${item.id}`, id); references.set(`note:${item.id}`, id);
+      if (item.replicaGroupId) {
+        if (references.has(item.replicaGroupId) && references.get(item.replicaGroupId) !== id) invalidNearby('ambiguous-local-reference');
+        references.set(item.replicaGroupId, id);
+      }
     }
   }
   const records: NearbyLocalSnapshot['records'] = [], assets = new Map<string, string>();
@@ -200,13 +215,13 @@ export async function captureNearbyLocalSnapshot(state: VaultState): Promise<Nea
       assets.set(file.sha256, file.dataBase64);
       return { ...old, id: file.sha256, size: file.sizeBytes, file_name: file.fileName, media_type: file.mediaType ?? 'application/octet-stream' };
     });
-    let folderPath = previous?.folder_path as unknown[] | undefined;
-    if (!receipt || receipt.baseline.categoryId !== item.categoryId || receipt.baseline.categoryName !== item.categoryName) {
-      folderPath = item.categoryName ? [{ id: uuidFromDigest(await hash(['nearby-local-folder', item.categoryId ?? item.categoryName])), title: item.categoryName, parent: null }] : [];
-    }
     const categoryKey = nearbyCategoryKey(item);
     const category = categoryKey === undefined ? undefined : metadataByCategory.get(categoryKey);
+    let folderPath = previous?.folder_path as unknown[] | undefined;
     if (category) folderPath = wireObject(category.data.payload).path as unknown[];
+    else if (!receipt || receipt.baseline.categoryId !== item.categoryId || receipt.baseline.categoryName !== item.categoryName) {
+      folderPath = item.categoryName ? [{ id: uuidFromDigest(await hash(['nearby-local-folder', item.categoryId ?? item.categoryName])), title: item.categoryName, parent: null }] : [];
+    }
     const data = withNearbyOrigins(await nearbyLocalItemToWire(item, { folder: item.categoryName ?? '', folder_path: folderPath ?? [], assets: descriptors,
       labels: previous?.labels as unknown[] | undefined, relations: previous?.relations as unknown[] | undefined },
     previous && receipt ? { data: previous, item: receipt.baseline } : undefined), origins);
@@ -224,7 +239,7 @@ export async function captureNearbyLocalSnapshot(state: VaultState): Promise<Nea
       if (owners.length) wireObject(data.payload).bound_password_entry_id = identities.get(owners[0]);
     }
     validateNearbyWireData(data);
-    records.push({ local_id: `local:${item.id}`, global_id: identities.get(item.id)!, scope: 'local', guard: await itemGuard(item, files, origins), deleted: Boolean(item.deletedAt), data });
+    records.push({ local_id: `local:${item.id}`, global_id: identities.get(item.id)!, scope: 'local', guard: guards.get(item) ?? await itemGuard(item, files, origins), deleted: Boolean(item.deletedAt), data });
   }
   const globalIds = new Set(identities.values());
   for (const row of metadata) {
@@ -330,6 +345,19 @@ export async function applyNearbyLocalBatch(state: VaultState, input: NearbyLoca
   if (await nearbyLocalSourceHash(state) !== input.sourceHash) invalidNearby('local-source-changed');
   const originIndex = originIndexForState(state, receipts);
   const next = structuredClone(state), acknowledgements: NearbyLocalAcknowledgement[] = [], changedItems = new Set<string>();
+  const positions = new Map<string, number>();
+  for (const [index, item] of next.items.entries()) if (!positions.has(item.id)) positions.set(item.id, index);
+  const lookupItem = (id: string) => {
+    const index = positions.get(id);
+    return index === undefined ? undefined : next.items[index];
+  };
+  const receiptOwners = new Map<string, string>();
+  for (const receipt of receipts) {
+    // Multiple receipts for an item must still reject either target.
+    receiptOwners.set(receipt.itemId, receiptOwners.has(receipt.itemId) ? '' : receipt.recordId);
+  }
+  const filesByItem = indexAttachments(next);
+  const removedFiles = new Set<string>();
   const metadataChanges: Array<Awaited<ReturnType<typeof stageNearbyMetadata>>> = [];
   // Prepare folder membership before projecting items. Do not mutate existing
   // item guards until every incoming item has passed its original binding check.
@@ -361,13 +389,13 @@ export async function applyNearbyLocalBatch(state: VaultState, input: NearbyLoca
     const retired = row.retired;
     let data = row.data;
     if (row.restoringTombstone) next.nearbyLocalMetadata = readNearbyLocalMetadata(next.nearbyLocalMetadata).filter(entry => entry.recordId !== record.id);
-    let existing = old ? next.items.find(item => item.id === old.itemId) : undefined;
+    let existing = old ? lookupItem(old.itemId) : undefined;
     if (old && !existing && !retired) invalidNearby('local-item-missing');
     if (record.localId && !row.restoringTombstone && !retired) {
       const boundId = record.localId.slice('local:'.length);
-      const bound = next.items.find(item => item.id === boundId);
+      const bound = lookupItem(boundId);
       if (!bound || old && old.itemId !== boundId || !isLocalTransferItem(bound, next.providers)) invalidNearby('local-binding-changed');
-      if (!await matchesItemGuard(bound, (next.localItemAttachments ?? []).filter(file => file.itemId === boundId), record.expectedGuard!, provider.id, (originIndex.get(boundId) ?? []))) invalidNearby('local-binding-changed');
+      if (!await matchesItemGuard(bound, filesByItem.get(boundId) ?? [], record.expectedGuard!, provider.id, (originIndex.get(boundId) ?? []))) invalidNearby('local-binding-changed');
       existing = bound;
     }
     if (!existing && data.entry_type === 'passkey') {
@@ -383,11 +411,12 @@ export async function applyNearbyLocalBatch(state: VaultState, input: NearbyLoca
       // is retired: drop its shadow bookkeeping and orphaned attachment bytes.
       const oldItemId = record.localId!.slice('local:'.length);
       next.nearbyRetainedLocals = readNearbyRetainedLocals(next.nearbyRetainedLocals).filter(id => id !== record.localId);
-      next.localItemAttachments = (next.localItemAttachments ?? []).filter(file => file.itemId !== oldItemId);
+      removedFiles.add(oldItemId);
+      filesByItem.delete(oldItemId);
     }
-    if (changedItems.has(itemId) || [...byId.values()].some(receipt => receipt.itemId === itemId && receipt.recordId !== record.id)) invalidNearby('duplicate-record-target');
+    if (changedItems.has(itemId) || receiptOwners.has(itemId) && receiptOwners.get(itemId) !== record.id) invalidNearby('duplicate-record-target');
     changedItems.add(itemId);
-    if (!existing && next.items.some(item => item.id === itemId)) invalidNearby('local-item-collision');
+    if (!existing && positions.has(itemId)) invalidNearby('local-item-collision');
     requireUncontended(next, itemId);
     const origins = mergeNearbyOrigins((originIndex.get(itemId) ?? []), readNearbyOrigins(data));
     data = withNearbyOrigins(data, origins);
@@ -397,7 +426,7 @@ export async function applyNearbyLocalBatch(state: VaultState, input: NearbyLoca
     const item = await nearbyWireToLocalItem(savedData, { id: itemId, providerId: provider.id, now, previous: existing });
     const files: LocalItemAttachment[] = [];
     const retained = record.deleted && existing && (data.assets === undefined || isNearbyTombstone(wireObject(parseLosslessJson(record.dataJson))))
-      ? (next.localItemAttachments ?? []).filter(file => file.itemId === existing.id) : undefined;
+      ? filesByItem.get(existing.id) ?? [] : undefined;
     if (retained) files.push(...structuredClone(retained));
     for (const [index, raw] of (retained ? [] : (data.assets as unknown[] | undefined) ?? []).entries()) {
       const asset = wireObject(raw), id = wireText(asset.id).toLowerCase(), body = assets.get(id);
@@ -427,14 +456,24 @@ export async function applyNearbyLocalBatch(state: VaultState, input: NearbyLoca
         item.categoryId = category.categoryId; item.categoryName = category.categoryName;
       }
     }
-    next.items = [...next.items.filter(candidate => candidate.id !== itemId), item];
-    next.localItemAttachments = [...(next.localItemAttachments ?? []).filter(file => file.itemId !== itemId), ...files];
+    // Keep staged values visible to subsequent Passkey and category lookups.
+    const index = positions.get(itemId) ?? next.items.length;
+    positions.set(itemId, index);
+    next.items[index] = item;
+    filesByItem.set(itemId, files);
     const acknowledgement: NearbyLocalAcknowledgement = { recordId: record.id, clockJson: record.clockJson, localId: `local:${itemId}`, scope: 'local',
-      guard: await itemGuard(item, files, origins), dataJson: origins.length ? JSON.stringify(data) : record.dataJson };
+      guard: '', dataJson: origins.length ? JSON.stringify(data) : record.dataJson };
     const receipt: NearbyLocalReceipt = { version: 1, providerId: provider.id, recordId: record.id, itemId, fingerprint: row.fingerprint,
       dataJson: JSON.stringify(data), baseline: item, acknowledgement };
     if (record.deleted && isNearbyTombstone(wireObject(parseLosslessJson(record.dataJson)))) acknowledgement.dataJson = JSON.stringify(data);
     byId.set(record.id, receipt); acknowledgements.push(acknowledgement);
+  }
+  // Preserve the original order of untouched items, then append in adoption order.
+  if (changedItems.size) {
+    const changed = [...changedItems];
+    next.items = next.items.filter(item => !changedItems.has(item.id)).concat(changed.map(id => lookupItem(id)!));
+    next.localItemAttachments = (next.localItemAttachments ?? []).filter(file => !removedFiles.has(file.itemId) && !changedItems.has(file.itemId))
+      .concat(changed.flatMap(id => filesByItem.get(id) ?? []));
   }
   for (const metadata of metadataChanges.filter(row => row.categoryKey !== undefined)) {
     const previous = originalMetadata.find(row => row.value.localId === metadata.localId)?.value.categoryKey;
@@ -493,7 +532,8 @@ export async function applyNearbyLocalBatch(state: VaultState, input: NearbyLoca
   for (const row of work.filter(row => !row.replay && !row.retiredDeletion && !isNearbyMetadata(row.data))) {
     const receipt = byId.get(row.record.id)!, item = itemsById.get(receipt.itemId)!;
     receipt.baseline = structuredClone(item);
-    receipt.acknowledgement.guard = await itemGuard(item, (next.localItemAttachments ?? []).filter(file => file.itemId === item.id), (originIndex.get(item.id) ?? []));
+    // Seal the acknowledgement once, after all folder and project links settle.
+    receipt.acknowledgement.guard = await itemGuard(item, filesByItem.get(item.id) ?? [], originIndex.get(item.id) ?? []);
   }
   next.nearbyLocalReceipts = readNearbyLocalReceipts([...byId.values()]);
   if (metadataChanges.length) {

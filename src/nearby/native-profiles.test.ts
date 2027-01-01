@@ -28,6 +28,18 @@ function fixtureEmpty():NearbyNativeSource{
     collections:[{collectionId:rootId,title:'.monica-root',favorite:false,archived:false,attachmentCount:0,headCommitId:randomUUID(),deleted:false,updatedAt:'now'}],
     profiles:[],objects:[],attachments:[],metadata:{writeRevision,labels:[],assignments:[],relations:[]}};
 }
+it('verifies transient MDBX buffers, reuses their storage and wipes failed inputs', async () => {
+  const f = fixture(8192), batch = await f.batch();
+  const bytes = Uint8Array.from(f.bytes), assets = new Map([[sha(bytes), bytes]]);
+  const plan = await planNearbyNativeAdoption(f.empty, { ...batch, assets: [] }, undefined, assets);
+  expect(plan.write.assets[0].bytes).toBe(bytes);
+  clearNearbyNativeAdoption(plan);
+  expect(bytes.every(value => value === 0)).toBe(true);
+  bytes.fill(1);
+  await expect(planNearbyNativeAdoption(f.empty, { ...batch, assets: [] }, undefined, assets)).rejects.toMatchObject({ code: 'native-asset-hash' });
+  expect(bytes.every(value => value === 0)).toBe(true);
+});
+
 describe('portable native collection archives',()=>{
   it('retains an unapplied Android metadata/file archive when opening its native database',async()=>{
     const f=fixture(),data=(await f.record()).data as NearbyWireData,descriptor=(data.assets as Record<string,unknown>[])[0],file=randomUUID();

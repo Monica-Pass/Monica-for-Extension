@@ -5,6 +5,7 @@ import { MemoryVaultSessionStore } from '../security/vault-session';
 import { MemoryVaultDeviceKeyStore } from '../security/vault-device-key';
 import { createLoginItem, type PasskeyItem, type VaultItem } from '../core/model';
 import { bytesToBase64 } from '../security/encoding';
+import { manualRtc } from './rtc';
 import { NearbyLocalCoordinator } from './local-coordinator';
 import type { NearbyNativeTransport, NearbyOperation } from './native-transport';
 import { collectNearbyPending, groupNearbyPending } from './pending';
@@ -351,6 +352,43 @@ async function fixture(items: VaultItem[] = [createLoginItem({ title: 'Original'
 }
 
 describe('nearby coordinator authorization and cancellation', () => {
+  it('reuses only an unchanged idle snapshot and rechecks edits and replica revisions', async () => {
+    const saved = { ...peer, webRtc: true };
+    const f = await fixture(undefined, saved);
+    const capture = vi.spyOn(f.service, 'captureNearbyLocalRecords');
+    const original = f.transport.call.getMockImplementation()!;
+    let revision = 'first';
+    f.transport.call.mockImplementation(async (op, input) => {
+      if (op === 'rtc_start' || op === 'rtc_next') return { handle };
+      if (op === 'progress') return { phase: 'rtc_idle' };
+      if (op === 'replica_revision') return { pending: false, revision };
+      return original(op, input);
+    });
+    const now = vi.spyOn(Date, 'now');
+    const round = async () => {
+      expect((await f.coordinator.poll()).rtc?.idle).toBe(true);
+      now.mockReturnValue(Date.now() + 65_000);
+      expect((await f.coordinator.poll()).phase).toBe('transferring');
+    };
+    try {
+      await f.coordinator.connectRtc({ rtc: manualRtc(), peerId: saved.deviceId, continuous: true, confirmReceive: false });
+      await round();
+      expect(capture).toHaveBeenCalledTimes(1);
+      expect(f.operations).not.toContain('snapshot_release');
+      revision = 'second';
+      await round();
+      expect(capture).toHaveBeenCalledTimes(2);
+      expect((await f.coordinator.poll()).rtc?.idle).toBe(true);
+      await f.service.upsertItem({ ...(await f.service.readState()).items[0], notes: 'Changed during idle' });
+      now.mockReturnValue(Date.now() + 65_000);
+      await f.coordinator.poll();
+      expect(capture).toHaveBeenCalledTimes(3);
+      expect(f.transport.call.mock.calls.filter(([op]) => op === 'rtc_next')).toHaveLength(3);
+      await f.service.lock();
+      await expect(f.coordinator.poll()).rejects.toThrow();
+    } finally { now.mockRestore(); f.coordinator.close(); }
+  });
+
   it.each([['empty-selection', []], ['host-update-required', ['logins']]] as const)('rejects %s before starting a transfer', async (code, categories) => {
     const f = await fixture(), p = await f.service.nearbySessionPreferences(f.sessionId);
     await f.service.updateNearbyPreferences({ kind: 'preferences', categories: [...categories] }, p.epoch, f.sessionId);

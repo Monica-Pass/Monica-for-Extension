@@ -48,9 +48,12 @@ function binary(value: unknown, limit: number): Uint8Array {
   return bytes;
 }
 export async function nearbySha256(bytes: Uint8Array): Promise<string> {
-  const copy = new Uint8Array(bytes);
-  try { return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", copy)), b => b.toString(16).padStart(2, "0")).join(""); }
-  finally { copy.fill(0); }
+  // WebCrypto snapshots an ArrayBuffer view synchronously, including its offset.
+  const copy = bytes.buffer instanceof ArrayBuffer ? undefined : new Uint8Array(bytes);
+  try {
+    const digest = await crypto.subtle.digest("SHA-256", copy ?? bytes as Uint8Array<ArrayBuffer>);
+    return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
+  } finally { copy?.fill(0); }
 }
 
 /** Reject values JSON.stringify would silently change or omit. Raw numeric
@@ -134,14 +137,22 @@ export class NearbyNativeTransport {
 
   private async execute(operation: NearbyOperation, params: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> {
     const raw = jsonValue(params);
-    const bytes = encoder.encode(JSON.stringify({ operation, params }));
+    const json = JSON.stringify({ operation, params });
+    // Each ASCII character is one UTF-8 byte. Avoid allocating an encoded copy
+    // for inline Base64 chunks, but still measure Unicode and upload RawJSON.
+    const inlineLimit = operation === "asset_append" ? INLINE_ASSET : INLINE;
+    if (!raw && json.length <= inlineLimit && !/[\u0080-\uffff]/.test(json)) {
+      const result = await this.client.request("nearby.call", { operation, params });
+      this.check(signal);
+      return this.unpack(result, signal);
+    }
+    const bytes = encoder.encode(json);
     let upload: string | undefined;
     try {
       if (bytes.length > MAX_INPUT) throw new NearbyTransportError("request-size-limit");
       let result: unknown;
       // Send serialized JSON text through the upload path even for small values.
       // Browser structured-message serialization must not reinterpret RawJSON.
-      const inlineLimit = operation === "asset_append" ? INLINE_ASSET : INLINE;
       if (bytes.length <= inlineLimit && !raw) result = await this.client.request("nearby.call", { operation, params });
       else {
         const sha256 = await nearbySha256(bytes); this.check(signal);

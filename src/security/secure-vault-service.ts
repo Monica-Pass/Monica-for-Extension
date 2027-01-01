@@ -172,6 +172,8 @@ export class SecureVaultService {
   private decodedSnapshot?: { envelope: StoredHead; sessionId?: string; rawKey: string; state: VaultState };
   private snapshotTimer?: ReturnType<typeof setTimeout>;
   private snapshotEpoch = 0;
+  // A write, lock or external head change replaces the authenticated state.
+  private readonly nearbyHashes = new WeakMap<VaultState, string>();
   private readonly unifiedBackupLeases = new Map<string, { envelope: StoredHead; sessionId?: string; expiresAt: number }>();
 
   /** Session invalidation may arrive from Chrome while a read is in flight. */
@@ -1080,12 +1082,15 @@ export class SecureVaultService {
     return this.runExclusive(async () => {
       const active = async () => { assertActive?.(); await this.assertLocalTransferSession(sessionId); assertActive?.(); };
       await active();
-      const { state, envelope, key } = await this.mutableContext();
+      const { state, envelope, key } = await this.mutableContext(true);
       const preferences = state.nearbyPreferences;
       if (!preferences || change && change.epoch !== preferences.epoch) throw new Error('Nearby receive session changed');
       const { readNearbyReceiveStates } = await import('../nearby/receive-state');
       const rows = readNearbyReceiveStates(state.nearbyReceiveStates);
-      if (!change) return rows.find(row => row.replicaStorageId === preferences.replicaStorageId);
+      if (!change) {
+        await active();
+        return rows.find(row => row.replicaStorageId === preferences.replicaStorageId);
+      }
       if (change.next && (change.next.replicaStorageId !== preferences.replicaStorageId || change.next.providerId !== preferences.localProviderId))
         throw new Error('Nearby receive binding changed');
       state.nearbyReceiveStates = readNearbyReceiveStates([...rows.filter(row => row.replicaStorageId !== preferences.replicaStorageId), ...(change.next ? [change.next] : [])]);
@@ -1218,12 +1223,26 @@ export class SecureVaultService {
   /** Internal nearby coordinator only; no runtime command accepts these records. */
   async nearbyLocalSnapshotHash(): Promise<string> {
     const { nearbyLocalSourceHash } = await import('../nearby/local-adoption');
-    return nearbyLocalSourceHash(await this.readState());
+    return this.runExclusive(async () => {
+      const { envelope, key, session } = await this.unlockedContext();
+      const state = await this.readDecodedSnapshot(envelope, key, session);
+      const digest = this.nearbyHashes.get(state) ?? await nearbyLocalSourceHash(state);
+      await this.assertSessionCurrent(session);
+      this.nearbyHashes.set(state, digest);
+      return digest;
+    });
   }
 
   async captureNearbyLocalRecords(): Promise<import('../nearby/local-adoption').NearbyLocalSnapshot> {
     const { captureNearbyLocalSnapshot } = await import('../nearby/local-adoption');
-    return captureNearbyLocalSnapshot(await this.readState());
+    const { state, session } = await this.runExclusive(async () => {
+      const { envelope, key, session } = await this.unlockedContext();
+      return { state: await this.readDecodedSnapshot(envelope, key, session), session };
+    });
+    const snapshot = await captureNearbyLocalSnapshot(structuredClone(state));
+    await this.assertSessionCurrent(session);
+    this.nearbyHashes.set(state, snapshot.sourceHash);
+    return snapshot;
   }
 
   async adoptNearbyLocalRecords(input: import('../nearby/local-adoption').NearbyLocalBatch, sessionId: string): Promise<import('../nearby/local-adoption').NearbyLocalAcknowledgement[]> {
@@ -1234,7 +1253,8 @@ export class SecureVaultService {
     const input = structuredClone(records);
     return this.runExclusive(async () => {
       await this.assertLocalTransferSession(sessionId);
-      const { state } = await this.mutableContext();
+      const { envelope, key, session } = await this.unlockedContext();
+      const state = await this.readDecodedSnapshot(envelope, key, session);
       const { nearbySavedAcknowledgements } = await import('../nearby/local-adoption');
       const result = await nearbySavedAcknowledgements(state, input);
       await this.assertLocalTransferSession(sessionId);

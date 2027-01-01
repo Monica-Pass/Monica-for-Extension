@@ -287,7 +287,10 @@ async function tick() {
         await run(() => synchronize(peer.deviceId, discovered.value.find(row => row.deviceId === peer.deviceId)?.endpoint));
       }
     }
-  } finally { if (!disposed) timer = setTimeout(tick, active.value || searching.value ? 500 : 5_000); }
+  } finally {
+    const interval = view.value.rtc?.idle && !searching.value ? 1_000 : 500;
+    if (!disposed) timer = setTimeout(tick, active.value || searching.value ? interval : 5_000);
+  }
 }
 function networkWake() { if (!disposed && !busy.value) { clearTimeout(timer); timer = setTimeout(tick, 0); } }
 function visibilityChanged() { if (document.hidden) cancel(); else networkWake(); }

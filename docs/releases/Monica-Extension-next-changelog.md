@@ -6,6 +6,8 @@
 
 **未发布**
 
+- 优化大库首次设备同步。MDBX 分组读取正文，本地库复用同一解锁快照的摘要。按附件数量和大小安排批次，减少大文件的内存复制，关联记录一起写入。WebRTC 持续连接在空闲时减少轮询，确认本地库和副本都没有变化后可复用发送快照。[验证记录](../verification/webrtc-device-sync.md)
+
 - 加快设备同步中的批量删除和多附件传输。同一批删除共用一次原始快照，接收附件时每轮只扫描一次目录。首次写入空 MDBX 库时为创建根目录预留空间，减少缩批重试。[验证记录](../verification/webrtc-device-sync.md)
 
 - 新增跨网络 WebRTC 设备同步。通过本机通信组件 0.1.8，使用手动扫码、HTTPS WebDAV 或自建 WSS 与 Android 配对并双向同步。支持前台连续同步、TURN 仅中继，补全本地登录项密码历史的设备同步。WebDAV 配对时并行清理临时文件和核验身份。合并加密帧与长度头，减少发送次数，断点续传时一次顺序读取即可核验文件前缀和完整摘要。[验证记录](../verification/webrtc-device-sync.md)
@@ -183,6 +185,8 @@
 ## English
 
 **Unreleased**
+
+- Speed up initial device sync for large vaults. MDBX reads records in small groups and local vaults reuse the digest of the same unlocked snapshot. Sync batches account for attachment count and size, keep linked records together and avoid extra copies of large files. Continuous WebRTC sessions poll less often while idle and can reuse an outgoing snapshot after verifying both the local vault and replica. [Verification](../verification/webrtc-device-sync.md)
 
 - Speed up bulk deletions and attachment transfers during device sync. Deletions in the same batch share one original snapshot. Each receive round reads the attachment index once. The first write to an empty MDBX vault reserves room for root creation to avoid retrying a smaller batch. [Verification](../verification/webrtc-device-sync.md)
 

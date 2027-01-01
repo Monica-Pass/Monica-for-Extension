@@ -32,6 +32,23 @@ async function fixture(items: VaultItem[] = []) {
 }
 
 describe('nearby encrypted folder and root metadata adoption', () => {
+  it('binds cached source hashes to the live decrypted state across edits, external writes and lock', async () => {
+    const f = await fixture([createLoginItem({ title: 'Initial' })]);
+    const snapshot = await f.service.captureNearbyLocalRecords();
+    const digest = vi.spyOn(crypto.subtle, 'digest');
+    try {
+      expect(await f.service.nearbyLocalSnapshotHash()).toBe(snapshot.sourceHash);
+      expect(digest).not.toHaveBeenCalled();
+      await f.service.upsertItem({ ...(await f.service.readState()).items[0], notes: 'Edited' });
+      const edited = await f.service.nearbyLocalSnapshotHash();
+      expect(edited).not.toBe(snapshot.sourceHash);
+      const other = new SecureVaultService(f.storage, f.sessions, Date.now, f.keys);
+      await other.upsertItem({ ...(await other.readState()).items[0], notes: 'External' });
+      expect(await f.service.nearbyLocalSnapshotHash()).not.toBe(edited);
+      await f.service.lock();
+      await expect(f.service.nearbyLocalSnapshotHash()).rejects.toThrow();
+    } finally { digest.mockRestore(); }
+  });
   it('retains nested same-name identities, empty folders, exact metadata and item membership through restart', async () => {
     const f = await fixture();
     const data = await nearbyLocalItemToWire(createLoginItem({ title: 'Classified password', password: 'synthetic password' }), { folder: 'Same name', folder_path: childPath });

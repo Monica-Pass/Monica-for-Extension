@@ -25,7 +25,8 @@ export interface NearbySourceAdapter {
   confirmRecovery?(reviewId: string): Promise<NearbyAcknowledgement[]>;
   saved(records: readonly NearbyIncomingRecord[]): Promise<NearbyAcknowledgement[]>;
   groups(records: readonly NearbyIncomingRecord[]): Promise<Array<[string, string]>>;
-  adopt(batch: NearbyLocalBatch): Promise<{ sourceHash: string; acknowledgements: NearbyAcknowledgement[] }>;
+  /** Transient MDBX buffers belong to this call and are wiped by the coordinator. */
+  adopt(batch: NearbyLocalBatch, nativeAssets?: ReadonlyMap<string, Uint8Array>): Promise<{ sourceHash: string; acknowledgements: NearbyAcknowledgement[] }>;
 }
 export function localNearbySource(store: Pick<SecureVaultService, 'captureNearbyLocalRecords' | 'nearbyLocalSnapshotHash' | 'nearbySavedAcknowledgements' | 'nearbyPendingPasswordGroups' | 'adoptNearbyLocalTransaction'>,
   sessionId: string, assertActive: () => void): NearbySourceAdapter {

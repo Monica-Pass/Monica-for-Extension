@@ -59,18 +59,31 @@ export function clearNearbyNativeAdoption(plan: NearbyNativeAdoption): void {
 /** Pure adoption planning. It validates the complete batch before any native
  * mutation. The caller must durably retain the exact intent before writing and
  * save verified acknowledgements before acknowledging the transport. */
-export async function planNearbyNativeAdoption(input: NearbyNativeSource, incoming: NearbyNativeBatch, signal?: AbortSignal): Promise<NearbyNativeAdoption> {
-  if (!Array.isArray(incoming.assets) || incoming.assets.length > 64 || !Array.isArray(incoming.records) || incoming.records.length > 128
+export async function planNearbyNativeAdoption(input: NearbyNativeSource, incoming: NearbyNativeBatch,
+  signal?: AbortSignal, nativeAssets?: ReadonlyMap<string, Uint8Array>): Promise<NearbyNativeAdoption> {
+  if (!Array.isArray(incoming.assets) || incoming.assets.length + (nativeAssets?.size ?? 0) > 64 || !Array.isArray(incoming.records) || incoming.records.length > 128
     || incoming.references !== undefined && (!Array.isArray(incoming.references) || incoming.references.length > 10_000)) invalidNearby('native-adoption-limit');
+  // The coordinator owns these buffers exclusively until adoption settles.
+  // Persist Base64 only in the recovery journal, after verification.
+  const supplied = new Map<string, string | Uint8Array>();
+  let incomingBytes = 0;
+  for (const [id, bytes] of nativeAssets ?? []) {
+    if (!digest.test(id) || !(bytes instanceof Uint8Array) || !(bytes.buffer instanceof ArrayBuffer)) invalidNearby('native-adoption-assets');
+    incomingBytes += bytes.length;
+    if (incomingBytes > 64 * 1024 * 1024) invalidNearby('native-asset-limit');
+    supplied.set(id, bytes);
+  }
   let encodedBytes = 0;
   for (const asset of incoming.assets) {
-    if (typeof asset.dataBase64 !== 'string') invalidNearby('native-adoption-assets');
+    if (!digest.test(asset.id) || supplied.has(asset.id) || typeof asset.dataBase64 !== 'string') invalidNearby('native-adoption-assets');
+    supplied.set(asset.id, asset.dataBase64);
     encodedBytes += asset.dataBase64.length; if (encodedBytes > 90 * 1024 * 1024) invalidNearby('native-asset-limit');
   }
-  const source = cloneLosslessJson(input), batch = cloneLosslessJson(incoming), operation = nativeId(batch.operationId), scope = `mdbx:${source.providerId}`;
+  const batch = cloneLosslessJson({ ...incoming, assets: [] });
+  const source = cloneLosslessJson(input), operation = nativeId(batch.operationId), scope = `mdbx:${source.providerId}`;
   nativeActive(signal);
   if (batch.sourceHash !== source.sourceHash) invalidNearby('native-source-changed');
-  if (!Array.isArray(batch.records) || !batch.records.length || batch.records.length > 128 || !Array.isArray(batch.assets) || batch.assets.length > 64) invalidNearby('native-adoption-limit');
+  if (!Array.isArray(batch.records) || !batch.records.length || batch.records.length > 128) invalidNearby('native-adoption-limit');
   const projection = await projectNearbyNativeRecords(source, signal), existing = new Map(projection.records.map(row => [row.local_id, row]));
   const summaries = new Map(source.objects.map(row => [row.summary.objectId, row]));
   const profiles=new Map(source.profiles?.map(row=>[row.collectionId,row]));
@@ -196,18 +209,15 @@ export async function planNearbyNativeAdoption(input: NearbyNativeSource, incomi
   commands.push(...consumedPurges.map(labelId=>({kind:'label-delete' as const,labelId})));
   if (!source.collections.some(row => row.collectionId === source.rootId) && !commands.some(row => row.kind === 'collection-create' && row.collectionId === source.rootId) && work.some(row => row.kind === 'object')) commands.unshift({ kind: 'collection-create', collectionId: source.rootId, title: '.monica-root', parentId: null });
   const late: Mdbx2ContentCommand[] = [], fileCommands: Mdbx2ContentWriteInput['plan']['attachments'][number][] = [], buffers: { id: string; bytes: Uint8Array }[] = [];
-  const supplied = new Map<string, string>(), loaded = new Map<string, { id: string; bytes: Uint8Array }>();
+  const loaded = new Map<string, { id: string; bytes: Uint8Array }>();
   let total = 0, copies = 0;
-  for (const asset of batch.assets) {
-    if (!digest.test(asset.id) || supplied.has(asset.id) || typeof asset.dataBase64 !== 'string' || asset.dataBase64.length > 90 * 1024 * 1024) invalidNearby('native-adoption-assets');
-    supplied.set(asset.id, asset.dataBase64);
-  }
   const load = async (hash: string, size: number) => {
     let value = loaded.get(hash);
     if (!value) {
-      const text = supplied.get(hash); if (text === undefined) invalidNearby('native-asset-unavailable');
-      const bytes = base64ToBytes(text); buffers.push({ id: '', bytes }); total += bytes.length;
-      if (bytesToBase64(bytes) !== text || total > 64 * 1024 * 1024 || bytes.length !== size) invalidNearby('native-asset-size');
+      const body = supplied.get(hash); if (body === undefined) invalidNearby('native-asset-unavailable');
+      const bytes = typeof body === 'string' ? base64ToBytes(body) : body;
+      buffers.push({ id: '', bytes }); total += bytes.length;
+      if (typeof body === 'string' && bytesToBase64(bytes) !== body || total > 64 * 1024 * 1024 || bytes.length !== size) invalidNearby('native-asset-size');
       const checksum = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes as Uint8Array<ArrayBuffer>)); nativeActive(signal);
       if ([...checksum].map(n => n.toString(16).padStart(2, '0')).join('') !== hash) invalidNearby('native-asset-hash');
       value = buffers[buffers.length - 1]; value.id = await mdbx2TransferUuid(operation, `asset:${hash}`); loaded.set(hash, value);

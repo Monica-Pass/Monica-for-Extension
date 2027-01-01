@@ -19,6 +19,21 @@ const components=(rows:NearbyIncomingRecord[])=>groupNearbyPending(rows,new Map(
 const ids=(groups:NearbyIncomingRecord[][])=>groups.flat().map(row=>row.id);
 
 describe('native hierarchy scheduling across batches',()=>{
+  it('budgets unique downloads and native file commands without splitting linked items', () => {
+    const file = (id: string, blob: string, group?: string) => {
+      const row = record(id, 'note', false, []);
+      row.dataJson = JSON.stringify({ ...JSON.parse(row.dataJson), assets: [{ id: blob.repeat(64), size: 16 * 1024 * 1024 }],
+        extensions: { password_group_id: group } });
+      return row;
+    };
+    const rows = [file('a', '1'), file('b', '1'), file('c', '2', 'linked'), file('d', '3', 'linked')];
+    expect(groupNearbyPending(rows).map(ids => ids.map(row => row.id))).toEqual([['a', 'b'], ['c', 'd']]);
+    expect(ids(scheduleNearbyNativeGroups(components(rows), snapshot([])))).toEqual(['a', 'b']);
+    const repeated = Array.from({ length: 65 }, (_, i) => file('row' + i, '1'));
+    expect(scheduleNearbyNativeGroups(components(repeated), snapshot([]))).toHaveLength(64);
+    expect(groupNearbyPending(repeated)).toHaveLength(1);
+    expect(() => groupNearbyPending([...rows.slice(2), file('e', '4', 'linked')])).toThrow('asset-batch-limit');
+  });
   it('reserves the initial root command without splitting a connected project', () => {
     const rows = Array.from({ length: 128 }, (_, i) => record('item' + i, 'note', false, []));
     const empty = { ...snapshot([]), needsNativeRoot: true };

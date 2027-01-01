@@ -6,7 +6,11 @@ import { isNearbyMetadata, isNearbyTombstone } from './local-metadata';
 
 const idPattern = /^[A-Za-z0-9_-]{1,64}$/;
 export function nearbyApplicationReferences(record: NearbyIncomingRecord): string[] {
-  const data = wireObject(parseLosslessJson(record.dataJson)), result = new Set<string>();
+  return applicationReferences(wireObject(parseLosslessJson(record.dataJson)));
+}
+
+function applicationReferences(data: Record<string, unknown>): string[] {
+  const result = new Set<string>();
   for (const raw of [data, data.payload, data.extensions]) {
     if (raw == null) continue;
     const node = wireObject(raw);
@@ -47,6 +51,31 @@ export async function collectNearbyPending(transport: NearbyNativeTransport, han
   }
 }
 
+// A shared blob needs one download, but each native attachment can require its
+// own write command. Keep each connected component intact even at a boundary.
+export class NearbyAssetBudget {
+  private readonly sizes = new Map<string, number>();
+  private bytes = 0;
+  private count = 0;
+
+  constructor(private readonly native: boolean) {}
+
+  add(descriptors: readonly unknown[]): boolean {
+    for (const raw of descriptors) {
+      const asset = wireObject(raw), id = wireText(asset.id).toLowerCase();
+      const size = Number(wireInteger(asset.size, 16n * 1024n * 1024n));
+      this.count++;
+      if (this.sizes.has(id)) {
+        if (this.sizes.get(id) !== size) invalidNearby('asset-integrity');
+        continue;
+      }
+      this.sizes.set(id, size);
+      this.bytes += size;
+    }
+    return this.bytes <= 32 * 1024 * 1024 && (this.native ? this.count <= 64 : this.sizes.size <= 512);
+  }
+}
+
 /** Complete projects/dependencies stay in one local transaction. Independent
  * components share batches; oversize connected projects fail before any write. */
 export function groupNearbyPending(records: readonly NearbyIncomingRecord[], canonicalIds: ReadonlyMap<string, string> = new Map(),
@@ -59,12 +88,15 @@ export function groupNearbyPending(records: readonly NearbyIncomingRecord[], can
   };
   const union = (left: string, right: string) => { const a = find(left), b = find(right); if (a !== b) parents.set(b, a); };
   const projects = new Map<string, string>();
+  const metadata = new Set<string>(), assets = new Map<string, unknown[]>();
   for (const row of records) {
-    for (const reference of nearbyApplicationReferences(row)) {
+    const data = wireObject(parseLosslessJson(row.dataJson));
+    if (isNearbyMetadata(data)) metadata.add(row.id);
+    if (combine && Array.isArray(data.assets)) assets.set(row.id, data.assets);
+    for (const reference of applicationReferences(data)) {
       const target = canonicalIds.get(reference) ?? reference;
       if (byId.has(target)) union(row.id, target);
     }
-    const data = wireObject(parseLosslessJson(row.dataJson));
     const extension = data.extensions == null ? undefined : wireObject(data.extensions);
     const group = extension?.password_group_id ?? localGroups.get(row.id);
     if (typeof group === 'string' && group) {
@@ -78,12 +110,19 @@ export function groupNearbyPending(records: readonly NearbyIncomingRecord[], can
   // after all content pages, without combining every item in one folder into
   // an oversized project transaction.
   const ordered = [...components.values()].map(records => ({ records,
-    metadata: records.every(row => isNearbyMetadata(wireObject(parseLosslessJson(row.dataJson)))) }))
+    metadata: records.every(row => metadata.has(row.id)) }))
     .sort((a, b) => Number(a.metadata) - Number(b.metadata)).map(group => group.records);
+  let budget = new NearbyAssetBudget(false);
   for (const group of ordered) {
     if (group.length > maximum) invalidNearby('project-batch-limit');
     if (!combine) { batches.push(group); continue; }
-    if (current.length + group.length > maximum) { batches.push(current); current = []; }
+    const files = assets.size ? group.flatMap(row => assets.get(row.id) ?? []) : [];
+    if (current.length + group.length > maximum || !budget.add(files)) {
+      if (current.length) batches.push(current);
+      current = [];
+      budget = new NearbyAssetBudget(false);
+      if (!budget.add(files)) invalidNearby('asset-batch-limit');
+    }
     current.push(...group);
   }
   if (current.length) batches.push(current);

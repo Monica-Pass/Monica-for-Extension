@@ -1,6 +1,7 @@
 import { parseLosslessJson } from '../core/lossless-json';
 import type { NearbyIncomingRecord } from './local-adoption';
 import type { NearbySourceSnapshot } from './source-adapter';
+import { NearbyAssetBudget } from './pending';
 import { invalidNearby, wireObject } from './wire-shape';
 
 function pathIds(data: Record<string, unknown>): string[] {
@@ -95,10 +96,16 @@ export function scheduleNearbyNativeGroups(groups: NearbyIncomingRecord[][], sna
   // Reserve the root command before fetching any attachments. A single
   // indivisible project still goes to the planner for the exact limit check.
   const budget = snapshot.needsNativeRoot ? maximum - 1 : maximum;
+  const assets = new NearbyAssetBudget(true);
   const result: NearbyIncomingRecord[][] = []; let size = 0;
   for (const index of ordered) {
     if (groups[index].length > maximum) invalidNearby('project-batch-limit');
     if (result.length && size + groups[index].length > budget) break;
+    const files = groups[index].flatMap(row => {
+      const descriptors = pending.get(row.id)!.data.assets;
+      return Array.isArray(descriptors) ? descriptors : [];
+    });
+    if (!assets.add(files) && result.length) break;
     result.push(groups[index]); size += groups[index].length;
   }
   return result;

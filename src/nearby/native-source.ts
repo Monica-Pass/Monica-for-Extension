@@ -55,12 +55,14 @@ export async function captureNearbyNativeSource(client: NearbyNativeClient, inpu
   const owners = new Set<string>(), objectIds = new Set<string>();
   let bytes = 0;
   const charge = (value: unknown) => { bytes += new TextEncoder().encode(JSON.stringify(value)).length; if (bytes > 32 * 1024 * 1024) invalidNearby('native-catalog-limit'); };
-  const pages = async <T>(read: (cursor?: string) => Promise<{ items: T[]; nextCursor?: string }>, accept: (row: T) => Promise<void>) => {
+  const pages = async <T>(read: (cursor?: string) => Promise<{ items: T[]; nextCursor?: string }>, accept: (rows: T[]) => Promise<void>) => {
     let cursor: string | undefined; const seen = new Set<string>();
     do {
       nativeActive(signal); const page = await read(cursor); nativeActive(signal);
       if (!Array.isArray(page.items) || page.items.length > 200) invalidNearby('native-catalog-page');
-      for (const row of page.items) { charge(row); await accept(row); nativeActive(signal); }
+      for (const row of page.items) charge(row);
+      await accept(page.items);
+      nativeActive(signal);
       cursor = page.nextCursor;
       if (cursor !== undefined) {
         if (typeof cursor !== 'string' || !cursor || cursor.length > 8192 || !page.items.length || seen.has(cursor)) invalidNearby('native-catalog-cursor');
@@ -68,11 +70,13 @@ export async function captureNearbyNativeSource(client: NearbyNativeClient, inpu
       }
     } while (cursor !== undefined);
   };
-  for (const deleted of [false, true]) await pages(cursor => client.listCollections(handle, { deleted, excludeRoot: false, pageSize: 200, cursor }), async row => {
-    nativeId(row.collectionId); nativeId(row.headCommitId); if (row.groupId !== undefined) nativeId(row.groupId);
-    if (row.deleted !== deleted || owners.has(row.collectionId) || owners.size >= 10_000) invalidNearby('native-collection-catalog');
-    if (row.collectionId === rootId && (row.deleted || row.groupId !== undefined)) invalidNearby('native-root-state');
-    owners.add(row.collectionId); collections.push({ ...row });
+  for (const deleted of [false, true]) await pages(cursor => client.listCollections(handle, { deleted, excludeRoot: false, pageSize: 200, cursor }), async rows => {
+    for (const row of rows) {
+      nativeId(row.collectionId); nativeId(row.headCommitId); if (row.groupId !== undefined) nativeId(row.groupId);
+      if (row.deleted !== deleted || owners.has(row.collectionId) || owners.size >= 10_000) invalidNearby('native-collection-catalog');
+      if (row.collectionId === rootId && (row.deleted || row.groupId !== undefined)) invalidNearby('native-root-state');
+      owners.add(row.collectionId); collections.push({ ...row });
+    }
   });
   const profiled = collections.filter(row => row.collectionTypeId !== undefined || row.profileSchemaVersion !== undefined);
   const profiles = profiled.length ? await client.readContentProfiles(handle, {writeRevision:{...expected},collections:profiled},signal)
@@ -82,17 +86,32 @@ export async function captureNearbyNativeSource(client: NearbyNativeClient, inpu
   if (profiles.profiles.length !== profiled.length || new Set(profiles.profiles.map(row=>row.collectionId)).size !== profiled.length
     || profiles.profiles.some(row=>{const owner=profiledById.get(row.collectionId);return !owner || owner.collectionTypeId!==row.collectionTypeId
       || owner.profileSchemaVersion!==row.payloadSchemaVersion || owner.headCommitId!==row.headCommitId || owner.deleted!==row.deleted;})) invalidNearby('native-profile-catalog');
-  for (const owner of collections) for (const deleted of [false, true]) await pages(cursor => client.listObjects(handle, owner.collectionId, { deleted, pageSize: 200, cursor }), async row => {
-    nativeId(row.objectId); nativeId(row.headCommitId);
-    if (row.collectionId !== owner.collectionId || row.deleted !== deleted || objectIds.has(row.objectId) || objectIds.size >= 10_000) invalidNearby('native-object-catalog');
-    objectIds.add(row.objectId);
-    const record = await client.revealObject(handle, row.objectId, 30_000, deleted); nativeActive(signal);
-    if (record) {
-      if (record.objectId !== row.objectId || record.collectionId !== row.collectionId || record.objectTypeId !== row.objectTypeId || record.title !== row.title || record.deleted !== row.deleted || record.payloadSchemaVersion !== row.payloadSchemaVersion || record.headCommitId !== undefined && record.headCommitId !== row.headCommitId) invalidNearby('native-source-changed');
-      if (new TextEncoder().encode(record.payloadJson).length > 1024 * 1024) invalidNearby('native-payload-limit');
-      charge(record);
+  for (const owner of collections) for (const deleted of [false, true]) await pages(cursor => client.listObjects(handle, owner.collectionId, { deleted, pageSize: 200, cursor }), async rows => {
+    for (const row of rows) {
+      nativeId(row.objectId); nativeId(row.headCommitId);
+      if (row.collectionId !== owner.collectionId || row.deleted !== deleted || objectIds.has(row.objectId) || objectIds.size >= 10_000) invalidNearby('native-object-catalog');
+      objectIds.add(row.objectId);
     }
-    objects.push({ summary: { ...row }, record: record ? { ...record } : null });
+    // Bound outstanding disclosures, drain them on failure and consume in catalog order.
+    const windowSize = 4;
+    for (let start = 0; start < rows.length; start += windowSize) {
+      const batch = rows.slice(start, start + windowSize);
+      const results = await Promise.allSettled(batch.map(async row => {
+        nativeActive(signal);
+        return client.revealObject(handle, row.objectId, 30_000, deleted);
+      }));
+      nativeActive(signal);
+      for (const [index, result] of results.entries()) {
+        if (result.status === 'rejected') throw result.reason;
+        const row = batch[index], record = result.value;
+        if (record) {
+          if (record.objectId !== row.objectId || record.collectionId !== row.collectionId || record.objectTypeId !== row.objectTypeId || record.title !== row.title || record.deleted !== row.deleted || record.payloadSchemaVersion !== row.payloadSchemaVersion || record.headCommitId !== undefined && record.headCommitId !== row.headCommitId) invalidNearby('native-source-changed');
+          if (new TextEncoder().encode(record.payloadJson).length > 1024 * 1024) invalidNearby('native-payload-limit');
+          charge(record);
+        }
+        objects.push({ summary: { ...row }, record: record ? { ...record } : null });
+      }
+    }
   });
   const metadata = await client.readContentMetadata(handle, { writeRevision: { ...expected }, collectionIds: [...owners], objectIds: [...objectIds] }, signal);
   nativeActive(signal); assertNativeRevision(metadata.writeRevision, expected); charge(metadata);
