@@ -392,9 +392,12 @@ test("settings switch persists and disables existing pages while toolbar filling
   await expect(page.locator("#password")).toHaveValue(secret);
 });
 
-test("locked menus expose only explicit grants and open the trusted manager to unlock other logins", async ({ app }) => {
+test("locked menus expose only explicit grants, reuse the toolbar popup to unlock, and keep unlocked manager navigation", async ({ app }) => {
   expect(await app.manager.evaluate(() => chrome.runtime.sendMessage({ type: "VAULT_SET_LOCKED_AUTOFILL", itemId: "inline-alpha", enabled: true }))).toMatchObject({ ok: true });
   expect(await app.manager.evaluate(() => chrome.runtime.sendMessage({ type: "VAULT_LOCK" }))).toMatchObject({ ok: true });
+  const managerUrl = `chrome-extension://${app.extensionId}/index.html`;
+  const popupUrl = `chrome-extension://${app.extensionId}/popup.html`;
+  const existingManagerPages = app.context.pages().filter(candidate => candidate.url() === managerUrl).length;
   const page = await target(app);
   await open(page);
   expect((await menu(page)).suggestions).toBe(1);
@@ -405,11 +408,24 @@ test("locked menus expose only explicit grants and open the trusted manager to u
   await expect(page.locator("#otp")).toHaveValue("");
   await open(page, "#otp");
   expect((await menu(page)).suggestions).toBe(0);
+  const cdp = await app.context.newCDPSession(page);
+  try {
+    await clickMenu(page, "解锁 Monica");
+    await expect.poll(async () => {
+      const { targetInfos } = await cdp.send("Target.getTargets");
+      return targetInfos.some(info => info.url === popupUrl);
+    }, { timeout: 5000 }).toBe(true);
+    expect(app.context.pages().filter(candidate => candidate.url() === managerUrl)).toHaveLength(existingManagerPages);
+  } finally {
+    await cdp.detach();
+  }
+  expect(await app.manager.evaluate(() => chrome.runtime.sendMessage({ type: "VAULT_UNLOCK", masterPassword: "Inline autofill synthetic password" }))).toMatchObject({ ok: true });
+  await open(page);
   const opened = app.context.waitForEvent("page");
-  await clickMenu(page, "解锁 Monica");
+  await clickMenu(page, "打开 Monica");
   const manager = await opened;
-  await expect(manager).toHaveURL(`chrome-extension://${app.extensionId}/index.html`);
-  await expect(manager.getByRole("heading", { name: "解锁 Monica" })).toBeVisible();
+  await expect(manager).toHaveURL(managerUrl);
+  await expect(manager.getByRole("heading", { name: "全部项目" })).toBeVisible();
 });
 
 test("OTP selection preserves typed login fields and block rules suppress the menu", async ({ app }) => {

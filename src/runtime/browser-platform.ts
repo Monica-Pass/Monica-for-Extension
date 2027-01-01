@@ -20,3 +20,13 @@ interface FirefoxSidebar { open(): Promise<void> }
 export function firefoxSidebar(): FirefoxSidebar | undefined {
   return (globalThis as typeof globalThis & { browser?: { sidebarAction?: FirefoxSidebar } }).browser?.sidebarAction;
 }
+
+interface ActionPopupApi { openPopup(options?: { windowId?: number }): Promise<void> }
+export function actionPopupApi(runtime = chrome.runtime): ActionPopupApi | undefined {
+  const browserAction = isFirefoxExtension(runtime)
+    ? (globalThis as typeof globalThis & { browser?: { action?: Partial<ActionPopupApi> } }).browser?.action
+    : undefined;
+  if (typeof browserAction?.openPopup === 'function') return browserAction as ActionPopupApi;
+  const chromeAction = globalThis.chrome?.action as Partial<ActionPopupApi> | undefined;
+  return typeof chromeAction?.openPopup === 'function' ? chromeAction as ActionPopupApi : undefined;
+}

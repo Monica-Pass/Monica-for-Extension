@@ -8,7 +8,7 @@ import { websiteAutofillFields } from "../autofill/custom-fields";
 import { toMatchSummary } from '../autofill/login-summaries';
 import { resolveLoginOtp } from "../core/login-otp";
 import { currentFrameDocument } from '../runtime/document-target';
-import { isFirefoxExtension } from '../runtime/browser-platform';
+import { actionPopupApi, isFirefoxExtension } from '../runtime/browser-platform';
 import type { PasskeyMatchSummary, WalletFillKind, WalletFillResult, WalletMatchSummary } from "../runtime/messages";
 import { isSecureSensitivePageUrl } from "../runtime/sender-policy";
 import { normalizeRpId } from "../passkey/webauthn-core";
@@ -40,6 +40,7 @@ export function createAutofillRuntime(deps: Dependencies) {
         origin: string;
         documentId: string;
         frameId: number;
+        windowId?: number;
     }
     async function resolveSensitiveFillTarget(tabId: number, frameId = 0, documentId?: string, expectedOrigin?: string): Promise<SensitiveFillTarget> {
         const tab = await chrome.tabs.get(tabId);
@@ -53,7 +54,53 @@ export function createAutofillRuntime(deps: Dependencies) {
             throw new Error("页面来源已变化，已阻止敏感信息填充。");
         if (!isSecureSensitivePageUrl(target.url))
             throw new Error("已阻止向不安全的 HTTP 页面填充敏感信息。");
-        return { url: target.url, origin, documentId: target.documentId, frameId };
+        return { url: target.url, origin, documentId: target.documentId, frameId, windowId: tab.windowId };
+    }
+    async function readSourceWindow(windowId: number): Promise<chrome.windows.Window | undefined> {
+        if (typeof chrome.windows?.get !== "function")
+            return undefined;
+        try {
+            return await chrome.windows.get(windowId);
+        }
+        catch {
+            return undefined;
+        }
+    }
+    async function assertSourceWindowActive(tabId: number, windowId: number): Promise<chrome.windows.Window | undefined> {
+        const currentTab = await chrome.tabs.get(tabId);
+        if (!currentTab.active || currentTab.windowId !== windowId)
+            throw new Error("自动填充菜单已失效，请重新选择输入框。");
+        const sourceWindow = await readSourceWindow(windowId);
+        if (sourceWindow?.focused === false)
+            throw new Error("自动填充菜单已失效，请重新选择输入框。");
+        return sourceWindow;
+    }
+    async function openInlineDestination(tabId: number, windowId?: number): Promise<void> {
+        const managerUrl = chrome.runtime.getURL("index.html");
+        if (await deps.service.status() !== "locked") {
+            await chrome.tabs.create({ url: managerUrl });
+            return;
+        }
+        let sourceWindow: chrome.windows.Window | undefined;
+        if (windowId !== undefined && Number.isInteger(windowId) && windowId >= 0) {
+            sourceWindow = await assertSourceWindowActive(tabId, windowId);
+            const popupApi = actionPopupApi();
+            if (popupApi && (!sourceWindow || sourceWindow.type === "normal")) {
+                try {
+                    await popupApi.openPopup({ windowId });
+                    return;
+                }
+                catch {
+                    // Fall back only if the original tab/window is still active and focused.
+                    sourceWindow = await assertSourceWindowActive(tabId, windowId);
+                }
+            }
+        }
+        await chrome.tabs.create(
+            sourceWindow?.type === "normal" && windowId !== undefined
+                ? { url: managerUrl, windowId }
+                : { url: managerUrl }
+        );
     }
     async function currentFieldRecord(tabId: number, target: SensitiveFillTarget, inlineSessionId?: string): Promise<BlockedFieldSignatureRecord | undefined> {
         const response = await chrome.tabs.sendMessage(tabId, { type: inlineSessionId ? "MONICA_INLINE_GET_FIELD_CONTEXT" : "MONICA_GET_FIELD_CONTEXT", sessionId: inlineSessionId }, { documentId: target.documentId }) as {
@@ -302,7 +349,7 @@ export function createAutofillRuntime(deps: Dependencies) {
                 throw new Error("自动填充菜单已失效，请重新选择输入框。");
             const target = await resolveSensitiveFillTarget(source.tabId, source.frameId, source.documentId, source.origin);
             await currentFieldRecord(source.tabId, target, request.sessionId);
-            await chrome.tabs.create({ url: chrome.runtime.getURL("index.html") });
+            await openInlineDestination(source.tabId, target.windowId);
             return { opened: true };
         },
         "VAULT_MATCH_LOGINS": async (request, sender) => {
