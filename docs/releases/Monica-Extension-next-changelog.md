@@ -7,7 +7,7 @@
 **未发布**
 
 - 密码库锁定时，点击网页输入框旁的“解锁 Monica”可直接打开工具栏小窗，解锁后在原网页选择账号填充。浏览器无法打开小窗时，先复核来源页面和窗口，再打开管理页。见 [#44](https://github.com/Monica-Pass/Monica-for-Extension/pull/44)。
-- 已绑定 Windows Hello 的设备密钥库可在工具栏小窗内验证解锁。重新打开小窗可查看等待状态，取消后可重试。注册和撤销仍在管理页完成。见 [#45](https://github.com/Monica-Pass/Monica-for-Extension/pull/45)。
+- 已绑定 Windows Hello 的设备密钥库可在工具栏小窗内验证解锁。重新打开小窗可查看等待状态，取消后可重试。注册和撤销仍在管理页完成。浏览器限制小窗高度时，管理页和侧栏按钮紧跟解锁区显示。见 [#45](https://github.com/Monica-Pass/Monica-for-Extension/pull/45)。
 
 - 优化大库首次设备同步。MDBX 分组读取正文，本地库复用同一解锁快照的摘要。按附件数量和大小安排批次，减少大文件的内存复制，关联记录一起写入。WebRTC 持续连接在空闲时减少轮询，确认本地库和副本都没有变化后可复用发送快照。[验证记录](../verification/webrtc-device-sync.md)
 
@@ -190,7 +190,7 @@
 **Unreleased**
 
 - When the vault is locked, selecting Unlock Monica beside a web form opens the toolbar popup so you can unlock and fill on the original page. If the browser cannot open the popup, Monica rechecks the source page and window before opening the manager. See [#44](https://github.com/Monica-Pass/Monica-for-Extension/pull/44).
-- Unlock an enrolled device-key vault with Windows Hello in the toolbar popup. Reopen the popup to see a pending prompt or retry after cancellation. Enrollment and revocation stay in the manager. See [#45](https://github.com/Monica-Pass/Monica-for-Extension/pull/45).
+- Unlock an enrolled device-key vault with Windows Hello in the toolbar popup. Reopen the popup to see a pending prompt or retry after cancellation. Enrollment and revocation stay in the manager. In shorter popups, the manager and sidebar buttons appear directly below the unlock controls. See [#45](https://github.com/Monica-Pass/Monica-for-Extension/pull/45).
 
 - Speed up initial device sync for large vaults. MDBX reads records in small groups and local vaults reuse the digest of the same unlocked snapshot. Sync batches account for attachment count and size, keep linked records together and avoid extra copies of large files. Continuous WebRTC sessions poll less often while idle and can reuse an outgoing snapshot after verifying both the local vault and replica. [Verification](../verification/webrtc-device-sync.md)
 

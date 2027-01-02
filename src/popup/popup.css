@@ -895,6 +895,13 @@ body.popup-body {
   width: 100%;
 }
 
+/* Chromium can cap the visible toolbar popup below the 600px shell. */
+@media (max-height: 599px) {
+  .popup-unlock-stack ~ .popup-footer {
+    margin-top: 0;
+  }
+}
+
 @media (forced-colors: active) {
   .popup-unlock-stack,
   .popup-state,
