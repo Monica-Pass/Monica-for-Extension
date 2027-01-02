@@ -477,16 +477,27 @@ export class SecureVaultService {
     verify: (bindingId: string, challengeBase64Url: string) => Promise<unknown>,
     assertActive?: () => void
   ): Promise<VaultState> {
-    return this.runExclusive(async () => {
+    // Capture the lock generation before queuing and run native verification
+    // outside runExclusive so status checks and locking are never blocked by
+    // the system Windows Hello modal.
+    const startLockRevision = this.lockRevision;
+    const assertUnchanged = () => {
+      if (this.lockRevision !== startLockRevision) {
+        throw new VaultLockedError("Windows Hello 验证期间密码库状态已变化。");
+      }
+      assertActive?.();
+    };
+    const captured = await this.runExclusive(async () => {
+      assertUnchanged();
       let envelope = await this.requireEnvelope();
       if (envelope.kdf.name !== "DEVICE-KEY") {
         throw new VaultHelloRequiredError("当前密码库使用主密码保护，请输入主密码；Windows Hello 只用于本机设备密钥密码库。");
       }
       const deviceKdf = envelope.kdf;
       let bindingId = deviceKdf.windowsHelloBindingId;
-      let key: CryptoKey | undefined;
-      let decoded;
       if (!bindingId) {
+        let key: CryptoKey | undefined;
+        let decoded;
         try {
           key = await this.deviceKey(deviceKdf);
           decoded = await this.decodeForSession(envelope, key);
@@ -497,37 +508,52 @@ export class SecureVaultService {
           if (key) await this.checkDamagedHead(envelope, key);
           throw new VaultUnlockError();
         }
-        const { state } = decoded;
-        const legacyBinding = state.settings.windowsHello;
+        const legacyBinding = decoded.state.settings.windowsHello;
         if (!legacyBinding) throw new VaultHelloRequiredError("当前密码库没有有效的 Windows Hello 绑定。");
         bindingId = legacyBinding.bindingId;
         const old = envelope;
-        envelope = await encryptVaultState(state, key, withWindowsHelloBindingId(deviceKdf, bindingId));
+        envelope = await encryptVaultState(decoded.state, key, withWindowsHelloBindingId(deviceKdf, bindingId));
         await this.storage.write(envelope, old);
       }
       const challengeBase64Url = bytesToBase64(randomBytes(32))
         .replace(/\+/g, "-")
         .replace(/\//g, "_")
         .replace(/=+$/g, "");
-      await verify(bindingId, challengeBase64Url);
+      assertUnchanged();
+      return { envelope, bindingId, challengeBase64Url };
+    });
+    assertUnchanged();
+    await verify(captured.bindingId, captured.challengeBase64Url);
+    return this.runExclusive(async () => {
+      assertUnchanged();
+      const currentEnvelope = await this.requireEnvelope();
+      if (
+        currentEnvelope.kdf.name !== "DEVICE-KEY" ||
+        !sameVaultEnvelope(currentEnvelope, captured.envelope) ||
+        currentEnvelope.kdf.windowsHelloBindingId !== captured.bindingId
+      ) {
+        throw new VaultHelloRequiredError("Windows Hello 验证期间密码库状态已变化。");
+      }
+      let key: CryptoKey | undefined;
+      let decoded;
       try {
-        key ||= await this.deviceKey(deviceKdf);
-        decoded ||= await this.decodeForSession(envelope, key);
+        key = await this.deviceKey(currentEnvelope.kdf);
+        decoded = await this.decodeForSession(currentEnvelope, key);
       } catch (error) {
         this.clearDecryptedState();
         await this.sessions.clear();
         if (error instanceof VaultRecordIntegrityError) throw error;
-        if (key) await this.checkDamagedHead(envelope, key);
+        if (key) await this.checkDamagedHead(currentEnvelope, key);
         throw new VaultUnlockError();
       }
       const { state } = decoded;
       const binding = state.settings.windowsHello;
-      if (!binding || binding.bindingId !== bindingId || binding.rpId !== "monica-extension.local") {
+      if (!binding || binding.bindingId !== captured.bindingId || binding.rpId !== "monica-extension.local") {
         this.clearDecryptedState();
         await this.sessions.clear();
         throw new VaultHelloRequiredError("Windows Hello 本机绑定与加密密码库不一致，密码库保持锁定。");
       }
-      assertActive?.();
+      assertUnchanged();
       await this.startSession(key, state.settings.autoLockMinutes, decoded);
       await this.deviceKeys.setAutoUnlockSuspended(false);
       await this.refreshLockedAutofill(state, await this.requireEnvelope());

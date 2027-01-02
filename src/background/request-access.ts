@@ -1,6 +1,6 @@
 import { requireTrustedWebPageSender } from "../runtime/sender-policy";
 import type { ExtensionRequest } from '../runtime/messages';
-import { assertTrustedManagerPage, assertTrustedExtensionPage } from '../runtime/sender-policy';
+import { assertTrustedManagerPage, assertTrustedExtensionPage, assertTrustedUnlockPage } from '../runtime/sender-policy';
 
 export const WEB_PAGE_REQUEST_TYPES = new Set<ExtensionRequest["type"]>([
   "AUTOFILL_INLINE_QUERY",
@@ -26,6 +26,10 @@ export function assertManagerPage(sender: chrome.runtime.MessageSender): void {
 
 export function assertExtensionPage(sender: chrome.runtime.MessageSender): void {
   assertTrustedExtensionPage(sender, chrome.runtime.id, chrome.runtime.getURL(""));
+}
+
+export function assertUnlockPage(sender: chrome.runtime.MessageSender): void {
+  assertTrustedUnlockPage(sender, chrome.runtime.id, chrome.runtime.getURL(""));
 }
 
 export function assertWebPageSender(sender: chrome.runtime.MessageSender): {

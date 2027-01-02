@@ -188,6 +188,7 @@ export function startBackground() {
         get nearbyOwner() { return nearbyOwner; },
         get providerSync() { return providerSync; },
         service: service,
+        helloUnlockNativeClient: mdbxRuntime.helloUnlockNativeClient,
         windowsHelloNativeClient: mdbxRuntime.windowsHelloNativeClient,
     });
     const vaultItemRuntime = createVaultItemRuntime({

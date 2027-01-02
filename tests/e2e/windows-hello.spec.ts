@@ -2,7 +2,57 @@ import { launchTestContext } from './fixtures/edge';
 import { expect, test, type BrowserContext } from "@playwright/test";
 import path from "node:path";
 
-test("Windows Hello remains manager-only and exposes a truthful device-key recovery UI", async ({}, testInfo) => {
+test("reopened popup localizes Hello cancellation and only offers usable unlock actions", async ({}, info) => {
+  const extension = path.resolve("dist");
+  const context = await launchTestContext(info.outputPath("hello-popup"), {
+    channel: "chromium", headless: true, locale: "en-US", viewport: { width: 320, height: 600 },
+    args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`]
+  });
+  try {
+    const worker = context.serviceWorkers()[0] || await context.waitForEvent("serviceworker");
+    const base = `chrome-extension://${new URL(worker.url()).host}`;
+    const manager = await context.newPage();
+    await manager.goto(`${base}/index.html`);
+    const send = (message: object) => manager.evaluate(input => chrome.runtime.sendMessage(input), message);
+    expect(await send({ type: "VAULT_SETUP", masterPassword: "" })).toMatchObject({ ok: true });
+    expect(await send({ type: "VAULT_LOCK" })).toMatchObject({ ok: true });
+    await manager.evaluate(() => chrome.storage.local.set({ "monica.locale": "en" }));
+    const popup = await context.newPage();
+    // Simulate only the Hello responses. The test vault stays locked throughout.
+    await popup.addInitScript(() => {
+      const send = chrome.runtime.sendMessage.bind(chrome.runtime);
+      let polls = 0;
+      let unavailable = false;
+      chrome.runtime.sendMessage = (async (request: { type?: string }) => {
+        if (request.type === "VAULT_HELLO_UNLOCK_STATE") {
+          const pending = polls++ === 0;
+          return { ok: true, data: {
+            protectionMode: "device-key", vaultEnrolled: true, pending,
+            unlockAvailable: !unavailable, bindingConsistent: !unavailable,
+            reason: unavailable ? "native-host-unavailable" : "ready",
+            lastError: pending || unavailable ? undefined : { message: "Windows Hello 用户验证未完成。" }
+          } };
+        }
+        if (request.type === "VAULT_UNLOCK_HELLO") {
+          unavailable = true;
+          return { ok: false, error: "Windows Hello 暂不可用。" };
+        }
+        return send(request);
+      }) as typeof chrome.runtime.sendMessage;
+    });
+    await popup.goto(`${base}/popup.html`);
+    await expect(popup.locator(".popup-status")).toHaveText("Windows Hello verification was not completed.");
+    await expect(popup.locator(".auth-password-field")).toHaveCount(0);
+    await popup.getByRole("button", { name: "Unlock with Windows Hello" }).click();
+    await expect(popup.locator(".popup-status")).toHaveText("Windows Hello is temporarily unavailable.");
+    await expect(popup.getByRole("button", { name: "Use Windows Hello in manager" })).toBeVisible();
+    expect(await send({ type: "VAULT_STATUS" })).toMatchObject({ ok: true, data: "locked" });
+  } finally {
+    await context.close();
+  }
+});
+
+test("Windows Hello management stays manager-only and unlock stays scoped to manager/popup", async ({}, testInfo) => {
   const extensionPath = path.resolve("dist");
   let context: BrowserContext | undefined;
   try {
@@ -37,6 +87,14 @@ test("Windows Hello remains manager-only and exposes a truthful device-key recov
       expect(popupMutation.ok).toBe(false);
       expect(popupMutation.error).toContain("只允许 Monica 管理页调用");
     }
+    const picker = await context.newPage();
+    await picker.goto(`chrome-extension://${extensionId}/autofill-picker.html`);
+    for (const request of [{ type: "VAULT_UNLOCK_HELLO" }, { type: "VAULT_HELLO_UNLOCK_STATE" }]) {
+      const rejected = await picker.evaluate(async (message) => chrome.runtime.sendMessage(message), request) as { ok: boolean; error?: string };
+      expect(rejected.ok).toBe(false);
+      expect(rejected.error).toContain("只允许 Monica 管理页或工具栏弹窗调用");
+    }
+    await picker.close();
 
     const lock = await manager.evaluate(async () => chrome.runtime.sendMessage({ type: "VAULT_LOCK" }));
     expect(lock).toMatchObject({ ok: true });

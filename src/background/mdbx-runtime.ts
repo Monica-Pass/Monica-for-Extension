@@ -34,6 +34,9 @@ export function createMdbxRuntime(deps: Dependencies) {
         return { vaultHandle: account.config.vaultHandle, fileName: `${(account.name || "Monica").replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_").slice(0, 100)}.mdbx` };
     });
     const windowsHelloNativeClient = new Mdbx2NativeClient(createChromeMdbx2NativeRuntime(), undefined, "com.monica_pass.windows_hello", "Monica Windows Hello");
+    // Isolate cancellable popup/manager unlock verification from management writes
+    // (enroll/revoke/status) so locking never aborts an already-sent revocation.
+    const helloUnlockNativeClient = new Mdbx2NativeClient(createChromeMdbx2NativeRuntime(), undefined, "com.monica_pass.windows_hello", "Monica Windows Hello");
     const mdbx2ImportStore = chromeMdbxImportStore();
     const mdbx2RemoteFactory: Mdbx2RemoteClientFactory = input => {
         if (input.transport === "onedrive")
@@ -129,6 +132,6 @@ export function createMdbxRuntime(deps: Dependencies) {
             throw new Error("MDBX2 密码源不存在或缺少本机工作副本。");
         return vaultHandle;
     }
-    return { MDBX2_MAX_BASE64_CHUNK_LENGTH, effectiveMdbx2WebDavSettings, managerSyncStatus, mdbx2CloudSyncInput, mdbx2ExportOwner, mdbx2ImportStore, mdbx2LocalFileExports, mdbx2NativeClient, mdbx2Provider, mdbx2RemoteSyncConfig, mdbx2RestoreBatches, mdbx2Restores, mdbx2SyncCoordinator, requireMdbx2Account, requireMdbx2VaultHandle, stringAccountConfig, windowsHelloNativeClient };
+    return { MDBX2_MAX_BASE64_CHUNK_LENGTH, effectiveMdbx2WebDavSettings, helloUnlockNativeClient, managerSyncStatus, mdbx2CloudSyncInput, mdbx2ExportOwner, mdbx2ImportStore, mdbx2LocalFileExports, mdbx2NativeClient, mdbx2Provider, mdbx2RemoteSyncConfig, mdbx2RestoreBatches, mdbx2Restores, mdbx2SyncCoordinator, requireMdbx2Account, requireMdbx2VaultHandle, stringAccountConfig, windowsHelloNativeClient };
 }
 export type MdbxRuntime = ReturnType<typeof createMdbxRuntime>;
