@@ -215,12 +215,16 @@ async function loadHelloUnlockState() {
     const next = await vaultClient.windowsHelloUnlockState();
     if (revision !== helloRevision || initRevision !== initializeRevision || lifecycle.value !== 'locked') return;
     helloState.value = next;
+    if (next.vaultEnrolled) {
+      masterPassword.value = "";
+      showMasterPassword.value = false;
+    }
     if (!next.pending && next.lastError && !status.value && !unlocking.value) {
-      status.value = next.lastError.message;
-    } else if (next.vaultEnrolled && !next.bindingConsistent && !status.value) {
-      status.value = tr('Windows Hello 绑定不可用。');
+      status.value = tr(next.lastError.message);
     } else if (next.vaultEnrolled && !next.unlockAvailable && !next.pending && !status.value) {
-      status.value = tr('Windows Hello 暂不可用。');
+      status.value = next.reason === 'not-enrolled' || next.reason === 'binding-record-invalid'
+        ? tr('Windows Hello 绑定不可用。')
+        : tr('Windows Hello 暂不可用。');
     }
     if (next.pending && !helloUnlocking.value) {
       // Wait for an in-flight background Hello prompt started before focus loss.
@@ -330,6 +334,7 @@ async function initialize(preserveTarget = false) {
 }
 
 async function unlock() {
+  if (helloState.value?.vaultEnrolled) return;
   await unlockController.runUnlock("password", () => vaultClient.unlock(masterPassword.value));
 }
 
@@ -752,7 +757,7 @@ function isSensitivePageAllowed(raw: string): boolean {
         <div class="popup-unlock-stack" :class="{ 'popup-unlock-stack-compact': matches.length > 0 }">
           <form class="popup-unlock" :class="{ 'popup-unlock-compact': matches.length > 0 }" @submit.prevent="unlock">
             <div class="popup-unlock-head">
-              <M3eIconBadge class="unlock-icon" tone="primary" :shape="showUnlockHelp ? 'flower' : '9-sided-cookie'" :active="unlocking" :size="matches.length ? '36px' : '48px'" :icon-size="matches.length ? '18px' : '20px'" :animate-on-hover="false" aria-hidden="true">
+              <M3eIconBadge class="unlock-icon" tone="primary" :shape="showUnlockHelp ? 'flower' : '9-sided-cookie'" :active="unlocking || helloBusy" :size="matches.length ? '36px' : '48px'" :icon-size="matches.length ? '18px' : '20px'" :animate-on-hover="false" aria-hidden="true">
                 <m3e-icon name="lock" />
               </M3eIconBadge>
               <div class="popup-unlock-copy">
@@ -770,7 +775,7 @@ function isSensitivePageAllowed(raw: string): boolean {
                 <m3e-icon name="info" aria-hidden="true" />
               </m3e-icon-button>
             </div>
-            <m3e-form-field v-field-label variant="filled" hide-required-marker hide-subscript="always" class="auth-password-field">
+            <m3e-form-field v-if="!helloState?.vaultEnrolled" v-field-label variant="filled" hide-required-marker hide-subscript="always" class="auth-password-field">
               <label slot="label">{{ tr('主密码') }}</label>
               <input
                 v-model="masterPassword"
@@ -793,28 +798,27 @@ function isSensitivePageAllowed(raw: string): boolean {
                 <m3e-icon :name="showMasterPassword ? 'visibility_off' : 'visibility'" aria-hidden="true" />
               </m3e-icon-button>
             </m3e-form-field>
-            <CapsLockHint id="unlock-caps-lock" />
-            <m3e-button variant="filled" type="submit" :disabled="unlocking || helloBusy">
+            <CapsLockHint v-if="!helloState?.vaultEnrolled" id="unlock-caps-lock" />
+            <m3e-button v-if="!helloState?.vaultEnrolled" variant="filled" type="submit" :disabled="unlocking || helloBusy">
               <m3e-icon v-if="!unlocking" slot="icon" name="lock_open" aria-hidden="true" />
               {{ unlocking ? tr('解锁中…') : tr('解锁') }}
             </m3e-button>
             <p v-show="showUnlockHelp" id="popup-unlock-help" class="popup-disclosure-well">
               <span>{{ matches.length ? tr('解锁可使用验证码、Passkey 和其他项目。') : tr('仅解锁当前浏览器会话。') }}</span>
               <span>{{ tr('解锁以使用密码库，或先在管理页为该账号开启免解锁填写。') }}</span>
-              <span>{{ tr('设备密钥模式可留空解锁。') }}</span>
-              <span v-if="!helloDirectUnlock">{{ tr('Windows Hello 仅在管理页验证') }}</span>
+              <span v-if="helloState?.vaultEnrolled">{{ tr('此设备密钥密码库需要 Windows Hello 验证；本机绑定不可用时请使用加密整库备份恢复。') }}</span>
+              <span v-else-if="helloState?.protectionMode === 'device-key'">{{ tr('设备密钥模式可留空解锁。') }}</span>
             </p>
           </form>
 
           <div class="popup-manager-handoff">
             <m3e-button
               v-if="helloDirectUnlock"
-              variant="tonal"
-              size="small"
+              variant="filled"
               type="button"
               class="popup-hello-button"
               :disabled="unlocking || helloBusy"
-              :aria-label="tr('使用 Windows Hello 解锁')"
+              :aria-busy="helloBusy"
               @click="unlockWithHello"
             >
               <m3e-icon slot="icon" name="fingerprint" aria-hidden="true" />
